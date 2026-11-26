@@ -83,3 +83,37 @@ fn up_from_code_after_a_long_line_leaves_the_block() {
     seen.dedup();
     assert_eq!(seen, [2, 1, 0], "up through the code, once");
 }
+
+#[test]
+fn clicking_a_code_blocks_language_opens_its_line() {
+    let mut cx = app();
+    let (view, cx) = open(
+        &mut cx,
+        "Before\n#+begin_src python\nx = 1\n#+end_src\nAfter\n",
+    );
+    cx.run_until_parked();
+    let p = view
+        .read_with(cx, |v, _| {
+            let n = v.chip_kinds(1).iter().position(|k| k == "lang")?;
+            v.chip_point(1, n)
+        })
+        .expect("language chip");
+    cx.simulate_click(p, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_text(1)),
+        "#+begin_src python\nx = 1"
+    );
+    cx.simulate_keystrokes("backspace backspace backspace backspace backspace backspace");
+    cx.simulate_input("rust");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.org()),
+        "Before\n#+begin_src rust\nx = 1\n#+end_src\nAfter\n"
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_text(1)),
+        "x = 1",
+        "label again"
+    );
+}

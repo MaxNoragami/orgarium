@@ -17,6 +17,8 @@ pub enum ChipKind {
     Fold,
     /// Shown only, e.g. file tags.
     Label,
+    /// A code block's language: opens its `#+begin_src` line.
+    Lang,
 }
 
 pub struct Chip {

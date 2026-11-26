@@ -5,6 +5,7 @@ mod dates;
 pub mod display;
 mod element;
 mod input;
+mod inspect;
 pub mod layout;
 mod links;
 mod markers;

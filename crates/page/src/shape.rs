@@ -256,10 +256,11 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
             b.height = px(chips::HEIGHT + 6.);
             return b;
         }
-        BlockKind::Verbatim(v) => {
-            // A code block: its language over the code, its fences hidden.
+        // A code block: its language over the code, its fences hidden;
+        // with its opening line open, that line is the label's place.
+        BlockKind::Verbatim(v) if editor.source_line() != Some(i) => {
             let name = v.language().map_or_else(|| v.kind(), str::to_owned);
-            let chip = Chip::new(window, name, ChipKind::Label, chips::neutral());
+            let chip = Chip::new(window, name, ChipKind::Lang, chips::neutral());
             chips.push(chip.at(style.indent, px(4.)));
             header = px(chips::HEIGHT + 8.);
         }
@@ -285,6 +286,10 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
             let mut runs = style::runs(rich, &display, &style);
             if source_level.is_some() {
                 mute_prefix(&mut runs, source_prefix(&rich.text));
+            }
+            let code_line = editor.code_source_len(i);
+            if code_line > 0 {
+                mute_prefix(&mut runs, code_line);
             }
             (display, runs, true)
         }
