@@ -24,7 +24,7 @@ pub(crate) struct Ctx<'a> {
 }
 
 /// How a block takes part in folding.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fold {
     None,
     /// First of `n` settings lines (`#+…` keywords).

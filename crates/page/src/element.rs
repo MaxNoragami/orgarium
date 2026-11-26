@@ -73,11 +73,13 @@ impl Element for PageElement {
         cx: &mut App,
     ) -> Prepaint {
         let (width, left) = column(bounds.size.width);
+        let previous = self.view.update(cx, |v, _| std::mem::take(&mut v.layout));
+        let had = !previous.blocks.is_empty();
         let v = self.view.read(cx);
         // Delimiters show only while the caret rests, so text never shifts
         // under the mouse during a selection.
         let reveal = (v.editor.sel.is_empty() && !v.dragging).then_some(v.editor.sel.head);
-        let layout = PageLayout::compute(&v.editor, width, window, reveal, &v.expanded);
+        let layout = PageLayout::compute(&v.editor, width, window, reveal, &v.expanded, previous);
         let first = self.view.update(cx, |v, _| {
             let max = (layout.height - bounds.size.height).max(px(0.));
             let target = v.scroll_target.take();
@@ -94,7 +96,7 @@ impl Element for PageElement {
             }
             v.autoscroll = false;
             v.scroll = v.scroll.clamp(px(0.), max);
-            let first = v.layout.blocks.is_empty() && !layout.blocks.is_empty();
+            let first = !had && !layout.blocks.is_empty();
             v.layout = layout;
             v.bounds = bounds;
             v.column = left;
