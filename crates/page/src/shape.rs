@@ -71,9 +71,9 @@ fn empty(i: usize, style: BlockStyle) -> BlockLayout {
     }
 }
 
-/// Chips in a row from `x`, centred on a line of `line_height`.
-fn row(chips: Vec<Chip>, x: Pixels, line_height: Pixels) -> (Vec<Chip>, Pixels) {
-    let y = (line_height - px(chips::HEIGHT)) / 2.;
+/// Chips in a row from `x`, centred vertically on `middle`.
+fn row(chips: Vec<Chip>, x: Pixels, middle: Pixels) -> (Vec<Chip>, Pixels) {
+    let y = middle - px(chips::HEIGHT) / 2.;
     let mut at = x;
     let placed = chips
         .into_iter()
@@ -178,7 +178,8 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
                     chips::priority(p),
                 ));
             }
-            let (placed, end) = row(left, style.indent, style.line_height);
+            let middle = optical_middle(window, &style, 0.34);
+            let (placed, end) = row(left, style.indent, middle);
             if !placed.is_empty() {
                 style.indent = end + px(2.);
             }
@@ -189,12 +190,16 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
                 .map(|t| Chip::new(window, t.clone(), ChipKind::Tags, chips::neutral()))
                 .collect();
             let total: Pixels = tags.iter().map(|c| c.width() + px(chips::GAP)).sum();
-            let (placed, _) = row(tags, cx.width - total + px(chips::GAP), style.line_height);
+            let (placed, _) = row(tags, cx.width - total + px(chips::GAP), middle);
             right = total;
             chips.extend(placed);
         }
         BlockKind::Planning(p) => {
-            let (placed, _) = row(planning(cx, i, p), style.indent, px(chips::HEIGHT + 6.));
+            let (placed, _) = row(
+                planning(cx, i, p),
+                style.indent,
+                px(chips::HEIGHT + 6.) / 2.,
+            );
             let mut b = empty(i, style);
             b.chips = placed;
             b.height = px(chips::HEIGHT + 6.);
@@ -211,7 +216,7 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
                     chips::neutral(),
                 )
             });
-            let (placed, _) = row(tags.collect(), style.indent, px(chips::HEIGHT + 6.));
+            let (placed, _) = row(tags.collect(), style.indent, px(chips::HEIGHT + 6.) / 2.);
             let mut b = empty(i, style);
             b.chips = placed;
             b.height = px(chips::HEIGHT + 6.);
@@ -247,21 +252,7 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
                 .source
                 .clone()
                 .unwrap_or_else(|| folio_org::write(&single(block)));
-            let mut text = source.trim_end_matches('\n').to_owned();
-            if let BlockKind::Keyword(k) = &block.kind
-                && k.key.eq_ignore_ascii_case("title")
-            {
-                text = k.value.trim().to_owned();
-                style = BlockStyle {
-                    size: px(32.),
-                    line_height: px(40.),
-                    weight: gpui::FontWeight::BOLD,
-                    family: style::SERIF,
-                    color: style::ink(),
-                    above: px(0.),
-                    indent: px(0.),
-                };
-            }
+            let text = source.trim_end_matches('\n').to_owned();
             let display = Display {
                 text,
                 inserts: vec![],
@@ -295,11 +286,10 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
             top += h;
         }
     }
-    let first = lines.first();
     // Body text is mostly lowercase: centre on its middle. Headings start
     // with or are capitals: centre on those.
-    let middle = optical_middle(&style, first, 0.21);
-    let cap_middle = optical_middle(&style, first, 0.34);
+    let middle = optical_middle(window, &style, 0.21);
+    let cap_middle = optical_middle(window, &style, 0.34);
     let gutter = match &block.kind {
         BlockKind::ListItem(item) => {
             let depth = item.indent.len() / 2;
@@ -358,13 +348,18 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
 /// The column heading bullets are centred on, left of the text.
 const BULLET_COLUMN: f32 = 18.;
 
-/// Height above the first line's baseline at `fraction` of the font size,
-/// from the block top: about 0.21 is the middle of lowercase letters, 0.34
-/// of capitals. Margin markers are centred there.
-fn optical_middle(style: &BlockStyle, first: Option<&Line>, fraction: f32) -> Pixels {
-    let (ascent, descent) = first.map_or((style.size * 0.8, style.size * 0.2), |l| {
-        (l.wrapped.ascent(), l.wrapped.descent())
-    });
+/// Height above the baseline at `fraction` of the font size, from the
+/// block top: about 0.21 is the middle of lowercase letters, 0.34 of
+/// capitals. Margin markers and chips are centred there. The baseline
+/// comes from the block's own font, so it holds still while text changes.
+fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels {
+    let font = gpui::Font {
+        weight: style.weight,
+        ..gpui::font(style.family)
+    };
+    let ts = window.text_system();
+    let id = ts.resolve_font(&font);
+    let (ascent, descent) = (ts.ascent(id, style.size), ts.descent(id, style.size));
     // GPUI centres the font's ascent and descent in the line box.
     let baseline = (style.line_height - ascent - descent) / 2. + ascent;
     baseline - style.size * fraction

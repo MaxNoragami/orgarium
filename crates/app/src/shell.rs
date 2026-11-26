@@ -3,9 +3,9 @@ use folio_edit::Pos;
 use folio_notes::{Destination, Index};
 use folio_page::{NoteRef, PageEvent, PageView, style};
 use gpui::{
-    App, Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, HitboxBehavior,
-    IntoElement, MouseButton, Pixels, Point, ResizeEdge, Size, Subscription, Task, Window, actions,
-    canvas, div, point, prelude::*, px,
+    Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, HitboxBehavior, IntoElement,
+    MouseButton, Pixels, Point, ResizeEdge, Size, Subscription, Task, Window, actions, canvas, div,
+    point, prelude::*, px,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -175,20 +175,13 @@ impl Shell {
         cx.notify();
     }
 
-    fn title(&self, cx: &App) -> String {
-        let doc = &self.page.read(cx).editor.doc;
-        let keyword = doc.blocks.iter().find_map(|b| match &b.kind {
-            folio_doc::BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("title") => {
-                Some(k.value.trim().to_owned())
-            }
-            _ => None,
-        });
-        keyword.filter(|t| !t.is_empty()).unwrap_or_else(|| {
-            self.path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        })
+    /// The file's name: the header shows where the note lives; its title
+    /// is on the page.
+    fn name(&self) -> String {
+        self.path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -229,7 +222,7 @@ impl Shell {
                     .gap_2()
                     .items_center()
                     .text_color(style::muted())
-                    .child(self.title(cx))
+                    .child(self.name())
                     .children(self.error.as_ref().map(|e| {
                         div()
                             .id("save-error")
