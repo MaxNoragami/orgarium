@@ -243,3 +243,19 @@ fn edited_blocks_use_canonical_layout() {
         "* TODO Task :a:\nDEADLINE: <2025-05-29 Thu 23:00>\n"
     );
 }
+
+#[test]
+fn todo_keywords_cycle_like_org() {
+    let doc = folio_org::parse(SAMPLE);
+    let k = folio_org::TodoKeywords::of(&doc);
+    assert_eq!(
+        (k.open.join(" "), k.done.join(" ")),
+        ("TODO NEXT WAIT".into(), "DONE CANCELLED".into())
+    );
+    assert_eq!(k.next(None, true).as_deref(), Some("TODO"));
+    assert_eq!(k.next(Some("WAIT"), true).as_deref(), Some("DONE"));
+    assert_eq!(k.next(Some("CANCELLED"), true), None);
+    assert_eq!(k.next(None, false).as_deref(), Some("CANCELLED"));
+    let plain = folio_org::TodoKeywords::of(&folio_org::parse("* x\n"));
+    assert_eq!(plain.next(Some("TODO"), true).as_deref(), Some("DONE"));
+}
