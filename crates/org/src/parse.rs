@@ -169,7 +169,12 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
         if let Some(end) = end.filter(|_| VERBATIM.contains(&name.as_str())) {
             let v = Verbatim {
                 open: line.to_owned(),
-                body: lines[i + 1..end].concat(),
+                body: Rich::plain(
+                    lines[i + 1..end]
+                        .concat()
+                        .strip_suffix('\n')
+                        .unwrap_or_default(),
+                ),
                 close: content(lines[end]).to_owned(),
             };
             return (BlockKind::Verbatim(v), end - i + 1);

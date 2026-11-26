@@ -93,7 +93,10 @@ fn block(kind: &BlockKind, out: &mut String) {
         BlockKind::Verbatim(v) => {
             out.push_str(&v.open);
             out.push('\n');
-            out.push_str(&v.body);
+            if !v.body.text.is_empty() {
+                out.push_str(&v.body.text);
+                out.push('\n');
+            }
             out.push_str(&v.close);
         }
         BlockKind::Literal(l) => {

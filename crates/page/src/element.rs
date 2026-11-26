@@ -167,6 +167,13 @@ fn paint_page(
             window.paint_quad(fill(bar, style::faint()).corner_radii(px(1.5)));
         }
     }
+    for b in layout.blocks.iter().filter(|b| b.boxed) {
+        let bounds = Bounds::from_corners(
+            origin + point(b.left - px(12.), b.top - px(2.)),
+            origin + point(layout.width + px(10.), b.top + b.height + px(8.)),
+        );
+        window.paint_quad(fill(bounds, style::code_bg()).corner_radii(px(8.)));
+    }
     for r in rects {
         window.paint_quad(fill(r + origin, style::selection()));
     }

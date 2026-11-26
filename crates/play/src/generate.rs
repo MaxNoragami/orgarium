@@ -240,6 +240,35 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
                 quote_next = true;
                 prev = Prev::Ready;
             }
+            BlockKind::Verbatim(v) => {
+                // The opening line and Enter make the block; its lines are
+                // typed as they are; Down leaves it.
+                next(&mut steps, &prev);
+                steps.push(Step::Type(v.open.clone()));
+                steps.push(Step::Keys("enter".into()));
+                let mut indent = String::new();
+                for (n, line) in v.body.text.split('\n').enumerate() {
+                    if n > 0 {
+                        steps.push(Step::Keys("enter".into()));
+                    }
+                    // Enter keeps the last line's indentation: take it off
+                    // or add to it, as a person would.
+                    let own: String = line
+                        .chars()
+                        .take_while(|c| *c == ' ' || *c == '\t')
+                        .collect();
+                    if n > 0 && !indent.is_empty() {
+                        let back = indent.chars().count();
+                        steps.push(Step::Keys(vec!["backspace"; back].join(" ")));
+                    }
+                    if !line.is_empty() {
+                        steps.push(Step::Type(line.into()));
+                    }
+                    indent = own;
+                }
+                steps.push(Step::Keys("down".into()));
+                prev = Prev::Ready;
+            }
             BlockKind::End(f) if f.kind() == "quote" => {
                 // Enter makes an empty line in the quote; Enter again leaves.
                 steps.push(Step::Keys("enter enter".into()));
@@ -260,12 +289,27 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
                     .unwrap_or("")
                     .to_owned();
                 raw.push(kind);
-                for (n, line) in source.trim_end().split('\n').enumerate() {
+                let lines: Vec<&str> = source.trim_end().split('\n').collect();
+                for (n, line) in lines.iter().enumerate() {
                     if n > 0 {
                         steps.push(Step::Keys("enter".into()));
+                        // Enter after a list line makes another item; Enter
+                        // on the empty item leaves the list.
+                        if is_item(lines[n - 1]) && !is_item(line) {
+                            steps.push(Step::Keys("enter".into()));
+                        }
                     }
-                    if !line.is_empty() {
-                        steps.push(Step::Type(line.into()));
+                    // Enter after an item already began the next one.
+                    let typed = match n {
+                        0 => line,
+                        _ if is_item(lines[n - 1]) && is_item(line) => line
+                            .trim_start()
+                            .split_once(' ')
+                            .map_or(*line, |(_, rest)| rest),
+                        _ => line,
+                    };
+                    if !typed.is_empty() {
+                        steps.push(Step::Type(typed.into()));
                     }
                 }
                 prev = Prev::Other;
@@ -286,12 +330,8 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
 }
 
 fn first_marker(item: &ListItem) -> String {
+    // As written: a list that starts at 3 is typed `3. `.
     let bullet = item.bullet();
-    let bullet = if item.ordered() {
-        format!("1{}", &bullet[bullet.len() - 1..])
-    } else {
-        bullet.into()
-    };
     match item.checkbox() {
         Some(c) => format!("{bullet} [{c}] "),
         None => format!("{bullet} "),
@@ -379,4 +419,13 @@ pub fn revise(doc: &Document, edits: usize) -> Vec<Step> {
         }
     }
     steps
+}
+
+/// A line that typing turns into a list item.
+fn is_item(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("- ") || t.starts_with("+ ") || {
+        let digits = t.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && (t[digits..].starts_with(". ") || t[digits..].starts_with(") "))
+    }
 }

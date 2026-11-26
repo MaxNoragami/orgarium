@@ -172,6 +172,16 @@ impl Editor {
         }
         if from != to.block {
             self.settle_tags(from);
+            if let Some(j) = self.settle_run(from) {
+                // The caret was headed below the lines that joined.
+                let shift = from - j;
+                let to = if to.block > from {
+                    Pos::new(to.block - shift, to.offset)
+                } else {
+                    to
+                };
+                self.sel = Selection::caret(self.clamp(to));
+            }
         }
     }
 
@@ -227,8 +237,16 @@ impl Editor {
 
     /// A paragraph that reads as an Org `#+KEY:` line.
     pub(crate) fn is_keyword_line(&self, i: usize) -> bool {
-        matches!(&self.doc.blocks.get(i).map(|b| &b.kind),
-            Some(BlockKind::Paragraph(p)) if p.text.text.starts_with("#+") && p.text.text.contains(':'))
+        let Some(BlockKind::Paragraph(p)) = self.doc.blocks.get(i).map(|b| &b.kind) else {
+            return false;
+        };
+        let t = &p.text.text;
+        let lower = t.to_ascii_lowercase();
+        // Block lines open or close elements; they are not settings.
+        t.starts_with("#+")
+            && t.contains(':')
+            && !lower.starts_with("#+begin")
+            && !lower.starts_with("#+end")
     }
 }
 

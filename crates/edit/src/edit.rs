@@ -52,6 +52,9 @@ impl Editor {
         if s.is_empty() {
             return;
         }
+        if self.in_code(self.sel.head.block) && self.sel.anchor.block == self.sel.head.block {
+            return self.type_code(s);
+        }
         if s.contains('\n') {
             self.paste_plain(s);
             return;
@@ -86,6 +89,9 @@ impl Editor {
     /// Soft line break inside the block (Shift+Enter).
     pub fn line_break(&mut self) {
         let p = self.sel.head;
+        if self.in_code(p.block) {
+            return self.code_newline();
+        }
         match &mut self.doc.blocks[p.block].kind {
             BlockKind::Heading(_) => return self.enter(),
             BlockKind::ListItem(item) if item.hang.is_empty() => {
@@ -111,6 +117,9 @@ impl Editor {
             return;
         }
         let p = self.sel.head;
+        if dir == Dir::Back && p.offset == 0 && self.remove_empty_code(p.block) {
+            return;
+        }
         // Backspace at the start of a heading title opens its Org prefix.
         if dir == Dir::Back
             && p.offset == 0
@@ -126,7 +135,11 @@ impl Editor {
         if at_edge {
             let possible = match dir {
                 Dir::Back => self.can_backspace_at_start(p.block),
-                Dir::Forward => self.editable(p.block + 1),
+                Dir::Forward => {
+                    self.editable(p.block + 1)
+                        && !self.in_code(p.block)
+                        && !self.in_code(p.block + 1)
+                }
             };
             if possible {
                 self.begin(Group::Other);

@@ -157,7 +157,8 @@ impl PageView {
                 }
                 _ => {}
             }
-            if !here && shown.contains("[[") {
+            let code = matches!(block.kind, BlockKind::Verbatim(_));
+            if !here && !code && shown.contains("[[") {
                 out.push(at("a link shown as Org".into()));
             }
             if fence > 0

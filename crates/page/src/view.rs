@@ -262,6 +262,13 @@ impl PageView {
         if !extend && self.completion_move(down, cx) {
             return;
         }
+        if down && !extend && self.editor.sel.is_empty() {
+            let before = self.editor.version;
+            if self.editor.leave_code() {
+                self.changed(before, false, cx);
+                return;
+            }
+        }
         let head = self.editor.sel.head;
         let goal = self
             .goal_x

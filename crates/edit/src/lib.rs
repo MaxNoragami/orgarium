@@ -5,6 +5,7 @@
 //! by the caret. Every edited block drops its remembered source so it is
 //! written in canonical Org; untouched blocks stay byte-identical.
 mod clip;
+mod code;
 mod edit;
 mod fences;
 mod history;
@@ -14,6 +15,7 @@ mod meta;
 pub mod nav;
 pub mod read_date;
 pub mod rich;
+mod runs;
 mod source;
 mod structure;
 
@@ -91,6 +93,7 @@ pub fn text(b: &Block) -> Option<&Rich> {
         BlockKind::ListItem(i) => Some(&i.text),
         BlockKind::Footnote(f) => Some(&f.text),
         BlockKind::Title(t) => Some(&t.text),
+        BlockKind::Verbatim(v) => Some(&v.body),
         _ => None,
     }
 }
@@ -102,6 +105,7 @@ pub fn text_mut(b: &mut Block) -> Option<&mut Rich> {
         BlockKind::ListItem(i) => Some(&mut i.text),
         BlockKind::Footnote(f) => Some(&mut f.text),
         BlockKind::Title(t) => Some(&mut t.text),
+        BlockKind::Verbatim(v) => Some(&mut v.body),
         _ => None,
     }
 }

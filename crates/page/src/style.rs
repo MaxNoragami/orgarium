@@ -31,6 +31,11 @@ pub fn accent() -> Hsla {
 pub fn chip() -> Hsla {
     rgb(0xefece6).into()
 }
+/// Behind code: a shade off the paper.
+pub fn code_bg() -> Hsla {
+    rgb(0xf3f0ea).into()
+}
+
 pub fn selection() -> Hsla {
     hsla(0.08, 0.7, 0.55, 0.22)
 }
@@ -90,6 +95,14 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
             line_height: px(14. * 1.6),
             indent: px(26.),
             color: muted(),
+            ..body
+        },
+        BlockKind::Verbatim(_) => BlockStyle {
+            size: px(14.),
+            line_height: px(14. * 1.55),
+            family: MONO,
+            above: px(14.),
+            indent: px(12.),
             ..body
         },
         _ => BlockStyle {

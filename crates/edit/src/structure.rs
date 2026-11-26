@@ -46,6 +46,12 @@ fn next_marker(item: &ListItem) -> String {
 impl Editor {
     /// Enter: split the block at the caret.
     pub fn enter(&mut self) {
+        if self.in_code(self.sel.head.block) && self.sel.anchor.block == self.sel.head.block {
+            return self.code_newline();
+        }
+        if self.sel.is_empty() && self.open_code(self.sel.head.block) {
+            return;
+        }
         self.begin(Group::Other);
         self.delete_selection();
         if let Some(open) = self.raw {
@@ -53,6 +59,17 @@ impl Editor {
         }
         let here = self.sel.head.block;
         self.settle_tags(here);
+        let here = self.settle_run(here).unwrap_or(here);
+        if !self.editable(here) {
+            // The lines became a table, drawer or the like: write on below.
+            let trailing = std::mem::take(&mut self.doc.blocks[here].trailing);
+            let mut next = empty_paragraph("");
+            next.trailing = trailing;
+            self.doc.blocks.insert(here + 1, next);
+            self.sel = Selection::caret(Pos::new(here + 1, 0));
+            self.end(Group::Other);
+            return;
+        }
         if self.is_keyword_line(here) || self.is_planning_line(here) {
             self.reread(here);
             if !self.editable(here) {
@@ -154,6 +171,10 @@ impl Editor {
 
     /// Backspace at offset 0: unwrap headings and list items, else join.
     pub(crate) fn can_backspace_at_start(&self, i: usize) -> bool {
+        // Code keeps to itself: no joining into or out of it.
+        if self.in_code(i) || (i > 0 && self.in_code(i - 1)) {
+            return false;
+        }
         match &self.doc.blocks[i].kind {
             BlockKind::Heading(_) | BlockKind::ListItem(_) => true,
             _ => self.first_in_fence(i) || self.prev_editable(i).is_some_and(|p| p + 1 == i),
@@ -214,6 +235,10 @@ impl Editor {
 
     /// Tab / Shift+Tab on list items in the selection, with their children.
     pub fn indent(&mut self, outdent: bool) -> bool {
+        if self.in_code(self.sel.head.block) && self.sel.is_empty() {
+            self.code_indent(outdent);
+            return true;
+        }
         let (s, e) = (self.sel.start().block, self.sel.end().block);
         let items: Vec<usize> = (s..=e)
             .filter(|&i| matches!(self.doc.blocks[i].kind, BlockKind::ListItem(_)))

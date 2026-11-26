@@ -64,6 +64,7 @@ fn empty(i: usize, style: BlockStyle) -> BlockLayout {
         editable: false,
         gutter: None,
         chips: Vec::new(),
+        boxed: false,
         style: BlockStyle {
             above: px(0.),
             ..style
@@ -255,6 +256,13 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
             b.height = px(chips::HEIGHT + 6.);
             return b;
         }
+        BlockKind::Verbatim(v) => {
+            // A code block: its language over the code, its fences hidden.
+            let name = v.language().map_or_else(|| v.kind(), str::to_owned);
+            let chip = Chip::new(window, name, ChipKind::Label, chips::neutral());
+            chips.push(chip.at(style.indent, px(4.)));
+            header = px(chips::HEIGHT + 8.);
+        }
         BlockKind::Drawer(d) => {
             let chip = Chip::new(window, drawer_summary(d), ChipKind::Fold, chips::neutral());
             chips.push(chip.at(style.indent, px(2.)));
@@ -268,7 +276,8 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
         }
         _ => {}
     }
-    let folded = header > px(0.) && !open;
+    // Drawers and settings fold behind their header chip; code shows.
+    let folded = header > px(0.) && !open && !matches!(block.kind, BlockKind::Verbatim(_));
     let (display, runs, editable) = match folio_edit::text(block) {
         Some(rich) => {
             let reveal = cx.reveal.filter(|p| p.block == i).map(|p| p.offset);
@@ -397,6 +406,7 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
         editable,
         gutter,
         chips,
+        boxed: matches!(block.kind, BlockKind::Verbatim(_)),
         style,
     }
 }

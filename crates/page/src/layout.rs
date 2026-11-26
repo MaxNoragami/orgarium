@@ -34,6 +34,8 @@ pub struct BlockLayout {
     pub gutter: Option<Gutter>,
     pub chips: Vec<crate::chips::Chip>,
     pub style: BlockStyle,
+    /// Drawn in a box: code.
+    pub boxed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,6 +150,10 @@ impl PageLayout {
                 open.push((y, callout));
             }
             y += b.height;
+            // Room below a code box.
+            if b.boxed {
+                y += px(12.);
+            }
             let blank = editor.doc.blocks[i].trailing.matches('\n').count().min(2);
             y += px(blank as f32 * 9.);
             blocks.push(b);

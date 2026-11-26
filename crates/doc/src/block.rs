@@ -195,8 +195,9 @@ impl Fence {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verbatim {
     pub open: String,
-    /// Body lines as written, each ending in `\n`.
-    pub body: String,
+    /// The lines between, joined by `\n`, without a final one: plain
+    /// text, edited like any other.
+    pub body: Rich,
     pub close: String,
 }
 
