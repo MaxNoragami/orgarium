@@ -178,6 +178,21 @@ Goal: the notebook is queryable data, not just files. Replaces hacks like `#+beg
 - Graph of notes and links, ported from the user's `~/dev/graphite` (Go, raylib): spring force on links (k 0.0025, rest length ≈ 25), inverse-square repulsion between nodes (k 300), pull toward the centre, velocity damping 0.9; pan, zoom, hover to highlight neighbours, click to open. Filterable by the same queries.
 - The port keeps graphite's concepts and names so the user can navigate it like their own code: `Graph`, `Node`, `Edge`, `ForceConf`, `apply_elastic_forces` / `apply_magnetic_forces` / `apply_center_force`, `GraphWidget`, `GraphProvider`; memex's `nodes`, `node_type` and `links` shape the query index tables.
 
+## Known gaps
+
+Bugs we have not fixed yet; each is a failing check or test until it is. Tick them off here as they land.
+
+- [ ] A code block's opening line (`#+begin_src python :session`) can be opened and edited: language, header arguments, block type; deleting it turns the code back into text.
+- [ ] Fuzzer revisions inside code blocks: change a language, change a block's type, delete a whole code block.
+- [ ] Markdown-style emphasis typed (`**Bold**`) reads as Org reads it, with no hidden separator added (lab1 in `make corpus`).
+- [ ] Tables render their cells (links, emphasis) and are edited as a grid (worldview in `make corpus`).
+- [ ] Dynamic blocks such as dir-view render as the list they hold (oop in `make corpus`).
+- [ ] Chips are selectable and copyable like text (Text, scenario 16).
+- [ ] The `@` menu: date here, deadline, scheduled, table with a size grid, quote, code, link.
+- [ ] Dates in text drawn as two-part pills like heading dates.
+- [ ] Property drawers and LaTeX environments edited in place (now they become blocks but are read-only).
+- [ ] More of the corpus in `make corpus`, then all of it.
+
 ## Later
 
 Markdown format, table formulas (`#+TBLFM`), export, sync, Xournal++ files, clocking, Tectonic as exact LaTeX renderer for export and formulas outside RaTeX's coverage.

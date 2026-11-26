@@ -1,8 +1,17 @@
-.PHONY: check lines corpus
+# `make check` runs its parts side by side; clippy builds in its own
+# target dir so it doesn't wait on the tests' build.
+MAKEFLAGS += -j
+.PHONY: check fmt clippy test lines corpus all
 
-check: lines
+check: lines fmt clippy test
+
+fmt:
 	cargo fmt --all -- --check
-	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+clippy:
+	CARGO_TARGET_DIR=target/clippy cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+test:
 	cargo test --workspace --all-features --locked
 
 # Every tracked source file stays under 500 lines.
@@ -14,3 +23,6 @@ lines:
 # one test per note, in parallel. Fails until each comes back exactly.
 corpus:
 	cargo test -p folio-page --all-features --test playbooks -- --ignored corpus_
+
+# Everything, including the notes that still fail.
+all: check corpus
