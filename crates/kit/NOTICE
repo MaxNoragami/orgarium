@@ -1,0 +1,14 @@
+folio-kit contains code derived from GPUI Kit 0.6.6
+(https://github.com/longbridge/gpui-kit), Copyright Longbridge,
+licensed under the Apache License, Version 2.0 (see LICENSE-APACHE).
+
+Derived files:
+- src/calendar/state.rs and src/calendar/view.rs, from gpui-base
+  src/calendar.rs and gpui-component src/time/calendar.rs.
+
+Changes: merged the headless calendar and its styled facade into one
+element styled by a Palette; dropped the disabled-date matcher and
+i18n; weeks start on a configurable day (Monday by default); added a
+keyboard cursor with arrow, page and home/end navigation; added an
+injectable "today" for tests; added accessible roles and labels.
+src/clock.rs (a clock-face time picker) is new.

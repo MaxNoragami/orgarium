@@ -1753,6 +1753,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-kit"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "gpui-pre",
+]
+
+[[package]]
 name = "folio-notes"
 version = "0.1.0"
 dependencies = [
@@ -1776,6 +1784,7 @@ dependencies = [
  "chrono",
  "folio-doc",
  "folio-edit",
+ "folio-kit",
  "folio-org",
  "folio-play",
  "gpui-base",
