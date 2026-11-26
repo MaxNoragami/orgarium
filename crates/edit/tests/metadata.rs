@@ -2,7 +2,7 @@
 #![allow(unused_imports)]
 mod common;
 use common::*;
-use folio_doc::MarkKind;
+use folio_doc::{BlockKind, MarkKind};
 use folio_edit::{Dir, Editor, Pos, Selection, Unit};
 
 fn noon() -> chrono::NaiveDateTime {
@@ -252,4 +252,107 @@ fn a_typed_planning_line_becomes_the_headings_planning() {
         e.doc.blocks[1].kind,
         folio_doc::BlockKind::Paragraph(_)
     ));
+}
+
+/// Heading metadata typed every way a person might: each case is a start,
+/// what they do, and the heading it must give (keyword, priority, title,
+/// tags) and its Org.
+#[test]
+fn heading_metadata_typed_every_way() {
+    type Case = (
+        &'static str,
+        &'static dyn Fn(&mut folio_edit::Editor),
+        &'static str,
+    );
+    let cases: &[Case] = &[
+        (
+            "",
+            &|e| type_keys(e, "* TODO [#A] yeah"),
+            "* TODO [#A] yeah\n",
+        ),
+        (
+            "",
+            &|e| type_keys(e, "* todo [a] yeah"),
+            "* TODO [#A] yeah\n",
+        ),
+        (
+            "* TODO yeah\n",
+            &|e| {
+                caret(e, 0, 0);
+                type_keys(e, "[#b] ");
+            },
+            "* TODO [#B] yeah\n",
+        ),
+        (
+            "* yeah\n",
+            &|e| {
+                caret(e, 0, 0);
+                type_keys(e, "Todo ");
+            },
+            "* TODO yeah\n",
+        ),
+        (
+            "* TODO yeah\nBody\n",
+            &|e| {
+                caret(e, 0, 4);
+                type_keys(e, " :what:hello:");
+                caret(e, 1, 0);
+            },
+            "* TODO yeah :what:hello:\nBody\n",
+        ),
+        (
+            "* TODO yeah\n",
+            &|e| {
+                caret(e, 0, 4);
+                type_keys(e, " :what:");
+                e.enter();
+                type_keys(e, "Body");
+            },
+            "* TODO yeah :what:\nBody\n",
+        ),
+        (
+            "* yeah :a:\nBody\n",
+            &|e| {
+                e.edit_tags(0);
+                type_keys(e, "b:");
+                caret(e, 1, 0);
+            },
+            "* yeah :a:b:\nBody\n",
+        ),
+        (
+            "* yeah :a:\nBody\n",
+            &|e| {
+                caret(e, 0, 4);
+                e.move_caret(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme, false);
+                e.delete(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme);
+                e.delete(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme);
+                e.delete(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme);
+                e.delete(folio_edit::Dir::Back, folio_edit::Unit::Grapheme);
+                caret(e, 1, 0);
+            },
+            "* yeah\nBody\n",
+        ),
+    ];
+    for (n, (start, act, want)) in cases.iter().enumerate() {
+        let mut e = editor(start);
+        act(&mut e);
+        assert_eq!(e.org(), *want, "case {n}: from {start:?}");
+        let back = folio_org::parse(want);
+        let (BlockKind::Heading(got), BlockKind::Heading(exp)) =
+            (&e.doc.blocks[0].kind, &back.blocks[0].kind)
+        else {
+            panic!("case {n}: not a heading");
+        };
+        assert_eq!(
+            (&got.keyword, got.priority, &got.title.text, &got.tags),
+            (&exp.keyword, exp.priority, &exp.title.text, &exp.tags),
+            "case {n}: the page shows what the Org says"
+        );
+    }
+    // Without its closing colon, `:what` is text, as in Org.
+    let mut e = editor("* yeah\nBody\n");
+    caret(&mut e, 0, 4);
+    type_keys(&mut e, " :what");
+    caret(&mut e, 1, 0);
+    assert!(e.heading(0).unwrap().tags.is_empty());
 }

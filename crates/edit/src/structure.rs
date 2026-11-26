@@ -52,6 +52,7 @@ impl Editor {
             self.reread(open);
         }
         let here = self.sel.head.block;
+        self.settle_tags(here);
         if self.is_keyword_line(here) || self.is_planning_line(here) {
             self.reread(here);
             if !self.editable(here) {

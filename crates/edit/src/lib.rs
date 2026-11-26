@@ -252,6 +252,25 @@ impl Editor {
             self.history.close();
             return;
         }
+        // → at the end of a heading title with tags steps into them.
+        if !extend
+            && dir == Dir::Forward
+            && unit == Unit::Grapheme
+            && sel.is_empty()
+            && sel.head.offset == self.len(sel.head.block)
+            && self
+                .heading(sel.head.block)
+                .is_some_and(|h| !h.tags.is_empty())
+        {
+            let i = sel.head.block;
+            let gap = self.heading(i).map_or(1, |h| h.tags_gap.len().max(1));
+            if self.open_source(i) {
+                let at = self.sel.head.offset + gap;
+                self.sel = Selection::caret(Pos::new(i, at));
+            }
+            self.history.close();
+            return;
+        }
         let head = if !extend && !sel.is_empty() && unit == Unit::Grapheme {
             match dir {
                 Dir::Back => sel.start(),

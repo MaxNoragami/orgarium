@@ -59,6 +59,22 @@ impl Editor {
         true
     }
 
+    /// Alt+Q or a click on a tag: the heading over block `i` opens as its
+    /// Org line with the caret after its tags, to type more (`new:`) or
+    /// change them. With no tags yet, the caret goes to the end of the
+    /// title, where ` :tag:` can be typed.
+    pub fn edit_tags(&mut self, i: usize) {
+        let Some(h) = self.heading_of(i) else {
+            return;
+        };
+        let end = self.len(h);
+        self.sel = Selection::caret(Pos::new(h, end));
+        if self.heading(h).is_some_and(|x| !x.tags.is_empty()) && self.open_source(h) {
+            let end = self.len(h);
+            self.sel = Selection::caret(Pos::new(h, end));
+        }
+    }
+
     /// Read block `i` back as Org: a source line becomes whatever Org
     /// reads it as (a heading of another level, a paragraph, …).
     pub(crate) fn reread(&mut self, i: usize) {
@@ -130,6 +146,42 @@ impl Editor {
         if from != to.block && (self.is_keyword_line(from) || self.is_planning_line(from)) {
             self.reread(from);
         }
+        if from != to.block {
+            self.settle_tags(from);
+        }
+    }
+
+    /// Tags typed at the end of a heading's title, `Title :a:b:`, become
+    /// its tags once the caret leaves the line or Enter is pressed. Until
+    /// then they are text, so more can be typed.
+    pub(crate) fn settle_tags(&mut self, i: usize) {
+        let Some(BlockKind::Heading(h)) = self.doc.blocks.get(i).map(|b| &b.kind) else {
+            return;
+        };
+        if !h.tags.is_empty() {
+            return;
+        }
+        let Some((title, tags)) = split_tags(&h.title.text) else {
+            return;
+        };
+        let keep = title.trim_end().len();
+        let gap = title[keep..].to_owned();
+        let tags: Vec<String> = tags
+            .split(':')
+            .filter(|t| !t.is_empty())
+            .map(String::from)
+            .collect();
+        let len = self.len(i);
+        crate::rich::delete(self.rich_mut(i), keep..len);
+        if let BlockKind::Heading(h) = &mut self.doc.blocks[i].kind {
+            h.tags = tags;
+            h.tags_gap = gap;
+        }
+        for p in [&mut self.sel.anchor, &mut self.sel.head] {
+            if p.block == i {
+                p.offset = p.offset.min(keep);
+            }
+        }
     }
 
     /// A paragraph under a heading that reads as its planning line:
@@ -151,4 +203,15 @@ impl Editor {
         matches!(&self.doc.blocks.get(i).map(|b| &b.kind),
             Some(BlockKind::Paragraph(p)) if p.text.text.starts_with("#+") && p.text.text.contains(':'))
     }
+}
+
+/// A title ending in Org tags, `Title :a:b:`: the title with its gap, and
+/// the tags between the outer colons.
+fn split_tags(text: &str) -> Option<(&str, &str)> {
+    let body = text.strip_suffix(':')?;
+    let start = body.rfind(char::is_whitespace)? + 1;
+    let tags = body[start..].strip_prefix(':')?;
+    let ok = |c: char| c.is_alphanumeric() || "_@#%:".contains(c);
+    (!tags.is_empty() && tags.chars().all(ok) && !tags.contains("::"))
+        .then_some((&text[..start], tags))
 }

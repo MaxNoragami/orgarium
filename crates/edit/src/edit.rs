@@ -289,11 +289,15 @@ impl Editor {
             .find(|k| k.eq_ignore_ascii_case(&typed))
             .filter(|_| h.keyword.is_none() && h.priority.is_none())
             .cloned();
+        // `[#A]`, or `[A]` as people often write it.
         let b = typed.as_bytes();
-        let priority =
-            (b.len() == 4 && &b[..2] == b"[#" && b[3] == b']' && b[2].is_ascii_alphabetic())
-                .then(|| (b[2] as char).to_ascii_uppercase())
-                .filter(|_| h.priority.is_none());
+        let letter = match b {
+            [b'[', b'#', c, b']'] | [b'[', c, b']'] if c.is_ascii_alphabetic() => Some(*c),
+            _ => None,
+        };
+        let priority = letter
+            .map(|c| (c as char).to_ascii_uppercase())
+            .filter(|_| h.priority.is_none());
         if keyword.is_none() && priority.is_none() {
             return;
         }
