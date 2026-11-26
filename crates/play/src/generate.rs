@@ -1,7 +1,7 @@
 //! Turn a note into a playbook: type it from scratch the way a person
 //! would, then go back and edit it.
+use crate::Step;
 use crate::human::{self, Habits, Pending, Rng};
-use crate::{Step, Target};
 use folio_doc::{BlockKind, Document, ListItem, PlanningKind, Rich};
 
 /// A generated playbook and the blocks it could only type as raw text,
@@ -345,81 +345,7 @@ fn previous_had_checkbox(blocks: &[folio_doc::Block], i: usize) -> bool {
     }) == Some(true)
 }
 
-/// Words worth editing: at least four letters, outside atoms.
-fn words(r: &Rich) -> Vec<String> {
-    r.text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.chars().count() >= 4)
-        .map(String::from)
-        .collect()
-}
-
-/// Steps that revise `doc` and leave it as it was: each edit deletes or
-/// replaces a word, then types it again. Words appear once in the whole
-/// note, so targets are unambiguous; they jump between the start and the
-/// end so navigation crosses blocks of every kind.
-pub fn revise(doc: &Document, edits: usize) -> Vec<Step> {
-    let source = folio_org::write(doc);
-    let mut candidates: Vec<String> = doc
-        .blocks
-        .iter()
-        .filter_map(|b| match &b.kind {
-            BlockKind::Heading(h) => Some(&h.title),
-            BlockKind::Paragraph(p) => Some(&p.text),
-            BlockKind::ListItem(i) => Some(&i.text),
-            _ => None,
-        })
-        .flat_map(words)
-        .filter(|w| source.matches(w.as_str()).count() == 1)
-        .collect();
-    candidates.dedup();
-    let n = candidates.len();
-    let mut steps = vec![Step::Say("Revising".into())];
-    for k in 0..edits.min(n) {
-        let idx = if k % 2 == 0 {
-            (k / 2 * 7) % n
-        } else {
-            n - 1 - (k / 2 * 5) % n
-        };
-        let word = candidates[idx].clone();
-        let start = Target::Text {
-            text: word.clone(),
-            nth: 0,
-            end: false,
-        };
-        let end = Target::Text {
-            text: word.clone(),
-            nth: 0,
-            end: true,
-        };
-        match k % 4 {
-            0 => {
-                steps.push(Step::GoTo(end));
-                steps.push(Step::Keys("ctrl-backspace".into()));
-                steps.push(Step::Type(word));
-            }
-            1 => {
-                steps.push(Step::GoTo(start));
-                steps.push(Step::Keys("ctrl-shift-right".into()));
-                steps.push(Step::Type(word));
-            }
-            2 => {
-                steps.push(Step::Click {
-                    target: start,
-                    count: 2,
-                });
-                steps.push(Step::Type(word));
-            }
-            _ => {
-                let last = word.chars().last().map(String::from).unwrap_or_default();
-                steps.push(Step::GoTo(end));
-                steps.push(Step::Keys("backspace".into()));
-                steps.push(Step::Type(last));
-            }
-        }
-    }
-    steps
-}
+pub use crate::revise::revise;
 
 /// A line that typing turns into a list item.
 fn is_item(line: &str) -> bool {

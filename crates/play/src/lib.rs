@@ -26,6 +26,7 @@ pub mod compare;
 pub mod generate;
 pub mod human;
 pub mod picking;
+mod revise;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
