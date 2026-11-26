@@ -182,8 +182,8 @@ Goal: the notebook is queryable data, not just files. Replaces hacks like `#+beg
 
 Bugs we have not fixed yet; each is a failing check or test until it is. Tick them off here as they land.
 
-- [ ] A code block's opening line (`#+begin_src python :session`) can be opened and edited: language, header arguments, block type; deleting it turns the code back into text.
-- [ ] Fuzzer revisions inside code blocks: change a language, change a block's type, delete a whole code block.
+- [x] A code block's opening line (`#+begin_src python :session`) can be opened and edited: language, header arguments, block type; deleting it turns the code back into text.
+- [x] Fuzzer revisions inside code blocks: change a language, change a block's type, delete a whole code block.
 - [ ] Markdown-style emphasis typed (`**Bold**`) reads as Org reads it, with no hidden separator added (lab1 in `make corpus`).
 - [ ] Tables render their cells (links, emphasis) and are edited as a grid (worldview in `make corpus`).
 - [ ] Dynamic blocks such as dir-view render as the list they hold (oop in `make corpus`).
