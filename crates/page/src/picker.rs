@@ -34,6 +34,9 @@ pub struct Picker {
     pub origin: PickTarget,
     /// Editing the end of a range rather than its start.
     pub end: bool,
+    /// The date was put in by Alt+. just now: closing without Done takes
+    /// it out again.
+    pub fresh: bool,
     /// The stamp as edited so far.
     pub stamp: Timestamp,
     pub step: Step,
@@ -148,6 +151,23 @@ impl PageView {
             at: at.offset,
         };
         self.open_picker(target, new_stamp(true), window, cx);
+        if let Some(p) = self.picker.as_mut() {
+            p.fresh = true;
+        }
+    }
+
+    /// Close the picker without writing: Escape or a press outside. A
+    /// date it put in just now goes again.
+    pub(crate) fn cancel_picker(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(p) = self.picker.take() else {
+            return false;
+        };
+        if let (true, PickTarget::Atom { block, at }) = (p.fresh, p.target) {
+            let before = self.editor.version;
+            self.editor.remove_atom(block, at);
+            self.changed(before, false, cx);
+        }
+        true
     }
 
     /// Open the picker on the timestamp in text at `at`.
@@ -233,6 +253,7 @@ impl PageView {
             target,
             origin: target,
             end: false,
+            fresh: false,
             stamp: base,
             step: Step::Date,
             focus: cx.focus_handle(),

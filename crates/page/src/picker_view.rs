@@ -403,7 +403,7 @@ impl PageView {
             .role(Role::Dialog)
             .aria_label(label)
             .on_action(cx.listener(|v, _: &Cancel, window, cx| {
-                v.picker = None;
+                v.cancel_picker(cx);
                 window.focus(&v.focus, cx);
                 cx.notify();
             }))

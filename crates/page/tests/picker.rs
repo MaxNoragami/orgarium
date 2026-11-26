@@ -203,3 +203,15 @@ fn a_click_outside_closes_popovers_and_changes_nothing() {
         "* TODO Report\nDEADLINE: <2026-11-28 Sat>\n\nText here\n"
     );
 }
+
+#[test]
+fn escape_takes_back_a_date_alt_dot_just_put_in() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Meet \n");
+    cx.simulate_keystrokes("end alt-.");
+    assert!(picking(&view, cx));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(org(&view, cx), "Meet \n");
+    cx.simulate_keystrokes("alt-. enter");
+    assert!(org(&view, cx).starts_with("Meet <"), "Enter keeps it");
+}

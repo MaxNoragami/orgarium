@@ -193,7 +193,7 @@ impl PageView {
     pub(crate) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.completion.take() {
             self.dismissed = Some((c.block, c.start));
-        } else if self.field.take().is_some() || self.picker.take().is_some() {
+        } else if self.field.take().is_some() || self.cancel_picker(cx) {
             window.focus(&self.focus, cx);
         }
         cx.notify();
@@ -204,7 +204,7 @@ impl PageView {
     /// was for closing it, not for the text.
     pub(crate) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let open =
-            self.picker.take().is_some() | self.menu.take().is_some() | self.field.take().is_some();
+            self.cancel_picker(cx) | self.menu.take().is_some() | self.field.take().is_some();
         if open {
             window.focus(&self.focus, cx);
             cx.notify();
