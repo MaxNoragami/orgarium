@@ -120,6 +120,26 @@ fn planning(cx: &Ctx, i: usize, p: &folio_doc::Planning) -> Vec<Chip> {
         .collect()
 }
 
+/// The chips of the planning line right under heading `i`, shown on the
+/// heading's own line.
+fn inline_planning(cx: &Ctx, i: usize) -> Option<Vec<Chip>> {
+    match &cx.editor.doc.blocks.get(i + 1)?.kind {
+        BlockKind::Planning(p) if planning_inline(cx, i) => Some(planning(cx, i + 1, p)),
+        _ => None,
+    }
+}
+
+/// Is block `i` a heading whose planning line shows on its own line?
+fn planning_inline(cx: &Ctx, i: usize) -> bool {
+    let blocks = &cx.editor.doc.blocks;
+    matches!(blocks[i].kind, BlockKind::Heading(_))
+        && matches!(
+            blocks.get(i + 1).map(|b| &b.kind),
+            Some(BlockKind::Planning(_))
+        )
+        && cx.editor.source_line() != Some(i)
+}
+
 /// The folded summary of a drawer, e.g. `⋯ id` or `logbook · 3`.
 fn drawer_summary(d: &folio_doc::Drawer) -> String {
     match &d.body {
@@ -189,10 +209,17 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
                 .iter()
                 .map(|t| Chip::new(window, t.clone(), ChipKind::Tags, chips::neutral()))
                 .collect();
-            let total: Pixels = tags.iter().map(|c| c.width() + px(chips::GAP)).sum();
-            let (placed, _) = row(tags, cx.width - total + px(chips::GAP), middle);
+            // The planning dates sit on the heading's line, before its tags,
+            // as a person reads them: part of the heading.
+            let mut trailing = inline_planning(cx, i).unwrap_or_default();
+            trailing.extend(tags);
+            let total: Pixels = trailing.iter().map(|c| c.width() + px(chips::GAP)).sum();
+            let (placed, _) = row(trailing, cx.width - total + px(chips::GAP), middle);
             right = total;
             chips.extend(placed);
+        }
+        BlockKind::Planning(_) if i > 0 && planning_inline(cx, i - 1) => {
+            return empty(i, style);
         }
         BlockKind::Planning(p) => {
             let (placed, _) = row(
