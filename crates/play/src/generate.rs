@@ -52,15 +52,13 @@ fn org(r: &Rich) -> String {
     folio_org::write_inline(&r)
 }
 
-/// The stamp as typed into the date picker, e.g. `2025-05-28 23:00 +1w`.
-fn typed_date(t: &folio_doc::Timestamp) -> String {
-    let s = folio_org::write_timestamp(t);
-    let inner = s.trim_matches(['<', '>', '[', ']']);
-    let mut parts: Vec<&str> = inner.split(' ').collect();
-    if parts.len() > 1 && parts[1].chars().all(char::is_alphabetic) {
-        parts.remove(1);
-    }
-    parts.join(" ")
+/// A block as one line of Org, e.g. `DEADLINE: <2025-05-28 Wed 23:00>`.
+fn org_line(kind: &BlockKind) -> String {
+    let doc = Document {
+        blocks: vec![folio_doc::Block::new(kind.clone())],
+        ..Document::default()
+    };
+    folio_org::write(&doc).trim_end().to_owned()
 }
 
 #[derive(PartialEq)]
@@ -138,15 +136,15 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
                 prev = Prev::Other;
             }
             BlockKind::Planning(p) => {
-                for item in &p.items {
-                    let key = match item.kind {
-                        PlanningKind::Deadline => "alt-d",
-                        PlanningKind::Scheduled => "alt-s",
-                        PlanningKind::Closed => continue,
-                    };
-                    steps.push(Step::Keys(format!("{key} ctrl-a")));
-                    steps.push(Step::Type(typed_date(&item.stamp)));
+                // Typed as Org under the heading. CLOSED comes from
+                // marking the heading done, so it is left out.
+                let mut p = p.clone();
+                p.items.retain(|it| it.kind != PlanningKind::Closed);
+                if !p.items.is_empty() {
+                    let line = org_line(&BlockKind::Planning(p));
                     steps.push(Step::Keys("enter".into()));
+                    steps.push(Step::Type(line));
+                    prev = Prev::Other;
                 }
             }
             BlockKind::Paragraph(p) => {

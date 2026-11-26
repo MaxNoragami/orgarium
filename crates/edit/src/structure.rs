@@ -52,8 +52,18 @@ impl Editor {
             self.reread(open);
         }
         let here = self.sel.head.block;
-        if self.is_keyword_line(here) {
+        if self.is_keyword_line(here) || self.is_planning_line(here) {
             self.reread(here);
+            if !self.editable(here) {
+                // Now a planning line, which holds no text: write on below.
+                let trailing = std::mem::take(&mut self.doc.blocks[here].trailing);
+                let mut next = empty_paragraph("");
+                next.trailing = trailing;
+                self.doc.blocks.insert(here + 1, next);
+                self.sel = Selection::caret(Pos::new(here + 1, 0));
+                self.end(Group::Other);
+                return;
+            }
             let end = self.len(here);
             self.sel = Selection::caret(Pos::new(here, end));
         }

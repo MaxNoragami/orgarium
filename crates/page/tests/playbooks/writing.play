@@ -5,11 +5,10 @@ key alt-q ctrl-a
 type school outdoor
 key enter
 expect org "* TODO [#B] Plan the field trip :school:outdoor:"
-key alt-d ctrl-a
-type 2025-06-13 17:00
+key enter
+type DEADLINE: <2025-06-13 Fri 17:00>
 key enter
 expect org "DEADLINE: <2025-06-13 Fri 17:00>"
-key enter
 type We leave from the 
 key ctrl-b
 type main gate

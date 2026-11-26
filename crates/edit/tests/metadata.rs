@@ -222,3 +222,34 @@ fn the_title_is_editable_and_can_be_typed() {
         folio_doc::BlockKind::Title(_)
     ));
 }
+
+#[test]
+fn a_typed_planning_line_becomes_the_headings_planning() {
+    let mut e = editor("");
+    type_keys(&mut e, "* Report");
+    e.enter();
+    type_keys(
+        &mut e,
+        "DEADLINE: <2025-05-29 Thu 23:00 +1w> SCHEDULED: <2025-05-27 Tue>",
+    );
+    e.enter();
+    type_keys(&mut e, "Text");
+    assert_eq!(
+        e.org(),
+        "* Report\nDEADLINE: <2025-05-29 Thu 23:00 +1w> SCHEDULED: <2025-05-27 Tue>\nText\n"
+    );
+    assert!(matches!(
+        e.doc.blocks[1].kind,
+        folio_doc::BlockKind::Planning(_)
+    ));
+    // Not under a heading: a paragraph like any other.
+    let mut e = editor("Intro\n");
+    caret(&mut e, 0, 5);
+    e.enter();
+    type_keys(&mut e, "DEADLINE: <2025-05-29 Thu>");
+    e.enter();
+    assert!(matches!(
+        e.doc.blocks[1].kind,
+        folio_doc::BlockKind::Paragraph(_)
+    ));
+}

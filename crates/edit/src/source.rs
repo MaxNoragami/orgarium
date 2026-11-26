@@ -75,16 +75,26 @@ impl Editor {
         let mut one = block.clone();
         one.trailing.clear();
         one.forget_source();
+        // A planning line reads as one only under its heading.
+        let mut blocks = vec![one];
+        if self.is_planning_line(i) {
+            let mut heading = self.doc.blocks[i - 1].clone();
+            heading.trailing.clear();
+            blocks.insert(0, heading);
+        }
+        let context = blocks.len() - 1;
         let line = folio_org::write(&Document {
-            blocks: vec![one],
+            blocks,
             final_newline: true,
             ..Document::default()
         });
         let mut parsed = folio_org::parse(&line);
         parsed.forget_sources();
-        let [read]: [Block; 1] = match parsed.blocks.try_into() {
-            Ok(b) => b,
-            Err(_) => return,
+        if parsed.blocks.len() != context + 1 {
+            return;
+        }
+        let Some(read) = parsed.blocks.pop() else {
+            return;
         };
         if matches!(read.kind, BlockKind::Paragraph(_)) {
             // Still a paragraph; it may now need a blank line to stay one.
@@ -117,9 +127,23 @@ impl Editor {
             self.reread(open);
         }
         let from = self.sel.head.block;
-        if from != to.block && self.is_keyword_line(from) {
+        if from != to.block && (self.is_keyword_line(from) || self.is_planning_line(from)) {
             self.reread(from);
         }
+    }
+
+    /// A paragraph under a heading that reads as its planning line:
+    /// `DEADLINE: <…>`, `SCHEDULED: <…>`, `CLOSED: […]`.
+    pub(crate) fn is_planning_line(&self, i: usize) -> bool {
+        let Some(BlockKind::Paragraph(p)) = self.doc.blocks.get(i).map(|b| &b.kind) else {
+            return false;
+        };
+        i > 0
+            && matches!(self.doc.blocks[i - 1].kind, BlockKind::Heading(_))
+            && self.doc.blocks[i - 1].trailing.is_empty()
+            && ["DEADLINE:", "SCHEDULED:", "CLOSED:"]
+                .iter()
+                .any(|k| p.text.text.trim_start().starts_with(k))
     }
 
     /// A paragraph that reads as an Org `#+KEY:` line.
