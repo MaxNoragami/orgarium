@@ -1,76 +1,35 @@
 //! Folio: open an Org note and edit it.
+#[cfg(feature = "dev-playback")]
 mod playback;
 mod shell;
 
-use playback::Playback;
+#[cfg(feature = "dev-playback")]
+use playback::args;
 
 use gpui::{
     App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
     WindowOptions, px, size,
 };
 use shell::{GoBack, Quit, SaveNow, Shell};
+#[cfg(not(feature = "dev-playback"))]
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: folio NOTE.org
-       folio --play SCRIPT.play NOTE.org [--speed MS]
-       folio --write SOURCE.org NOTE.org [--speed MS]
-
---play performs a playbook in the window; --write types SOURCE from
-scratch and revises it. Both write into NOTE, which must be new or empty.";
+#[cfg(not(feature = "dev-playback"))]
+const USAGE: &str = "usage: folio NOTE.org";
 
 fn fail(msg: impl std::fmt::Display) -> ! {
     eprintln!("folio: {msg}");
     std::process::exit(2);
 }
 
-/// Parse the command line into the note to open and an optional playback.
-fn args() -> (PathBuf, Option<Playback>) {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let mut speed = 35;
-    if let Some(i) = args.iter().position(|a| a == "--speed") {
-        speed = args
-            .get(i + 1)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or_else(|| fail(USAGE));
-        args.drain(i..i + 2);
-    }
-    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_else(|e| fail(format!("{p}: {e}")));
-    let (note, playback) = match args.as_slice() {
-        [note] => (note.clone(), None),
-        [flag, script, note] if flag == "--play" => {
-            let steps = folio_play::parse(&read(script)).unwrap_or_else(|e| fail(e));
-            (
-                note.clone(),
-                Some(Playback {
-                    steps,
-                    original: None,
-                    speed,
-                }),
-            )
-        }
-        [flag, source, note] if flag == "--write" => {
-            let original = folio_org::parse(&read(source));
-            let mut steps = folio_play::generate::write(&original).steps;
-            steps.extend(folio_play::generate::revise(&original, 16));
-            (
-                note.clone(),
-                Some(Playback {
-                    steps,
-                    original: Some(original),
-                    speed,
-                }),
-            )
-        }
+/// The note to open.
+#[cfg(not(feature = "dev-playback"))]
+fn args() -> (PathBuf, Option<std::convert::Infallible>) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [note] => (PathBuf::from(note), None),
         _ => fail(USAGE),
-    };
-    let path = PathBuf::from(note);
-    if playback.is_some() && std::fs::read_to_string(&path).is_ok_and(|s| !s.trim().is_empty()) {
-        fail(format!(
-            "{}: playback writes into the note; use a new or empty one",
-            path.display()
-        ));
     }
-    (path, playback)
 }
 
 fn main() {
@@ -123,8 +82,13 @@ fn main() {
                     std::process::exit(1)
                 })
             });
+            #[cfg(feature = "dev-playback")]
             if let Some(playback) = playback {
                 shell.update(cx, |s, cx| s.play(playback, window, cx));
+            }
+            #[cfg(not(feature = "dev-playback"))]
+            if let Some(never) = playback {
+                match never {}
             }
             let weak = shell.downgrade();
             window.on_window_should_close(cx, move |_, cx| {

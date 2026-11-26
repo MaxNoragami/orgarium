@@ -8,7 +8,11 @@ folio-doc.workspace = true
 folio-edit.workspace = true
 folio-notes.workspace = true
 folio-org.workspace = true
-folio-play.workspace = true
+folio-play = { workspace = true, optional = true }
 folio-page.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
+
+[features]
+# `--play` and `--write`, for driving the window in development.
+dev-playback = ["dep:folio-play"]

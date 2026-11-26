@@ -57,6 +57,7 @@ impl Shell {
         })
     }
 
+    #[cfg(feature = "dev-playback")]
     pub fn page_entity(&self) -> Entity<PageView> {
         self.page.clone()
     }
