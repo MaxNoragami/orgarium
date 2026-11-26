@@ -164,8 +164,8 @@ impl PageView {
                 let at = v.menu.as_ref().map_or(0, |m| m.at);
                 v.choose(at, window, cx)
             }))
-            .min_w(px(168.))
-            .p_1()
+            .min_w(px(112.))
+            .p(px(3.))
             .flex()
             .flex_col()
             .bg(style::paper())
@@ -178,25 +178,16 @@ impl PageView {
             .text_color(style::ink());
         let mut group = "";
         for (n, c) in m.choices.iter().enumerate() {
-            if c.group != group && !c.group.is_empty() {
-                group = c.group;
-                list = list.child(
-                    div()
-                        .px_2()
-                        .pt_1()
-                        .text_size(px(11.))
-                        .text_color(style::muted())
-                        .child(group),
-                );
-            } else if c.group.is_empty() {
-                list = list.child(div().my_1().h(px(1.)).bg(style::chip()));
+            // A thin rule between open and done states, and before None.
+            if n > 0 && c.group != group {
+                list = list.child(div().mx_1().my(px(3.)).h(px(1.)).bg(style::chip()));
             }
+            group = c.group;
             let on = c.value == m.current;
             let label: SharedString = c.label.clone().into();
             let pill = div()
-                .px(px(7.))
-                .py(px(1.))
-                .rounded(px(5.))
+                .px(px(6.))
+                .rounded(px(4.))
                 .text_size(px(12.))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(c.colors.0)
@@ -208,12 +199,12 @@ impl PageView {
                 .debug_selector(|| id.to_string())
                 .role(Role::MenuItemRadio)
                 .aria_label(label)
-                .px_2()
-                .py(px(5.))
+                .px_1()
+                .py(px(2.))
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap_3()
+                .gap_2()
                 .rounded(px(5.))
                 .cursor_pointer()
                 .when(n == m.at, |d| d.bg(style::chip()))
@@ -221,7 +212,9 @@ impl PageView {
                 .child(pill)
                 .child(
                     div()
-                        .text_color(style::accent())
+                        .w(px(12.))
+                        .text_size(px(11.))
+                        .text_color(style::muted())
                         .child(if on { "✓" } else { "" }),
                 )
                 .on_click(cx.listener(move |v, _, window, cx| v.choose(n, window, cx)));

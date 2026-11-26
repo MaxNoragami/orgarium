@@ -23,14 +23,16 @@ pub fn faint() -> Hsla {
 pub fn paper() -> Hsla {
     rgb(0xfdfcfa).into()
 }
+/// Warm sienna: links, dates and picked choices; it sits with the
+/// paper and the serif rather than against them.
 pub fn accent() -> Hsla {
-    rgb(0x3557c7).into()
+    rgb(0x9b4a2c).into()
 }
 pub fn chip() -> Hsla {
     rgb(0xefece6).into()
 }
 pub fn selection() -> Hsla {
-    hsla(0.62, 0.65, 0.55, 0.22)
+    hsla(0.08, 0.7, 0.55, 0.22)
 }
 
 /// Layout and face of a block.
