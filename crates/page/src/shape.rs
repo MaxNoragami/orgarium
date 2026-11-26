@@ -114,8 +114,14 @@ fn planning(cx: &Ctx, i: usize, p: &folio_doc::Planning) -> Vec<Chip> {
                 (_, Some(d)) if !done && d == cx.today => chips::due_today(),
                 _ => chips::date(),
             };
-            let text = format!("{name} · {}", crate::dates::label(&item.stamp, cx.today));
-            Chip::new(cx.window, text, ChipKind::Planning(n), colors)
+            let (day, tail) = crate::dates::parts(&item.stamp, cx.today);
+            Chip::new(
+                cx.window,
+                format!("{name} {day}"),
+                ChipKind::Planning(n),
+                colors,
+            )
+            .with_tail(cx.window, tail)
         })
         .collect()
 }

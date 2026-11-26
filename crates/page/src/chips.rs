@@ -21,6 +21,9 @@ pub enum ChipKind {
 pub struct Chip {
     pub kind: ChipKind,
     pub label: ShapedLine,
+    /// A second, inverted part, as org-modern draws a date's time: the
+    /// chip's colour as background, the paper as text.
+    pub tail: Option<ShapedLine>,
     /// Relative to the block: x within the text column, y from its top.
     pub bounds: Bounds<Pixels>,
     pub fg: Hsla,
@@ -38,26 +41,58 @@ impl Chip {
         kind: ChipKind,
         (fg, bg): (Hsla, Hsla),
     ) -> Self {
-        let text = text.into();
-        let run = TextRun {
-            len: text.len(),
-            font: gpui::Font {
-                weight: FontWeight::MEDIUM,
-                ..gpui::font(style::SANS)
-            },
-            color: fg,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let label = window.text_system().shape_line(text, px(12.), &[run], None);
+        let label = shape(window, text.into(), fg, FontWeight::MEDIUM);
         let w = label.width + px(PAD * 2.);
         Self {
             kind,
             label,
+            tail: None,
             bounds: Bounds::new(point(px(0.), px(0.)), size(w, px(HEIGHT))),
             fg,
             bg,
+        }
+    }
+
+    /// Add the inverted second part, unless `text` is empty.
+    pub fn with_tail(mut self, window: &Window, text: impl Into<SharedString>) -> Self {
+        let text = text.into();
+        if text.is_empty() {
+            return self;
+        }
+        let tail = shape(window, text, style::paper(), FontWeight::SEMIBOLD);
+        self.bounds.size.width += tail.width + px(PAD * 2.);
+        self.tail = Some(tail);
+        self
+    }
+
+    /// Where the tail starts, relative to the chip.
+    pub fn tail_offset(&self) -> Pixels {
+        self.label.width + px(PAD * 2.)
+    }
+
+    /// Paint at `bounds` (in window coordinates).
+    pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut gpui::App) {
+        use gpui::{TextAlign, fill};
+        let r = px(5.);
+        window.paint_quad(fill(bounds, self.bg).corner_radii(r));
+        let h = bounds.size.height;
+        let text = bounds.origin + point(px(PAD), px(0.));
+        let _ = self.label.paint(text, h, TextAlign::Left, None, window, cx);
+        if let Some(tail) = &self.tail {
+            let x = self.tail_offset();
+            let part = Bounds::new(
+                bounds.origin + point(x, px(0.)),
+                size(bounds.size.width - x, h),
+            );
+            let corners = gpui::Corners {
+                top_left: px(0.),
+                bottom_left: px(0.),
+                top_right: r,
+                bottom_right: r,
+            };
+            window.paint_quad(fill(part, self.fg).corner_radii(corners));
+            let at = part.origin + point(px(PAD), px(0.));
+            let _ = tail.paint(at, h, TextAlign::Left, None, window, cx);
         }
     }
 
@@ -69,11 +104,21 @@ impl Chip {
     pub fn width(&self) -> Pixels {
         self.bounds.size.width
     }
+}
 
-    /// Where the label text starts, relative to the chip.
-    pub fn text_offset() -> Pixels {
-        px(PAD)
-    }
+fn shape(window: &Window, text: SharedString, color: Hsla, weight: FontWeight) -> ShapedLine {
+    let run = TextRun {
+        len: text.len(),
+        font: gpui::Font {
+            weight,
+            ..gpui::font(style::SANS)
+        },
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window.text_system().shape_line(text, px(12.), &[run], None)
 }
 
 fn tint(hue: f32) -> (Hsla, Hsla) {

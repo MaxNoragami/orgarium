@@ -186,11 +186,7 @@ fn paint_page(
                 .paint(at, b.line_height, TextAlign::Left, None, window, cx);
         }
         for chip in &b.chips {
-            let bounds = chip.bounds + origin + point(px(0.), b.top);
-            window.paint_quad(fill(bounds, chip.bg).corner_radii(px(5.)));
-            let text = bounds.origin + point(crate::chips::Chip::text_offset(), px(0.));
-            let h = bounds.size.height;
-            let _ = chip.label.paint(text, h, TextAlign::Left, None, window, cx);
+            chip.paint(chip.bounds + origin + point(px(0.), b.top), window, cx);
         }
     }
     if let Some((p, h)) = caret {
