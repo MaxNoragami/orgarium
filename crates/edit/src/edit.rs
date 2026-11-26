@@ -47,11 +47,24 @@ impl Editor {
         Some(marks)
     }
 
+    /// The caret rests on a block with no text (only settings lines in the
+    /// note): a paragraph after it to write in.
+    pub(crate) fn ensure_text_here(&mut self) {
+        let i = self.sel.head.block;
+        if self.editable(i) {
+            return;
+        }
+        let at = (i + 1).min(self.doc.blocks.len());
+        self.doc.blocks.insert(at, crate::empty_paragraph(""));
+        self.sel = Selection::caret(Pos::new(at, 0));
+    }
+
     /// Type text at the caret, replacing the selection.
     pub fn type_text(&mut self, s: &str) {
         if s.is_empty() {
             return;
         }
+        self.ensure_text_here();
         if self.in_code(self.sel.head.block) && self.sel.anchor.block == self.sel.head.block {
             return self.type_code(s);
         }

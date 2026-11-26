@@ -378,3 +378,20 @@ fn heading_metadata_typed_every_way() {
     caret(&mut e, 1, 0);
     assert!(e.heading(0).unwrap().tags.is_empty());
 }
+
+/// Settings lines typed into an empty note: nothing else to write in yet,
+/// Enter still gives a line below.
+#[test]
+fn settings_lines_typed_into_an_empty_note() {
+    for (line, want) in [
+        ("#+test: x", "#+test: x\nbody\n"),
+        ("#+author: me", "#+author: me\nbody\n"),
+        ("#+title: Hello", "#+title: Hello\n\nbody\n"),
+    ] {
+        let mut e = editor("");
+        type_keys(&mut e, line);
+        e.enter();
+        type_keys(&mut e, "body");
+        assert_eq!(e.org(), want, "{line}");
+    }
+}

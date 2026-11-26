@@ -190,9 +190,15 @@ impl Editor {
         let block = if self.editable(p.block) {
             p.block
         } else {
-            self.next_editable(p.block)
+            match self
+                .next_editable(p.block)
                 .or_else(|| self.prev_editable(p.block))
-                .unwrap_or(0)
+            {
+                Some(b) => b,
+                // No text anywhere (a note of settings lines): the caret
+                // waits at the block; Enter or typing adds a paragraph.
+                None => return Pos::new(p.block.min(self.doc.blocks.len().saturating_sub(1)), 0),
+            }
         };
         let text = &self.rich(block).text;
         let mut offset = p.offset.min(text.len());
