@@ -106,3 +106,36 @@ fn the_repeat_tab_sets_a_repeater_and_a_reminder() {
         "* Gym\nSCHEDULED: <2026-11-28 Sat .+1w -1d>\n"
     );
 }
+
+#[test]
+fn a_deadline_can_become_scheduled() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat>\n");
+    cx.simulate_keystrokes("alt-d");
+    click(cx, "kind-scheduled");
+    click(cx, "date-done");
+    assert_eq!(org(&view, cx), "* Report\nSCHEDULED: <2026-11-28 Sat>\n");
+}
+
+#[test]
+fn an_event_gets_an_end_time_and_an_end_date() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Party <2026-11-28 Sat 20:00> here\n");
+    cx.run_until_parked();
+    let p = view
+        .read_with(cx, |v, _| v.point_of(folio_edit::Pos::new(0, 7)))
+        .unwrap();
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    assert!(picking(&view, cx), "the picker opens on the date");
+    click(cx, "edit-end");
+    click(cx, "day-2026-11-29");
+    click(cx, "picker-time");
+    click(cx, "edit-end");
+    cx.simulate_keystrokes("0 2 3 0");
+    click(cx, "date-done");
+    assert_eq!(
+        org(&view, cx),
+        "Party <2026-11-28 Sat 20:00>--<2026-11-29 Sun 02:30> here\n"
+    );
+}

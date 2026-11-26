@@ -381,24 +381,23 @@ fn clicking_the_todo_chip_cycles_state() {
 }
 
 #[test]
-fn alt_d_sets_a_deadline_from_typed_text() {
+fn alt_d_sets_a_deadline_from_the_keyboard() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, "* Report\n");
     cx.simulate_keystrokes("alt-d");
     assert!(view.read_with(cx, |v, _| v.is_picking_date()));
-    cx.simulate_keystrokes("ctrl-a");
-    cx.simulate_input("2025-05-29 23:00");
-    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("right enter");
+    let tomorrow = chrono::Local::now().date_naive().succ_opt().unwrap();
     assert_eq!(
         org(&view, cx),
-        "* Report\nDEADLINE: <2025-05-29 Thu 23:00>\n"
+        format!("* Report\nDEADLINE: <{}>\n", tomorrow.format("%Y-%m-%d %a"))
     );
     assert!(!view.read_with(cx, |v, _| v.is_picking_date()));
     cx.simulate_keystrokes("end");
     keys(cx, "!");
-    assert_eq!(
-        org(&view, cx),
-        "* Report!\nDEADLINE: <2025-05-29 Thu 23:00>\n",
+    assert!(
+        org(&view, cx).starts_with("* Report!\n"),
         "focus is back in the note"
     );
 }
@@ -407,7 +406,8 @@ fn alt_d_sets_a_deadline_from_typed_text() {
 fn planning_chip_opens_the_picker_and_escape_closes_it() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, "* Lab\nDEADLINE: <2025-05-28 Wed 23:00>\n");
-    let p = chip(&view, cx, 1, 0);
+    // Planning dates show on the heading's own line.
+    let p = chip(&view, cx, 0, 0);
     cx.simulate_click(p, Modifiers::none());
     assert!(view.read_with(cx, |v, _| v.is_picking_date()));
     cx.simulate_keystrokes("escape");
@@ -432,8 +432,7 @@ fn clicking_a_date_in_text_opens_the_picker() {
     let p = at(&view, cx, 0, 6);
     cx.simulate_click(p, Modifiers::none());
     assert!(view.read_with(cx, |v, _| v.is_picking_date()));
-    cx.simulate_keystrokes("ctrl-a");
-    cx.simulate_input("2025-05-30 11:00");
-    cx.simulate_keystrokes("enter");
-    assert_eq!(org(&view, cx), "Meet <2025-05-30 Fri 11:00> here\n");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("right right enter");
+    assert_eq!(org(&view, cx), "Meet <2025-05-30 Fri 10:00> here\n");
 }

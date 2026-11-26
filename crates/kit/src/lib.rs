@@ -21,6 +21,14 @@ pub struct Palette {
     pub font: &'static str,
 }
 
+/// Transitions between a picker's views. Off by default: a view
+/// changes in one frame, with nothing to flicker; an app may turn them on.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Motion {
+    /// Cross-fade when the dial changes between hours and minutes.
+    pub step: Option<std::time::Duration>,
+}
+
 actions!(
     folio_kit,
     [Left, Right, Up, Down, PageUp, PageDown, Home, End, Pick]

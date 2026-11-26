@@ -53,6 +53,8 @@ pub enum CalendarView {
 pub enum CalendarEvent {
     /// A complete date or range was picked, by click or Enter.
     Selected(Date),
+    /// Enter on a picked date: the person is done choosing.
+    Confirmed(Date),
 }
 
 /// Keys the calendar understands, independent of the key bindings.
@@ -81,6 +83,9 @@ pub struct CalendarState {
     first_day: Weekday,
     /// The day, month or year the keyboard is on.
     cursor: NaiveDate,
+    /// Days shown as one span, e.g. both ends of an event, whatever is
+    /// being picked.
+    span: Option<(NaiveDate, NaiveDate)>,
 }
 
 impl EventEmitter<CalendarEvent> for CalendarState {}
@@ -98,6 +103,7 @@ impl CalendarState {
             today,
             first_day: Weekday::Mon,
             cursor: today,
+            span: None,
         }
     }
 
@@ -131,6 +137,13 @@ impl CalendarState {
         self.year_page = d.year() - d.year().rem_euclid(20);
     }
 
+    /// Show the days from `a` to `b` as one span.
+    pub fn set_span(&mut self, span: Option<(NaiveDate, NaiveDate)>) {
+        self.span = span;
+    }
+    pub fn span(&self) -> Option<(NaiveDate, NaiveDate)> {
+        self.span
+    }
     pub fn date(&self) -> Date {
         self.date
     }
@@ -276,7 +289,13 @@ impl CalendarState {
             Nav::PageDown => c.checked_add_months(Months::new(1)),
             Nav::Home => c.checked_sub_days(Days::new(back.into())),
             Nav::End => c.checked_add_days(Days::new((6 - back).into())),
-            Nav::Pick => return self.activate_date(c, cx),
+            Nav::Pick => {
+                let done = self.activate_date(c, cx);
+                if done {
+                    cx.emit(CalendarEvent::Confirmed(self.date));
+                }
+                return done;
+            }
         };
         if let Some(d) = to {
             self.show(d);

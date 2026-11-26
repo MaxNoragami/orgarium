@@ -178,6 +178,9 @@ impl Calendar {
                 .gap(px(2.))
                 .children(week.map(|day: NaiveDate| {
                     let state = self.state.clone();
+                    let span = s.span();
+                    let ends = span.is_some_and(|(a, b)| day == a || day == b);
+                    let between = span.is_some_and(|(a, b)| a < day && day < b);
                     let active = date.is_active(&day);
                     let label = day.format("%A %-d %B %Y").to_string();
                     let id = ("calendar-day", day.num_days_from_ce() as usize);
@@ -185,7 +188,8 @@ impl Calendar {
                         .debug_selector(|| format!("day-{day}"))
                         .flex_1()
                         .when(day.month() != month && !active, |d| d.text_color(p.faint))
-                        .when(date.is_in_range(&day), |d| d.bg(p.range))
+                        .when(date.is_in_range(&day) || between, |d| d.bg(p.range))
+                        .when(ends && !active, |d| d.border_color(p.accent))
                         .when(day == today && !active, |d| {
                             d.text_color(p.accent).font_weight(gpui::FontWeight::BOLD)
                         })

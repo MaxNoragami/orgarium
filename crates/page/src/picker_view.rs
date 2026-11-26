@@ -1,8 +1,10 @@
 //! The picker's card: typed field, date and time tabs, the calendar or the
 //! clock, repeat and reminder choices, and Remove / Done.
-use crate::picker::{Step, date_of, time_of, today, with_time};
+use crate::picker::{Step, today};
+use crate::stamp::*;
 use crate::view::PageView;
 use crate::{Cancel, style};
+use chrono::Datelike;
 use folio_doc::{RepeatKind, Repeater, Timestamp, Unit, Warning};
 use folio_edit::Pos;
 use folio_kit::{Palette, calendar::Calendar, clock::Clock};
@@ -11,7 +13,6 @@ use gpui::{
     SharedString, Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div,
     point, prelude::FluentBuilder, px,
 };
-use gpui_base::input::Input;
 
 pub fn palette() -> Palette {
     Palette {
@@ -112,6 +113,18 @@ const WARNINGS: [(&str, Option<(u32, Unit)>); 4] = [
     ("1 week", Some((1, Unit::Week))),
 ];
 
+/// A repeat in a word or two, for the tab.
+fn short_repeat(r: &Repeater) -> String {
+    match (r.value, r.unit) {
+        (1, Unit::Hour) => "Hourly".into(),
+        (1, Unit::Day) => "Daily".into(),
+        (1, Unit::Week) => "Weekly".into(),
+        (1, Unit::Month) => "Monthly".into(),
+        (1, Unit::Year) => "Yearly".into(),
+        (n, u) => format!("Every {n}{}", u.as_char()),
+    }
+}
+
 impl PageView {
     /// Change the stamp with `f` from a control in the card.
     fn tweak(
@@ -119,11 +132,11 @@ impl PageView {
         f: impl Fn(&mut Timestamp) + 'static,
         cx: &mut Context<Self>,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
-        cx.listener(move |v, _: &ClickEvent, window, cx| {
+        cx.listener(move |v, _: &ClickEvent, _, cx| {
             let Some(p) = v.picker.as_ref() else { return };
             let mut stamp = p.stamp.clone();
             f(&mut stamp);
-            v.set_stamp(stamp, true, window, cx);
+            v.set_stamp(stamp, cx);
         })
     }
 
@@ -131,8 +144,16 @@ impl PageView {
         let Some(p) = self.picker.as_ref() else {
             return div();
         };
+        let this_year = today().year();
         let date: SharedString = date_of(&p.stamp)
-            .map_or("Date".into(), |d| d.format("%a %-d %b %Y").to_string())
+            .map_or("Date".into(), |d| {
+                let f = if d.year() == this_year {
+                    "%a %-d %b"
+                } else {
+                    "%-d %b %Y"
+                };
+                d.format(f).to_string()
+            })
             .into();
         let time: SharedString = time_of(&p.stamp)
             .map_or("Add time".into(), |t| t.format("%H:%M").to_string())
@@ -146,16 +167,20 @@ impl PageView {
                 .aria_label(label.clone())
                 .flex_1()
                 .flex_basis(px(0.))
-                .py_1()
+                .min_w_0()
+                .px_2()
+                .py(px(5.))
                 .flex()
                 .justify_center()
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .rounded(px(6.))
                 .cursor_pointer()
                 .text_size(px(13.))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .map(|d| {
                     if on {
-                        d.bg(style::chip()).text_color(style::accent())
+                        d.bg(style::paper()).shadow_sm().text_color(style::accent())
                     } else {
                         d.text_color(style::muted())
                             .hover(|d| d.text_color(style::ink()))
@@ -165,14 +190,16 @@ impl PageView {
                 .on_click(cx.listener(move |v, _, window, cx| v.show_step(step, window, cx)))
         };
         let repeat: SharedString = match p.stamp.repeater {
-            Some(r) => crate::dates::repeat(&r),
+            Some(r) => format!("↻ {}", short_repeat(&r)),
             None if p.stamp.warning.is_some() => "Remind".into(),
             None => "Repeat".into(),
         }
         .into();
         div()
             .flex()
-            .gap_1()
+            .p(px(2.))
+            .rounded(px(8.))
+            .bg(style::chip())
             .child(tab("picker-date", date, Step::Date))
             .child(tab("picker-time", time, Step::Time))
             .child(tab("picker-repeat", repeat, Step::Repeat))
@@ -183,6 +210,8 @@ impl PageView {
             return div();
         };
         let rep = p.stamp.repeater;
+        // Values the choices do not offer, kept and named below them.
+        let mut custom = Vec::new();
         let mut items = Vec::new();
         for (label, every) in REPEATS {
             let on = rep.map(|r| (r.value, r.unit)) == every;
@@ -202,8 +231,10 @@ impl PageView {
         }
         if let Some(r) = rep.filter(|r| !REPEATS.iter().any(|(_, e)| *e == Some((r.value, r.unit))))
         {
-            let label = crate::dates::repeat(&r);
-            items.push(choice("repeat-custom".into(), &label, label.clone(), true));
+            custom.push(format!(
+                "Repeats every {}",
+                crate::dates::unit(r.unit, r.value)
+            ));
         }
         let repeat = row("Repeat", items);
         let kinds = rep.map(|r| {
@@ -244,30 +275,12 @@ impl PageView {
         if let Some(w) =
             warn.filter(|w| !WARNINGS.iter().any(|(_, b)| *b == Some((w.value, w.unit))))
         {
-            let label = format!("{}{}", w.value, w.unit.as_char());
-            items.push(choice("warn-custom".into(), &label, label.clone(), true));
+            custom.push(format!(
+                "Reminds {} before",
+                crate::dates::unit(w.unit, w.value)
+            ));
         }
         let remind = row("Remind", items);
-        let active = p.stamp.active;
-        let kind = row(
-            "Shows",
-            vec![
-                choice(
-                    "active".into(),
-                    "In agenda",
-                    "Active date <…>".into(),
-                    active,
-                )
-                .on_click(self.tweak(|t| t.active = true, cx)),
-                choice(
-                    "inactive".into(),
-                    "Log only",
-                    "Inactive date […]".into(),
-                    !active,
-                )
-                .on_click(self.tweak(|t| t.active = false, cx)),
-            ],
-        );
         div()
             .w_full()
             .pt_2()
@@ -277,7 +290,13 @@ impl PageView {
             .child(repeat)
             .children(kinds)
             .child(remind)
-            .child(kind)
+            .children(custom.into_iter().map(|c| {
+                div()
+                    .pl(px(52.))
+                    .text_size(px(12.))
+                    .text_color(style::accent())
+                    .child(c)
+            }))
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> Div {
@@ -345,13 +364,6 @@ impl PageView {
             Step::Time => Clock::new("picker-clock", &p.clock, palette()).into_any_element(),
             Step::Repeat => self.options(cx).into_any_element(),
         };
-        let hint = (!p.typed_ok).then(|| {
-            div()
-                .px_1()
-                .text_size(px(12.))
-                .text_color(style::muted())
-                .child("Not a date yet; keep typing")
-        });
         let label: SharedString = crate::dates::label(&p.stamp, today()).into();
         let card = div()
             .id("picker")
@@ -363,11 +375,19 @@ impl PageView {
                 window.focus(&v.focus, cx);
                 cx.notify();
             }))
-            .on_action(|_: &crate::Enter, _, _| {})
+            .track_focus(&p.focus)
+            .on_action(cx.listener(|v, _: &crate::Enter, window, cx| {
+                let stamp = v.picker.as_ref().map(|p| p.stamp.clone());
+                v.apply_date(stamp, window, cx);
+            }))
             .on_action(|_: &crate::Up, _, _| {})
             .on_action(|_: &crate::Down, _, _| {})
-            .on_action(cx.listener(|_, _: &crate::Indent, window, cx| window.focus_next(cx)))
-            .on_action(cx.listener(|_, _: &crate::Outdent, window, cx| window.focus_prev(cx)))
+            .on_action(
+                cx.listener(|v, _: &crate::Indent, window, cx| v.cycle_step(true, window, cx)),
+            )
+            .on_action(
+                cx.listener(|v, _: &crate::Outdent, window, cx| v.cycle_step(false, window, cx)),
+            )
             .w(px(312.))
             .p_3()
             .flex()
@@ -381,23 +401,19 @@ impl PageView {
             .font_family(style::SANS)
             .text_size(px(13.))
             .text_color(style::ink())
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(if p.typed_ok {
-                        style::accent()
-                    } else {
-                        style::muted()
-                    })
-                    .child(Input::new(&p.input)),
-            )
-            .children(hint)
+            .children(self.kind_row(cx))
             .child(self.tabs(cx))
             // One height for every tab, so the card holds still.
-            .child(div().h(px(300.)).flex().justify_center().child(body))
+            .child(
+                div()
+                    .h(px(340.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_2()
+                    .children(self.ends_row(cx))
+                    .child(body),
+            )
             .child(self.footer(cx));
         Some(
             deferred(

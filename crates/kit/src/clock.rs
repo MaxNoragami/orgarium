@@ -9,7 +9,7 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, Window, canvas, div, ease_out_quint, point,
     prelude::FluentBuilder, px,
 };
-use std::{cell::Cell, f32::consts::PI, rc::Rc, time::Duration};
+use std::{cell::Cell, f32::consts::PI, rc::Rc};
 
 const DIAL: f32 = 232.;
 const OUTER: f32 = 92.;
@@ -38,6 +38,9 @@ pub struct ClockState {
     typed: String,
     dial: Rc<Cell<Bounds<Pixels>>>,
     dragging: bool,
+    /// Has a time been chosen? Until then the shown time is only a
+    /// suggestion, drawn in grey.
+    chosen: bool,
 }
 
 impl EventEmitter<ClockEvent> for ClockState {}
@@ -52,6 +55,7 @@ impl ClockState {
             typed: String::new(),
             dial: Rc::default(),
             dragging: false,
+            chosen: true,
         }
     }
 
@@ -62,7 +66,18 @@ impl ClockState {
     pub fn set_time(&mut self, time: NaiveTime, cx: &mut Context<Self>) {
         (self.hour, self.minute) = (time.hour(), time.minute());
         self.typed.clear();
+        self.chosen = true;
         cx.notify();
+    }
+
+    /// Suggest `time` without choosing it: shown in grey until changed.
+    pub fn suggest(&mut self, time: NaiveTime, cx: &mut Context<Self>) {
+        self.set_time(time, cx);
+        self.chosen = false;
+    }
+
+    pub fn is_chosen(&self) -> bool {
+        self.chosen
     }
     pub fn mode(&self) -> Mode {
         self.mode
@@ -75,6 +90,7 @@ impl ClockState {
 
     fn set(&mut self, hour: u32, minute: u32, cx: &mut Context<Self>) {
         (self.hour, self.minute) = (hour % 24, minute % 60);
+        self.chosen = true;
         cx.emit(ClockEvent::Changed(self.time()));
         cx.notify();
     }
@@ -161,9 +177,13 @@ impl ClockState {
     }
 }
 
-/// Where value `k` of 12 sits at radius `r` from the dial centre.
-fn spot(k: u32, r: f32) -> (f32, f32) {
-    let a = k as f32 * PI / 6.;
+fn hour_label(h: u32) -> String {
+    if h == 0 { "00".into() } else { h.to_string() }
+}
+
+/// Where minute `m` (or hour `m / 5`) sits at radius `r` from the centre.
+fn spot(m: u32, r: f32) -> (f32, f32) {
+    let a = m as f32 * PI / 30.;
     (DIAL / 2. + r * a.sin(), DIAL / 2. - r * a.cos())
 }
 
@@ -172,6 +192,7 @@ pub struct Clock {
     id: ElementId,
     state: Entity<ClockState>,
     palette: Palette,
+    motion: crate::Motion,
 }
 
 impl Clock {
@@ -180,7 +201,13 @@ impl Clock {
             id: id.into(),
             state: state.clone(),
             palette,
+            motion: crate::Motion::default(),
         }
+    }
+
+    pub fn motion(mut self, motion: crate::Motion) -> Self {
+        self.motion = motion;
+        self
     }
 
     /// The hour or minute in the header; pressing it picks that field.
@@ -197,8 +224,13 @@ impl Clock {
             .rounded(px(8.))
             .cursor_pointer()
             .text_size(px(40.))
-            .text_color(if on { p.accent } else { p.ink })
-            .when(on, |d| d.bg(p.range))
+            .text_color(match (s.chosen, on) {
+                (false, _) => p.faint,
+                (true, true) => p.accent,
+                (true, false) => p.ink,
+            })
+            .when(on && s.chosen, |d| d.bg(p.range))
+            .when(on && !s.chosen, |d| d.bg(p.hover))
             .child(text)
             .on_click(move |_, _, cx| state.update(cx, |s, cx| s.set_mode(mode, cx)))
     }
@@ -215,46 +247,95 @@ impl Clock {
             },
             Mode::Minute => (s.minute, OUTER),
         };
-        let angle = match s.mode {
-            Mode::Hour => k as f32 * PI / 6.,
-            Mode::Minute => k as f32 * PI / 30.,
-        };
-        let labels: Vec<(String, u32, f32, bool)> = match s.mode {
+        let labels: Vec<(String, u32, f32)> = match s.mode {
             Mode::Hour => (0..12)
                 .map(|k| (if k == 0 { 12 } else { k }, k, OUTER))
                 .chain((0..12).map(|k| (if k == 0 { 0 } else { k + 12 }, k, INNER)))
-                .map(|(h, k, r)| {
-                    let text = if h == 0 { "00".into() } else { h.to_string() };
-                    (text, k, r, h == s.hour)
-                })
+                .filter(|&(h, _, _)| h != s.hour)
+                .map(|(h, k, r)| (hour_label(h), k * 5, r))
                 .collect(),
             Mode::Minute => (0..12)
-                .map(|k| (format!("{:02}", k * 5), k, OUTER, k * 5 == s.minute))
+                .filter(|&k| k * 5 != s.minute)
+                .map(|k| (format!("{:02}", k * 5), k * 5, OUTER))
                 .collect(),
         };
+        // The picked value sits in a filled circle on its own spot, so
+        // nothing is drawn over the other numbers.
+        let (picked, at) = match s.mode {
+            Mode::Hour => (hour_label(s.hour), spot(k * 5, r)),
+            Mode::Minute => (format!("{:02}", s.minute), spot(s.minute, OUTER)),
+        };
         let bounds = s.dial.clone();
-        let hand = canvas(
+        // The hand: from the centre to the edge of the picked circle, under
+        // the numbers.
+        let ink = if s.chosen { p.accent } else { p.muted };
+        let probe = canvas(
             move |b, _, _| bounds.set(b),
             move |b, _, window, _| {
                 let c = b.center();
-                let end = point(c.x + px(r * angle.sin()), c.y - px(r * angle.cos()));
-                let mut path = PathBuilder::stroke(px(2.));
+                let (dx, dy) = (at.0 - DIAL / 2., at.1 - DIAL / 2.);
+                let len = dx.hypot(dy);
+                let k = (len - LABEL / 2.) / len;
+                let end = point(c.x + px(dx * k), c.y + px(dy * k));
+                let mut path = PathBuilder::stroke(px(1.5));
                 path.move_to(c);
                 path.line_to(end);
                 if let Ok(path) = path.build() {
-                    window.paint_path(path, p.accent);
+                    window.paint_path(path, ink);
                 }
-                for (at, rad) in [(c, px(4.)), (end, px(LABEL / 2.))] {
-                    let b = Bounds::new(
-                        point(at.x - rad, at.y - rad),
-                        gpui::size(rad * 2., rad * 2.),
-                    );
-                    window.paint_quad(gpui::fill(b, p.accent).corner_radii(rad));
-                }
+                let dot = Bounds::new(
+                    point(c.x - px(3.), c.y - px(3.)),
+                    gpui::size(px(6.), px(6.)),
+                );
+                window.paint_quad(gpui::fill(dot, ink).corner_radii(px(3.)));
             },
         )
         .absolute()
         .size_full();
+        let label = |text: String, (x, y): (f32, f32), size: f32| {
+            div()
+                .absolute()
+                .left(px(x - LABEL / 2.))
+                .top(px(y - LABEL / 2.))
+                .size(px(LABEL))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(size))
+                .line_height(px(LABEL))
+                .child(text)
+        };
+        let small = |r: f32| if r == INNER { 12. } else { 14. };
+        // Numbers the picked circle would cover give way to it.
+        let clear = |(x, y): (f32, f32)| (x - at.0).hypot(y - at.1) >= LABEL * 0.9;
+        let face = div()
+            .absolute()
+            .size_full()
+            .children(
+                labels
+                    .into_iter()
+                    .filter(|(_, k, r)| clear(spot(*k, *r)))
+                    .map(|(text, k, r)| {
+                        let color = if r == INNER { p.muted } else { p.ink };
+                        label(text, spot(k, r), small(r)).text_color(color)
+                    }),
+            )
+            .child(
+                label(picked, at, small(r))
+                    .rounded_full()
+                    .bg(ink)
+                    .text_color(p.on_accent),
+            );
+        let face = match self.motion.step {
+            Some(d) => face
+                .with_animation(
+                    ("dial-face", s.mode as usize),
+                    Animation::new(d).with_easing(ease_out_quint()),
+                    |d, t| d.opacity(0.4 + 0.6 * t),
+                )
+                .into_any_element(),
+            None => face.into_any_element(),
+        };
         let down = self.state.clone();
         let moved = self.state.clone();
         let up = self.state.clone();
@@ -273,39 +354,8 @@ impl Clock {
             .rounded_full()
             .bg(p.hover)
             .cursor_pointer()
-            .child(hand)
-            .child(
-                div()
-                    .absolute()
-                    .size_full()
-                    .children(labels.into_iter().map(|(text, k, r, on)| {
-                        let (x, y) = spot(k, r);
-                        div()
-                            .absolute()
-                            .left(px(x - LABEL / 2.))
-                            .top(px(y - LABEL / 2.))
-                            .size(px(LABEL))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(if r == INNER { 12. } else { 14. }))
-                            .text_color(if on {
-                                p.on_accent
-                            } else if r == INNER {
-                                p.muted
-                            } else {
-                                p.ink
-                            })
-                            .child(text)
-                    }))
-                    // Fade the numbers in when the dial changes from hours
-                    // to minutes, as the eye needs a moment to follow.
-                    .with_animation(
-                        ("dial-face", s.mode as usize),
-                        Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
-                        |d, t| d.opacity(t),
-                    ),
-            )
+            .child(probe)
+            .child(face)
             .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
                 down.update(cx, |s, cx| {
                     s.dragging = true;

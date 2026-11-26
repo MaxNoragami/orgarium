@@ -8,9 +8,11 @@ pub mod layout;
 mod links;
 mod markers;
 mod picker;
+mod picker_ends;
 mod picker_view;
 pub mod play;
 mod shape;
+mod stamp;
 pub mod style;
 mod view;
 

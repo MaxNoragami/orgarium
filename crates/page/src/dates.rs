@@ -25,7 +25,7 @@ pub fn moment(m: &Moment, today: NaiveDate) -> String {
     s
 }
 
-fn unit(u: Unit, n: u32) -> String {
+pub fn unit(u: Unit, n: u32) -> String {
     let name = match u {
         Unit::Hour => "hour",
         Unit::Day => "day",
