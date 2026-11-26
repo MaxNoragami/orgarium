@@ -7,6 +7,7 @@ edition.workspace = true
 chrono.workspace = true
 folio-doc.workspace = true
 folio-edit.workspace = true
+folio-kit.workspace = true
 folio-org.workspace = true
 folio-play.workspace = true
 gpui.workspace = true

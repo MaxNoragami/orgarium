@@ -1,16 +1,14 @@
-//! The date picker: typed Org-style dates plus a calendar.
+//! The date picker: a typed field, then a calendar and a clock face, in
+//! the order a phone asks (date, then time), and repeat and reminder
+//! options. Every control edits one stamp; Done or Enter writes it.
 use crate::view::PageView;
-use crate::{Cancel, style};
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use folio_doc::{Moment, PlanningKind, Timestamp, When};
 use folio_edit::{Pos, read_date::read_date};
-use gpui::{
-    AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, anchored, deferred,
-    div, point, px,
-};
-use gpui_base::input::{Input, InputEvent, InputState};
-use std::rc::Rc;
+use folio_kit::calendar::{CalendarEvent, CalendarState, Date};
+use folio_kit::clock::{ClockEvent, ClockState};
+use gpui::{AppContext, Context, Entity, Subscription, Window};
+use gpui_base::input::{InputEvent, InputState};
 
 /// What the picker edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,29 +19,87 @@ pub enum PickTarget {
     Atom { block: usize, at: usize },
 }
 
+/// Which tab of the picker shows: the calendar, the clock, or repeat
+/// and reminder options.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Date,
+    Time,
+    Repeat,
+}
+
 pub struct Picker {
     pub target: PickTarget,
-    base: Timestamp,
-    input: Entity<InputState>,
-    /// First day of the month the grid shows.
-    shown: NaiveDate,
-    preview: Option<Timestamp>,
+    /// The stamp as edited so far.
+    pub stamp: Timestamp,
+    /// Does the typed text read as a date?
+    pub typed_ok: bool,
+    pub step: Step,
+    pub(crate) input: Entity<InputState>,
+    pub(crate) calendar: Entity<CalendarState>,
+    pub(crate) clock: Entity<ClockState>,
     _subs: Vec<Subscription>,
 }
 
-fn today() -> NaiveDate {
+pub fn today() -> NaiveDate {
     chrono::Local::now().date_naive()
 }
 
-fn date_of(t: &Timestamp) -> Option<NaiveDate> {
+pub fn date_of(t: &Timestamp) -> Option<NaiveDate> {
     match &t.when {
         When::At(m) | When::Range(m, _) => Some(m.date),
         When::Diary(_) => None,
     }
 }
 
-/// The typed form of a stamp, as the picker's field starts out.
-fn typed(t: &Timestamp) -> String {
+pub fn time_of(t: &Timestamp) -> Option<NaiveTime> {
+    match &t.when {
+        When::At(m) | When::Range(m, _) => m.time,
+        When::Diary(_) => None,
+    }
+}
+
+/// `t` moved to `day`; a range keeps its length.
+pub fn with_date(t: &Timestamp, day: NaiveDate) -> Timestamp {
+    let mut t = t.clone();
+    t.when = match t.when {
+        When::At(m) => When::At(Moment { date: day, ..m }),
+        When::Range(a, b) => {
+            let shift = day - a.date;
+            When::Range(
+                Moment { date: day, ..a },
+                Moment {
+                    date: b.date + shift,
+                    ..b
+                },
+            )
+        }
+        When::Diary(_) => When::At(Moment {
+            date: day,
+            time: None,
+            until: None,
+        }),
+    };
+    t
+}
+
+/// `t` at `time`, or all day; an end time goes with the time.
+pub fn with_time(t: &Timestamp, time: Option<NaiveTime>) -> Timestamp {
+    let mut t = t.clone();
+    if let When::At(m) | When::Range(m, _) = &mut t.when {
+        if time.is_none() {
+            m.until = None;
+        } else if let (Some(old), Some(until), Some(new)) = (m.time, m.until, time) {
+            // Keep the length of a time range.
+            m.until = Some(until + (new - old));
+        }
+        m.time = time;
+    }
+    t
+}
+
+/// The typed form of a stamp, as the picker's field shows it.
+pub fn typed(t: &Timestamp) -> String {
     let org = folio_org::write_timestamp(t);
     let inner = org.trim_matches(['<', '>', '[', ']']);
     // Drop the day name: it follows from the date.
@@ -101,15 +157,11 @@ impl PageView {
         let before = self.editor.version;
         let at = self.editor.insert_timestamp(new_stamp(true));
         self.changed(before, false, cx);
-        self.open_picker(
-            PickTarget::Atom {
-                block: at.block,
-                at: at.offset,
-            },
-            new_stamp(true),
-            window,
-            cx,
-        );
+        let target = PickTarget::Atom {
+            block: at.block,
+            at: at.offset,
+        };
+        self.open_picker(target, new_stamp(true), window, cx);
     }
 
     /// Open the picker on the timestamp in text at `at`.
@@ -119,26 +171,15 @@ impl PageView {
             .atom_offsets()
             .zip(&r.atoms)
             .find(|(o, _)| *o == pos.offset);
-        let Some((
-            _,
-            folio_doc::Atom {
-                kind: folio_doc::AtomKind::Timestamp(t),
-                ..
-            },
-        )) = found
-        else {
+        let Some((_, atom)) = found else { return };
+        let folio_doc::AtomKind::Timestamp(t) = &atom.kind else {
             return;
         };
-        let base = t.clone();
-        self.open_picker(
-            PickTarget::Atom {
-                block: pos.block,
-                at: pos.offset,
-            },
-            base,
-            window,
-            cx,
-        );
+        let target = PickTarget::Atom {
+            block: pos.block,
+            at: pos.offset,
+        };
+        self.open_picker(target, t.clone(), window, cx);
     }
 
     fn open_picker(
@@ -148,28 +189,64 @@ impl PageView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(typed(&base)));
-        let typed_sub = cx.subscribe_in(&input, window, |page, input, event, window, cx| {
-            let Some(p) = page.picker.as_mut() else {
-                return;
-            };
-            let text = input.read(cx).value().to_string();
-            p.preview = read_date(&text, &p.base, today());
-            match event {
-                InputEvent::Change => {
-                    if let Some(d) = p.preview.as_ref().and_then(date_of) {
-                        p.shown = crate::month::first_of(d);
-                    }
-                    cx.notify();
-                }
-                InputEvent::PressEnter { .. } => {
-                    if let Some(stamp) = p.preview.clone() {
-                        page.apply_date(Some(stamp), window, cx);
-                    }
-                }
-                _ => {}
-            }
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(typed(&base))
+                .placeholder("tomorrow 10:00, fri, +2w …")
         });
+        let day = date_of(&base).unwrap_or_else(today);
+        let calendar = cx.new(|cx| {
+            let mut c = CalendarState::new(cx);
+            c.set_date(Date::Single(Some(day)));
+            c
+        });
+        let at = time_of(&base).unwrap_or_else(|| NaiveTime::from_hms_opt(9, 0, 0).unwrap());
+        let clock = cx.new(|cx| ClockState::new(at, cx));
+        let subs = vec![
+            cx.subscribe_in(&input, window, |page, input, event, window, cx| {
+                let text = input.read(cx).value().to_string();
+                let Some(p) = page.picker.as_mut() else {
+                    return;
+                };
+                let read = read_date(&text, &p.stamp, today());
+                p.typed_ok = read.is_some();
+                match event {
+                    InputEvent::Change => {
+                        if let Some(stamp) = read {
+                            page.set_stamp(stamp, false, window, cx);
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        if let Some(stamp) = read {
+                            page.apply_date(Some(stamp), window, cx);
+                        }
+                    }
+                    _ => {}
+                }
+            }),
+            cx.subscribe_in(&calendar, window, |page, _, event, window, cx| {
+                let CalendarEvent::Selected(date) = event;
+                let (Some(p), Some(day)) = (page.picker.as_ref(), date.start()) else {
+                    return;
+                };
+                // Stay on the calendar: the time is a tab away, and a
+                // date alone is often all a note needs.
+                let stamp = with_date(&p.stamp, day);
+                page.set_stamp(stamp, true, window, cx);
+            }),
+            cx.subscribe_in(&clock, window, |page, _, event, window, cx| {
+                let Some(p) = page.picker.as_ref() else {
+                    return;
+                };
+                let (ClockEvent::Changed(t) | ClockEvent::Done(t)) = event;
+                let stamp = with_time(&p.stamp, Some(*t));
+                page.set_stamp(stamp.clone(), true, window, cx);
+                if matches!(event, ClockEvent::Done(_)) {
+                    page.apply_date(Some(stamp), window, cx);
+                }
+            }),
+        ];
         // After the event that opened us: a click would otherwise hand
         // focus back to the page.
         let field = input.clone();
@@ -178,32 +255,73 @@ impl PageView {
         });
         self.picker = Some(Picker {
             target,
-            preview: Some(base.clone()),
-            base: base.clone(),
-            shown: crate::month::first_of(date_of(&base).unwrap_or_else(today)),
+            stamp: base,
+            typed_ok: true,
+            step: Step::Date,
             input,
-            _subs: vec![typed_sub],
+            calendar,
+            clock,
+            _subs: subs,
         });
         cx.notify();
     }
 
-    /// A day clicked in the grid: keep the typed time and repeats.
-    fn picked_day(&mut self, day: NaiveDate, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(p) = self.picker.as_ref() else {
+    /// Edit the stamp; show it in the calendar, the clock and, unless the
+    /// edit came from there, the typed field.
+    pub(crate) fn set_stamp(
+        &mut self,
+        stamp: Timestamp,
+        to_field: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = self.picker.as_mut() else {
             return;
         };
-        let mut stamp = p.preview.clone().unwrap_or_else(|| p.base.clone());
-        match &mut stamp.when {
-            When::At(m) => m.date = day,
-            when => {
-                *when = When::At(Moment {
-                    date: day,
-                    time: None,
-                    until: None,
-                })
-            }
+        if let Some(day) = date_of(&stamp) {
+            p.calendar.update(cx, |c, cx| {
+                if c.date().start() != Some(day) {
+                    c.set_date(Date::Single(Some(day)));
+                    cx.notify();
+                }
+            });
         }
-        self.apply_date(Some(stamp), window, cx);
+        if let Some(t) = time_of(&stamp) {
+            p.clock.update(cx, |c, cx| {
+                if c.time() != t {
+                    c.set_time(t, cx)
+                }
+            });
+        }
+        if to_field {
+            let text = typed(&stamp);
+            p.input.update(cx, |i, cx| i.set_value(text, window, cx));
+            p.typed_ok = true;
+        }
+        p.stamp = stamp;
+        cx.notify();
+    }
+
+    /// Show the calendar or the clock, and give it the keyboard.
+    pub(crate) fn show_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_mut() else {
+            return;
+        };
+        p.step = step;
+        let focus = match step {
+            Step::Date => p.calendar.read(cx).focus_handle.clone(),
+            Step::Time => {
+                p.clock
+                    .update(cx, |c, cx| c.set_mode(folio_kit::clock::Mode::Hour, cx));
+                p.clock.read(cx).focus_handle.clone()
+            }
+            Step::Repeat => {
+                cx.notify();
+                return;
+            }
+        };
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        cx.notify();
     }
 
     /// Write the picked stamp (or remove it) and close the picker.
@@ -226,100 +344,6 @@ impl PageView {
         }
         window.focus(&self.focus, cx);
         self.changed(before, false, cx);
-    }
-
-    pub(crate) fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = self.picker.as_ref()?;
-        let anchor = match p.target {
-            PickTarget::Planning { heading, .. } => Pos::new(heading, 0),
-            PickTarget::Atom { block, at } => Pos::new(block, at),
-        };
-        let (caret, h) = self.layout.caret(anchor)?;
-        let at = self.to_window(caret + point(px(-6.), h + px(4.)));
-        let preview: SharedString = match &p.preview {
-            Some(t) => crate::dates::label(t, today()).into(),
-            None => "—".into(),
-        };
-        let card = div()
-            .key_context("FolioPicker")
-            .on_action(cx.listener(|v, _: &Cancel, window, cx| {
-                v.picker = None;
-                window.focus(&v.focus, cx);
-                cx.notify();
-            }))
-            .on_action(|_: &crate::Enter, _, _| {})
-            .on_action(|_: &crate::Up, _, _| {})
-            .on_action(|_: &crate::Down, _, _| {})
-            .w(px(300.))
-            .p_2()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .bg(style::paper())
-            .border_1()
-            .border_color(style::faint())
-            .rounded(px(8.))
-            .shadow_md()
-            .font_family(style::SANS)
-            .text_size(px(13.))
-            .text_color(style::ink())
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(style::accent())
-                    .child(Input::new(&p.input)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .px_1()
-                    .child(div().text_color(style::muted()).child(preview))
-                    .child(
-                        div()
-                            .id("date-remove")
-                            .px_2()
-                            .rounded(px(5.))
-                            .text_color(style::muted())
-                            .hover(|d| d.bg(style::chip()).text_color(style::ink()))
-                            .cursor_pointer()
-                            .child("⊘")
-                            .on_click(
-                                cx.listener(|v, _, window, cx| v.apply_date(None, window, cx)),
-                            ),
-                    ),
-            )
-            .child({
-                let page = cx.entity().downgrade();
-                let on_day: crate::month::OnDay = Rc::new(move |day, window, cx| {
-                    page.update(cx, |v, cx| v.picked_day(day, window, cx)).ok();
-                });
-                let page = cx.entity().downgrade();
-                let on_month: crate::month::OnMonth = Rc::new(move |delta, _, cx| {
-                    page.update(cx, |v, cx| {
-                        if let Some(p) = v.picker.as_mut() {
-                            p.shown = crate::month::shift(p.shown, delta);
-                            cx.notify();
-                        }
-                    })
-                    .ok();
-                });
-                let picked = p.preview.as_ref().and_then(date_of);
-                crate::month::grid("date-month", p.shown, picked, today(), on_day, on_month)
-            });
-        Some(
-            deferred(
-                anchored()
-                    .position(at)
-                    .snap_to_window_with_margin(px(8.))
-                    .child(card),
-            )
-            .into_any_element(),
-        )
     }
 }
 

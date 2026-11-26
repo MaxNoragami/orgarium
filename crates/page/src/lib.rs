@@ -7,8 +7,8 @@ mod input;
 pub mod layout;
 mod links;
 mod markers;
-mod month;
 mod picker;
+mod picker_view;
 pub mod play;
 mod shape;
 pub mod style;
@@ -118,6 +118,7 @@ pub fn bind_keys(cx: &mut App) {
     } else {
         "ctrl"
     };
+    folio_kit::bind_keys(cx);
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("left", Left, ctx),

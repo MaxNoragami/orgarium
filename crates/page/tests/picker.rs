@@ -1,0 +1,108 @@
+//! The date picker driven by mouse: tabs, calendar, clock face, repeat.
+use folio_page::PageView;
+use gpui::{
+    Entity, Focusable, Modifiers, MouseButton, Point, TestAppContext, TestDispatcher,
+    VisualTestContext, point, px, size,
+};
+
+fn app() -> TestAppContext {
+    let text = gpui_platform::current_platform(true).text_system();
+    TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
+}
+
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    org: &str,
+) -> (Entity<PageView>, &'a mut VisualTestContext) {
+    cx.update(folio_page::init);
+    let doc = folio_org::parse(org);
+    let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
+    vcx.simulate_resize(size(px(900.), px(800.)));
+    vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
+    vcx.run_until_parked();
+    (view, vcx)
+}
+
+fn org(view: &Entity<PageView>, cx: &mut VisualTestContext) -> String {
+    view.read_with(cx, |v, _| v.editor.org())
+}
+
+fn picking(view: &Entity<PageView>, cx: &mut VisualTestContext) -> bool {
+    view.read_with(cx, |v, _| v.is_picking_date())
+}
+
+fn center(cx: &mut VisualTestContext, name: &'static str) -> Point<gpui::Pixels> {
+    cx.run_until_parked();
+    cx.debug_bounds(name)
+        .unwrap_or_else(|| panic!("{name} is not on screen"))
+        .center()
+}
+
+fn click(cx: &mut VisualTestContext, name: &'static str) {
+    let p = center(cx, name);
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[test]
+fn picking_a_day_keeps_the_picker_open_until_done() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat>\n");
+    cx.simulate_keystrokes("alt-d");
+    click(cx, "day-2026-11-30");
+    assert!(picking(&view, cx), "a day alone does not close the picker");
+    assert_eq!(org(&view, cx), "* Report\nDEADLINE: <2026-11-28 Sat>\n");
+    click(cx, "date-done");
+    assert!(!picking(&view, cx));
+    assert_eq!(org(&view, cx), "* Report\nDEADLINE: <2026-11-30 Mon>\n");
+}
+
+#[test]
+fn dragging_the_dial_sets_the_time_and_leaves_the_text_alone() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat 10:00>\n");
+    let sel = view.read_with(cx, |v, _| v.editor.sel);
+    cx.simulate_keystrokes("alt-d");
+    click(cx, "picker-time");
+    let c = center(cx, "dial");
+    let none = Modifiers::none();
+    // From 12 round to 3 on the outer ring, then let go.
+    cx.simulate_mouse_down(point(c.x, c.y - px(92.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(c.x + px(65.), c.y - px(65.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(point(c.x + px(92.), c.y), MouseButton::Left, none);
+    cx.simulate_mouse_up(point(c.x + px(92.), c.y), MouseButton::Left, none);
+    cx.run_until_parked();
+    // The minutes now: half past, at six o'clock.
+    cx.simulate_click(point(c.x, c.y + px(92.)), none);
+    cx.run_until_parked();
+    assert!(
+        picking(&view, cx),
+        "letting go of the minute hand keeps it open"
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel),
+        sel,
+        "page untouched"
+    );
+    click(cx, "date-done");
+    assert_eq!(
+        org(&view, cx),
+        "* Report\nDEADLINE: <2026-11-28 Sat 03:30>\n"
+    );
+}
+
+#[test]
+fn the_repeat_tab_sets_a_repeater_and_a_reminder() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Gym\nSCHEDULED: <2026-11-28 Sat>\n");
+    cx.simulate_keystrokes("alt-s");
+    click(cx, "picker-repeat");
+    click(cx, "repeat-Week");
+    click(cx, "kind-From done");
+    click(cx, "warn-1 day");
+    click(cx, "date-done");
+    assert_eq!(
+        org(&view, cx),
+        "* Gym\nSCHEDULED: <2026-11-28 Sat .+1w -1d>\n"
+    );
+}

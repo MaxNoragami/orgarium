@@ -40,7 +40,7 @@ fn unit(u: Unit, n: u32) -> String {
     }
 }
 
-fn repeat(r: &Repeater) -> String {
+pub fn repeat(r: &Repeater) -> String {
     let every = match (r.value, r.unit) {
         (1, Unit::Hour) => "hourly".into(),
         (1, Unit::Day) => "daily".into(),
