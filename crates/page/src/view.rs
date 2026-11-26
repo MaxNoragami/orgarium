@@ -102,7 +102,7 @@ impl PageView {
             .map(|c| match c.kind {
                 ChipKind::Todo => "todo",
                 ChipKind::Priority => "priority",
-                ChipKind::Tags => "tags",
+                ChipKind::Tags(_) => "tags",
                 ChipKind::Planning(_) => "planning",
                 ChipKind::Fold => "fold",
                 ChipKind::Label => "label",
@@ -176,7 +176,7 @@ impl PageView {
             ChipKind::Priority => {
                 self.open_menu(block, crate::menu::MenuKind::Priority, window, cx)
             }
-            ChipKind::Tags => self.edit(cx, |e| e.edit_tags(block)),
+            ChipKind::Tags(n) => self.edit(cx, |e| e.open_tags(block, Some(n))),
             ChipKind::Planning(item) => self.pick_date(block, item, window, cx),
             ChipKind::Fold => {
                 if !self.expanded.remove(&block) {
@@ -345,6 +345,8 @@ impl PageView {
 
 impl Render for PageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Controls register themselves as they are drawn.
+        folio_kit::Controls::clear(cx);
         let overlays = self.overlays(window, cx);
         let picker = self.picker_overlay(cx);
         let menu = self.menu_overlay(cx);
@@ -470,7 +472,7 @@ impl Render for PageView {
             }))
             .on_action(cx.listener(|v, _: &EditTags, _, cx| {
                 let block = v.editor.sel.head.block;
-                v.edit(cx, |e| e.edit_tags(block))
+                v.edit(cx, |e| e.open_tags(block, None))
             }))
             .on_action(cx.listener(|v, _: &Schedule, window, cx| {
                 v.pick_planning(folio_doc::PlanningKind::Scheduled, window, cx)

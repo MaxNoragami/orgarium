@@ -32,10 +32,15 @@ fn picking(view: &Entity<PageView>, cx: &mut VisualTestContext) -> bool {
 }
 
 fn center(cx: &mut VisualTestContext, name: &'static str) -> Point<gpui::Pixels> {
-    cx.run_until_parked();
-    cx.debug_bounds(name)
+    bounds(cx, name)
         .unwrap_or_else(|| panic!("{name} is not on screen"))
         .center()
+}
+
+/// Where the control named `name` was drawn, as a playbook finds it.
+fn bounds(cx: &mut VisualTestContext, name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
+    cx.run_until_parked();
+    cx.update(|_, cx| folio_kit::Controls::get(cx, name))
 }
 
 fn click(cx: &mut VisualTestContext, name: &'static str) {
@@ -146,16 +151,19 @@ fn the_picker_opens_under_its_date_chip() {
     let (view, cx) = open(&mut cx, "* Report :work:\nDEADLINE: <2026-11-28 Sat>\n");
     cx.run_until_parked();
     let chip = view
-        .read_with(cx, |v, _| v.chip_point(0, 0))
+        .read_with(cx, |v, _| {
+            let n = v.chip_kinds(0).iter().position(|k| k == "planning")?;
+            v.chip_point(0, n)
+        })
         .expect("the deadline chip is on the heading's line");
     cx.simulate_click(chip, Modifiers::none());
     cx.run_until_parked();
-    let card = cx.debug_bounds("picker").expect("picker open");
+    let card = bounds(cx, "picker").expect("picker open");
     assert!(card.top() > chip.y, "below the chip: {card:?} {chip:?}");
     assert!(
         card.top() - chip.y < px(30.),
         "right below it: {card:?} {chip:?}"
     );
-    let right = cx.debug_bounds("picker").unwrap().right();
+    let right = card.right();
     assert!(right <= px(900.), "inside the window: {card:?}");
 }

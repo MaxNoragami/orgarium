@@ -249,7 +249,15 @@ impl PageLayout {
         let Some((p, h)) = self.caret(pos) else {
             return pos;
         };
-        let y = if down { p.y + h + px(1.) } else { p.y - px(1.) };
+        let mut y = if down { p.y + h + px(1.) } else { p.y - px(1.) };
+        // Below a block's last text row (chips may sit there): the next
+        // block.
+        if down
+            && let Some(b) = self.block(pos.block)
+            && y >= b.top + b.text_bottom()
+        {
+            y = b.top + b.height + px(1.);
+        }
         if y < px(0.) {
             return Pos::new(pos.block, 0);
         }
@@ -262,7 +270,7 @@ impl PageLayout {
             let row_y = if down {
                 b.top
             } else {
-                b.top + b.height - b.line_height / 2.
+                b.top + b.text_bottom() - b.line_height / 2.
             };
             return Pos::new(
                 hit.block,
@@ -367,6 +375,14 @@ pub fn row_starts(line: &WrappedLine) -> Vec<usize> {
 
 impl BlockLayout {
     /// Line containing display offset `d`, and the offset within it.
+    /// Bottom of the last row of text, from the block top; chips may
+    /// follow below it.
+    pub fn text_bottom(&self) -> Pixels {
+        self.lines.last().map_or(self.height, |l| {
+            l.top + l.wrapped.size(self.line_height).height
+        })
+    }
+
     pub fn line_at(&self, d: usize) -> (&Line, usize) {
         let k = self.lines.iter().rposition(|l| l.start <= d).unwrap_or(0);
         let line = &self.lines[k];

@@ -9,7 +9,8 @@ use gpui::{
 pub enum ChipKind {
     Todo,
     Priority,
-    Tags,
+    /// The `n`th tag.
+    Tags(usize),
     /// Index of the item in the planning line.
     Planning(usize),
     /// Folded drawer or settings; clicking unfolds.

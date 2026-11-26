@@ -184,7 +184,9 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
     let line_start = style.indent;
     let mut chips = Vec::new();
     let mut header = px(0.);
-    let mut right = px(0.);
+    let right = px(0.);
+    // Chips that flow after the text, wrapping to new rows as needed.
+    let mut after: Vec<Chip> = Vec::new();
     match &block.kind {
         BlockKind::Heading(h) => {
             let mut left = Vec::new();
@@ -213,16 +215,14 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
             let tags: Vec<Chip> = h
                 .tags
                 .iter()
-                .map(|t| Chip::new(window, t.clone(), ChipKind::Tags, chips::neutral()))
+                .enumerate()
+                .map(|(n, t)| Chip::new(window, t.clone(), ChipKind::Tags(n), chips::neutral()))
                 .collect();
-            // The planning dates sit on the heading's line, before its tags,
-            // as a person reads them: part of the heading.
-            let mut trailing = inline_planning(cx, i).unwrap_or_default();
-            trailing.extend(tags);
-            let total: Pixels = trailing.iter().map(|c| c.width() + px(chips::GAP)).sum();
-            let (placed, _) = row(trailing, cx.width - total + px(chips::GAP), middle);
-            right = total;
-            chips.extend(placed);
+            // Tags, then the planning dates, follow the title where they
+            // are written, not flushed to the far edge: typing at the end
+            // of a title, they stay next to it.
+            after = tags;
+            after.extend(inline_planning(cx, i).unwrap_or_default());
         }
         BlockKind::Planning(_) if i > 0 && planning_inline(cx, i - 1) => {
             return empty(i, style);
@@ -323,6 +323,29 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
     // with or are capitals: centre on those.
     let middle = optical_middle(window, &style, 0.21);
     let cap_middle = optical_middle(window, &style, 0.34);
+    if !after.is_empty() && !folded {
+        let (mut y, end) = match lines.last() {
+            Some(l) => {
+                let at = l
+                    .wrapped
+                    .position_for_index(l.wrapped.len(), style.line_height)
+                    .unwrap_or_default();
+                (l.top + at.y, left + at.x)
+            }
+            None => (header, left),
+        };
+        let mut x = end + px(10.);
+        for chip in after {
+            let w = chip.width();
+            if x + w > cx.width && x > left {
+                x = left;
+                y += style.line_height;
+            }
+            chips.push(chip.at(x, y + cap_middle - px(chips::HEIGHT) / 2.));
+            x += w + px(chips::GAP);
+        }
+        top = top.max(y + style.line_height);
+    }
     let gutter = match &block.kind {
         BlockKind::ListItem(item) => {
             let depth = item.indent.len() / 2;
@@ -392,7 +415,9 @@ fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels 
     };
     let ts = window.text_system();
     let id = ts.resolve_font(&font);
-    let (ascent, descent) = (ts.ascent(id, style.size), ts.descent(id, style.size));
+    // Font tables give the descent as a negative number; GPUI's line
+    // layout uses its size.
+    let (ascent, descent) = (ts.ascent(id, style.size), ts.descent(id, style.size).abs());
     // GPUI centres the font's ascent and descent in the line box.
     let baseline = (style.line_height - ascent - descent) / 2. + ascent;
     baseline - style.size * fraction
