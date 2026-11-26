@@ -30,7 +30,7 @@ pub fn palette() -> Palette {
 /// One segment of a choice row; `on` shows it picked.
 fn choice(id: SharedString, label: &str, about: String, on: bool) -> Stateful<Div> {
     div()
-        .debug_selector(|| id.to_string())
+        .child(folio_kit::probe(id.clone()))
         .id(id)
         .role(Role::RadioButton)
         .aria_label(SharedString::from(about))
@@ -162,7 +162,7 @@ impl PageView {
             let on = p.step == step;
             div()
                 .id(id)
-                .debug_selector(|| id.into())
+                .child(folio_kit::probe(id))
                 .role(Role::Tab)
                 .aria_label(label.clone())
                 .flex_1()
@@ -303,7 +303,7 @@ impl PageView {
         let button = |id: &'static str, label: &'static str, strong: bool| {
             div()
                 .id(id)
-                .debug_selector(|| id.into())
+                .child(folio_kit::probe(id))
                 .role(Role::Button)
                 .aria_label(label)
                 .px_3()
@@ -398,7 +398,7 @@ impl PageView {
         let label: SharedString = crate::dates::label(&p.stamp, today()).into();
         let card = div()
             .id("picker")
-            .debug_selector(|| "picker".into())
+            .child(folio_kit::probe("picker"))
             .key_context("FolioPicker")
             .role(Role::Dialog)
             .aria_label(label)

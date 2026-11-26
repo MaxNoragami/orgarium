@@ -15,7 +15,7 @@ use gpui::{
 fn half(id: &'static str, label: SharedString, on: bool) -> Stateful<Div> {
     div()
         .id(id)
-        .debug_selector(|| id.into())
+        .child(folio_kit::probe(id))
         .role(Role::RadioButton)
         .aria_label(label.clone())
         .flex_1()
@@ -119,7 +119,7 @@ impl PageView {
         };
         let clear = div()
             .id("end-clear")
-            .debug_selector(|| "end-clear".into())
+            .child(folio_kit::probe("end-clear"))
             .role(Role::Button)
             .aria_label("Remove the end")
             .px_2()

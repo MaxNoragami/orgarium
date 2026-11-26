@@ -1,4 +1,5 @@
 //! The note page: one continuous editing surface for a Folio document.
+pub mod check;
 pub mod chips;
 mod dates;
 pub mod display;

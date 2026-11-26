@@ -291,7 +291,7 @@ impl PageView {
                     anchored()
                         .position(at)
                         .snap_to_window_with_margin(px(8.))
-                        .child(field.occlude()),
+                        .child(field.child(folio_kit::probe("link-field")).occlude()),
                 )
                 .into_any_element(),
             );
@@ -340,7 +340,7 @@ impl PageView {
                     anchored()
                         .position(at)
                         .snap_to_window_with_margin(px(8.))
-                        .child(list.occlude()),
+                        .child(list.child(folio_kit::probe("completion")).occlude()),
                 )
                 .into_any_element(),
             );
@@ -404,7 +404,7 @@ impl PageView {
                 anchored()
                     .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(bar.occlude()),
+                    .child(bar.child(folio_kit::probe("link-bar")).occlude()),
             )
             .into_any_element(),
         )

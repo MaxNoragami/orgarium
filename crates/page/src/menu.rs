@@ -196,7 +196,7 @@ impl PageView {
             let id = SharedString::from(format!("menu-{}", c.label));
             let row = div()
                 .id(id.clone())
-                .debug_selector(|| id.to_string())
+                .child(folio_kit::probe(id.clone()))
                 .role(Role::MenuItemRadio)
                 .aria_label(label)
                 .px_1()
@@ -225,7 +225,7 @@ impl PageView {
                 anchored()
                     .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(list.occlude()),
+                    .child(list.child(folio_kit::probe("menu")).occlude()),
             )
             .into_any_element(),
         )

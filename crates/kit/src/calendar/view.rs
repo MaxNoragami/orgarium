@@ -105,6 +105,7 @@ impl Calendar {
             let state = self.state.clone();
             let label = if forward { "Next" } else { "Previous" };
             item(key, label, p)
+                .child(crate::probe(key))
                 .w(px(32.))
                 .text_color(p.muted)
                 .child(glyph)
@@ -119,6 +120,7 @@ impl Calendar {
             let state = self.state.clone();
             let open = view == to;
             item(key, text.clone(), p)
+                .child(crate::probe(key))
                 .px_2()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .when(open, |d| d.bg(p.hover))
@@ -185,7 +187,7 @@ impl Calendar {
                     let label = day.format("%A %-d %B %Y").to_string();
                     let id = ("calendar-day", day.num_days_from_ce() as usize);
                     let d = picked(id, label, active, &p)
-                        .debug_selector(|| format!("day-{day}"))
+                        .child(crate::probe(format!("day-{day}")))
                         .flex_1()
                         .when(day.month() != month && !active, |d| d.text_color(p.faint))
                         .when(date.is_in_range(&day) || between, |d| d.bg(p.range))
@@ -249,6 +251,7 @@ impl Calendar {
                 let state = self.state.clone();
                 let d = item(("calendar-pick-year", y as usize), y.to_string(), &p)
                     .h(px(36.))
+                    .child(crate::probe(format!("year-{y}")))
                     .when(y == s.today().year(), |d| d.text_color(p.accent))
                     .child(y.to_string())
                     .on_click(move |_, _, cx| {

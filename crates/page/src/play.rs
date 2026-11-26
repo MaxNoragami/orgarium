@@ -16,6 +16,8 @@ enum Act {
     Check(Expect),
     Say(String),
     Pause(u64),
+    /// Check what the page shows.
+    Look,
 }
 
 /// What the caller should do after a tick.
@@ -33,6 +35,9 @@ pub struct Player {
     pub failures: Vec<String>,
     /// Pause between keystrokes when playing visibly.
     pub key_delay: u64,
+    /// Problems with what the page showed, each reported once.
+    shown: std::collections::BTreeSet<String>,
+    checked_end: bool,
 }
 
 fn key(c: char) -> Keystroke {
@@ -76,6 +81,8 @@ impl Player {
             log: Vec::new(),
             failures: Vec::new(),
             key_delay: 0,
+            shown: Default::default(),
+            checked_end: false,
         }
     }
 
@@ -103,6 +110,11 @@ impl Player {
         while self.acts.is_empty() {
             match self.steps.pop_front() {
                 Some(step) => self.expand(step),
+                None if !self.checked_end => {
+                    // One more frame, then look at the finished page.
+                    self.checked_end = true;
+                    self.acts.push_back(Act::Look);
+                }
                 None => return Tick::Done,
             }
         }
@@ -111,8 +123,13 @@ impl Player {
         };
         match act {
             Act::Say(t) => {
+                self.look(view, window, cx);
                 self.log.push(t);
                 Tick::Next(self.key_delay * 10)
+            }
+            Act::Look => {
+                self.look(view, window, cx);
+                Tick::Next(0)
             }
             Act::Pause(ms) => Tick::Next(ms),
             Act::Key(k) => {
@@ -170,6 +187,16 @@ impl Player {
                     self.skip_to_next_say();
                 }
                 tick
+            }
+        }
+    }
+
+    /// Report what is wrong with what the page shows, once per problem.
+    fn look(&mut self, view: &Entity<PageView>, window: &mut Window, cx: &mut App) {
+        let size = window.viewport_size();
+        for p in view.read(cx).render_problems(size, cx) {
+            if self.shown.insert(p.clone()) {
+                self.failures.push(format!("shown: {p}"));
             }
         }
     }

@@ -218,6 +218,7 @@ impl Clock {
         let name = if mode == Mode::Hour { "Hour" } else { "Minute" };
         div()
             .id(name)
+            .child(crate::probe(name))
             .role(Role::SpinButton)
             .aria_label(format!("{name} {text}"))
             .px_2()
@@ -342,7 +343,7 @@ impl Clock {
         let out = self.state.clone();
         div()
             .id("dial")
-            .debug_selector(|| "dial".into())
+            .child(crate::probe("dial"))
             .role(Role::Slider)
             .aria_label(if s.mode == Mode::Hour {
                 "Hour dial"

@@ -2,6 +2,9 @@
 //! Apache-2.0, see NOTICE) and a clock-face time picker.
 pub mod calendar;
 pub mod clock;
+pub mod probe;
+
+pub use probe::{Controls, probe};
 
 use gpui::{App, Hsla, KeyBinding, actions};
 
