@@ -67,6 +67,13 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
     };
     match kind {
         BlockKind::Heading(h) => heading(h.level),
+        BlockKind::Title(_) => BlockStyle {
+            size: px(32.),
+            line_height: px(40.),
+            weight: FontWeight::BOLD,
+            above: px(0.),
+            ..body
+        },
         BlockKind::ListItem(item) => BlockStyle {
             indent: px(columns(&item.indent) as f32 * 9. + 26.),
             ..body

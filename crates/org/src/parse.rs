@@ -176,6 +176,15 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
         }
     }
     if let Some((key, gap, value)) = keyword(rest) {
+        if key.eq_ignore_ascii_case("title") {
+            let title = Title {
+                indent: indent.into(),
+                key: key.into(),
+                gap: gap.into(),
+                text: crate::inline::parse(value),
+            };
+            return (BlockKind::Title(title), 1);
+        }
         let kw = Keyword {
             indent: indent.into(),
             key: key.into(),

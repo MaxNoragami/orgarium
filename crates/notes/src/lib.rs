@@ -52,9 +52,7 @@ fn id_of(drawer: &BlockKind) -> Option<String> {
 /// Note title: `#+title`, else the first heading, else the file name.
 pub fn title(doc: &Document, path: &Path) -> String {
     let keyword = doc.blocks.iter().find_map(|b| match &b.kind {
-        BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("title") => {
-            Some(k.value.trim().to_owned())
-        }
+        BlockKind::Title(t) => Some(plain(&t.text)),
         _ => None,
     });
     let heading = || {

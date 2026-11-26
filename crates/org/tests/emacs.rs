@@ -154,7 +154,7 @@ fn elements(doc: &Document, out: &mut Vec<String>) {
                 LiteralKind::Dynamic => "dynamic-block",
                 LiteralKind::Unknown => "unknown",
             },
-            BlockKind::Keyword(_) | BlockKind::Paragraph(_) => continue,
+            BlockKind::Keyword(_) | BlockKind::Title(_) | BlockKind::Paragraph(_) => continue,
         };
         out.push(format!("ELEM\t{name}"));
     }

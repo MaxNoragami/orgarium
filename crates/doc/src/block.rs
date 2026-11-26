@@ -6,6 +6,8 @@ pub enum BlockKind {
     Planning(Planning),
     Drawer(Drawer),
     Keyword(Keyword),
+    /// `#+title:`, editable as the note's title.
+    Title(Title),
     Paragraph(Paragraph),
     ListItem(ListItem),
     /// `[fn:label] text` footnote definition.
@@ -94,6 +96,15 @@ pub struct Keyword {
     pub key: String,
     pub gap: String,
     pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Title {
+    pub indent: String,
+    /// The keyword as written, e.g. `title` or `TITLE`.
+    pub key: String,
+    pub gap: String,
+    pub text: Rich,
 }
 
 #[derive(Clone, Debug, PartialEq)]

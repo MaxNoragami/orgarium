@@ -46,6 +46,7 @@ impl Block {
             BlockKind::Paragraph(p) => p.text.forget_sources(),
             BlockKind::ListItem(i) => i.text.forget_sources(),
             BlockKind::Footnote(f) => f.text.forget_sources(),
+            BlockKind::Title(t) => t.text.forget_sources(),
             BlockKind::Planning(p) => p.items.iter_mut().for_each(|i| i.source = None),
             BlockKind::Table(t) => t.rows.iter_mut().for_each(|r| {
                 if let Row::Cells(cells) = r {

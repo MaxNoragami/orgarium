@@ -101,7 +101,7 @@ fn sample_structure() {
     assert_eq!(
         kinds,
         [
-            "Keyword",
+            "Title",
             "Keyword",
             "Heading",
             "planning2",

@@ -65,6 +65,10 @@ fn block(kind: &BlockKind, out: &mut String) {
             }
             out.push_str(&d.close);
         }
+        BlockKind::Title(t) => {
+            out.push_str(&format!("{}#+{}:{}", t.indent, t.key, t.gap));
+            out.push_str(&rich(&t.text));
+        }
         BlockKind::Keyword(k) => {
             out.push_str(&format!("{}#+{}:{}{}", k.indent, k.key, k.gap, k.value));
         }
