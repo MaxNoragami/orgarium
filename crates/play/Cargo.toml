@@ -1,0 +1,8 @@
+[package]
+name = "folio-play"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+folio-doc.workspace = true
+folio-org.workspace = true
