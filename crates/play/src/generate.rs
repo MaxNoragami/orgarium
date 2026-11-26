@@ -167,11 +167,32 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
                 // marking the heading done, so it is left out.
                 let mut p = p.clone();
                 p.items.retain(|it| it.kind != PlanningKind::Closed);
-                if !p.items.is_empty() {
-                    let line = org_line(&BlockKind::Planning(p));
-                    next(&mut steps, &prev);
-                    steps.push(Step::Type(line));
-                    prev = Prev::Other;
+                // Sometimes with the date picker, when it can say it all.
+                let today = chrono::Local::now().date_naive();
+                let picked: Option<Vec<Vec<Step>>> = p
+                    .items
+                    .iter()
+                    .map(|it| crate::picking::by_picker(it, today))
+                    .collect();
+                match picked {
+                    Some(picked) if !p.items.is_empty() && typist.chance(0.5) => {
+                        // The keys set a heading's dates from its own line.
+                        let below = prev == Prev::Ready;
+                        if below {
+                            steps.push(Step::Keys("up".into()));
+                        }
+                        steps.extend(picked.into_iter().flatten());
+                        if below {
+                            steps.push(Step::Keys("down".into()));
+                        }
+                    }
+                    _ if !p.items.is_empty() => {
+                        let line = org_line(&BlockKind::Planning(p));
+                        next(&mut steps, &prev);
+                        steps.push(Step::Type(line));
+                        prev = Prev::Other;
+                    }
+                    _ => {}
                 }
             }
             BlockKind::Paragraph(p) => {

@@ -172,6 +172,6 @@ fn fuzz_writing_a_note() {
     }
     assert!(
         report.is_empty(),
-        "replay a seed with: folio --fuzz SOURCE NOTE --seed N{report}"
+        "the seeds above fail; each replays alone{report}"
     );
 }

@@ -1796,6 +1796,7 @@ dependencies = [
 name = "folio-play"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "folio-doc",
  "folio-org",
 ]

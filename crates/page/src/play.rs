@@ -169,12 +169,21 @@ impl Player {
                                 .point_of(Pos::new(p.block, p.offset + text.len() / 2))
                         })
                     }
-                    _ => click_point(view.read(cx), &t),
+                    _ => click_point(view.read(cx), &t, cx),
                 };
                 match at {
                     Some(p) => click(window, cx, p, count),
                     None => {
-                        self.failures.push(format!("nothing to click for {t:?}"));
+                        let drawn = cx
+                            .try_global::<folio_kit::Controls>()
+                            .map(|c| c.drawn.keys().map(|k| k.to_string()).collect::<Vec<_>>())
+                            .unwrap_or_default();
+                        let hint = match &t {
+                            Target::Control { .. } => format!(" (drawn: {})", drawn.join(", ")),
+                            _ => String::new(),
+                        };
+                        self.failures
+                            .push(format!("nothing to click for {t:?}{hint}"));
                         self.skip_to_next_say();
                     }
                 }
@@ -275,11 +284,17 @@ fn target_pos(v: &PageView, t: &Target) -> Option<Pos> {
                 .find(|&i| e.editable(i) && e.rich(i).text.contains(near.as_str()))
                 .map(|b| Pos::new(b, 0))
         }
+        // Controls float over the page, where they were drawn.
+        Target::Control { .. } => None,
     }
 }
 
-fn click_point(v: &PageView, t: &Target) -> Option<Point<Pixels>> {
+fn click_point(v: &PageView, t: &Target, cx: &App) -> Option<Point<Pixels>> {
     match t {
+        Target::Control { name, dx, dy } => {
+            let c = folio_kit::Controls::get(cx, name)?.center();
+            Some(gpui::point(c.x + px(*dx as f32), c.y + px(*dy as f32)))
+        }
         Target::Text { .. } => v.point_of(find(v, t)?),
         Target::Chip { kind, near } => {
             let e = &v.editor;
@@ -322,6 +337,18 @@ fn check(v: &PageView, e: &Expect) -> Result<(), String> {
             org.contains(s.as_str())
                 .then_some(())
                 .ok_or_else(|| format!("expected Org to contain {s:?}, got:\n{org}"))
+        }
+        Expect::Shown { kind, text } => {
+            let e = &v.editor;
+            let i = (0..e.doc.blocks.len())
+                .find(|&i| v.shown_text(i).contains(text.as_str()))
+                .ok_or_else(|| format!("no block shows {text:?}"))?;
+            let shown = v.shown_as(i);
+            shown
+                .iter()
+                .any(|s| s == kind)
+                .then_some(())
+                .ok_or_else(|| format!("{text:?} is shown as {shown:?}, not {kind}"))
         }
         Expect::Popover(kind) => {
             let open = v.popover();
