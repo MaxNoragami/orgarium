@@ -1,0 +1,134 @@
+//! Line predicates shared by the block parser.
+
+/// Line without its newline.
+pub fn content(line: &str) -> &str {
+    line.strip_suffix('\n').unwrap_or(line)
+}
+
+pub fn blank(line: &str) -> bool {
+    line.trim().is_empty()
+}
+
+pub fn split_indent(line: &str) -> (&str, &str) {
+    let line = content(line);
+    let n = line.len() - line.trim_start_matches([' ', '\t']).len();
+    (&line[..n], &line[n..])
+}
+
+/// Indent width in columns, tabs at 8.
+pub fn columns(indent: &str) -> usize {
+    indent
+        .chars()
+        .fold(0, |w, c| if c == '\t' { (w / 8 + 1) * 8 } else { w + 1 })
+}
+
+pub fn heading(line: &str) -> Option<usize> {
+    let stars = line.bytes().take_while(|b| *b == b'*').count();
+    (stars > 0 && line.as_bytes().get(stars) == Some(&b' ')).then_some(stars)
+}
+
+pub fn rule(rest: &str) -> bool {
+    let dashes = rest.bytes().take_while(|b| *b == b'-').count();
+    dashes >= 5 && rest[dashes..].trim().is_empty()
+}
+
+pub fn fixed_width(rest: &str) -> bool {
+    rest == ":" || rest.starts_with(": ")
+}
+
+pub fn comment(rest: &str) -> bool {
+    rest == "#" || rest.starts_with("# ")
+}
+
+pub fn drawer_name(rest: &str) -> Option<&str> {
+    let inner = rest.trim_end().strip_prefix(':')?.strip_suffix(':')?;
+    let ok = !inner.is_empty()
+        && inner
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    (ok && !inner.eq_ignore_ascii_case("end")).then_some(inner)
+}
+
+pub fn drawer_end(line: &str) -> bool {
+    content(line).trim().eq_ignore_ascii_case(":end:")
+}
+
+/// `(key, gap, value)` of a `#+KEY: value` line.
+pub fn keyword(rest: &str) -> Option<(&str, &str, &str)> {
+    let body = rest.strip_prefix("#+")?;
+    let colon = body.find(':')?;
+    let key = &body[..colon];
+    if key.is_empty() || key.contains(char::is_whitespace) {
+        return None;
+    }
+    let after = &body[colon + 1..];
+    let value = after.trim_start_matches([' ', '\t']);
+    Some((key, &after[..after.len() - value.len()], value))
+}
+
+/// Length of a list item marker: bullet, counter, checkbox and spacing.
+pub fn list_marker(indent: &str, rest: &str) -> Option<usize> {
+    let b = rest.as_bytes();
+    let bullet = match b.first()? {
+        b'-' | b'+' => 1,
+        b'*' if !indent.is_empty() => 1,
+        b'0'..=b'9' => {
+            let digits = b.iter().take_while(|c| c.is_ascii_digit()).count();
+            match b.get(digits) {
+                Some(b'.' | b')') => digits + 1,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    let mut n = bullet;
+    let space = |n: usize| b.get(n).is_none_or(|c| *c == b' ' || *c == b'\t');
+    if !space(n) {
+        return None;
+    }
+    let skip = |mut n: usize| {
+        while matches!(b.get(n), Some(b' ' | b'\t')) {
+            n += 1;
+        }
+        n
+    };
+    n = skip(n);
+    if rest[n..].starts_with("[@")
+        && let Some(close) = rest[n..].find(']')
+        && space(n + close + 1)
+    {
+        n = skip(n + close + 1);
+    }
+    if b.len() >= n + 3
+        && b[n] == b'['
+        && b[n + 2] == b']'
+        && matches!(b[n + 1], b' ' | b'X' | b'x' | b'-')
+        && space(n + 3)
+    {
+        n = skip(n + 3);
+    }
+    Some(n)
+}
+
+/// Does this line start an element other than a paragraph?
+pub fn starts_element(line: &str) -> bool {
+    if blank(line) || heading(line).is_some() || line.starts_with("%%(") {
+        return true;
+    }
+    if line.starts_with("[fn:") {
+        return true;
+    }
+    let (indent, rest) = split_indent(line);
+    let lower = rest.get(..8).unwrap_or(rest).to_ascii_lowercase();
+    rest.starts_with('|')
+        || rule(rest)
+        || fixed_width(rest)
+        || comment(rest)
+        || rest.starts_with("\\begin{")
+        || rest.starts_with("CLOCK:")
+        || drawer_name(rest).is_some()
+        || lower.starts_with("#+begin")
+        || lower.starts_with("#+end")
+        || keyword(rest).is_some()
+        || list_marker(indent, rest).is_some()
+}

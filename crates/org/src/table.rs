@@ -1,0 +1,187 @@
+//! Org tables, aligned the way `org-table-align` does it.
+use folio_doc::{Rich, Row, Table};
+use unicode_width::UnicodeWidthStr;
+
+pub fn parse_row(line: &str) -> Row {
+    let body = line.trim().trim_start_matches('|');
+    if body.starts_with('-') {
+        return Row::Rule;
+    }
+    let body = body.strip_suffix('|').unwrap_or(body);
+    Row::Cells(
+        body.split('|')
+            .map(|cell| crate::inline::parse(cell.trim()))
+            .collect(),
+    )
+}
+
+/// `org-table-number-regexp`, default value.
+fn is_number(s: &str) -> bool {
+    let s = s.strip_prefix(['<', '>']).unwrap_or(s);
+    if s == "nan" || ["inf", "+inf", "-inf", "uinf"].contains(&s) {
+        return true;
+    }
+    let lead = s
+        .find(|c: char| !"-+^.0123456789".contains(c))
+        .unwrap_or(s.len());
+    let digit_in_lead = s[..lead].bytes().any(|b| b.is_ascii_digit());
+    if digit_in_lead {
+        let last_digit = s[..lead].rfind(|c: char| c.is_ascii_digit()).unwrap_or(0);
+        if s[last_digit + 1..]
+            .chars()
+            .all(|c| "-+^.0123456789eEdDx()%:".contains(c))
+        {
+            return true;
+        }
+    }
+    let hex = s.trim_start_matches(['-', '+']);
+    if let Some(h) = hex.strip_prefix("0x").or_else(|| hex.strip_prefix("0X")) {
+        return !h.is_empty() && h.chars().all(|c| c.is_ascii_hexdigit() || c == '.');
+    }
+    if let Some((base, digits)) = hex.split_once('#') {
+        return !base.is_empty()
+            && base.bytes().all(|b| b.is_ascii_digit())
+            && !digits.is_empty()
+            && digits
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.');
+    }
+    false
+}
+
+/// Visible width: link targets and hidden emphasis markers don't count,
+/// matching Emacs with `org-hide-emphasis-markers` and descriptive links.
+fn width(cell: &Rich, _written: &str) -> usize {
+    let mut atoms = cell.atoms.iter();
+    cell.text
+        .split(folio_doc::ATOM)
+        .enumerate()
+        .map(|(n, part)| {
+            let atom = if n == 0 {
+                0
+            } else {
+                atoms.next().map_or(0, atom_width)
+            };
+            atom + part.width()
+        })
+        .sum()
+}
+
+fn atom_width(a: &folio_doc::Atom) -> usize {
+    match (&a.kind, &a.source) {
+        (folio_doc::AtomKind::Link(target), _) => target.width(),
+        (_, Some(s)) => s.width(),
+        (kind, None) => crate::write::rich(&Rich {
+            text: folio_doc::ATOM.into(),
+            marks: vec![],
+            atoms: vec![folio_doc::Atom {
+                kind: kind.clone(),
+                source: None,
+            }],
+        })
+        .width(),
+    }
+}
+
+pub fn write(t: &Table, out: &mut String) {
+    let cells: Vec<Option<Vec<(String, &Rich)>>> = t
+        .rows
+        .iter()
+        .map(|r| match r {
+            Row::Rule => None,
+            Row::Cells(c) => Some(c.iter().map(|x| (crate::write::rich(x), x)).collect()),
+        })
+        .collect();
+    let columns = cells
+        .iter()
+        .flatten()
+        .map(Vec::len)
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let mut widths = vec![1; columns];
+    let mut align = vec!['l'; columns];
+    for (col, w) in widths.iter_mut().enumerate() {
+        let (mut numbers, mut non_empty, mut fixed) = (0, 0, None);
+        for row in cells.iter().flatten() {
+            let Some((text, rich)) = row.get(col) else {
+                continue;
+            };
+            *w = (*w).max(width(rich, text));
+            if fixed.is_some() || text.is_empty() {
+                continue;
+            }
+            if let Some(a) = fixed_alignment(text) {
+                fixed = Some(a);
+                continue;
+            }
+            non_empty += 1;
+            if is_number(text) {
+                numbers += 1;
+            }
+        }
+        align[col] = fixed.unwrap_or(
+            if numbers as f64 >= 0.5 * non_empty as f64 && non_empty > 0 {
+                'r'
+            } else {
+                'l'
+            },
+        );
+    }
+    for row in &cells {
+        out.push_str(&t.indent);
+        out.push('|');
+        match row {
+            None => {
+                let dashes: Vec<String> = widths.iter().map(|w| "-".repeat(w + 2)).collect();
+                out.push_str(&dashes.join("+"));
+            }
+            Some(row) => {
+                for col in 0..columns {
+                    let (text, w) = row
+                        .get(col)
+                        .map_or((String::new(), 0), |(t, r)| (t.clone(), width(r, t)));
+                    let pad = widths[col] - w;
+                    let field = match align[col] {
+                        'r' => format!(" {}{text} ", " ".repeat(pad)),
+                        'c' => {
+                            let left = pad / 2;
+                            format!(" {}{text}{} ", " ".repeat(left), " ".repeat(pad - left))
+                        }
+                        _ => format!(" {text}{} ", " ".repeat(pad)),
+                    };
+                    out.push_str(&field);
+                    out.push('|');
+                }
+                out.pop();
+            }
+        }
+        out.push_str("|\n");
+    }
+    for f in &t.formulas {
+        out.push_str(f);
+        out.push('\n');
+    }
+}
+
+fn fixed_alignment(cell: &str) -> Option<char> {
+    let inner = cell.strip_prefix('<')?.strip_suffix('>')?;
+    let mut chars = inner.chars();
+    let a = chars.next().filter(|c| "lrc".contains(*c))?;
+    chars.all(|c| c.is_ascii_digit()).then_some(a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_follow_org() {
+        for n in ["12", "-3.5", "1e10", "50%", "0x1F", "2#101", "12:30", "inf"] {
+            assert!(is_number(n), "{n}");
+        }
+        for n in ["abc", "v1", "", "12a"] {
+            assert!(!is_number(n), "{n}");
+        }
+    }
+}

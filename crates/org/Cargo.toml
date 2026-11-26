@@ -1,0 +1,9 @@
+[package]
+name = "folio-org"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+chrono.workspace = true
+folio-doc.workspace = true
+unicode-width.workspace = true
