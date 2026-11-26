@@ -311,7 +311,7 @@ impl PageView {
                     anchored()
                         .position(at)
                         .snap_to_window_with_margin(px(8.))
-                        .child(field),
+                        .child(field.occlude()),
                 )
                 .into_any_element(),
             );
@@ -360,7 +360,7 @@ impl PageView {
                     anchored()
                         .position(at)
                         .snap_to_window_with_margin(px(8.))
-                        .child(list),
+                        .child(list.occlude()),
                 )
                 .into_any_element(),
             );
@@ -424,7 +424,7 @@ impl PageView {
                 anchored()
                     .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(bar),
+                    .child(bar.occlude()),
             )
             .into_any_element(),
         )

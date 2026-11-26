@@ -132,7 +132,7 @@ impl Element for PageElement {
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             paint_page(&self.view, bounds, focus.is_focused(window), window, cx);
         });
-        listen(&self.view, bounds, window);
+        listen(&self.view, prepaint.hitbox.clone(), window);
     }
 }
 
@@ -202,12 +202,15 @@ fn paint_page(
     view.update(cx, |v, _| v.layout = layout);
 }
 
-fn listen(view: &Entity<PageView>, bounds: Bounds<Pixels>, window: &mut Window) {
+/// Mouse input for the page. Popovers occlude it: a press or wheel over
+/// one is theirs, never the text's below.
+fn listen(view: &Entity<PageView>, hitbox: gpui::Hitbox, window: &mut Window) {
     let v = view.clone();
+    let over = hitbox.clone();
     window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
         if phase != DispatchPhase::Bubble
             || e.button != MouseButton::Left
-            || !bounds.contains(&e.position)
+            || !over.is_hovered(window)
         {
             return;
         }
@@ -280,8 +283,8 @@ fn listen(view: &Entity<PageView>, bounds: Bounds<Pixels>, window: &mut Window) 
         });
     });
     let v = view.clone();
-    window.on_mouse_event(move |e: &ScrollWheelEvent, phase, _, cx| {
-        if phase != DispatchPhase::Bubble || !bounds.contains(&e.position) {
+    window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble || !hitbox.is_hovered(window) {
             return;
         }
         v.update(cx, |v, cx| {
