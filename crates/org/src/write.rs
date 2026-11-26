@@ -85,12 +85,7 @@ fn block(kind: &BlockKind, out: &mut String) {
             crate::table::write(t, out);
             return;
         }
-        BlockKind::Container(c) => {
-            out.push_str(&c.open);
-            out.push('\n');
-            out.push_str(&document(&c.body));
-            out.push_str(&c.close);
-        }
+        BlockKind::Begin(f) | BlockKind::End(f) => out.push_str(&f.line),
         BlockKind::Verbatim(v) => {
             out.push_str(&v.open);
             out.push('\n');

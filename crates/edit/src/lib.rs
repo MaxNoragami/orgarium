@@ -6,6 +6,7 @@
 //! written in canonical Org; untouched blocks stay byte-identical.
 mod clip;
 mod edit;
+mod fences;
 mod history;
 mod links;
 mod live;

@@ -9,10 +9,11 @@ impl Editor {
         if s == e {
             return;
         }
-        let first_char = rich::marks_over(self.rich(s.block), s.offset..s.offset + 1)
-            .into_iter()
-            .filter(rich::inclusive)
-            .collect();
+        let first_char: Vec<MarkKind> =
+            rich::marks_over(self.rich(s.block), s.offset..s.offset + 1)
+                .into_iter()
+                .filter(rich::inclusive)
+                .collect();
         if s.block == e.block {
             rich::delete(self.rich_mut(s.block), s.offset..e.offset);
         } else {
@@ -27,7 +28,25 @@ impl Editor {
             self.renumber_around(s.block);
         }
         self.sel = Selection::caret(s);
-        self.stored = Some(first_char);
+        self.repair_fences();
+        self.stored = self.after_delete(first_char);
+    }
+
+    /// Marks for typing after a deletion: those of the deleted text plus
+    /// those at the caret. Retyping a deleted first letter stays bold, and
+    /// backspacing back to the end of a bold word types bold.
+    fn after_delete(&self, deleted: Vec<MarkKind>) -> Option<Vec<MarkKind>> {
+        if deleted.is_empty() {
+            return None;
+        }
+        let p = self.sel.head;
+        let mut marks = rich::marks_at(self.rich(p.block), p.offset);
+        for m in deleted {
+            if !marks.contains(&m) {
+                marks.push(m);
+            }
+        }
+        Some(marks)
     }
 
     /// Type text at the caret, replacing the selection.
@@ -109,13 +128,13 @@ impl Editor {
         self.begin(group);
         let other = self.step(p, dir, unit);
         let range = p.offset.min(other.offset)..p.offset.max(other.offset);
-        let marks = rich::marks_over(self.rich(p.block), range.clone())
+        let deleted: Vec<MarkKind> = rich::marks_over(self.rich(p.block), range.clone())
             .into_iter()
             .filter(rich::inclusive)
             .collect();
         rich::delete(self.rich_mut(p.block), range.clone());
         self.sel = Selection::caret(Pos::new(p.block, range.start));
-        self.stored = Some(marks);
+        self.stored = self.after_delete(deleted);
         self.end(group);
     }
 
@@ -204,6 +223,12 @@ impl Editor {
         let prefix = p.text.text[..caret].to_owned();
         let stars = prefix.trim_end().len();
         let heading = stars > 0 && prefix[..stars].bytes().all(|b| b == b'*');
+        if prefix == "> " {
+            rich::delete(self.rich_mut(i), 0..caret);
+            self.sel = Selection::caret(Pos::new(i, 0));
+            self.quote(i);
+            return;
+        }
         let bullet = prefix == "- " || prefix == "+ ";
         let number = prefix.len() >= 3
             && prefix.ends_with(". ")

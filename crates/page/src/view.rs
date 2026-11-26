@@ -67,6 +67,11 @@ impl PageView {
         }
     }
 
+    /// The last layout (for tests and tools).
+    pub fn layout(&self) -> &PageLayout {
+        &self.layout
+    }
+
     /// Text of block `i` as laid out on screen (for tests and tools).
     pub fn shown_text(&self, i: usize) -> String {
         self.layout

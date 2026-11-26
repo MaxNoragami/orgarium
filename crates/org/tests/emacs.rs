@@ -131,19 +131,12 @@ fn elements(doc: &Document, out: &mut Vec<String>) {
             BlockKind::ListItem(_) => "item",
             BlockKind::Table(_) => "table",
             BlockKind::Footnote(_) => "footnote-definition",
-            BlockKind::Container(c) => {
-                let kind = c.kind();
-                out.push(format!(
-                    "ELEM\t{}",
-                    match kind.as_str() {
-                        "quote" => "quote-block",
-                        "center" => "center-block",
-                        _ => "special-block",
-                    }
-                ));
-                elements(&c.body, out);
-                continue;
-            }
+            BlockKind::Begin(f) => match f.kind().as_str() {
+                "quote" => "quote-block",
+                "center" => "center-block",
+                _ => "special-block",
+            },
+            BlockKind::End(_) => continue,
             BlockKind::Verbatim(v) => match v.kind().as_str() {
                 "src" => "src-block",
                 "example" => "example-block",
@@ -179,7 +172,6 @@ fn document(doc: &Document, out: &mut Vec<String>) {
                     cells.iter().for_each(|c| objects(c, out));
                 }
             }),
-            BlockKind::Container(c) => document(&c.body, out),
             _ => {}
         }
     }

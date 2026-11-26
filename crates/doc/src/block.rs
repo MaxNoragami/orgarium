@@ -1,4 +1,4 @@
-use crate::{Document, Rich, Timestamp};
+use crate::{Rich, Timestamp};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum BlockKind {
@@ -11,8 +11,10 @@ pub enum BlockKind {
     /// `[fn:label] text` footnote definition.
     Footnote(Footnote),
     Table(Table),
-    /// Quote, center and special blocks: Org content between begin/end lines.
-    Container(Container),
+    /// Opening line of a quote, center or special block. The blocks up to
+    /// the matching `End` are its content, edited like any other blocks.
+    Begin(Fence),
+    End(Fence),
     /// Source, example, export, comment and verse blocks: literal body.
     Verbatim(Verbatim),
     /// Lines kept as written: LaTeX environments, fixed-width, comments,
@@ -156,12 +158,27 @@ pub struct Table {
     pub formulas: Vec<String>,
 }
 
+/// A `#+begin_NAME` or `#+end_NAME` line, without newline.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Container {
-    /// Opening line without newline, e.g. `#+begin_quote`.
-    pub open: String,
-    pub body: Document,
-    pub close: String,
+pub struct Fence {
+    pub line: String,
+}
+
+impl Fence {
+    pub fn new(line: impl Into<String>) -> Self {
+        Self { line: line.into() }
+    }
+
+    /// Block name in lowercase, e.g. `quote`.
+    pub fn kind(&self) -> String {
+        let rest = self.line.trim_start();
+        let lower = rest.to_ascii_lowercase();
+        let name = lower
+            .strip_prefix("#+begin_")
+            .or_else(|| lower.strip_prefix("#+end_"))
+            .unwrap_or("");
+        name.split_whitespace().next().unwrap_or("").to_owned()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -182,12 +199,6 @@ impl Verbatim {
     pub fn language(&self) -> Option<&str> {
         let rest = self.open.trim_start().get(8..)?;
         rest.split_whitespace().nth(1)
-    }
-}
-
-impl Container {
-    pub fn kind(&self) -> String {
-        block_name(&self.open)
     }
 }
 

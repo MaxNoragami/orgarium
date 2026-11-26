@@ -152,6 +152,23 @@ Each one runs as an automated test with simulated input, then once by hand with 
 14. **Speed.** Typing latency under one frame in the largest corpus note and a 5000-line synthetic note.
 15. **Keyboard only.** Without the mouse: open a note via `Ctrl+P`, reschedule a deadline by typing `+1d` in the picker, toggle a TODO, add a tag, expand a drawer, move a subtree with `Alt+↓`, jump to the side panel and open a week entry. Focus ring visible at every step; Escape always returns focus to the caret.
 
+## Queries and views (beyond Org)
+
+Goal: the notebook is queryable data, not just files. Replaces hacks like `#+begin: dir-view`.
+
+- Data model: the notebook index exposes Org-roam-style nodes (every note and every heading with an ID), links and backlinks, tags (own and inherited), properties, TODO state, priority, planning, and timestamp occurrences with repeaters already expanded.
+- Query blocks live in notes and render live in the page: list, table, calendar, board, or graph view of the result. The block's source stays in the Org file, so Emacs sees it as a normal block.
+- Example uses: this week's calendar with repeats evaluated; open TODOs across a folder; notes tagged `:lfa:` changed this month; backlinks of the current note; unlinked mentions.
+- Language: open question. Candidates are SQL over the SQLite index (no new language, works with any SQLite tool), an embedded scripting language (Lua, Rhai, Steel, a small Lisp), or a small query DSL compiled to SQL. Start with whatever covers the examples above with the least machinery, then add scripting for custom widgets.
+- Open decision, to discuss with the user at this step: read and write org-roam's own SQLite database (`org-roam.db`: nodes, links, tags, aliases, refs), so Emacs and Folio share one index, or keep a Folio schema and import/export.
+- Study Notion databases (typed properties as columns, views over one collection, relations, rollups) and decide what maps onto Org headings and properties.
+
+## Dashboard
+
+- Opens with the notebook: calendar (today and the week), agenda items, recent notes, and widgets defined by query blocks.
+- Graph of notes and links, ported from the user's `~/dev/graphite` (Go, raylib): spring force on links (k 0.0025, rest length ≈ 25), inverse-square repulsion between nodes (k 300), pull toward the centre, velocity damping 0.9; pan, zoom, hover to highlight neighbours, click to open. Filterable by the same queries.
+- The port keeps graphite's concepts and names so the user can navigate it like their own code: `Graph`, `Node`, `Edge`, `ForceConf`, `apply_elastic_forces` / `apply_magnetic_forces` / `apply_center_force`, `GraphWidget`, `GraphProvider`; memex's `nodes`, `node_type` and `links` shape the query index tables.
+
 ## Later
 
 Markdown format, table formulas (`#+TBLFM`), export, sync, Xournal++ files, clocking, Tectonic as exact LaTeX renderer for export and formulas outside RaTeX's coverage.

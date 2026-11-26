@@ -49,6 +49,10 @@ impl Editor {
         self.begin(Group::Other);
         self.delete_selection();
         let p = self.sel.head;
+        if self.leave_fence(p.block) {
+            self.end(Group::Other);
+            return;
+        }
         let len = self.len(p.block);
         let shape = match &self.doc.blocks[p.block].kind {
             BlockKind::ListItem(item) if len == 0 => Shape::ItemAt(item.indent.is_empty()),
@@ -132,8 +136,13 @@ impl Editor {
     pub(crate) fn can_backspace_at_start(&self, i: usize) -> bool {
         match &self.doc.blocks[i].kind {
             BlockKind::Heading(_) | BlockKind::ListItem(_) => true,
-            _ => self.prev_editable(i).is_some_and(|p| p + 1 == i),
+            _ => self.first_in_fence(i) || self.prev_editable(i).is_some_and(|p| p + 1 == i),
         }
+    }
+
+    /// Is block `i` the first block inside a quote or similar fence?
+    fn first_in_fence(&self, i: usize) -> bool {
+        i > 0 && matches!(self.doc.blocks[i - 1].kind, BlockKind::Begin(_))
     }
 
     pub(crate) fn backspace_at_start(&mut self, i: usize) -> bool {
@@ -148,6 +157,9 @@ impl Editor {
             Shape::ItemAt(true) => {
                 self.convert(i, 0);
                 self.renumber_around(i + 1);
+            }
+            _ if self.first_in_fence(i) => {
+                self.unwrap(i);
             }
             _ => {
                 let Some(prev) = self.prev_editable(i).filter(|&p| p + 1 == i) else {

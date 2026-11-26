@@ -49,7 +49,20 @@ pub struct PageLayout {
     pub blocks: Vec<BlockLayout>,
     pub height: Pixels,
     pub width: Pixels,
+    pub quotes: Vec<QuoteSpan>,
 }
+
+/// The vertical extent of a quote or callout, for its bar or box.
+pub struct QuoteSpan {
+    pub top: Pixels,
+    pub bottom: Pixels,
+    /// Left edge, relative to the text column.
+    pub x: Pixels,
+    pub callout: bool,
+}
+
+/// Indent per level of quote nesting.
+pub const QUOTE_INDENT: f32 = 22.;
 
 pub const PAD_TOP: f32 = 40.;
 
@@ -83,9 +96,30 @@ fn shape(
     i: usize,
     width: Pixels,
     reveal: Option<Pos>,
+    depth: usize,
 ) -> BlockLayout {
     let block = &editor.doc.blocks[i];
     let mut style = style::block_style(&block.kind);
+    if matches!(block.kind, BlockKind::Begin(_) | BlockKind::End(_)) {
+        // Fences are Org syntax; their content shows as a quote instead.
+        return BlockLayout {
+            block: i,
+            top: px(0.),
+            left: px(0.),
+            line_height: px(0.),
+            height: px(0.),
+            lines: Vec::new(),
+            display: Display::default(),
+            editable: false,
+            gutter: None,
+            suffix: None,
+            style: BlockStyle {
+                above: px(0.),
+                ..style
+            },
+        };
+    }
+    style.indent += px(QUOTE_INDENT * depth as f32);
     let (display, runs, editable) = match folio_edit::text(block) {
         Some(rich) => {
             let reveal = reveal.filter(|p| p.block == i).map(|p| p.offset);
@@ -220,12 +254,32 @@ impl PageLayout {
     pub fn compute(editor: &Editor, width: Pixels, window: &Window, reveal: Option<Pos>) -> Self {
         let mut y = px(PAD_TOP);
         let mut blocks = Vec::with_capacity(editor.doc.blocks.len());
+        let mut quotes = Vec::new();
+        let mut open: Vec<(Pixels, bool)> = Vec::new();
         for i in 0..editor.doc.blocks.len() {
-            let mut b = shape(window, editor, i, width, reveal);
+            let kind = &editor.doc.blocks[i].kind;
+            if let BlockKind::End(_) = kind
+                && let Some((top, callout)) = open.pop()
+            {
+                let x = px(QUOTE_INDENT * open.len() as f32);
+                quotes.push(QuoteSpan {
+                    top,
+                    bottom: y,
+                    x,
+                    callout,
+                });
+            }
+            let mut b = shape(window, editor, i, width, reveal, open.len());
             if i > 0 {
                 y += b.style.above;
             }
             b.top = y;
+            if let BlockKind::Begin(_) = kind {
+                let first = editor.doc.blocks.get(i + 1).and_then(folio_edit::text);
+                let callout =
+                    first.is_some_and(|t| t.text.starts_with("[!") && t.text.contains(']'));
+                open.push((y, callout));
+            }
             y += b.height;
             let blank = editor.doc.blocks[i].trailing.matches('\n').count().min(2);
             y += px(blank as f32 * 9.);
@@ -235,6 +289,7 @@ impl PageLayout {
             blocks,
             height: y + px(160.),
             width,
+            quotes,
         }
     }
 

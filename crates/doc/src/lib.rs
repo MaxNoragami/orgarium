@@ -52,7 +52,6 @@ impl Block {
                     cells.iter_mut().for_each(Rich::forget_sources)
                 }
             }),
-            BlockKind::Container(c) => c.body.forget_sources(),
             _ => {}
         }
     }

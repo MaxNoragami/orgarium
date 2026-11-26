@@ -150,6 +150,21 @@ fn paint_page(
             .flatten();
         (origin, visible, rects, caret, std::mem::take(&mut v.layout))
     });
+    for q in &layout.quotes {
+        if q.callout {
+            let bounds = Bounds::from_corners(
+                origin + point(q.x - px(10.), q.top - px(8.)),
+                origin + point(layout.width + px(10.), q.bottom),
+            );
+            window.paint_quad(fill(bounds, style::chip()).corner_radii(px(8.)));
+        } else {
+            let bar = Bounds::from_corners(
+                origin + point(q.x + px(4.), q.top - px(2.)),
+                origin + point(q.x + px(7.), q.bottom - px(6.)),
+            );
+            window.paint_quad(fill(bar, style::faint()).corner_radii(px(1.5)));
+        }
+    }
     for r in rects {
         window.paint_quad(fill(r + origin, style::selection()));
     }

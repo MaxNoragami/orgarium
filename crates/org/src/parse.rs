@@ -47,6 +47,33 @@ pub fn blocks(lines: &[&str], cx: &Context) -> Document {
         i += 1;
     }
     while i < lines.len() {
+        if let Some(end) = container_end(lines, i) {
+            // Quote, center and special blocks become fences around
+            // ordinary blocks, so their content is edited in place.
+            let inner = Context {
+                todo: cx.todo.clone(),
+                top_level: false,
+            };
+            let body = blocks(&lines[i + 1..end], &inner);
+            doc.blocks.push(Block {
+                kind: BlockKind::Begin(Fence::new(content(lines[i]))),
+                source: Some(lines[i].to_owned()),
+                trailing: body.leading,
+            });
+            doc.blocks.extend(body.blocks);
+            let mut trailing = String::new();
+            i = end + 1;
+            while i < lines.len() && blank(lines[i]) {
+                trailing.push_str(lines[i]);
+                i += 1;
+            }
+            doc.blocks.push(Block {
+                kind: BlockKind::End(Fence::new(content(lines[end]))),
+                source: Some(lines[end].to_owned()),
+                trailing,
+            });
+            continue;
+        }
         let last = doc.blocks.last();
         let tight = last.is_some_and(|b| b.trailing.is_empty());
         let after_heading = tight && last.is_some_and(|b| matches!(b.kind, BlockKind::Heading(_)));
@@ -79,6 +106,24 @@ pub fn blocks(lines: &[&str], cx: &Context) -> Document {
         });
     }
     doc
+}
+
+const VERBATIM: [&str; 5] = ["src", "example", "export", "comment", "verse"];
+
+/// Closing line of a quote, center or special block opened at line `i`.
+fn container_end(lines: &[&str], i: usize) -> Option<usize> {
+    let (_, rest) = split_indent(lines[i]);
+    let lower = rest.to_ascii_lowercase();
+    let name = lower
+        .strip_prefix("#+begin_")?
+        .split_whitespace()
+        .next()?
+        .to_owned();
+    if VERBATIM.contains(&name.as_str()) {
+        return None;
+    }
+    let close = format!("#+end_{name}");
+    find(lines, i + 1, |l| l.trim_end().eq_ignore_ascii_case(&close))
 }
 
 fn literal(kind: LiteralKind, lines: &[&str]) -> BlockKind {
@@ -120,28 +165,14 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
     if let Some(name) = lower.strip_prefix("#+begin_") {
         let name = name.split_whitespace().next().unwrap_or("").to_owned();
         let close = format!("#+end_{name}");
-        if let Some(end) = find(lines, i + 1, |l| l.trim_end().eq_ignore_ascii_case(&close)) {
-            let open = line.to_owned();
-            let close = content(lines[end]).to_owned();
-            let kind = if ["src", "example", "export", "comment", "verse"].contains(&name.as_str())
-            {
-                BlockKind::Verbatim(Verbatim {
-                    open,
-                    body: lines[i + 1..end].concat(),
-                    close,
-                })
-            } else {
-                let inner = Context {
-                    todo: cx.todo.clone(),
-                    top_level: false,
-                };
-                BlockKind::Container(Container {
-                    open,
-                    body: blocks(&lines[i + 1..end], &inner),
-                    close,
-                })
+        let end = find(lines, i + 1, |l| l.trim_end().eq_ignore_ascii_case(&close));
+        if let Some(end) = end.filter(|_| VERBATIM.contains(&name.as_str())) {
+            let v = Verbatim {
+                open: line.to_owned(),
+                body: lines[i + 1..end].concat(),
+                close: content(lines[end]).to_owned(),
             };
-            return (kind, end - i + 1);
+            return (BlockKind::Verbatim(v), end - i + 1);
         }
     }
     if let Some((key, gap, value)) = keyword(rest) {

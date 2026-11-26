@@ -327,3 +327,16 @@ fn ctrl_enter_and_ctrl_click_follow_links() {
     cx.simulate_click(p, Modifiers::control());
     assert_eq!(*opened.borrow(), ["id:X", "id:X"]);
 }
+
+#[test]
+fn backspacing_into_bold_types_bold() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "");
+    cx.simulate_keystrokes("ctrl-b");
+    keys(cx, "bold");
+    cx.simulate_keystrokes("ctrl-b");
+    keys(cx, " more");
+    cx.simulate_keystrokes("backspace backspace backspace backspace backspace");
+    keys(cx, "er");
+    assert_eq!(org(&view, cx), "*bolder*\n");
+}
