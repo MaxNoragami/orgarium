@@ -44,6 +44,7 @@ Test corpus: copies of `archive/uni_sem{3,4,5}.org`, `zettel/{oop,db,philosophy,
 - Keyboard: arrows, word/line/document jumps, shift variants, Home/End.
 - Undo/redo grouped by typing burst; formatting and block moves are single steps.
 - Copy as plain text and Org; paste Org or plain text; IME input.
+- Everything shown can be selected and copied, chips included: state, priority, tags and dates on a heading, dates in text, folded drawers. A selection that spans them highlights them like text; copying gives their Org (and, as plain text, what they say); pasting Org brings them back. *(To do: chips are not selectable yet.)*
 
 ### Inline marks
 - Bold, italic, underline, strike, code/verbatim, link, nested (`*/x/*`).
@@ -157,7 +158,8 @@ Each one runs as an automated test with simulated input, then once by hand with 
 12. **Board.** Insert, draw, return, preview updates. Remove the board.
 13. **Crash safety.** Kill during typing; reopen to the same notebook and note with at most one second of text lost.
 14. **Speed.** Typing latency under one frame in the largest corpus note and a 5000-line synthetic note.
-15. **Keyboard only.** Without the mouse: open a note via `Ctrl+P`, reschedule a deadline by typing `+1d` in the picker, toggle a TODO, add a tag, expand a drawer, move a subtree with `Alt+↓`, jump to the side panel and open a week entry. Focus ring visible at every step; Escape always returns focus to the caret.
+15. **Keyboard only.** Without the mouse: open a note via `Ctrl+P`, reschedule a deadline with the picker's calendar keys, toggle a TODO, add a tag, expand a drawer, move a subtree with `Alt+↓`, jump to the side panel and open a week entry. Focus ring visible at every step; Escape always returns focus to the caret.
+16. **Select and copy anything.** In every corpus note, select across each kind of block and chip (from mid-title through the TODO chip, tags, planning dates, a drawer, a quote and a table) and copy. The Org copied equals that span of the file; pasting it into an empty note gives the same blocks and chips; the selection is drawn over chips as over text.
 
 ## Queries and views (beyond Org)
 
