@@ -90,6 +90,7 @@ pub fn text(b: &Block) -> Option<&Rich> {
         BlockKind::Paragraph(p) => Some(&p.text),
         BlockKind::ListItem(i) => Some(&i.text),
         BlockKind::Footnote(f) => Some(&f.text),
+        BlockKind::Title(t) => Some(&t.text),
         _ => None,
     }
 }
@@ -100,6 +101,7 @@ pub fn text_mut(b: &mut Block) -> Option<&mut Rich> {
         BlockKind::Paragraph(p) => Some(&mut p.text),
         BlockKind::ListItem(i) => Some(&mut i.text),
         BlockKind::Footnote(f) => Some(&mut f.text),
+        BlockKind::Title(t) => Some(&mut t.text),
         _ => None,
     }
 }

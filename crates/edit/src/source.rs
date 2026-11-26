@@ -108,12 +108,23 @@ impl Editor {
         self.separate(i);
     }
 
-    /// The caret moved to `to`: read back a source line it left.
+    /// The caret moved to `to`: read back a source line it left, and an
+    /// Org keyword line (`#+title: …`) typed into a paragraph.
     pub(crate) fn left_source(&mut self, to: Pos) {
         if let Some(open) = self.raw
             && open != to.block
         {
             self.reread(open);
         }
+        let from = self.sel.head.block;
+        if from != to.block && self.is_keyword_line(from) {
+            self.reread(from);
+        }
+    }
+
+    /// A paragraph that reads as an Org `#+KEY:` line.
+    pub(crate) fn is_keyword_line(&self, i: usize) -> bool {
+        matches!(&self.doc.blocks.get(i).map(|b| &b.kind),
+            Some(BlockKind::Paragraph(p)) if p.text.text.starts_with("#+") && p.text.text.contains(':'))
     }
 }

@@ -51,6 +51,12 @@ impl Editor {
         if let Some(open) = self.raw {
             self.reread(open);
         }
+        let here = self.sel.head.block;
+        if self.is_keyword_line(here) {
+            self.reread(here);
+            let end = self.len(here);
+            self.sel = Selection::caret(Pos::new(here, end));
+        }
         let p = self.sel.head;
         if self.leave_fence(p.block) {
             self.end(Group::Other);

@@ -182,3 +182,43 @@ fn deleting_all_stars_makes_a_paragraph() {
     caret(&mut e, 1, 0);
     assert_eq!(e.org(), "Plan\n\nBody\n");
 }
+
+#[test]
+fn keywords_in_any_case_and_undo_gives_the_word_back() {
+    let mut e = editor("");
+    type_keys(&mut e, "* todo [#b] call");
+    let h = e.heading(0).unwrap();
+    assert_eq!(
+        (h.keyword.as_deref(), h.priority),
+        (Some("TODO"), Some('B'))
+    );
+    assert_eq!(e.org(), "* TODO [#B] call\n");
+    let mut e = editor("");
+    type_keys(&mut e, "* Done ");
+    assert_eq!(e.heading(0).unwrap().keyword.as_deref(), Some("DONE"));
+    e.undo();
+    assert_eq!(
+        (
+            e.heading(0).unwrap().keyword.clone(),
+            e.rich(0).text.as_str()
+        ),
+        (None, "Done ")
+    );
+}
+
+#[test]
+fn the_title_is_editable_and_can_be_typed() {
+    let mut e = editor("#+title: MCA\n\nBody\n");
+    caret(&mut e, 0, 3);
+    type_keys(&mut e, " notes");
+    assert_eq!(e.org(), "#+title: MCA notes\n\nBody\n");
+    let mut e = editor("");
+    type_keys(&mut e, "#+title: Hey");
+    e.enter();
+    type_keys(&mut e, "Text");
+    assert_eq!(e.org(), "#+title: Hey\n\nText\n");
+    assert!(matches!(
+        e.doc.blocks[0].kind,
+        folio_doc::BlockKind::Title(_)
+    ));
+}

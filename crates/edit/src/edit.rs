@@ -74,6 +74,10 @@ impl Editor {
             self.autoformat(p.block);
         }
         self.end(group);
+        let here = self.sel.head.block;
+        if s == " " && self.raw != Some(here) {
+            self.heading_shortcut(here);
+        }
         if crate::live::triggers(s) {
             self.live_markup(self.sel.head.block);
         }
@@ -220,11 +224,8 @@ impl Editor {
 
     /// Markdown-style shortcuts typed at the start of a paragraph.
     fn autoformat(&mut self, i: usize) {
-        if self.raw == Some(i) {
+        if self.raw == Some(i) || matches!(self.doc.blocks[i].kind, BlockKind::Heading(_)) {
             return;
-        }
-        if matches!(self.doc.blocks[i].kind, BlockKind::Heading(_)) {
-            return self.heading_shortcut(i);
         }
         let BlockKind::Paragraph(p) = &self.doc.blocks[i].kind else {
             return self.checkbox_shortcut(i);
@@ -268,35 +269,45 @@ impl Editor {
         self.sel = Selection::caret(Pos::new(i, 0));
     }
 
-    /// A TODO keyword or `[#A]` typed at the start of a heading title
-    /// becomes the heading's state or priority, as Org reads it.
+    /// A TODO keyword (any case) or `[#a]` typed at the start of a heading
+    /// title becomes the heading's state or priority, written as Org needs
+    /// it. Its own undo step: Ctrl+Z gives the typed word back.
     fn heading_shortcut(&mut self, i: usize) {
+        if !matches!(self.doc.blocks[i].kind, BlockKind::Heading(_)) {
+            return;
+        }
         let caret = self.sel.head.offset;
         let typed = self.rich(i).text[..caret].trim_end().to_owned();
         let keywords = folio_org::TodoKeywords::of(&self.doc);
-        let BlockKind::Heading(h) = &mut self.doc.blocks[i].kind else {
+        let BlockKind::Heading(h) = &self.doc.blocks[i].kind else {
             return;
         };
-        let known = keywords
+        let keyword = keywords
             .open
             .iter()
             .chain(&keywords.done)
-            .any(|k| *k == typed);
+            .find(|k| k.eq_ignore_ascii_case(&typed))
+            .filter(|_| h.keyword.is_none() && h.priority.is_none())
+            .cloned();
         let b = typed.as_bytes();
-        if known && h.keyword.is_none() && h.priority.is_none() {
-            h.keyword = Some(typed);
-        } else if b.len() == 4
-            && &b[..2] == b"[#"
-            && b[3] == b']'
-            && b[2].is_ascii_uppercase()
-            && h.priority.is_none()
-        {
-            h.priority = Some(b[2] as char);
-        } else {
+        let priority =
+            (b.len() == 4 && &b[..2] == b"[#" && b[3] == b']' && b[2].is_ascii_alphabetic())
+                .then(|| (b[2] as char).to_ascii_uppercase())
+                .filter(|_| h.priority.is_none());
+        if keyword.is_none() && priority.is_none() {
             return;
         }
-        crate::rich::delete(self.rich_mut(i), 0..caret);
+        self.begin(Group::Other);
+        if let BlockKind::Heading(h) = &mut self.doc.blocks[i].kind {
+            if keyword.is_some() {
+                h.keyword = keyword;
+            } else {
+                h.priority = priority;
+            }
+        }
+        rich::delete(self.rich_mut(i), 0..caret);
         self.sel = Selection::caret(Pos::new(i, 0));
+        self.end(Group::Other);
     }
 
     /// `[ ] ` typed at the start of a list item becomes its checkbox.
