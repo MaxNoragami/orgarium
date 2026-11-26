@@ -27,19 +27,60 @@ pub fn label(a: &Atom) -> String {
     }
 }
 
+/// Something shown that isn't model text one-to-one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Insert {
+    /// Model offset.
+    pub at: usize,
+    /// Display range.
+    pub range: Range<usize>,
+    /// An atom replaces one model character; a ghost delimiter takes none.
+    pub atom: bool,
+}
+
+impl Insert {
+    fn model_len(&self) -> usize {
+        if self.atom { ATOM.len_utf8() } else { 0 }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Display {
     pub text: String,
-    /// For each atom: model offset, display range of its label.
-    pub atoms: Vec<(usize, Range<usize>)>,
+    /// Atoms and ghosts, in display order.
+    pub inserts: Vec<Insert>,
 }
 
 impl Display {
     pub fn build(r: &Rich) -> Self {
-        let mut text = String::with_capacity(r.text.len());
-        let mut atoms = Vec::new();
+        Self::with_reveal(r, None)
+    }
+
+    /// Display text; with `reveal`, the Org delimiters of emphasis marks
+    /// touching that model offset are shown as ghosts.
+    pub fn with_reveal(r: &Rich, reveal: Option<usize>) -> Self {
+        let marks: Vec<(&Range<usize>, char)> = r
+            .marks
+            .iter()
+            .filter_map(|m| Some((&m.range, m.kind.delimiter()?)))
+            .filter(|(range, _)| reveal.is_some_and(|c| range.start <= c && c <= range.end))
+            .collect();
+        let mut out = Self {
+            text: String::with_capacity(r.text.len() + 8),
+            inserts: Vec::new(),
+        };
         let mut labels = r.atoms.iter();
+        let ghosts = |out: &mut Self, at: usize| {
+            // Inner marks close first; outer marks open first.
+            for (range, d) in marks.iter().rev().filter(|(range, _)| range.end == at) {
+                out.ghost(at, *d, range);
+            }
+            for (range, d) in marks.iter().filter(|(range, _)| range.start == at) {
+                out.ghost(at, *d, range);
+            }
+        };
         for (i, c) in r.text.char_indices() {
+            ghosts(&mut out, i);
             if c == ATOM {
                 let l = labels.next().map(label).unwrap_or_default();
                 let l = if l.is_empty() {
@@ -47,54 +88,84 @@ impl Display {
                 } else {
                     l.replace('\n', " ")
                 };
-                let start = text.len();
-                text.push_str(&l);
-                atoms.push((i, start..text.len()));
+                let start = out.text.len();
+                out.text.push_str(&l);
+                out.inserts.push(Insert {
+                    at: i,
+                    range: start..out.text.len(),
+                    atom: true,
+                });
             } else {
-                text.push(c);
+                out.text.push(c);
             }
         }
-        Self { text, atoms }
+        ghosts(&mut out, r.text.len());
+        out
     }
 
+    fn ghost(&mut self, at: usize, d: char, _mark: &Range<usize>) {
+        let start = self.text.len();
+        self.text.push(d);
+        self.inserts.push(Insert {
+            at,
+            range: start..self.text.len(),
+            atom: false,
+        });
+    }
+
+    /// Display ranges of ghost delimiters.
+    pub fn ghosts(&self) -> impl Iterator<Item = &Range<usize>> {
+        self.inserts.iter().filter(|i| !i.atom).map(|i| &i.range)
+    }
+
+    /// Display ranges of atom labels with their model offsets.
+    pub fn atoms(&self) -> impl Iterator<Item = (usize, &Range<usize>)> {
+        self.inserts
+            .iter()
+            .filter(|i| i.atom)
+            .map(|i| (i.at, &i.range))
+    }
+
+    /// Display offset of a model offset. Ghosts at the same offset come
+    /// after it, so the caret sits inside a mark at its end and outside at
+    /// its start, matching which marks typed text gets.
     pub fn to_display(&self, model: usize) -> usize {
         let mut shift: isize = 0;
-        for (m, d) in &self.atoms {
-            if *m >= model {
+        for ins in &self.inserts {
+            if ins.at >= model {
                 break;
             }
-            shift += d.len() as isize - ATOM.len_utf8() as isize;
+            shift += ins.range.len() as isize - ins.model_len() as isize;
         }
         (model as isize + shift) as usize
     }
 
-    /// Model offset for a display offset; inside an atom label, snaps to
-    /// the nearer edge.
+    /// Model offset for a display offset. Inside an atom label it snaps to
+    /// the nearer edge; on a ghost, to the ghost's offset.
     pub fn to_model(&self, display: usize) -> usize {
         let mut shift: isize = 0;
-        for (m, d) in &self.atoms {
-            if display < d.start {
+        for ins in &self.inserts {
+            if display < ins.range.start {
                 break;
             }
-            if display < d.end {
-                let after = display - d.start > d.len() / 2;
-                return if after { m + ATOM.len_utf8() } else { *m };
+            if display < ins.range.end {
+                if !ins.atom {
+                    return ins.at;
+                }
+                let after = display - ins.range.start > ins.range.len() / 2;
+                return if after {
+                    ins.at + ATOM.len_utf8()
+                } else {
+                    ins.at
+                };
             }
-            shift += d.len() as isize - ATOM.len_utf8() as isize;
+            shift += ins.range.len() as isize - ins.model_len() as isize;
         }
         (display as isize - shift) as usize
     }
 
     pub fn range_to_display(&self, r: Range<usize>) -> Range<usize> {
         self.to_display(r.start)..self.to_display(r.end)
-    }
-
-    /// Display range of the atom at model offset `m`, if any.
-    pub fn atom_at(&self, m: usize) -> Option<Range<usize>> {
-        self.atoms
-            .iter()
-            .find(|(a, _)| *a == m)
-            .map(|(_, d)| d.clone())
     }
 }
 
@@ -112,5 +183,19 @@ mod tests {
         assert_eq!(d.to_model(d.text.find(" c").unwrap()), after_ts);
         let ts_start = d.text.find("2025").unwrap();
         assert_eq!(d.to_model(ts_start + 2), r.text.find("b ").unwrap() + 2);
+    }
+
+    #[test]
+    fn ghosts_show_delimiters_at_the_caret() {
+        let r = folio_org::parse_inline("a */bc/* d *e*");
+        assert_eq!(Display::with_reveal(&r, None).text, "a bc d e");
+        let d = Display::with_reveal(&r, Some(3));
+        assert_eq!(d.text, "a */bc/* d e");
+        // Caret at the end of "bc" sits before the closing delimiters.
+        assert_eq!(d.to_display(4), 6);
+        // Caret at the start sits before the opening delimiters.
+        assert_eq!(d.to_display(2), 2);
+        assert_eq!(d.to_display(5), 9);
+        assert_eq!(d.to_model(1 + d.text.find("/b").unwrap()), 2);
     }
 }

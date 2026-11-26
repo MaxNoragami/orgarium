@@ -6,22 +6,29 @@ use folio_doc::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Org files under `FOLIO_CORPUS` (colon-separated folders), by default
+/// `~/notes:~/uni`. Hidden folders and `node_modules` are skipped.
 fn corpus() -> Vec<PathBuf> {
-    let root = std::env::var_os("FOLIO_CORPUS")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join("notes")))
-        .unwrap_or_default();
+    let roots = std::env::var("FOLIO_CORPUS").unwrap_or_else(|_| {
+        let home = std::env::var("HOME").unwrap_or_default();
+        format!("{home}/notes:{home}/uni")
+    });
     let mut files = Vec::new();
-    let mut stack = vec![root];
+    let mut stack: Vec<PathBuf> = roots
+        .split(':')
+        .filter(|r| !r.is_empty())
+        .map(PathBuf::from)
+        .collect();
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
         for path in entries.flatten().map(|e| e.path()) {
-            if path
+            let name = path
                 .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
-            {
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if name.starts_with('.') || name == "node_modules" {
                 continue;
             }
             if path.is_dir() {

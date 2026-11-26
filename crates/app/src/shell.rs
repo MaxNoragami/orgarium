@@ -1,14 +1,16 @@
 //! Window shell: client-side frame, draggable header, autosave.
-use folio_page::{PageEvent, PageView, style};
+use folio_edit::Pos;
+use folio_notes::{Destination, Index};
+use folio_page::{NoteRef, PageEvent, PageView, style};
 use gpui::{
-    App, Context, CursorStyle, Decorations, Entity, FontWeight, HitboxBehavior, IntoElement,
-    MouseButton, Pixels, Point, ResizeEdge, Size, Task, Window, actions, canvas, div, point,
-    prelude::*, px,
+    App, Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, HitboxBehavior,
+    IntoElement, MouseButton, Pixels, Point, ResizeEdge, Size, Subscription, Task, Window, actions,
+    canvas, div, point, prelude::*, px,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-actions!(folio, [Quit, SaveNow]);
+actions!(folio, [Quit, SaveNow, GoBack]);
 
 const FRAME: Pixels = px(8.);
 const HEADER: Pixels = px(40.);
@@ -19,26 +21,123 @@ pub struct Shell {
     saved: String,
     error: Option<String>,
     pending: Option<Task<()>>,
+    index: Index,
+    /// Notes left by following links, with the caret to restore.
+    history: Vec<(PathBuf, Pos)>,
+    _events: Subscription,
+}
+
+fn read(path: &Path) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        r => r,
+    }
 }
 
 impl Shell {
-    pub fn new(
+    /// Open `path` in a new shell. Fails if the file exists but can't be read.
+    pub fn open(
         path: PathBuf,
-        saved: String,
-        page: Entity<PageView>,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Self {
-        cx.subscribe(&page, |shell, _, event, cx| match event {
-            PageEvent::Changed(_) => shell.schedule(cx),
-        })
-        .detach();
-        Self {
+    ) -> std::io::Result<Self> {
+        let saved = read(&path)?;
+        let index = Index::scan(&folio_notes::root_for(&path));
+        let page = Self::page(&path, &saved, &index, window, cx);
+        let events = cx.subscribe_in(&page, window, Self::on_page);
+        Ok(Self {
             path,
             page,
             saved,
             error: None,
             pending: None,
+            index,
+            history: Vec::new(),
+            _events: events,
+        })
+    }
+
+    fn page(
+        path: &Path,
+        text: &str,
+        index: &Index,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<PageView> {
+        let notes = notes_for(index, path);
+        let page = cx.new(|cx| {
+            let mut page = PageView::new(folio_org::parse(text), cx);
+            page.set_notes(notes, cx);
+            page
+        });
+        window.focus(&page.focus_handle(cx), cx);
+        page
+    }
+
+    fn on_page(
+        &mut self,
+        _: &Entity<PageView>,
+        event: &PageEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            PageEvent::Changed(_) => self.schedule(cx),
+            PageEvent::Open(target) => self.follow(target, window, cx),
         }
+    }
+
+    /// Follow a link: notes open here, everything else in the system.
+    pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match self.index.resolve(target, &self.path) {
+            Some(Destination::Note { path, block }) => {
+                let caret = self.page.read(cx).editor.sel.head;
+                self.history.push((self.path.clone(), caret));
+                self.go(path, block.map(|b| Pos::new(b, 0)), window, cx);
+            }
+            Some(Destination::External(url)) => cx.open_url(&url),
+            None => {
+                self.error = Some(format!("No note for {target}"));
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((path, caret)) = self.history.pop() {
+            self.go(path, Some(caret), window, cx);
+        }
+    }
+
+    fn go(
+        &mut self,
+        path: PathBuf,
+        caret: Option<Pos>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.save(cx);
+        let text = match read(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                self.error = Some(format!("{}: {e}", path.display()));
+                cx.notify();
+                return;
+            }
+        };
+        let page = Self::page(&path, &text, &self.index, window, cx);
+        if let Some(pos) = caret {
+            page.update(cx, |p, cx| {
+                let pos = p.editor.clamp(pos);
+                p.set_caret(pos, cx)
+            });
+        }
+        self._events = cx.subscribe_in(&page, window, Self::on_page);
+        self.page = page;
+        self.path = path;
+        self.saved = text;
+        self.error = None;
+        cx.notify();
     }
 
     fn schedule(&mut self, cx: &mut Context<Self>) {
@@ -61,6 +160,12 @@ impl Shell {
         let result = std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(&tmp, &self.path));
         self.error = result.err().map(|e| e.to_string());
         if self.error.is_none() {
+            // Keep the index current: titles and IDs may have changed.
+            let doc = &self.page.read(cx).editor.doc;
+            self.index.notes.retain(|n| n.path != self.path);
+            self.index
+                .notes
+                .extend(folio_notes::notes_in(doc, &self.path));
             self.saved = text;
         }
         cx.notify();
@@ -191,6 +296,7 @@ impl Render for Shell {
             .key_context("Folio")
             .size_full()
             .on_action(cx.listener(|shell, _: &SaveNow, _, cx| shell.save(cx)))
+            .on_action(cx.listener(|shell, _: &GoBack, window, cx| shell.back(window, cx)))
             .on_action(cx.listener(|shell, _: &Quit, _, cx| {
                 shell.save(cx);
                 cx.quit();
@@ -226,4 +332,22 @@ impl Render for Shell {
             })
             .child(body)
     }
+}
+
+/// Link targets offered by `[[` completion in the note at `from`.
+fn notes_for(index: &Index, from: &Path) -> Vec<NoteRef> {
+    index
+        .notes
+        .iter()
+        .filter(|n| n.path != from || n.block.is_some())
+        .map(|n| {
+            let rel = n.path.strip_prefix(&index.root).unwrap_or(&n.path);
+            let detail = rel.with_extension("").display().to_string();
+            NoteRef {
+                title: n.title.clone().into(),
+                target: Index::target(n, from),
+                detail: detail.into(),
+            }
+        })
+        .collect()
 }

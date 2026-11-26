@@ -1,12 +1,11 @@
 //! Folio: open an Org note and edit it.
 mod shell;
 
-use folio_page::PageView;
 use gpui::{
-    App, AppContext, Bounds, Focusable, KeyBinding, TitlebarOptions, WindowBounds,
-    WindowDecorations, WindowOptions, px, size,
+    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
+    WindowOptions, px, size,
 };
-use shell::{Quit, SaveNow, Shell};
+use shell::{GoBack, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
 fn main() {
@@ -14,17 +13,14 @@ fn main() {
         eprintln!("usage: folio NOTE.org");
         std::process::exit(2);
     };
-    let saved = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => {
-            eprintln!("folio: {}: {e}", path.display());
-            std::process::exit(1);
-        }
-    };
+    if let Err(e) = std::fs::metadata(&path).and_then(|_| std::fs::read_to_string(&path))
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("folio: {}: {e}", path.display());
+        std::process::exit(1);
+    }
     gpui_platform::application().run(move |cx: &mut App| {
-        folio_page::bind_keys(cx);
-        folio_page::load_fonts(cx);
+        folio_page::init(cx);
         let m = if cfg!(target_os = "macos") {
             "cmd"
         } else {
@@ -33,6 +29,15 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new(&format!("{m}-q"), Quit, None),
             KeyBinding::new(&format!("{m}-s"), SaveNow, None),
+            KeyBinding::new(
+                if cfg!(target_os = "macos") {
+                    "cmd-["
+                } else {
+                    "alt-left"
+                },
+                GoBack,
+                None,
+            ),
         ]);
         let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
         let options = WindowOptions {
@@ -47,11 +52,13 @@ fn main() {
             app_id: Some("folio".into()),
             ..Default::default()
         };
-        let doc = folio_org::parse(&saved);
         let opened = cx.open_window(options, move |window, cx| {
-            let page = cx.new(|cx| PageView::new(doc, cx));
-            window.focus(&page.focus_handle(cx), cx);
-            let shell = cx.new(|cx| Shell::new(path, saved, page, cx));
+            let shell = cx.new(|cx| {
+                Shell::open(path.clone(), window, cx).unwrap_or_else(|e| {
+                    eprintln!("folio: {}: {e}", path.display());
+                    std::process::exit(1)
+                })
+            });
             let weak = shell.downgrade();
             window.on_window_should_close(cx, move |_, cx| {
                 weak.update(cx, |s, cx| s.save(cx)).ok();

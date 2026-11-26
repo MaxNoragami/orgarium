@@ -87,10 +87,12 @@ impl Editor {
         self.delete_selection();
         if let Some(first) = lines.next() {
             self.insert_here(first);
+            self.live_markup(self.sel.head.block);
         }
         for line in lines {
             self.enter();
             self.insert_here(line);
+            self.live_markup(self.sel.head.block);
         }
         self.end(Group::Other);
     }

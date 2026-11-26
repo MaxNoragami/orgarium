@@ -134,8 +134,8 @@ pub fn runs(rich: &Rich, display: &Display, style: &BlockStyle) -> Vec<TextRun> 
         let r = display.range_to_display(m.range.clone());
         cuts.extend([r.start, r.end]);
     }
-    for (_, r) in &display.atoms {
-        cuts.extend([r.start, r.end]);
+    for ins in &display.inserts {
+        cuts.extend([ins.range.start, ins.range.end]);
     }
     cuts.retain(|c| *c <= len);
     cuts.sort_unstable();
@@ -155,10 +155,18 @@ pub fn runs(rich: &Rich, display: &Display, style: &BlockStyle) -> Vec<TextRun> 
             })
             .map(|m| &m.kind)
             .collect();
-        let atom = display
-            .atoms
-            .iter()
-            .any(|(_, r)| r.start <= a && b <= r.end);
+        let atom = display.atoms().any(|(_, r)| r.start <= a && b <= r.end);
+        if display.ghosts().any(|r| r.start <= a && b <= r.end) {
+            runs.push(TextRun {
+                len: b - a,
+                font: face(style.family, style.weight, false),
+                color: muted(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            });
+            continue;
+        }
         let has = |k: &MarkKind| marks.contains(&k);
         let bold = has(&MarkKind::Bold);
         let code = has(&MarkKind::Code) || has(&MarkKind::Verbatim);

@@ -14,5 +14,7 @@ folio-doc = { path = "crates/doc" }
 folio-org = { path = "crates/org" }
 folio-edit = { path = "crates/edit" }
 folio-page = { path = "crates/page" }
+folio-notes = { path = "crates/notes" }
 gpui = { package = "gpui-pre", version = "=0.3.6" }
+gpui_base = { package = "gpui-base", version = "=0.6.6" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = ["wayland", "x11"] }

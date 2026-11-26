@@ -16,10 +16,7 @@ fn open<'a>(
     cx: &'a mut TestAppContext,
     org: &str,
 ) -> (Entity<PageView>, &'a mut VisualTestContext) {
-    cx.update(|cx| {
-        folio_page::bind_keys(cx);
-        folio_page::load_fonts(cx);
-    });
+    cx.update(folio_page::init);
     let doc = folio_org::parse(org);
     let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
     vcx.simulate_resize(size(px(900.), px(700.)));
@@ -194,4 +191,139 @@ fn typed_list_shortcuts_one_key_at_a_time() {
     cx.simulate_keystrokes("enter");
     keys(cx, "[ ] eggs");
     assert_eq!(org(&view, cx), "- milk\n- [ ] eggs\n");
+}
+
+fn shown(view: &Entity<PageView>, cx: &mut VisualTestContext, block: usize) -> String {
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| v.shown_text(block))
+}
+
+#[test]
+fn delimiters_show_while_the_caret_rests_in_a_mark() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Plain *bold* text\n");
+    assert_eq!(shown(&view, cx, 0), "Plain bold text");
+    let p = at(&view, cx, 0, 8);
+    cx.simulate_click(p, Modifiers::none());
+    assert_eq!(shown(&view, cx, 0), "Plain *bold* text");
+    cx.simulate_keystrokes("end");
+    assert_eq!(shown(&view, cx, 0), "Plain bold text");
+}
+
+#[test]
+fn typing_org_syntax_formats_live_from_keys() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "");
+    keys(cx, "a *b*");
+    let marks = view.read_with(cx, |v, _| v.editor.rich(0).marks.len());
+    assert_eq!(marks, 1);
+    // Undo takes back only the formatting.
+    cx.simulate_keystrokes("ctrl-z");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.rich(0).text.clone()),
+        "a *b*"
+    );
+    cx.simulate_keystrokes("ctrl-y");
+    keys(cx, " c");
+    cx.simulate_keystrokes("ctrl-z");
+    assert_eq!(
+        org(&view, cx),
+        "a *b*\n",
+        "the space and c were one typing step"
+    );
+}
+
+fn notes() -> Vec<folio_page::NoteRef> {
+    ["Kant's Synthesis", "Cave Allegory", "Know Thyself"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| folio_page::NoteRef {
+            title: (*t).into(),
+            target: format!("id:N{i}"),
+            detail: "zettel".into(),
+        })
+        .collect()
+}
+
+#[test]
+fn double_bracket_completes_note_links() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "");
+    view.update(cx, |v, cx| v.set_notes(notes(), cx));
+    keys(cx, "see [[k");
+    let titles = view.read_with(cx, |v, _| v.completion_titles());
+    assert_eq!(titles, ["Kant's Synthesis", "Know Thyself"]);
+    keys(cx, "s");
+    let titles = view.read_with(cx, |v, _| v.completion_titles());
+    assert_eq!(
+        titles,
+        ["Kant's Synthesis"],
+        "initials match, loose letters don't"
+    );
+    cx.simulate_keystrokes("backspace");
+    cx.simulate_keystrokes("down enter");
+    keys(cx, " now");
+    assert_eq!(org(&view, cx), "see [[id:N2][Know Thyself]] now\n");
+}
+
+#[test]
+fn escape_dismisses_completion_and_keeps_the_text() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "");
+    view.update(cx, |v, cx| v.set_notes(notes(), cx));
+    keys(cx, "[[ca");
+    cx.simulate_keystrokes("escape");
+    assert!(view.read_with(cx, |v, _| v.completion_titles()).is_empty());
+    // Enter now splits the paragraph instead of accepting a note.
+    cx.simulate_keystrokes("enter");
+    let blocks = view.read_with(cx, |v, _| v.editor.doc.blocks.len());
+    assert_eq!(
+        (
+            blocks,
+            view.read_with(cx, |v, _| v.editor.rich(0).text.clone())
+        ),
+        (2, "[[ca".into())
+    );
+}
+
+#[test]
+fn ctrl_k_links_the_selection() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Read the manual\n");
+    let from = at(&view, cx, 0, 9);
+    let to = at(&view, cx, 0, 15);
+    drag(cx, from, to);
+    cx.simulate_keystrokes("ctrl-k");
+    assert!(view.read_with(cx, |v, _| v.is_editing_link()));
+    cx.simulate_input("https://orgmode.org");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(org(&view, cx), "Read the [[https://orgmode.org][manual]]\n");
+    // Focus is back on the page: typing continues the note.
+    cx.simulate_keystrokes("end");
+    keys(cx, ".");
+    assert_eq!(
+        org(&view, cx),
+        "Read the [[https://orgmode.org][manual]].\n"
+    );
+}
+
+#[test]
+fn ctrl_enter_and_ctrl_click_follow_links() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Go [[id:X][there]] now\n");
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = opened.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &folio_page::PageEvent, _| {
+            if let folio_page::PageEvent::Open(t) = e {
+                sink.borrow_mut().push(t.clone());
+            }
+        })
+        .detach();
+    });
+    let p = at(&view, cx, 0, 5);
+    cx.simulate_click(p, Modifiers::none());
+    cx.simulate_keystrokes("ctrl-enter");
+    cx.simulate_click(p, Modifiers::control());
+    assert_eq!(*opened.borrow(), ["id:X", "id:X"]);
 }

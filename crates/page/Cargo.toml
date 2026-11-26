@@ -8,6 +8,7 @@ folio-doc.workspace = true
 folio-edit.workspace = true
 folio-org.workspace = true
 gpui.workspace = true
+gpui_base.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

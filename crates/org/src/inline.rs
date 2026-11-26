@@ -3,6 +3,8 @@
 //! `org-element.el` (`org-element--parse-generic-emphasis` and friends).
 use folio_doc::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
 
+const ZWSP: char = '\u{200B}';
+
 pub fn parse(s: &str) -> Rich {
     let mut rich = Rich::default();
     into(&mut rich, s, true);
@@ -25,7 +27,15 @@ fn into(rich: &mut Rich, s: &str, links: bool) {
                 plain = i;
             }
             Some(Found::Span { kind, inner, len }) => {
-                rich.text.push_str(&s[plain..i]);
+                // A zero-width space only separates a delimiter from a word;
+                // the writer puts it back where Org needs it.
+                let emphasis = kind.delimiter().is_some();
+                let before = &s[plain..i];
+                let before = match before.strip_suffix(ZWSP) {
+                    Some(b) if emphasis => b,
+                    _ => before,
+                };
+                rich.text.push_str(before);
                 let start = rich.text.len();
                 let slot = rich.marks.len();
                 rich.marks.push(Mark {
@@ -40,6 +50,9 @@ fn into(rich: &mut Rich, s: &str, links: bool) {
                 }
                 rich.marks[slot].range.end = rich.text.len();
                 i += len;
+                if emphasis && s[i..].starts_with(ZWSP) {
+                    i += ZWSP.len_utf8();
+                }
                 plain = i;
             }
             None => i += s[i..].chars().next().map_or(1, char::len_utf8),

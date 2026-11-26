@@ -53,6 +53,9 @@ impl Editor {
             self.autoformat(p.block);
         }
         self.end(group);
+        if crate::live::triggers(s) {
+            self.live_markup(self.sel.head.block);
+        }
     }
 
     /// Soft line break inside the block (Shift+Enter).

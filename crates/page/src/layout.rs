@@ -77,12 +77,19 @@ fn shape_one(window: &Window, text: String, style: &BlockStyle, color: gpui::Hsl
         .shape_line(SharedString::from(text), style.size, &[run], None)
 }
 
-fn shape(window: &Window, editor: &Editor, i: usize, width: Pixels) -> BlockLayout {
+fn shape(
+    window: &Window,
+    editor: &Editor,
+    i: usize,
+    width: Pixels,
+    reveal: Option<Pos>,
+) -> BlockLayout {
     let block = &editor.doc.blocks[i];
     let mut style = style::block_style(&block.kind);
     let (display, runs, editable) = match folio_edit::text(block) {
         Some(rich) => {
-            let display = Display::build(rich);
+            let reveal = reveal.filter(|p| p.block == i).map(|p| p.offset);
+            let display = Display::with_reveal(rich, reveal);
             let runs = style::runs(rich, &display, &style);
             (display, runs, true)
         }
@@ -108,7 +115,7 @@ fn shape(window: &Window, editor: &Editor, i: usize, width: Pixels) -> BlockLayo
             }
             let display = Display {
                 text,
-                atoms: vec![],
+                inserts: vec![],
             };
             let runs = style::runs(&Default::default(), &display, &style);
             (display, runs, false)
@@ -208,11 +215,13 @@ fn single(block: &folio_doc::Block) -> folio_doc::Document {
 }
 
 impl PageLayout {
-    pub fn compute(editor: &Editor, width: Pixels, window: &Window) -> Self {
+    /// Lay out every block. `reveal` shows Org delimiters around the marks
+    /// at that position.
+    pub fn compute(editor: &Editor, width: Pixels, window: &Window, reveal: Option<Pos>) -> Self {
         let mut y = px(PAD_TOP);
         let mut blocks = Vec::with_capacity(editor.doc.blocks.len());
         for i in 0..editor.doc.blocks.len() {
-            let mut b = shape(window, editor, i, width);
+            let mut b = shape(window, editor, i, width, reveal);
             if i > 0 {
                 y += b.style.above;
             }

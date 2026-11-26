@@ -73,8 +73,12 @@ impl Element for PageElement {
         cx: &mut App,
     ) -> Prepaint {
         let (width, left) = column(bounds.size.width);
-        let layout = PageLayout::compute(&self.view.read(cx).editor, width, window);
-        self.view.update(cx, |v, _| {
+        let v = self.view.read(cx);
+        // Delimiters show only while the caret rests, so text never shifts
+        // under the mouse during a selection.
+        let reveal = (v.editor.sel.is_empty() && !v.dragging).then_some(v.editor.sel.head);
+        let layout = PageLayout::compute(&v.editor, width, window, reveal);
+        let first = self.view.update(cx, |v, _| {
             let max = (layout.height - bounds.size.height).max(px(0.));
             if v.autoscroll
                 && let Some((p, h)) = layout.caret(v.editor.sel.head)
@@ -88,10 +92,18 @@ impl Element for PageElement {
             }
             v.autoscroll = false;
             v.scroll = v.scroll.clamp(px(0.), max);
+            let first = v.layout.blocks.is_empty() && !layout.blocks.is_empty();
             v.layout = layout;
             v.bounds = bounds;
             v.column = left;
+            first
         });
+        // Popovers anchor to the layout; render the view again once it
+        // exists. The view must be notified: a plain redraw reuses it.
+        if first {
+            let view = self.view.clone();
+            cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
+        }
         Prepaint {
             hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
         }
@@ -200,6 +212,12 @@ fn listen(view: &Entity<PageView>, bounds: Bounds<Pixels>, window: &mut Window) 
                 v.toggle_checkbox(pos.block, cx);
                 return;
             }
+            if e.modifiers.secondary()
+                && let Some(link) = v.editor.link_at(pos)
+            {
+                cx.emit(crate::PageEvent::Open(link.target));
+                return;
+            }
             let before = v.editor.version;
             match e.click_count {
                 2 => v.editor.select_word(pos),
@@ -231,7 +249,12 @@ fn listen(view: &Entity<PageView>, bounds: Bounds<Pixels>, window: &mut Window) 
     });
     let v = view.clone();
     window.on_mouse_event(move |_: &MouseUpEvent, _, _, cx| {
-        v.update(cx, |v, _| v.dragging = false);
+        v.update(cx, |v, cx| {
+            if v.dragging {
+                v.dragging = false;
+                cx.notify();
+            }
+        });
     });
     let v = view.clone();
     window.on_mouse_event(move |e: &ScrollWheelEvent, phase, _, cx| {

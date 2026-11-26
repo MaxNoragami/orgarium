@@ -12,6 +12,8 @@ use std::ops::Range;
 pub enum PageEvent {
     /// The document changed; carries the editor version.
     Changed(u64),
+    /// Follow a link target.
+    Open(String),
 }
 
 pub struct PageView {
@@ -28,6 +30,11 @@ pub struct PageView {
     goal_x: Option<Pixels>,
     /// IME composition: block and model range.
     pub(crate) marked: Option<(usize, Range<usize>)>,
+    pub(crate) notes: Vec<crate::NoteRef>,
+    pub(crate) completion: Option<crate::links::Completion>,
+    /// Completion closed with Escape at this `[[`.
+    pub(crate) dismissed: Option<(usize, usize)>,
+    pub(crate) link_edit: Option<crate::links::LinkEdit>,
 }
 
 impl EventEmitter<PageEvent> for PageView {}
@@ -53,7 +60,40 @@ impl PageView {
             dragging: false,
             goal_x: None,
             marked: None,
+            notes: Vec::new(),
+            completion: None,
+            dismissed: None,
+            link_edit: None,
         }
+    }
+
+    /// Text of block `i` as laid out on screen (for tests and tools).
+    pub fn shown_text(&self, i: usize) -> String {
+        self.layout
+            .block(i)
+            .map_or_else(String::new, |b| b.display.text.clone())
+    }
+
+    /// Is the link target field open?
+    pub fn is_editing_link(&self) -> bool {
+        self.link_edit.is_some()
+    }
+
+    /// Titles currently offered by `[[` completion.
+    pub fn completion_titles(&self) -> Vec<String> {
+        self.completion.as_ref().map_or_else(Vec::new, |c| {
+            c.items
+                .iter()
+                .map(|&i| self.notes[i].title.to_string())
+                .collect()
+        })
+    }
+
+    /// Put the caret at `pos` and scroll it into view.
+    pub fn set_caret(&mut self, pos: Pos, cx: &mut Context<Self>) {
+        self.editor.set_selection(Selection::caret(pos));
+        self.autoscroll = true;
+        cx.notify();
     }
 
     /// Window point at the middle of the caret for `pos`, if laid out.
@@ -88,6 +128,7 @@ impl PageView {
             self.marked = None;
             cx.emit(PageEvent::Changed(self.editor.version));
         }
+        self.update_completion();
         cx.notify();
     }
 
@@ -102,6 +143,9 @@ impl PageView {
     }
 
     fn vertical(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
+        if !extend && self.completion_move(down, cx) {
+            return;
+        }
         let head = self.editor.sel.head;
         let goal = self
             .goal_x
@@ -184,7 +228,8 @@ impl PageView {
 }
 
 impl Render for PageView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let overlays = self.overlays(window, cx);
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
@@ -252,9 +297,16 @@ impl Render for PageView {
             .on_action(cx.listener(|v, _: &DeleteWordForward, _, cx| {
                 v.edit(cx, |e| e.delete(Dir::Forward, Unit::Word))
             }))
-            .on_action(cx.listener(|v, _: &Enter, _, cx| v.edit(cx, Editor::enter)))
+            .on_action(cx.listener(|v, _: &Enter, _, cx| {
+                if !v.completion_accept(cx) {
+                    v.edit(cx, Editor::enter)
+                }
+            }))
             .on_action(cx.listener(|v, _: &LineBreak, _, cx| v.edit(cx, Editor::line_break)))
             .on_action(cx.listener(|v, _: &Indent, _, cx| {
+                if v.completion_accept(cx) {
+                    return;
+                }
                 v.edit(cx, |e| {
                     e.indent(false);
                 })
@@ -287,6 +339,11 @@ impl Render for PageView {
             .on_action(cx.listener(|v, _: &Copy, _, cx| v.copy(false, cx)))
             .on_action(cx.listener(|v, _: &Cut, _, cx| v.copy(true, cx)))
             .on_action(cx.listener(|v, _: &Paste, _, cx| v.paste(cx)))
+            .on_action(cx.listener(|v, _: &Cancel, window, cx| v.cancel(window, cx)))
+            .on_action(cx.listener(|v, _: &EditLink, window, cx| v.edit_link(window, cx)))
+            .on_action(cx.listener(|v, _: &RemoveLink, _, cx| v.remove_link(cx)))
+            .on_action(cx.listener(|v, _: &OpenLink, _, cx| v.open_link(cx)))
             .child(crate::element::PageElement::new(cx.entity()))
+            .children(overlays)
     }
 }

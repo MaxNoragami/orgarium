@@ -7,6 +7,8 @@
 mod clip;
 mod edit;
 mod history;
+mod links;
+mod live;
 pub mod nav;
 pub mod rich;
 mod structure;
@@ -14,6 +16,7 @@ mod structure;
 use folio_doc::{Block, BlockKind, Document, MarkKind, Paragraph, Rich};
 pub use history::Group;
 use history::History;
+pub use links::{LinkKind, LinkSpan};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Pos {

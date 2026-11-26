@@ -3,9 +3,11 @@ pub mod display;
 mod element;
 mod input;
 pub mod layout;
+mod links;
 pub mod style;
 mod view;
 
+pub use links::NoteRef;
 pub use view::{PageEvent, PageView};
 
 use gpui::{App, KeyBinding, actions};
@@ -58,10 +60,21 @@ actions!(
         Copy,
         Cut,
         Paste,
+        Cancel,
+        EditLink,
+        RemoveLink,
+        OpenLink,
     ]
 );
 
 pub const CONTEXT: &str = "FolioPage";
+
+/// Everything the page needs once per app: GPUI Kit, fonts, key bindings.
+pub fn init(cx: &mut App) {
+    gpui_base::init(cx);
+    load_fonts(cx);
+    bind_keys(cx);
+}
 
 /// Register the bundled prose faces. The serif ships as static faces
 /// because variable fonts render every weight as regular here.
@@ -139,5 +152,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{m}-c"), Copy, ctx),
         KeyBinding::new(&format!("{m}-x"), Cut, ctx),
         KeyBinding::new(&format!("{m}-v"), Paste, ctx),
+        KeyBinding::new("escape", Cancel, ctx),
+        KeyBinding::new("escape", Cancel, Some("FolioLinkEdit")),
+        KeyBinding::new(&format!("{m}-k"), EditLink, ctx),
+        KeyBinding::new(&format!("{m}-shift-k"), RemoveLink, ctx),
+        KeyBinding::new(&format!("{m}-enter"), OpenLink, ctx),
     ]);
 }

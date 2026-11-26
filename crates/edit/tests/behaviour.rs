@@ -107,6 +107,8 @@ fn bold_inside_a_word_survives_saving() {
     assert_eq!(org, "r\u{200B}*ip*\u{200B}e\n");
     let back = Editor::new(folio_org::parse(&org));
     assert_eq!(back.rich(0).marks.len(), 1);
+    assert_eq!(back.rich(0).text, "ripe", "separators stay out of the text");
+    assert_eq!(back.org(), org, "and come back on save");
 }
 
 #[test]
@@ -237,4 +239,103 @@ fn unedited_blocks_stay_byte_identical() {
         e.org(),
         "#+title: X\n\n| a  |  b |\n|----+----|\n\nPara!   with   spaces\n"
     );
+}
+
+#[test]
+fn typing_org_syntax_formats_live() {
+    let mut e = editor("");
+    type_keys(
+        &mut e,
+        "a *bold* and /it/ on <2025-05-28 Wed 23:00> with $x^2$ and \\alpha ok",
+    );
+    let r = e.rich(0);
+    assert_eq!(r.marks.len(), 2, "{:?}", r.marks);
+    assert_eq!(r.atoms.len(), 3, "timestamp, math, entity: {:?}", r.atoms);
+    assert!(!r.text.contains(['*', '/', '<', '$', '\\']), "{:?}", r.text);
+    assert_eq!(
+        e.org(),
+        "a *bold* and /it/ on <2025-05-28 Wed 23:00> with $x^2$ and \\alpha ok\n"
+    );
+}
+
+#[test]
+fn undo_after_live_formatting_keeps_the_characters() {
+    let mut e = editor("");
+    type_keys(&mut e, "x *y*");
+    assert_eq!(e.rich(0).text, "x y");
+    e.undo();
+    assert_eq!(e.rich(0).text, "x *y*");
+    assert!(e.rich(0).marks.is_empty());
+}
+
+#[test]
+fn links_and_urls_format_when_closed() {
+    let mut e = editor("");
+    type_keys(
+        &mut e,
+        "see [[https://orgmode.org][Org]] or https://example.com/a.",
+    );
+    let r = e.rich(0);
+    assert_eq!(r.text, "see Org or https://example.com/a.");
+    assert_eq!(r.marks.len(), 2, "{:?}", r.marks);
+    assert_eq!(
+        e.org(),
+        "see [[https://orgmode.org][Org]] or https://example.com/a.\n"
+    );
+}
+
+#[test]
+fn ordinary_punctuation_stays_text() {
+    let mut e = editor("");
+    type_keys(
+        &mut e,
+        "2 * 3 = 6, x=1, snake_case, a/b/c and <not a date>.",
+    );
+    assert!(e.rich(0).marks.is_empty() && e.rich(0).atoms.is_empty());
+}
+
+#[test]
+fn link_the_selection_then_edit_and_remove_it() {
+    let mut e = editor("Read the manual today\n");
+    select(&mut e, (0, 9), (0, 15));
+    e.set_link("https://orgmode.org/manual");
+    assert_eq!(
+        e.org(),
+        "Read the [[https://orgmode.org/manual][manual]] today\n"
+    );
+    caret(&mut e, 0, 11);
+    let link = e.link_at(e.sel.head).unwrap();
+    assert_eq!(
+        (link.kind, link.range.clone()),
+        (folio_edit::LinkKind::Described, 9..15)
+    );
+    e.set_link("id:ABC");
+    assert_eq!(e.org(), "Read the [[id:ABC][manual]] today\n");
+    assert!(e.remove_link());
+    assert_eq!(e.org(), "Read the manual today\n");
+}
+
+#[test]
+fn bare_links_and_urls_at_the_caret() {
+    let mut e = editor("See [[id:X]] and https://a.org now\n");
+    caret(&mut e, 0, 4);
+    assert_eq!(e.link_at(e.sel.head).unwrap().target, "id:X");
+    let url_at = e.rich(0).text.find("https").unwrap() + 3;
+    caret(&mut e, 0, url_at);
+    let url = e.link_at(e.sel.head).unwrap();
+    assert_eq!(
+        (url.kind, url.target.as_str()),
+        (folio_edit::LinkKind::Url, "https://a.org")
+    );
+    assert!(!e.remove_link(), "plain URLs are links in Org");
+}
+
+#[test]
+fn completing_a_link_replaces_the_typed_query() {
+    let mut e = editor("");
+    type_keys(&mut e, "see [[kan");
+    let end = e.sel.head.offset;
+    e.insert_link(4..end, "id:32b7", "Kant's Synthesis");
+    type_keys(&mut e, " next");
+    assert_eq!(e.org(), "see [[id:32b7][Kant's Synthesis]] next\n");
 }

@@ -99,6 +99,22 @@ fn atoms_before(r: &Rich, at: usize) -> usize {
     r.text[..at].matches(ATOM).count()
 }
 
+/// Insert an atom at `at`. Marks around it grow over it.
+pub fn insert_atom(r: &mut Rich, at: usize, atom: folio_doc::Atom) {
+    let index = atoms_before(r, at);
+    r.text.insert(at, ATOM);
+    r.atoms.insert(index, atom);
+    let len = ATOM.len_utf8();
+    for m in &mut r.marks {
+        if m.range.start >= at {
+            m.range.start += len;
+        }
+        if m.range.end > at {
+            m.range.end += len;
+        }
+    }
+}
+
 /// Remove `range`, dropping atoms and shrinking marks inside it.
 pub fn delete(r: &mut Rich, range: Range<usize>) {
     if range.is_empty() {
