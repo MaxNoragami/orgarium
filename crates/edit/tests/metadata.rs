@@ -313,7 +313,7 @@ fn heading_metadata_typed_every_way() {
         (
             "* yeah :a:\nBody\n",
             &|e| {
-                e.edit_tags(0);
+                e.open_tags(0, None);
                 type_keys(e, "b:");
                 caret(e, 1, 0);
             },
@@ -322,15 +322,37 @@ fn heading_metadata_typed_every_way() {
         (
             "* yeah :a:\nBody\n",
             &|e| {
+                // → steps into the tags; select them with the space; delete.
                 caret(e, 0, 4);
                 e.move_caret(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme, false);
-                e.delete(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme);
-                e.delete(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme);
-                e.delete(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme);
+                assert_eq!(e.sel.head, Pos::new(0, 6), "inside the first tag");
+                select(e, (0, 4), (0, 8));
                 e.delete(folio_edit::Dir::Back, folio_edit::Unit::Grapheme);
                 caret(e, 1, 0);
             },
             "* yeah\nBody\n",
+        ),
+        (
+            "* yeah :work:\nBody\n",
+            &|e| {
+                // Typed after the existing tags: they join them.
+                caret(e, 0, 4);
+                type_keys(e, " :home:");
+                caret(e, 1, 0);
+            },
+            "* yeah :work:home:\nBody\n",
+        ),
+        (
+            "* yeah :a:b:\nBody\n",
+            &|e| {
+                // A click on tag b: only the tags open, caret after b.
+                e.open_tags(0, Some(1));
+                assert_eq!(e.rich(0).text, "yeah :a:b:");
+                assert_eq!(e.sel.head, Pos::new(0, 9));
+                type_keys(e, "c");
+                caret(e, 1, 0);
+            },
+            "* yeah :a:bc:\nBody\n",
         ),
     ];
     for (n, (start, act, want)) in cases.iter().enumerate() {

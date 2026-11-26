@@ -264,10 +264,9 @@ impl Editor {
         {
             let i = sel.head.block;
             let gap = self.heading(i).map_or(1, |h| h.tags_gap.len().max(1));
-            if self.open_source(i) {
-                let at = self.sel.head.offset + gap;
-                self.sel = Selection::caret(Pos::new(i, at));
-            }
+            self.open_tags(i, None);
+            // Just inside the first tag.
+            self.sel = Selection::caret(Pos::new(i, sel.head.offset + gap + 1));
             self.history.close();
             return;
         }

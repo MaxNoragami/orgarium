@@ -59,20 +59,44 @@ impl Editor {
         true
     }
 
-    /// Alt+Q or a click on a tag: the heading over block `i` opens as its
-    /// Org line with the caret after its tags, to type more (`new:`) or
-    /// change them. With no tags yet, the caret goes to the end of the
-    /// title, where ` :tag:` can be typed.
-    pub fn edit_tags(&mut self, i: usize) {
+    /// A click on a tag, Alt+Q, or → at the end of a title: the heading's
+    /// tags open as the Org text they are, `Title :a:b:`, right where they
+    /// were shown; the rest of the heading stays as it is. The caret goes
+    /// to the end of tag `n`, or after the last colon to add one. Leaving
+    /// the line reads them back.
+    pub fn open_tags(&mut self, i: usize, n: Option<usize>) {
         let Some(h) = self.heading_of(i) else {
             return;
         };
-        let end = self.len(h);
-        self.sel = Selection::caret(Pos::new(h, end));
-        if self.heading(h).is_some_and(|x| !x.tags.is_empty()) && self.open_source(h) {
-            let end = self.len(h);
-            self.sel = Selection::caret(Pos::new(h, end));
+        if self.raw.is_some_and(|r| r != h) {
+            self.left_source(Pos::new(h, 0));
         }
+        let BlockKind::Heading(head) = &mut self.doc.blocks[h].kind else {
+            return;
+        };
+        let tags = std::mem::take(&mut head.tags);
+        let gap = if head.tags_gap.is_empty() {
+            " ".to_owned()
+        } else {
+            std::mem::take(&mut head.tags_gap)
+        };
+        let end = head.title.text.len();
+        if tags.is_empty() {
+            self.sel = Selection::caret(Pos::new(h, end));
+            return;
+        }
+        let text = format!("{gap}:{}:", tags.join(":"));
+        let title = self.rich_mut(h);
+        crate::rich::insert(title, end, &text, &[]);
+        // The end of tag `n`: past the gap, the colon and the tags before.
+        let at = match n {
+            Some(n) => {
+                let before: usize = tags.iter().take(n + 1).map(|t| t.len() + 1).sum();
+                end + gap.len() + before
+            }
+            None => end + text.len(),
+        };
+        self.sel = Selection::caret(Pos::new(h, at));
     }
 
     /// Read block `i` back as Org: a source line becomes whatever Org
@@ -158,24 +182,27 @@ impl Editor {
         let Some(BlockKind::Heading(h)) = self.doc.blocks.get(i).map(|b| &b.kind) else {
             return;
         };
-        if !h.tags.is_empty() {
-            return;
-        }
         let Some((title, tags)) = split_tags(&h.title.text) else {
             return;
         };
+        // Typed after tags the heading already has: they join them.
+        let had = h.tags.clone();
         let keep = title.trim_end().len();
         let gap = title[keep..].to_owned();
-        let tags: Vec<String> = tags
-            .split(':')
-            .filter(|t| !t.is_empty())
-            .map(String::from)
-            .collect();
+        let mut all = had;
+        for t in tags.split(':').filter(|t| !t.is_empty()) {
+            if !all.iter().any(|x| x == t) {
+                all.push(t.to_owned());
+            }
+        }
+        let tags = all;
         let len = self.len(i);
         crate::rich::delete(self.rich_mut(i), keep..len);
         if let BlockKind::Heading(h) = &mut self.doc.blocks[i].kind {
+            if h.tags.is_empty() {
+                h.tags_gap = gap;
+            }
             h.tags = tags;
-            h.tags_gap = gap;
         }
         for p in [&mut self.sel.anchor, &mut self.sel.head] {
             if p.block == i {
