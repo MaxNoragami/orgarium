@@ -176,7 +176,7 @@ impl PageView {
             ChipKind::Priority => {
                 self.open_menu(block, crate::menu::MenuKind::Priority, window, cx)
             }
-            ChipKind::Tags => self.edit_tags(block, window, cx),
+            ChipKind::Tags => self.edit(cx, |e| e.edit_tags(block)),
             ChipKind::Planning(item) => self.pick_date(block, item, window, cx),
             ChipKind::Fold => {
                 if !self.expanded.remove(&block) {
@@ -468,9 +468,9 @@ impl Render for PageView {
                 let block = v.editor.sel.head.block;
                 v.edit(cx, |e| e.cycle_priority(block, true))
             }))
-            .on_action(cx.listener(|v, _: &EditTags, window, cx| {
+            .on_action(cx.listener(|v, _: &EditTags, _, cx| {
                 let block = v.editor.sel.head.block;
-                v.edit_tags(block, window, cx)
+                v.edit(cx, |e| e.edit_tags(block))
             }))
             .on_action(cx.listener(|v, _: &Schedule, window, cx| {
                 v.pick_planning(folio_doc::PlanningKind::Scheduled, window, cx)

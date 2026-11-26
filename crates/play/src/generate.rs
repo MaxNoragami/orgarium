@@ -129,9 +129,8 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
                 steps.push(Step::Type(line));
                 typist.lines(&mut steps, &org(&h.title));
                 if !h.tags.is_empty() {
-                    steps.push(Step::Keys("alt-q ctrl-a".into()));
-                    steps.push(Step::Type(h.tags.join(" ")));
-                    steps.push(Step::Keys("enter".into()));
+                    // Typed as Org; they become tags when the line is left.
+                    steps.push(Step::Type(format!(" :{}:", h.tags.join(":"))));
                 }
                 prev = Prev::Other;
             }

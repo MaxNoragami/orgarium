@@ -1,11 +1,8 @@
 # Write a short note with shortcuts, then revise it across block kinds.
 say Title and first paragraph
-type * TODO [#B] Plan the field trip
-key alt-q ctrl-a
-type school outdoor
+type * todo [#b] Plan the field trip :school:outdoor:
 key enter
 expect org "* TODO [#B] Plan the field trip :school:outdoor:"
-key enter
 type DEADLINE: <2025-06-13 Fri 17:00>
 key enter
 expect org "DEADLINE: <2025-06-13 Fri 17:00>"

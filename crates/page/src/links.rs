@@ -33,8 +33,6 @@ pub struct Completion {
 pub enum FieldKind {
     /// The target of the link at the caret, or a new link on the selection.
     Link,
-    /// The tags of the heading at this block.
-    Tags(usize),
 }
 
 pub struct Field {
@@ -222,19 +220,6 @@ impl PageView {
         self.open_field(FieldKind::Link, current, window, cx);
     }
 
-    /// Alt+Q or a click on a tag: edit a heading's tags, space-separated.
-    pub(crate) fn edit_tags(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(h) = self.editor.heading_of(block) else {
-            return;
-        };
-        let tags = self
-            .editor
-            .heading(h)
-            .map(|x| x.tags.join(" "))
-            .unwrap_or_default();
-        self.open_field(FieldKind::Tags(h), tags, window, cx);
-    }
-
     fn open_field(
         &mut self,
         kind: FieldKind,
@@ -249,10 +234,6 @@ impl PageView {
                 let before = page.editor.version;
                 match kind {
                     FieldKind::Link => page.editor.set_link(&value),
-                    FieldKind::Tags(h) => {
-                        let tags = value.split([' ', ':', ',']).map(str::to_owned).collect();
-                        page.editor.set_tags(h, tags);
-                    }
                 }
                 page.field = None;
                 window.focus(&page.focus, cx);
@@ -282,7 +263,6 @@ impl PageView {
         if let Some(edit) = &self.field {
             let anchor = match edit.kind {
                 FieldKind::Link => self.editor.sel.start(),
-                FieldKind::Tags(h) => folio_edit::Pos::new(h, 0),
             };
             let at = below(anchor)?;
             let field = card()
