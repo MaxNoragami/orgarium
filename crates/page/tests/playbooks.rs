@@ -68,15 +68,8 @@ fn writing_playbook() {
 
 /// Notes from the corpus to write from scratch and revise. Read at test
 /// time from `FOLIO_CORPUS` folders (default `~/notes:~/uni`), never stored.
-const NOTES: [&str; 6] = [
-    "zettel/philosophy/kant_synthesis.org",
-    "zettel/philosophy/worldview.org",
-    "zettel/oop/oop.org",
-    "archive/uni_sem3.org",
-    "zettel/db/20250123114824-database_design.org",
-    "aa_labs/lab1/lab1.org",
-];
-
+/// Slow, so run on demand (`make corpus`), one test per note, in parallel;
+/// each fails until its note comes back exactly.
 fn corpus_note(rel: &str) -> Option<String> {
     let roots = std::env::var("FOLIO_CORPUS").unwrap_or_else(|_| {
         let home = std::env::var("HOME").unwrap_or_default();
@@ -87,50 +80,57 @@ fn corpus_note(rel: &str) -> Option<String> {
         .find_map(|r| std::fs::read_to_string(std::path::Path::new(r).join(rel)).ok())
 }
 
-#[test]
-fn write_and_revise_real_notes() {
-    let mut report = String::new();
-    let mut problems = 0;
-    for rel in NOTES {
-        let Some(src) = corpus_note(rel) else {
-            continue;
-        };
-        let original = folio_org::parse(&src);
-        let script = folio_play::generate::write(&original);
-        let mut steps = script.steps;
-        steps.extend(folio_play::generate::revise(&original, 16));
-        let mut cx = app();
-        let (view, cx) = open(&mut cx, "");
-        let player = play(&view, cx, steps);
-        let got = view.read_with(cx, |v, _| v.editor.doc.clone());
-        let diffs = folio_play::compare::diff(&original, &got);
-        let mut kinds = std::collections::BTreeMap::<String, usize>::new();
-        for d in &diffs {
-            *kinds
-                .entry(d.kind.clone().unwrap_or_else(|| "extra".into()))
-                .or_default() += 1;
-        }
+fn write_and_revise(rel: &str) {
+    let Some(src) = corpus_note(rel) else {
+        eprintln!("{rel}: not found, skipped");
+        return;
+    };
+    let original = folio_org::parse(&src);
+    let mut steps = folio_play::generate::write(&original).steps;
+    steps.extend(folio_play::generate::revise(&original, 16));
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "");
+    let player = play(&view, cx, steps);
+    let got = view.read_with(cx, |v, _| v.editor.doc.clone());
+    let diffs = folio_play::compare::diff(&original, &got);
+    let mut report = format!(
+        "== {rel}: {} blocks, {} differ, {} player failures\n",
+        original.blocks.len(),
+        diffs.len(),
+        player.failures.len()
+    );
+    for d in diffs.iter().take(10) {
         report.push_str(&format!(
-            "\n== {rel}: {} blocks, {} differ {kinds:?}, {} player failures\n",
-            original.blocks.len(),
-            diffs.len(),
-            player.failures.len()
+            "  [{}] expected {:?}\n        got      {:?}\n",
+            d.kind.as_deref().unwrap_or("-"),
+            d.expected,
+            d.got
         ));
-        for d in diffs.iter().take(10) {
-            report.push_str(&format!(
-                "  [{}] expected {:?}\n        got      {:?}\n",
-                d.kind.as_deref().unwrap_or("-"),
-                d.expected,
-                d.got
-            ));
-        }
-        for f in player.failures.iter().take(5) {
-            report.push_str(&format!("  player: {}\n", f.lines().next().unwrap_or("")));
-        }
-        problems += diffs.len() + player.failures.len();
+    }
+    for f in player.failures.iter().take(5) {
+        report.push_str(&format!("  player: {}\n", f.lines().next().unwrap_or("")));
     }
     eprintln!("{report}");
-    assert_eq!(problems, 0, "{report}");
+    assert!(diffs.is_empty() && player.failures.is_empty(), "{report}");
+}
+
+macro_rules! corpus {
+    ($($name:ident: $rel:literal,)*) => {$(
+        #[test]
+        #[ignore = "slow; make corpus"]
+        fn $name() {
+            write_and_revise($rel);
+        }
+    )*};
+}
+
+corpus! {
+    corpus_kant_synthesis: "zettel/philosophy/kant_synthesis.org",
+    corpus_worldview: "zettel/philosophy/worldview.org",
+    corpus_oop: "zettel/oop/oop.org",
+    corpus_uni_sem3: "archive/uni_sem3.org",
+    corpus_database_design: "zettel/db/20250123114824-database_design.org",
+    corpus_lab1: "aa_labs/lab1/lab1.org",
 }
 
 /// A seeded person writes a note of supported blocks: typos, late fixes,
