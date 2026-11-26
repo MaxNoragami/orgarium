@@ -340,3 +340,100 @@ fn backspacing_into_bold_types_bold() {
     keys(cx, "er");
     assert_eq!(org(&view, cx), "*bolder*\n");
 }
+
+#[test]
+fn right_arrow_steps_past_the_closing_delimiter() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "a *bold* b\n");
+    let p = at(&view, cx, 0, 5);
+    cx.simulate_click(p, Modifiers::none());
+    cx.simulate_keystrokes("right");
+    let inside = view.read_with(cx, |v, _| v.point_of(Pos::new(0, 6)).unwrap().x);
+    cx.simulate_keystrokes("right");
+    let outside = view.read_with(cx, |v, _| v.point_of(Pos::new(0, 6)).unwrap().x);
+    assert!(outside > inside, "the caret moved past the shown `*`");
+    keys(cx, "!");
+    assert_eq!(org(&view, cx), "a *bold*! b\n");
+}
+
+fn chip(
+    view: &Entity<PageView>,
+    cx: &mut VisualTestContext,
+    block: usize,
+    n: usize,
+) -> gpui::Point<gpui::Pixels> {
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| v.chip_point(block, n))
+        .expect("chip")
+}
+
+#[test]
+fn clicking_the_todo_chip_cycles_state() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* TODO Call mum :family:\n");
+    let p = chip(&view, cx, 0, 0);
+    cx.simulate_click(p, Modifiers::none());
+    let org = org(&view, cx);
+    assert!(
+        org.starts_with("* DONE Call mum :family:\nCLOSED: ["),
+        "{org}"
+    );
+}
+
+#[test]
+fn alt_d_sets_a_deadline_from_typed_text() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Report\n");
+    cx.simulate_keystrokes("alt-d");
+    assert!(view.read_with(cx, |v, _| v.is_picking_date()));
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input("2025-05-29 23:00");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        org(&view, cx),
+        "* Report\nDEADLINE: <2025-05-29 Thu 23:00>\n"
+    );
+    assert!(!view.read_with(cx, |v, _| v.is_picking_date()));
+    cx.simulate_keystrokes("end");
+    keys(cx, "!");
+    assert_eq!(
+        org(&view, cx),
+        "* Report!\nDEADLINE: <2025-05-29 Thu 23:00>\n",
+        "focus is back in the note"
+    );
+}
+
+#[test]
+fn planning_chip_opens_the_picker_and_escape_closes_it() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Lab\nDEADLINE: <2025-05-28 Wed 23:00>\n");
+    let p = chip(&view, cx, 1, 0);
+    cx.simulate_click(p, Modifiers::none());
+    assert!(view.read_with(cx, |v, _| v.is_picking_date()));
+    cx.simulate_keystrokes("escape");
+    assert!(!view.read_with(cx, |v, _| v.is_picking_date()));
+    assert_eq!(org(&view, cx), "* Lab\nDEADLINE: <2025-05-28 Wed 23:00>\n");
+}
+
+#[test]
+fn drawers_fold_and_unfold() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* H\n:PROPERTIES:\n:ID: X1\n:END:\nText\n");
+    assert_eq!(shown(&view, cx, 1), "");
+    let p = chip(&view, cx, 1, 0);
+    cx.simulate_click(p, Modifiers::none());
+    assert_eq!(shown(&view, cx, 1), ":PROPERTIES:\n:ID: X1\n:END:");
+}
+
+#[test]
+fn clicking_a_date_in_text_opens_the_picker() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Meet <2025-05-28 Wed 10:00> here\n");
+    let p = at(&view, cx, 0, 6);
+    cx.simulate_click(p, Modifiers::none());
+    assert!(view.read_with(cx, |v, _| v.is_picking_date()));
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input("2025-05-30 11:00");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(org(&view, cx), "Meet <2025-05-30 Fri 11:00> here\n");
+}

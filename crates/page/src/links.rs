@@ -28,7 +28,17 @@ pub struct Completion {
     pub selected: usize,
 }
 
-pub struct LinkEdit {
+/// What the popover text field edits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// The target of the link at the caret, or a new link on the selection.
+    Link,
+    /// The tags of the heading at this block.
+    Tags(usize),
+}
+
+pub struct Field {
+    pub kind: FieldKind,
     pub input: Entity<InputState>,
     _events: Subscription,
 }
@@ -183,7 +193,7 @@ impl PageView {
     pub(crate) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.completion.take() {
             self.dismissed = Some((c.block, c.start));
-        } else if self.link_edit.take().is_some() {
+        } else if self.field.take().is_some() || self.picker.take().is_some() {
             window.focus(&self.focus, cx);
         }
         cx.notify();
@@ -209,19 +219,52 @@ impl PageView {
             .filter(|_| self.editor.sel.is_empty())
             .map(|l| l.target)
             .unwrap_or_default();
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(current));
-        let events = cx.subscribe_in(&input, window, |page, input, event, window, cx| {
+        self.open_field(FieldKind::Link, current, window, cx);
+    }
+
+    /// Alt+Q or a click on a tag: edit a heading's tags, space-separated.
+    pub(crate) fn edit_tags(&mut self, block: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(h) = self.editor.heading_of(block) else {
+            return;
+        };
+        let tags = self
+            .editor
+            .heading(h)
+            .map(|x| x.tags.join(" "))
+            .unwrap_or_default();
+        self.open_field(FieldKind::Tags(h), tags, window, cx);
+    }
+
+    fn open_field(
+        &mut self,
+        kind: FieldKind,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+        let events = cx.subscribe_in(&input, window, move |page, input, event, window, cx| {
             if let InputEvent::PressEnter { .. } = event {
-                let target = input.read(cx).value().to_string();
+                let value = input.read(cx).value().to_string();
                 let before = page.editor.version;
-                page.editor.set_link(&target);
-                page.link_edit = None;
+                match kind {
+                    FieldKind::Link => page.editor.set_link(&value),
+                    FieldKind::Tags(h) => {
+                        let tags = value.split([' ', ':', ',']).map(str::to_owned).collect();
+                        page.editor.set_tags(h, tags);
+                    }
+                }
+                page.field = None;
                 window.focus(&page.focus, cx);
                 page.changed(before, false, cx);
             }
         });
-        input.update(cx, |i, cx| i.focus(window, cx));
-        self.link_edit = Some(LinkEdit {
+        let focus = input.clone();
+        window.defer(cx, move |window, cx| {
+            focus.update(cx, |i, cx| i.focus(window, cx))
+        });
+        self.field = Some(Field {
+            kind,
             input,
             _events: events,
         });
@@ -236,8 +279,12 @@ impl PageView {
                 .caret(pos)
                 .map(|(p, h)| self.to_window(p + point(px(-6.), h + px(4.))))
         };
-        if let Some(edit) = &self.link_edit {
-            let at = below(self.editor.sel.start())?;
+        if let Some(edit) = &self.field {
+            let anchor = match edit.kind {
+                FieldKind::Link => self.editor.sel.start(),
+                FieldKind::Tags(h) => folio_edit::Pos::new(h, 0),
+            };
+            let at = below(anchor)?;
             let field = card()
                 .key_context("FolioLinkEdit")
                 .on_action(cx.listener(|v, _: &crate::Cancel, window, cx| v.cancel(window, cx)))

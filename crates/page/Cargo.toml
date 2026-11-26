@@ -4,9 +4,11 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+chrono.workspace = true
 folio-doc.workspace = true
 folio-edit.workspace = true
 folio-org.workspace = true
+folio-play.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
 

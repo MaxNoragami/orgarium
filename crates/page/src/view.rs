@@ -34,7 +34,12 @@ pub struct PageView {
     pub(crate) completion: Option<crate::links::Completion>,
     /// Completion closed with Escape at this `[[`.
     pub(crate) dismissed: Option<(usize, usize)>,
-    pub(crate) link_edit: Option<crate::links::LinkEdit>,
+    pub(crate) field: Option<crate::links::Field>,
+    /// Scroll this position into view on the next frame.
+    pub(crate) scroll_target: Option<Pos>,
+    pub(crate) picker: Option<crate::picker::Picker>,
+    /// Blocks whose fold (drawer, settings) is open.
+    pub(crate) expanded: std::collections::HashSet<usize>,
 }
 
 impl EventEmitter<PageEvent> for PageView {}
@@ -63,13 +68,79 @@ impl PageView {
             notes: Vec::new(),
             completion: None,
             dismissed: None,
-            link_edit: None,
+            field: None,
+            scroll_target: None,
+            picker: None,
+            expanded: Default::default(),
         }
     }
 
     /// The last layout (for tests and tools).
     pub fn layout(&self) -> &PageLayout {
         &self.layout
+    }
+
+    /// Window point at the centre of chip `n` of block `i` (for tests and tools).
+    pub fn chip_point(&self, i: usize, n: usize) -> Option<Point<Pixels>> {
+        let b = self.layout.block(i)?;
+        let c = b.chips.get(n)?;
+        Some(self.to_window(c.bounds.center() + point(px(0.), b.top)))
+    }
+
+    /// Kinds of the chips on block `i`: todo, priority, tags, planning,
+    /// fold, label (for tests and playbooks).
+    pub fn chip_kinds(&self, i: usize) -> Vec<String> {
+        use crate::chips::ChipKind;
+        let Some(b) = self.layout.block(i) else {
+            return Vec::new();
+        };
+        b.chips
+            .iter()
+            .map(|c| match c.kind {
+                ChipKind::Todo => "todo",
+                ChipKind::Priority => "priority",
+                ChipKind::Tags => "tags",
+                ChipKind::Planning(_) => "planning",
+                ChipKind::Fold => "fold",
+                ChipKind::Label => "label",
+            })
+            .map(String::from)
+            .collect()
+    }
+
+    /// The open popover: picker, field, completion or none.
+    pub fn popover(&self) -> &'static str {
+        if self.picker.is_some() {
+            "picker"
+        } else if self.field.is_some() {
+            "field"
+        } else if self
+            .completion
+            .as_ref()
+            .is_some_and(|c| !c.items.is_empty())
+        {
+            "completion"
+        } else {
+            "none"
+        }
+    }
+
+    /// Scroll so `pos` is visible, as a person would before clicking it.
+    pub fn reveal(&mut self, pos: Pos, cx: &mut Context<Self>) {
+        self.scroll_target = Some(pos);
+        cx.notify();
+    }
+
+    /// Is `pos` inside the visible part of the page?
+    pub fn is_visible(&self, pos: Pos) -> bool {
+        self.layout.caret(pos).is_some_and(|(p, h)| {
+            p.y >= self.scroll && p.y + h <= self.scroll + self.bounds.size.height
+        })
+    }
+
+    /// Is the date picker open?
+    pub fn is_picking_date(&self) -> bool {
+        self.picker.is_some()
     }
 
     /// Text of block `i` as laid out on screen (for tests and tools).
@@ -81,7 +152,41 @@ impl PageView {
 
     /// Is the link target field open?
     pub fn is_editing_link(&self) -> bool {
-        self.link_edit.is_some()
+        self.field
+            .as_ref()
+            .is_some_and(|f| f.kind == crate::links::FieldKind::Link)
+    }
+
+    /// Act on a click on a chip in block `block`.
+    pub(crate) fn chip_clicked(
+        &mut self,
+        block: usize,
+        kind: crate::chips::ChipKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::chips::ChipKind;
+        let now = chrono::Local::now().naive_local();
+        match kind {
+            ChipKind::Todo => self.edit(cx, |e| e.cycle_todo(block, true, now)),
+            ChipKind::Priority => self.edit(cx, |e| e.cycle_priority(block, true)),
+            ChipKind::Tags => self.edit_tags(block, window, cx),
+            ChipKind::Planning(item) => self.pick_date(block, item, window, cx),
+            ChipKind::Fold => {
+                if !self.expanded.remove(&block) {
+                    self.expanded.insert(block);
+                }
+                cx.notify();
+            }
+            ChipKind::Label => {}
+        }
+    }
+
+    /// Alt+T / Alt+Shift+T on the heading the caret is under.
+    fn cycle_todo(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let block = self.editor.sel.head.block;
+        let now = chrono::Local::now().naive_local();
+        self.edit(cx, |e| e.cycle_todo(block, forward, now));
     }
 
     /// Titles currently offered by `[[` completion.
@@ -235,6 +340,7 @@ impl PageView {
 impl Render for PageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let overlays = self.overlays(window, cx);
+        let picker = self.picker_overlay(cx);
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
@@ -349,6 +455,28 @@ impl Render for PageView {
             .on_action(cx.listener(|v, _: &RemoveLink, _, cx| v.remove_link(cx)))
             .on_action(cx.listener(|v, _: &OpenLink, _, cx| v.open_link(cx)))
             .child(crate::element::PageElement::new(cx.entity()))
+            .on_action(cx.listener(|v, _: &CycleTodo, _, cx| v.cycle_todo(true, cx)))
+            .on_action(cx.listener(|v, _: &CycleTodoBack, _, cx| v.cycle_todo(false, cx)))
+            .on_action(cx.listener(|v, _: &CyclePriority, _, cx| {
+                let block = v.editor.sel.head.block;
+                v.edit(cx, |e| e.cycle_priority(block, true))
+            }))
+            .on_action(cx.listener(|v, _: &EditTags, window, cx| {
+                let block = v.editor.sel.head.block;
+                v.edit_tags(block, window, cx)
+            }))
+            .on_action(cx.listener(|v, _: &Schedule, window, cx| {
+                v.pick_planning(folio_doc::PlanningKind::Scheduled, window, cx)
+            }))
+            .on_action(cx.listener(|v, _: &Deadline, window, cx| {
+                v.pick_planning(folio_doc::PlanningKind::Deadline, window, cx)
+            }))
+            .on_action(cx.listener(|v, _: &InsertDate, window, cx| v.insert_date(window, cx)))
+            .on_action(cx.listener(|v, _: &ToggleCheckbox, _, cx| {
+                let block = v.editor.sel.head.block;
+                v.toggle_checkbox(block, cx)
+            }))
             .children(overlays)
+            .children(picker)
     }
 }

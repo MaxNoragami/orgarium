@@ -1730,6 +1730,7 @@ dependencies = [
  "folio-notes",
  "folio-org",
  "folio-page",
+ "folio-play",
  "gpui-pre",
  "gpui-pre-platform",
 ]
@@ -1745,6 +1746,7 @@ dependencies = [
 name = "folio-edit"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "folio-doc",
  "folio-org",
  "unicode-segmentation",
@@ -1771,12 +1773,22 @@ dependencies = [
 name = "folio-page"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "folio-doc",
  "folio-edit",
  "folio-org",
+ "folio-play",
  "gpui-base",
  "gpui-pre",
  "gpui-pre-platform",
+]
+
+[[package]]
+name = "folio-play"
+version = "0.1.0"
+dependencies = [
+ "folio-doc",
+ "folio-org",
 ]
 
 [[package]]

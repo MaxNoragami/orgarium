@@ -77,11 +77,13 @@ impl Element for PageElement {
         // Delimiters show only while the caret rests, so text never shifts
         // under the mouse during a selection.
         let reveal = (v.editor.sel.is_empty() && !v.dragging).then_some(v.editor.sel.head);
-        let layout = PageLayout::compute(&v.editor, width, window, reveal);
+        let layout = PageLayout::compute(&v.editor, width, window, reveal, &v.expanded);
         let first = self.view.update(cx, |v, _| {
             let max = (layout.height - bounds.size.height).max(px(0.));
-            if v.autoscroll
-                && let Some((p, h)) = layout.caret(v.editor.sel.head)
+            let target = v.scroll_target.take();
+            let wanted = target.or((v.autoscroll).then_some(v.editor.sel.head));
+            if let Some(pos) = wanted
+                && let Some((p, h)) = layout.caret(pos)
             {
                 let margin = px(48.).min(bounds.size.height / 4.);
                 if p.y - margin < v.scroll {
@@ -174,10 +176,8 @@ fn paint_page(
         }
         let at = origin + point(b.left, b.top);
         if let Some(g) = &b.gutter {
-            let at = origin + point(g.x, b.top);
-            let _ = g
-                .label
-                .paint(at, b.line_height, TextAlign::Left, None, window, cx);
+            let c = origin + point(g.center.x, b.top + g.center.y);
+            crate::markers::paint(&g.marker, c, g.size, b.line_height, window, cx);
         }
         for line in &b.lines {
             let at = at + point(px(0.), line.top);
@@ -185,13 +185,12 @@ fn paint_page(
                 .wrapped
                 .paint(at, b.line_height, TextAlign::Left, None, window, cx);
         }
-        if let Some(s) = &b.suffix
-            && let Some(first) = b.lines.first()
-        {
-            let end = first.wrapped.size(b.line_height).width;
-            let x = (layout.width - s.width).max(end + px(16.));
-            let at = origin + point(x, b.top);
-            let _ = s.paint(at, b.line_height, TextAlign::Left, None, window, cx);
+        for chip in &b.chips {
+            let bounds = chip.bounds + origin + point(px(0.), b.top);
+            window.paint_quad(fill(bounds, chip.bg).corner_radii(px(5.)));
+            let text = bounds.origin + point(crate::chips::Chip::text_offset(), px(0.));
+            let h = bounds.size.height;
+            let _ = chip.label.paint(text, h, TextAlign::Left, None, window, cx);
         }
     }
     if let Some((p, h)) = caret {
@@ -215,14 +214,23 @@ fn listen(view: &Entity<PageView>, bounds: Bounds<Pixels>, window: &mut Window) 
         v.update(cx, |v, cx| {
             window.focus(&v.focus, cx);
             let p = v.to_page(e.position);
+            if let Some((block, kind)) = v.layout.chip_at(p) {
+                v.chip_clicked(block, kind, window, cx);
+                return;
+            }
+            if e.click_count == 1
+                && !e.modifiers.shift
+                && let Some(at) = v.layout.timestamp_at(&v.editor, p)
+            {
+                v.pick_atom(at, window, cx);
+                return;
+            }
             let pos = v.layout.hit(&v.editor, p, Bias::Nearest);
             if let Some(b) = v.layout.block(pos.block)
                 && let Some(g) = &b.gutter
                 && g.checkbox
-                && p.x >= g.x - px(4.)
-                && p.x < b.left
-                && p.y >= b.top
-                && p.y < b.top + b.line_height
+                && (p.x - g.center.x).abs() <= g.size / 2. + px(4.)
+                && (p.y - b.top - g.center.y).abs() <= g.size / 2. + px(4.)
             {
                 v.toggle_checkbox(pos.block, cx);
                 return;

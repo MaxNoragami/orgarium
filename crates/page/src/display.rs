@@ -1,6 +1,6 @@
 //! Display text for a block: atoms expanded to their labels, with offset
 //! mapping between model text and display text.
-use folio_doc::{ATOM, Atom, AtomKind, Rich};
+use folio_doc::{ATOM, Atom, AtomKind, MarkKind, Rich};
 use std::ops::Range;
 
 /// What an atom shows on the page.
@@ -17,13 +17,7 @@ pub fn label(a: &Atom) -> String {
         AtomKind::Math { tex, .. } => tex.trim().to_owned(),
         AtomKind::FootnoteRef(inner) => inner.trim_start_matches("fn:").to_owned(),
         AtomKind::Cookie(inner) => inner.clone(),
-        AtomKind::Timestamp(_) => folio_org::write_inline(&Rich {
-            text: ATOM.into(),
-            marks: vec![],
-            atoms: vec![a.clone()],
-        })
-        .trim_matches(['<', '>', '[', ']'])
-        .to_owned(),
+        AtomKind::Timestamp(t) => crate::dates::label(t, chrono::Local::now().date_naive()),
     }
 }
 
@@ -36,6 +30,8 @@ pub struct Insert {
     pub range: Range<usize>,
     /// An atom replaces one model character; a ghost delimiter takes none.
     pub atom: bool,
+    /// For ghosts: the mark and whether this is its closing delimiter.
+    pub mark: Option<(MarkKind, bool)>,
 }
 
 impl Insert {
@@ -59,10 +55,11 @@ impl Display {
     /// Display text; with `reveal`, the Org delimiters of emphasis marks
     /// touching that model offset are shown as ghosts.
     pub fn with_reveal(r: &Rich, reveal: Option<usize>) -> Self {
-        let marks: Vec<(&Range<usize>, char)> = r
+        let marks: Vec<(&Range<usize>, &MarkKind)> = r
             .marks
             .iter()
-            .filter_map(|m| Some((&m.range, m.kind.delimiter()?)))
+            .filter(|m| m.kind.delimiter().is_some())
+            .map(|m| (&m.range, &m.kind))
             .filter(|(range, _)| reveal.is_some_and(|c| range.start <= c && c <= range.end))
             .collect();
         let mut out = Self {
@@ -72,11 +69,11 @@ impl Display {
         let mut labels = r.atoms.iter();
         let ghosts = |out: &mut Self, at: usize| {
             // Inner marks close first; outer marks open first.
-            for (range, d) in marks.iter().rev().filter(|(range, _)| range.end == at) {
-                out.ghost(at, *d, range);
+            for (_, kind) in marks.iter().rev().filter(|(range, _)| range.end == at) {
+                out.ghost(at, kind, true);
             }
-            for (range, d) in marks.iter().filter(|(range, _)| range.start == at) {
-                out.ghost(at, *d, range);
+            for (_, kind) in marks.iter().filter(|(range, _)| range.start == at) {
+                out.ghost(at, kind, false);
             }
         };
         for (i, c) in r.text.char_indices() {
@@ -94,6 +91,7 @@ impl Display {
                     at: i,
                     range: start..out.text.len(),
                     atom: true,
+                    mark: None,
                 });
             } else {
                 out.text.push(c);
@@ -103,14 +101,35 @@ impl Display {
         out
     }
 
-    fn ghost(&mut self, at: usize, d: char, _mark: &Range<usize>) {
+    fn ghost(&mut self, at: usize, kind: &MarkKind, closing: bool) {
         let start = self.text.len();
-        self.text.push(d);
+        self.text.push(kind.delimiter().unwrap_or('*'));
         self.inserts.push(Insert {
             at,
             range: start..self.text.len(),
             atom: false,
+            mark: Some((kind.clone(), closing)),
         });
+    }
+
+    /// Display offset of the caret at `model`, placed among the ghosts there
+    /// by the marks typed text would get: past the closing delimiters of
+    /// marks it has left, and past the opening ones of marks it has entered.
+    pub fn caret(&self, model: usize, typing: &[MarkKind]) -> usize {
+        let mut d = self.to_display(model);
+        // Ghosts here come as closing delimiters (inner first), then
+        // opening ones (outer first). Stop at the first one not crossed.
+        for ins in self.inserts.iter().filter(|i| i.at == model && !i.atom) {
+            let Some((kind, closing)) = &ins.mark else {
+                break;
+            };
+            let inside = typing.contains(kind);
+            if *closing == inside {
+                break;
+            }
+            d = ins.range.end;
+        }
+        d
     }
 
     /// Display ranges of ghost delimiters.
@@ -175,13 +194,13 @@ mod tests {
 
     #[test]
     fn maps_through_atoms() {
-        let r = folio_org::parse_inline("a \\alpha b <2025-01-06 Mon> c");
+        let r = folio_org::parse_inline("a \\alpha b <2019-01-06 Sun> c");
         let d = Display::build(&r);
-        assert_eq!(d.text, "a α b 2025-01-06 Mon c");
+        assert_eq!(d.text, "a α b Sun 6 Jan 2019 c");
         let after_ts = r.text.find(" c").unwrap();
         assert_eq!(d.to_display(after_ts), d.text.find(" c").unwrap());
         assert_eq!(d.to_model(d.text.find(" c").unwrap()), after_ts);
-        let ts_start = d.text.find("2025").unwrap();
+        let ts_start = d.text.find("Sun 6").unwrap();
         assert_eq!(d.to_model(ts_start + 2), r.text.find("b ").unwrap() + 2);
     }
 
@@ -197,5 +216,10 @@ mod tests {
         assert_eq!(d.to_display(2), 2);
         assert_eq!(d.to_display(5), 9);
         assert_eq!(d.to_model(1 + d.text.find("/b").unwrap()), 2);
+        // Having left italic (still bold), the caret sits between "/" and "*".
+        assert_eq!(d.caret(4, &[MarkKind::Bold]), 7);
+        assert_eq!(d.caret(4, &[]), 8);
+        // Having entered bold at the start, it sits after "*".
+        assert_eq!(d.caret(2, &[MarkKind::Bold]), 3);
     }
 }

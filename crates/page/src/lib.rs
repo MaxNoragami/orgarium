@@ -1,9 +1,16 @@
 //! The note page: one continuous editing surface for a Folio document.
+pub mod chips;
+mod dates;
 pub mod display;
 mod element;
 mod input;
 pub mod layout;
 mod links;
+mod markers;
+mod month;
+mod picker;
+pub mod play;
+mod shape;
 pub mod style;
 mod view;
 
@@ -64,6 +71,14 @@ actions!(
         EditLink,
         RemoveLink,
         OpenLink,
+        CycleTodo,
+        CycleTodoBack,
+        CyclePriority,
+        EditTags,
+        Schedule,
+        Deadline,
+        InsertDate,
+        ToggleCheckbox,
     ]
 );
 
@@ -157,5 +172,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{m}-k"), EditLink, ctx),
         KeyBinding::new(&format!("{m}-shift-k"), RemoveLink, ctx),
         KeyBinding::new(&format!("{m}-enter"), OpenLink, ctx),
+        KeyBinding::new("escape", Cancel, Some("FolioPicker")),
+        KeyBinding::new("alt-t", CycleTodo, ctx),
+        KeyBinding::new("alt-shift-t", CycleTodoBack, ctx),
+        KeyBinding::new("alt-p", CyclePriority, ctx),
+        KeyBinding::new("alt-q", EditTags, ctx),
+        KeyBinding::new("alt-s", Schedule, ctx),
+        KeyBinding::new("alt-d", Deadline, ctx),
+        KeyBinding::new("alt-.", InsertDate, ctx),
+        KeyBinding::new("alt-x", ToggleCheckbox, ctx),
     ]);
 }

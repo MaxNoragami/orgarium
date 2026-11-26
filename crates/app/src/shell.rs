@@ -57,6 +57,10 @@ impl Shell {
         })
     }
 
+    pub fn page_entity(&self) -> Entity<PageView> {
+        self.page.clone()
+    }
+
     fn page(
         path: &Path,
         text: &str,

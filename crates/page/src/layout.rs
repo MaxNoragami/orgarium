@@ -1,12 +1,10 @@
 //! Page geometry: shaped blocks, hit testing, caret and selection shapes.
 //! Coordinates are relative to the top-left of the page content.
 use crate::display::Display;
-use crate::style::{self, BlockStyle};
-use folio_doc::{BlockKind, ListItem};
+use crate::style::BlockStyle;
+use folio_doc::BlockKind;
 use folio_edit::{Editor, Pos, Selection};
-use gpui::{
-    Bounds, Pixels, Point, ShapedLine, SharedString, TextRun, Window, WrappedLine, point, px, size,
-};
+use gpui::{Bounds, Pixels, Point, Window, WrappedLine, point, px, size};
 
 pub struct Line {
     pub wrapped: WrappedLine,
@@ -17,8 +15,10 @@ pub struct Line {
 }
 
 pub struct Gutter {
-    pub label: ShapedLine,
-    pub x: Pixels,
+    pub marker: crate::markers::Marker,
+    /// Centre of the marker: x in the text column, y from the block top.
+    pub center: Point<Pixels>,
+    pub size: Pixels,
     pub checkbox: bool,
 }
 
@@ -32,8 +32,7 @@ pub struct BlockLayout {
     pub display: Display,
     pub editable: bool,
     pub gutter: Option<Gutter>,
-    /// Muted text after a heading title (tags).
-    pub suffix: Option<ShapedLine>,
+    pub chips: Vec<crate::chips::Chip>,
     pub style: BlockStyle,
 }
 
@@ -50,6 +49,8 @@ pub struct PageLayout {
     pub height: Pixels,
     pub width: Pixels,
     pub quotes: Vec<QuoteSpan>,
+    /// Where delimiters are revealed, and the marks typing there gets.
+    reveal: Option<(Pos, Vec<folio_doc::MarkKind>)>,
 }
 
 /// The vertical extent of a quote or callout, for its bar or box.
@@ -61,202 +62,68 @@ pub struct QuoteSpan {
     pub callout: bool,
 }
 
+/// Consecutive `#+…` settings lines fold behind their first line.
+fn settings_folds(
+    editor: &Editor,
+    expanded: &std::collections::HashSet<usize>,
+) -> Vec<crate::shape::Fold> {
+    use crate::shape::Fold;
+    let setting = |b: &folio_doc::Block| match &b.kind {
+        BlockKind::Keyword(k) => {
+            !["title", "filetags"].contains(&k.key.to_ascii_lowercase().as_str())
+        }
+        _ => false,
+    };
+    let blocks = &editor.doc.blocks;
+    let mut folds = vec![Fold::None; blocks.len()];
+    let mut i = 0;
+    while i < blocks.len() {
+        if !setting(&blocks[i]) {
+            i += 1;
+            continue;
+        }
+        let n = blocks[i..].iter().take_while(|b| setting(b)).count();
+        folds[i] = Fold::Lead(n);
+        if !expanded.contains(&i) {
+            for f in &mut folds[i + 1..i + n] {
+                *f = Fold::Hidden;
+            }
+        }
+        i += n;
+    }
+    folds
+}
+
 /// Indent per level of quote nesting.
 pub const QUOTE_INDENT: f32 = 22.;
 
 pub const PAD_TOP: f32 = 40.;
 
-fn bullet(item: &ListItem, depth: usize) -> String {
-    match item.checkbox() {
-        Some(' ') => "☐".into(),
-        Some('-') => "◩".into(),
-        Some(_) => "☑".into(),
-        None if item.ordered() => item.bullet().to_owned(),
-        None => ["•", "◦", "▪"][depth % 3].into(),
-    }
-}
-
-fn shape_one(window: &Window, text: String, style: &BlockStyle, color: gpui::Hsla) -> ShapedLine {
-    let run = TextRun {
-        len: text.len(),
-        font: gpui::font(style.family),
-        color,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    window
-        .text_system()
-        .shape_line(SharedString::from(text), style.size, &[run], None)
-}
-
-fn shape(
-    window: &Window,
-    editor: &Editor,
-    i: usize,
-    width: Pixels,
-    reveal: Option<Pos>,
-    depth: usize,
-) -> BlockLayout {
-    let block = &editor.doc.blocks[i];
-    let mut style = style::block_style(&block.kind);
-    if matches!(block.kind, BlockKind::Begin(_) | BlockKind::End(_)) {
-        // Fences are Org syntax; their content shows as a quote instead.
-        return BlockLayout {
-            block: i,
-            top: px(0.),
-            left: px(0.),
-            line_height: px(0.),
-            height: px(0.),
-            lines: Vec::new(),
-            display: Display::default(),
-            editable: false,
-            gutter: None,
-            suffix: None,
-            style: BlockStyle {
-                above: px(0.),
-                ..style
-            },
-        };
-    }
-    style.indent += px(QUOTE_INDENT * depth as f32);
-    let (display, runs, editable) = match folio_edit::text(block) {
-        Some(rich) => {
-            let reveal = reveal.filter(|p| p.block == i).map(|p| p.offset);
-            let display = Display::with_reveal(rich, reveal);
-            let runs = style::runs(rich, &display, &style);
-            (display, runs, true)
-        }
-        None => {
-            let source = block
-                .source
-                .clone()
-                .unwrap_or_else(|| folio_org::write(&single(block)));
-            let mut text = source.trim_end_matches('\n').to_owned();
-            if let BlockKind::Keyword(k) = &block.kind
-                && k.key.eq_ignore_ascii_case("title")
-            {
-                text = k.value.trim().to_owned();
-                style = BlockStyle {
-                    size: px(32.),
-                    line_height: px(40.),
-                    weight: gpui::FontWeight::BOLD,
-                    family: style::SERIF,
-                    color: style::ink(),
-                    above: px(0.),
-                    indent: px(0.),
-                };
-            }
-            let display = Display {
-                text,
-                inserts: vec![],
-            };
-            let runs = style::runs(&Default::default(), &display, &style);
-            (display, runs, false)
-        }
-    };
-    let left = style.indent;
-    let wrap = (width - left).max(px(40.));
-    let shaped = window
-        .text_system()
-        .shape_text(
-            SharedString::from(display.text.clone()),
-            style.size,
-            &runs,
-            Some(wrap),
-            None,
-        )
-        .unwrap_or_default();
-    let mut lines = Vec::new();
-    let (mut top, mut start) = (px(0.), 0);
-    for wrapped in shaped {
-        let h = wrapped
-            .size(style.line_height)
-            .height
-            .max(style.line_height);
-        let len = wrapped.len();
-        lines.push(Line {
-            wrapped,
-            start,
-            top,
-        });
-        start += len + 1;
-        top += h;
-    }
-    let gutter = match &block.kind {
-        BlockKind::ListItem(item) => {
-            let depth = item.indent.len() / 2;
-            let label = shape_one(window, bullet(item, depth), &style, style::muted());
-            let x = left - px(8.) - label.width;
-            Some(Gutter {
-                label,
-                x,
-                checkbox: item.checkbox().is_some(),
-            })
-        }
-        BlockKind::Heading(h) if h.keyword.is_some() || h.priority.is_some() => {
-            let mut text = h.keyword.clone().unwrap_or_default();
-            if let Some(p) = h.priority {
-                text.push_str(&format!(" #{p}"));
-            }
-            let small = BlockStyle {
-                size: px(13.),
-                ..style.clone()
-            };
-            let label = shape_one(window, text.trim().to_owned(), &small, style::accent());
-            let x = left - px(10.) - label.width;
-            Some(Gutter {
-                label,
-                x,
-                checkbox: false,
-            })
-        }
-        _ => None,
-    };
-    let suffix = match &block.kind {
-        BlockKind::Heading(h) if !h.tags.is_empty() => {
-            let small = BlockStyle {
-                size: px(13.),
-                ..style.clone()
-            };
-            Some(shape_one(window, h.tags.join("  "), &small, style::muted()))
-        }
-        _ => None,
-    };
-    BlockLayout {
-        block: i,
-        top: px(0.),
-        left,
-        line_height: style.line_height,
-        height: top.max(style.line_height),
-        lines,
-        display,
-        editable,
-        gutter,
-        suffix,
-        style,
-    }
-}
-
-fn single(block: &folio_doc::Block) -> folio_doc::Document {
-    let mut b = block.clone();
-    b.trailing.clear();
-    folio_doc::Document {
-        blocks: vec![b],
-        final_newline: true,
-        ..Default::default()
-    }
-}
-
 impl PageLayout {
     /// Lay out every block. `reveal` shows Org delimiters around the marks
     /// at that position.
-    pub fn compute(editor: &Editor, width: Pixels, window: &Window, reveal: Option<Pos>) -> Self {
+    pub fn compute(
+        editor: &Editor,
+        width: Pixels,
+        window: &Window,
+        reveal: Option<Pos>,
+        expanded: &std::collections::HashSet<usize>,
+    ) -> Self {
+        let cx = crate::shape::Ctx {
+            editor,
+            window,
+            width,
+            reveal,
+            todo: folio_org::TodoKeywords::of(&editor.doc),
+            today: chrono::Local::now().date_naive(),
+            expanded,
+        };
+        let folds = settings_folds(editor, expanded);
         let mut y = px(PAD_TOP);
         let mut blocks = Vec::with_capacity(editor.doc.blocks.len());
         let mut quotes = Vec::new();
         let mut open: Vec<(Pixels, bool)> = Vec::new();
-        for i in 0..editor.doc.blocks.len() {
+        for (i, fold) in folds.iter().enumerate() {
             let kind = &editor.doc.blocks[i].kind;
             if let BlockKind::End(_) = kind
                 && let Some((top, callout)) = open.pop()
@@ -269,7 +136,7 @@ impl PageLayout {
                     callout,
                 });
             }
-            let mut b = shape(window, editor, i, width, reveal, open.len());
+            let mut b = crate::shape::shape(&cx, i, open.len(), *fold);
             if i > 0 {
                 y += b.style.above;
             }
@@ -290,7 +157,38 @@ impl PageLayout {
             height: y + px(160.),
             width,
             quotes,
+            reveal: reveal.map(|p| (p, editor.typing_marks())),
         }
+    }
+
+    /// The timestamp in text under a point.
+    pub fn timestamp_at(&self, editor: &Editor, p: Point<Pixels>) -> Option<Pos> {
+        let b = self
+            .blocks
+            .iter()
+            .find(|b| b.editable && b.top <= p.y && p.y < b.top + b.height)?;
+        let local = p - point(b.left, b.top);
+        let line = b.lines.iter().rev().find(|l| l.top <= local.y)?;
+        let at = point(local.x, local.y - line.top);
+        let d = line.start + line.wrapped.index_for_position(at, b.line_height).ok()?;
+        let (m, _) = b.display.atoms().find(|(_, r)| r.start <= d && d < r.end)?;
+        let rich = editor.rich(b.block);
+        let n = rich.text[..m].matches(folio_doc::ATOM).count();
+        matches!(rich.atoms.get(n)?.kind, folio_doc::AtomKind::Timestamp(_))
+            .then_some(Pos::new(b.block, m))
+    }
+
+    /// The chip under a point, with its block.
+    pub fn chip_at(&self, p: Point<Pixels>) -> Option<(usize, crate::chips::ChipKind)> {
+        let b = self
+            .blocks
+            .iter()
+            .find(|b| b.top <= p.y && p.y < b.top + b.height.max(px(1.)))?;
+        let local = p - point(px(0.), b.top);
+        b.chips
+            .iter()
+            .find(|c| c.bounds.contains(&local))
+            .map(|c| (b.block, c.kind.clone()))
     }
 
     pub fn block(&self, i: usize) -> Option<&BlockLayout> {
@@ -337,7 +235,10 @@ impl PageLayout {
     /// Caret position and height, in page coordinates.
     pub fn caret(&self, pos: Pos) -> Option<(Point<Pixels>, Pixels)> {
         let b = self.block(pos.block)?;
-        let d = b.display.to_display(pos.offset);
+        let d = match &self.reveal {
+            Some((at, typing)) if *at == pos => b.display.caret(pos.offset, typing),
+            _ => b.display.to_display(pos.offset),
+        };
         let (line, local) = b.line_at(d);
         let p = line.wrapped.position_for_index(local, b.line_height)?;
         Some((point(b.left + p.x, b.top + line.top + p.y), b.line_height))

@@ -66,26 +66,7 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
         indent: px(0.),
     };
     match kind {
-        BlockKind::Heading(h) => {
-            let (size, above) = match h.level {
-                1 => (29., 30.),
-                2 => (23., 24.),
-                3 => (20., 18.),
-                _ => (BODY, 14.),
-            };
-            BlockStyle {
-                size: px(size),
-                line_height: px(size * 1.3),
-                weight: if h.level <= 2 {
-                    FontWeight::BOLD
-                } else {
-                    FontWeight::SEMIBOLD
-                },
-                above: px(above),
-                indent: px(0.),
-                ..body
-            }
-        }
+        BlockKind::Heading(h) => heading(h.level),
         BlockKind::ListItem(item) => BlockStyle {
             indent: px(columns(&item.indent) as f32 * 9. + 26.),
             ..body
@@ -110,6 +91,29 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
             above: px(4.),
             ..body
         },
+    }
+}
+
+/// Style of a heading of `level`.
+pub fn heading(level: usize) -> BlockStyle {
+    let (size, above) = match level {
+        1 => (29., 30.),
+        2 => (23., 24.),
+        3 => (20., 18.),
+        _ => (BODY, 14.),
+    };
+    BlockStyle {
+        size: px(size),
+        line_height: px(size * 1.3),
+        weight: if level <= 2 {
+            FontWeight::BOLD
+        } else {
+            FontWeight::SEMIBOLD
+        },
+        family: SERIF,
+        color: ink(),
+        above: px(above),
+        indent: px(0.),
     }
 }
 
@@ -155,7 +159,12 @@ pub fn runs(rich: &Rich, display: &Display, style: &BlockStyle) -> Vec<TextRun> 
             })
             .map(|m| &m.kind)
             .collect();
-        let atom = display.atoms().any(|(_, r)| r.start <= a && b <= r.end);
+        let atom = display.atoms().find(|(_, r)| r.start <= a && b <= r.end);
+        let inactive = atom.is_some_and(|(m, _)| {
+            let n = rich.text[..m].matches(folio_doc::ATOM).count();
+            matches!(rich.atoms.get(n).map(|x| &x.kind), Some(folio_doc::AtomKind::Timestamp(t)) if !t.active)
+        });
+        let atom = atom.is_some();
         if display.ghosts().any(|r| r.start <= a && b <= r.end) {
             runs.push(TextRun {
                 len: b - a,
@@ -177,7 +186,7 @@ pub fn runs(rich: &Rich, display: &Display, style: &BlockStyle) -> Vec<TextRun> 
         let family = if code { MONO } else { style.family };
         let mut color = style.color;
         if link || atom {
-            color = accent();
+            color = if inactive { muted() } else { accent() };
         }
         runs.push(TextRun {
             len: b - a,
