@@ -26,6 +26,12 @@ struct Typist<'a> {
 }
 
 impl Typist<'_> {
+    /// A person's choice between ways of doing the same thing; a clean
+    /// script always takes the first.
+    fn chance(&mut self, p: f64) -> bool {
+        self.person.as_mut().is_some_and(|(rng, _)| rng.chance(p))
+    }
+
     /// Type `text`, turning line breaks into Shift+Enter.
     fn lines(&mut self, steps: &mut Vec<Step>, text: &str) {
         for (n, line) in text.split('\n').enumerate() {
@@ -119,20 +125,42 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
         match &b.kind {
             BlockKind::Heading(h) => {
                 next(&mut steps, &prev);
+                // People type the keyword and priority in any case, and the
+                // priority with or without its `#`.
                 let mut line = format!("{} ", "*".repeat(h.level));
                 if let Some(k) = &h.keyword {
+                    let k = if typist.chance(0.4) {
+                        k.to_lowercase()
+                    } else {
+                        k.clone()
+                    };
                     line.push_str(&format!("{k} "));
                 }
                 if let Some(p) = h.priority {
-                    line.push_str(&format!("[#{p}] "));
+                    let p = if typist.chance(0.4) {
+                        p.to_ascii_lowercase()
+                    } else {
+                        p
+                    };
+                    let hash = if typist.chance(0.3) { "" } else { "#" };
+                    line.push_str(&format!("[{hash}{p}] "));
                 }
                 steps.push(Step::Type(line));
                 typist.lines(&mut steps, &org(&h.title));
+                prev = Prev::Other;
                 if !h.tags.is_empty() {
                     // Typed as Org; they become tags when the line is left.
-                    steps.push(Step::Type(format!(" :{}:", h.tags.join(":"))));
+                    let tags = format!(" :{}:", h.tags.join(":"));
+                    if typist.chance(0.3) {
+                        // Remembered on the next line: back up, add, return.
+                        steps.push(Step::Keys("enter up end".into()));
+                        steps.push(Step::Type(tags));
+                        steps.push(Step::Keys("down".into()));
+                        prev = Prev::Ready;
+                    } else {
+                        steps.push(Step::Type(tags));
+                    }
                 }
-                prev = Prev::Other;
             }
             BlockKind::Planning(p) => {
                 // Typed as Org under the heading. CLOSED comes from
@@ -141,7 +169,7 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
                 p.items.retain(|it| it.kind != PlanningKind::Closed);
                 if !p.items.is_empty() {
                     let line = org_line(&BlockKind::Planning(p));
-                    steps.push(Step::Keys("enter".into()));
+                    next(&mut steps, &prev);
                     steps.push(Step::Type(line));
                     prev = Prev::Other;
                 }
