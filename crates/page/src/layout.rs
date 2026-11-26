@@ -48,6 +48,8 @@ pub enum Bias {
 #[derive(Default)]
 pub struct PageLayout {
     pub blocks: Vec<BlockLayout>,
+    /// What each block's layout was made from, to reuse it next frame.
+    keys: Vec<u64>,
     pub height: Pixels,
     pub width: Pixels,
     pub quotes: Vec<QuoteSpan>,
@@ -62,6 +64,43 @@ pub struct QuoteSpan {
     /// Left edge, relative to the text column.
     pub x: Pixels,
     pub callout: bool,
+}
+
+/// Everything a block's layout depends on, hashed: the block, its
+/// neighbours where they matter (a planning line shown on its heading),
+/// quote depth, fold, delimiters revealed in it, the source line.
+fn block_key(
+    editor: &Editor,
+    i: usize,
+    depth: usize,
+    fold: crate::shape::Fold,
+    reveal: Option<Pos>,
+    expanded: &std::collections::HashSet<usize>,
+    common: u64,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let blocks = &editor.doc.blocks;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    common.hash(&mut h);
+    let b = &blocks[i];
+    format!("{:?}{:?}{:?}", b.kind, b.source, b.trailing).hash(&mut h);
+    for j in [i.wrapping_sub(1), i + 1] {
+        if let Some(n) = blocks.get(j)
+            && matches!(n.kind, BlockKind::Heading(_) | BlockKind::Planning(_))
+        {
+            format!("{:?}", n.kind).hash(&mut h);
+        }
+    }
+    depth.hash(&mut h);
+    format!("{fold:?}").hash(&mut h);
+    reveal
+        .filter(|p| p.block == i)
+        .map(|p| (p.offset, format!("{:?}", editor.typing_marks())))
+        .hash(&mut h);
+    expanded.contains(&i).hash(&mut h);
+    let source = editor.source_line();
+    (source == Some(i), source == Some(i.wrapping_sub(1))).hash(&mut h);
+    h.finish()
 }
 
 /// Consecutive `#+…` settings lines fold behind their first line.
@@ -110,6 +149,7 @@ impl PageLayout {
         window: &Window,
         reveal: Option<Pos>,
         expanded: &std::collections::HashSet<usize>,
+        previous: PageLayout,
     ) -> Self {
         let cx = crate::shape::Ctx {
             editor,
@@ -121,6 +161,19 @@ impl PageLayout {
             expanded,
         };
         let folds = settings_folds(editor, expanded);
+        // Blocks laid out last frame from the same inputs are kept: typing
+        // reshapes one block, not the note.
+        let mut reuse: std::collections::HashMap<u64, Vec<BlockLayout>> = Default::default();
+        for (k, b) in previous.keys.into_iter().zip(previous.blocks).rev() {
+            reuse.entry(k).or_default().push(b);
+        }
+        let common = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            format!("{:?}{:?}{}", cx.todo, cx.today, f32::from(width)).hash(&mut h);
+            h.finish()
+        };
+        let mut keys = Vec::with_capacity(editor.doc.blocks.len());
         let mut y = px(PAD_TOP);
         let mut blocks = Vec::with_capacity(editor.doc.blocks.len());
         let mut quotes = Vec::new();
@@ -138,7 +191,13 @@ impl PageLayout {
                     callout,
                 });
             }
-            let mut b = crate::shape::shape(&cx, i, open.len(), *fold);
+            let key = block_key(editor, i, open.len(), *fold, reveal, expanded, common);
+            keys.push(key);
+            let mut b = match reuse.get_mut(&key).and_then(Vec::pop) {
+                Some(b) => b,
+                None => crate::shape::shape(&cx, i, open.len(), *fold),
+            };
+            b.block = i;
             if i > 0 {
                 y += b.style.above;
             }
@@ -160,6 +219,7 @@ impl PageLayout {
         }
         Self {
             blocks,
+            keys,
             height: y + px(160.),
             width,
             quotes,
@@ -264,6 +324,14 @@ impl PageLayout {
         {
             y = b.top + b.height + px(1.);
         }
+        // Above a block's first text row (a code block's label sits there):
+        // the block before.
+        if !down
+            && let Some(b) = self.block(pos.block)
+            && y < b.top + b.lines.first().map_or(px(0.), |l| l.top)
+        {
+            y = b.top - px(1.);
+        }
         if y < px(0.) {
             return Pos::new(pos.block, 0);
         }
@@ -284,11 +352,24 @@ impl PageLayout {
             );
         }
         if hit == pos {
-            return if down {
+            // Already at the edge of this block: on to the next text above
+            // or below, past blocks that hold none (results, tables, …).
+            let edge = if down {
                 Pos::new(pos.block, editor.len(pos.block))
             } else {
                 Pos::new(pos.block, 0)
             };
+            if edge != pos {
+                return edge;
+            }
+            let next = if down {
+                editor.next_editable(pos.block).map(|b| Pos::new(b, 0))
+            } else {
+                editor
+                    .prev_editable(pos.block)
+                    .map(|b| Pos::new(b, editor.len(b)))
+            };
+            return next.unwrap_or(edge);
         }
         hit
     }

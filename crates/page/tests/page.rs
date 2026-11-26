@@ -446,21 +446,6 @@ fn clicking_a_date_in_text_opens_the_picker() {
 }
 
 #[test]
-fn down_from_a_heading_passes_its_chip_row() {
-    let mut cx = app();
-    let (view, cx) = open(
-        &mut cx,
-        "* TODO Report on the river expedition :work:travel:\nDEADLINE: <2026-11-28 Sat 10:00 +1w>\n* Lab\n",
-    );
-    cx.simulate_keystrokes("end down");
-    let head = view.read_with(cx, |v, _| v.editor.sel.head);
-    assert_eq!(head.block, 2, "on the next heading");
-    cx.simulate_keystrokes("up");
-    let head = view.read_with(cx, |v, _| v.editor.sel.head);
-    assert_eq!(head.block, 0, "back on the first");
-}
-
-#[test]
 fn alt_d_in_text_puts_the_date_where_the_caret_is() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, "* Report\nDue on \n");

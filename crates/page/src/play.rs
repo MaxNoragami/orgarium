@@ -244,8 +244,20 @@ impl Player {
             return Tick::Next(0);
         }
         if tries > 2000 {
-            self.failures
-                .push(format!("couldn't reach {t:?}, stuck at {:?}", sel.head));
+            let kind = |i: usize| {
+                v.editor
+                    .doc
+                    .blocks
+                    .get(i)
+                    .map_or("-".into(), folio_play::compare::kind)
+            };
+            let b = sel.head.block;
+            self.failures.push(format!(
+                "couldn't reach {t:?}, stuck at {:?} in a {} after a {}",
+                sel.head,
+                kind(b),
+                kind(b.wrapping_sub(1))
+            ));
             return Tick::Next(0);
         }
         let here = v.layout().caret(sel.head).map(|(p, _)| p.y);

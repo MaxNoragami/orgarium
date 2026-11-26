@@ -119,25 +119,27 @@ impl PageView {
     pub(crate) fn update_completion(&mut self) {
         let sel = self.editor.sel;
         let p = sel.head;
-        let found = (sel.is_empty() && self.editor.editable(p.block))
-            .then(|| {
-                let r = self.editor.rich(p.block);
-                let before = &r.text[..p.offset];
-                let start = before.rfind("[[")?;
-                let query = &before[start + 2..];
-                let literal = r.marks.iter().any(|m| {
-                    m.kind.literal()
-                        && m.kind != MarkKind::Url
-                        && m.range.start <= start
-                        && start < m.range.end
-                });
-                let open = !literal
-                    && query.len() <= 80
-                    && !query.contains([']', '\n', ATOM])
-                    && self.dismissed != Some((p.block, start));
-                open.then(|| (start, query.to_owned()))
-            })
-            .flatten();
+        // Code is code: `[[` there opens no link.
+        let found =
+            (sel.is_empty() && self.editor.editable(p.block) && !self.editor.in_code(p.block))
+                .then(|| {
+                    let r = self.editor.rich(p.block);
+                    let before = &r.text[..p.offset];
+                    let start = before.rfind("[[")?;
+                    let query = &before[start + 2..];
+                    let literal = r.marks.iter().any(|m| {
+                        m.kind.literal()
+                            && m.kind != MarkKind::Url
+                            && m.range.start <= start
+                            && start < m.range.end
+                    });
+                    let open = !literal
+                        && query.len() <= 80
+                        && !query.contains([']', '\n', ATOM])
+                        && self.dismissed != Some((p.block, start));
+                    open.then(|| (start, query.to_owned()))
+                })
+                .flatten();
         self.completion = found.map(|(start, query)| {
             let items = matches(&self.notes, &query);
             let selected = self
