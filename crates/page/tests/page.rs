@@ -459,3 +459,15 @@ fn down_from_a_heading_passes_its_chip_row() {
     let head = view.read_with(cx, |v, _| v.editor.sel.head);
     assert_eq!(head.block, 0, "back on the first");
 }
+
+#[test]
+fn alt_d_in_text_puts_the_date_where_the_caret_is() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Report\nDue on \n");
+    cx.simulate_keystrokes("down end alt-d");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    let org = org(&view, cx);
+    assert!(org.starts_with("* Report\nDue on <"), "{org}");
+    assert!(!org.contains("DEADLINE"), "{org}");
+}

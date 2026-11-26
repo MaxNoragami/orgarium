@@ -108,14 +108,25 @@ impl PageView {
         self.open_picker(PickTarget::Planning { heading, kind }, base, window, cx);
     }
 
-    /// Alt+S / Alt+D: schedule the caret's heading or give it a deadline.
+    /// Alt+S / Alt+D: on a heading, schedule it or give it a deadline;
+    /// in text, insert a date at the caret.
     pub(crate) fn pick_planning(
         &mut self,
         kind: PlanningKind,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(heading) = self.editor.heading_of(self.editor.sel.head.block) else {
+        // On a heading's own line, its planning; in the text below it, a
+        // date right where the caret is.
+        let here = self.editor.sel.head.block;
+        let on_heading = matches!(
+            self.editor.doc.blocks.get(here).map(|b| &b.kind),
+            Some(folio_doc::BlockKind::Heading(_))
+        );
+        if !on_heading {
+            return self.insert_date(window, cx);
+        }
+        let Some(heading) = self.editor.heading_of(here) else {
             return;
         };
         let existing = self
