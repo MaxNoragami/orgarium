@@ -54,6 +54,9 @@ expect org "Not all who wander are lost."
 
 say The TODO chip and the date picker by mouse
 click chip todo "Plan the"
+expect popover menu
+key down enter
+expect popover none
 expect org "* DONE [#B] Plan the field trip"
 click chip planning "Plan the"
 expect popover picker

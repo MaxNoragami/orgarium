@@ -368,16 +368,24 @@ fn chip(
 }
 
 #[test]
-fn clicking_the_todo_chip_cycles_state() {
+fn the_todo_chip_opens_a_menu_of_states() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, "* TODO Call mum :family:\n");
     let p = chip(&view, cx, 0, 0);
     cx.simulate_click(p, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.popover()), "menu");
+    assert_eq!(org(&view, cx), "* TODO Call mum :family:\n", "nothing yet");
+    cx.simulate_keystrokes("down enter");
     let org = org(&view, cx);
     assert!(
         org.starts_with("* DONE Call mum :family:\nCLOSED: ["),
         "{org}"
     );
+    // Back to none: the last choice; CLOSED goes with DONE.
+    let p = chip(&view, cx, 0, 0);
+    cx.simulate_click(p, Modifiers::none());
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(self::org(&view, cx), "* Call mum :family:\n");
 }
 
 #[test]

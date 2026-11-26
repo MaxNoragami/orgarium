@@ -7,6 +7,7 @@ mod input;
 pub mod layout;
 mod links;
 mod markers;
+mod menu;
 mod picker;
 mod picker_ends;
 mod picker_view;

@@ -38,6 +38,8 @@ pub struct PageView {
     /// Scroll this position into view on the next frame.
     pub(crate) scroll_target: Option<Pos>,
     pub(crate) picker: Option<crate::picker::Picker>,
+    /// The state or priority menu of a heading.
+    pub(crate) menu: Option<crate::menu::Menu>,
     /// Blocks whose fold (drawer, settings) is open.
     pub(crate) expanded: std::collections::HashSet<usize>,
 }
@@ -71,6 +73,7 @@ impl PageView {
             field: None,
             scroll_target: None,
             picker: None,
+            menu: None,
             expanded: Default::default(),
         }
     }
@@ -112,6 +115,8 @@ impl PageView {
     pub fn popover(&self) -> &'static str {
         if self.picker.is_some() {
             "picker"
+        } else if self.menu.is_some() {
+            "menu"
         } else if self.field.is_some() {
             "field"
         } else if self
@@ -166,10 +171,11 @@ impl PageView {
         cx: &mut Context<Self>,
     ) {
         use crate::chips::ChipKind;
-        let now = chrono::Local::now().naive_local();
         match kind {
-            ChipKind::Todo => self.edit(cx, |e| e.cycle_todo(block, true, now)),
-            ChipKind::Priority => self.edit(cx, |e| e.cycle_priority(block, true)),
+            ChipKind::Todo => self.open_menu(block, crate::menu::MenuKind::Todo, window, cx),
+            ChipKind::Priority => {
+                self.open_menu(block, crate::menu::MenuKind::Priority, window, cx)
+            }
             ChipKind::Tags => self.edit_tags(block, window, cx),
             ChipKind::Planning(item) => self.pick_date(block, item, window, cx),
             ChipKind::Fold => {
@@ -242,7 +248,7 @@ impl PageView {
         cx.notify();
     }
 
-    fn edit(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor)) {
+    pub(crate) fn edit(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Editor)) {
         let before = self.editor.version;
         f(&mut self.editor);
         self.changed(before, false, cx);
@@ -341,6 +347,7 @@ impl Render for PageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let overlays = self.overlays(window, cx);
         let picker = self.picker_overlay(cx);
+        let menu = self.menu_overlay(cx);
         div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
@@ -478,5 +485,6 @@ impl Render for PageView {
             }))
             .children(overlays)
             .children(picker)
+            .children(menu)
     }
 }

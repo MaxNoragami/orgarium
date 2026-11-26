@@ -12,7 +12,7 @@
 //! click "milk"                   click the word; `double-click` selects it
 //! click chip todo "Buy"          click a chip on the block containing "Buy"
 //! expect org "* TODO"            the saved Org contains this
-//! expect popover picker          picker | field | completion | none
+//! expect popover picker          picker | menu | field | completion | none
 //! pause 400                      milliseconds, when playing visibly
 //! ```
 //!
