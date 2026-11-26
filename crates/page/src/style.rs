@@ -1,0 +1,201 @@
+//! Typography and colors, and text runs for a block's display text.
+use crate::display::Display;
+use folio_doc::{BlockKind, MarkKind, Rich};
+use gpui::{
+    Font, FontStyle, FontWeight, Hsla, Pixels, StrikethroughStyle, TextRun, UnderlineStyle, font,
+    hsla, px, rgb,
+};
+
+/// Prose face, bundled; the user's Emacs variable-pitch choice.
+pub const SERIF: &str = "ETbb";
+pub const MONO: &str = "Fantasque Sans Mono";
+pub const SANS: &str = "Noto Sans";
+
+pub fn ink() -> Hsla {
+    rgb(0x1d1c1a).into()
+}
+pub fn muted() -> Hsla {
+    rgb(0x8a8782).into()
+}
+pub fn faint() -> Hsla {
+    rgb(0xc9c5bd).into()
+}
+pub fn paper() -> Hsla {
+    rgb(0xfdfcfa).into()
+}
+pub fn accent() -> Hsla {
+    rgb(0x3557c7).into()
+}
+pub fn chip() -> Hsla {
+    rgb(0xefece6).into()
+}
+pub fn selection() -> Hsla {
+    hsla(0.62, 0.65, 0.55, 0.22)
+}
+
+/// Layout and face of a block.
+#[derive(Clone, Debug)]
+pub struct BlockStyle {
+    pub size: Pixels,
+    pub line_height: Pixels,
+    pub weight: FontWeight,
+    pub family: &'static str,
+    pub color: Hsla,
+    /// Space above the block.
+    pub above: Pixels,
+    /// Left offset of the text, past any gutter.
+    pub indent: Pixels,
+}
+
+pub const BODY: f32 = 17.;
+
+fn columns(indent: &str) -> usize {
+    indent
+        .chars()
+        .fold(0, |w, c| if c == '\t' { (w / 8 + 1) * 8 } else { w + 1 })
+}
+
+pub fn block_style(kind: &BlockKind) -> BlockStyle {
+    let body = BlockStyle {
+        size: px(BODY),
+        line_height: px(BODY * 1.6),
+        weight: FontWeight::NORMAL,
+        family: SERIF,
+        color: ink(),
+        above: px(0.),
+        indent: px(0.),
+    };
+    match kind {
+        BlockKind::Heading(h) => {
+            let (size, above) = match h.level {
+                1 => (29., 30.),
+                2 => (23., 24.),
+                3 => (20., 18.),
+                _ => (BODY, 14.),
+            };
+            BlockStyle {
+                size: px(size),
+                line_height: px(size * 1.3),
+                weight: if h.level <= 2 {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::SEMIBOLD
+                },
+                above: px(above),
+                indent: px(0.),
+                ..body
+            }
+        }
+        BlockKind::ListItem(item) => BlockStyle {
+            indent: px(columns(&item.indent) as f32 * 9. + 26.),
+            ..body
+        },
+        BlockKind::Paragraph(p) => BlockStyle {
+            indent: px(columns(&p.indent) as f32 * 9.),
+            above: px(2.),
+            ..body
+        },
+        BlockKind::Footnote(_) => BlockStyle {
+            size: px(14.),
+            line_height: px(14. * 1.6),
+            indent: px(26.),
+            color: muted(),
+            ..body
+        },
+        _ => BlockStyle {
+            size: px(13.5),
+            line_height: px(13.5 * 1.5),
+            family: MONO,
+            color: muted(),
+            above: px(4.),
+            ..body
+        },
+    }
+}
+
+fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
+    Font {
+        weight,
+        style: if italic {
+            FontStyle::Italic
+        } else {
+            FontStyle::Normal
+        },
+        ..font(family)
+    }
+}
+
+/// Text runs covering `display.text`, from the block style, marks and atoms.
+pub fn runs(rich: &Rich, display: &Display, style: &BlockStyle) -> Vec<TextRun> {
+    let len = display.text.len();
+    // Boundaries where any style may change, in display offsets.
+    let mut cuts: Vec<usize> = vec![0, len];
+    for m in &rich.marks {
+        let r = display.range_to_display(m.range.clone());
+        cuts.extend([r.start, r.end]);
+    }
+    for (_, r) in &display.atoms {
+        cuts.extend([r.start, r.end]);
+    }
+    cuts.retain(|c| *c <= len);
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut runs = Vec::new();
+    for w in cuts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if a == b {
+            continue;
+        }
+        let marks: Vec<&MarkKind> = rich
+            .marks
+            .iter()
+            .filter(|m| {
+                let r = display.range_to_display(m.range.clone());
+                r.start <= a && b <= r.end
+            })
+            .map(|m| &m.kind)
+            .collect();
+        let atom = display
+            .atoms
+            .iter()
+            .any(|(_, r)| r.start <= a && b <= r.end);
+        let has = |k: &MarkKind| marks.contains(&k);
+        let bold = has(&MarkKind::Bold);
+        let code = has(&MarkKind::Code) || has(&MarkKind::Verbatim);
+        let link = marks
+            .iter()
+            .any(|k| matches!(k, MarkKind::Link(_) | MarkKind::Url));
+        let weight = if bold { FontWeight::BOLD } else { style.weight };
+        let family = if code { MONO } else { style.family };
+        let mut color = style.color;
+        if link || atom {
+            color = accent();
+        }
+        runs.push(TextRun {
+            len: b - a,
+            font: face(family, weight, has(&MarkKind::Italic)),
+            color,
+            background_color: (code || atom).then(chip),
+            underline: (has(&MarkKind::Underline) || link).then(|| UnderlineStyle {
+                thickness: px(1.),
+                color: Some(if link { faint() } else { color }),
+                wavy: false,
+            }),
+            strikethrough: has(&MarkKind::Strike).then(|| StrikethroughStyle {
+                thickness: px(1.),
+                color: Some(color),
+            }),
+        });
+    }
+    if runs.is_empty() {
+        runs.push(TextRun {
+            len: 0,
+            font: face(style.family, style.weight, false),
+            color: style.color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        });
+    }
+    runs
+}

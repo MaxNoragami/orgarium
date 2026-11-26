@@ -9,5 +9,10 @@ edition = "2024"
 [workspace.dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 unicode-width = "0.2"
+unicode-segmentation = "1"
 folio-doc = { path = "crates/doc" }
 folio-org = { path = "crates/org" }
+folio-edit = { path = "crates/edit" }
+folio-page = { path = "crates/page" }
+gpui = { package = "gpui-pre", version = "=0.3.6" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = ["wayland", "x11"] }

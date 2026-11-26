@@ -1,0 +1,14 @@
+[package]
+name = "folio-page"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+folio-doc.workspace = true
+folio-edit.workspace = true
+folio-org.workspace = true
+gpui.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform.workspace = true
