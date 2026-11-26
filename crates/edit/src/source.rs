@@ -102,6 +102,10 @@ impl Editor {
     /// Read block `i` back as Org: a source line becomes whatever Org
     /// reads it as (a heading of another level, a paragraph, …).
     pub(crate) fn reread(&mut self, i: usize) {
+        if self.in_code(i) {
+            self.reread_code(i);
+            return;
+        }
         if self.raw == Some(i) {
             self.raw = None;
         }
@@ -160,29 +164,35 @@ impl Editor {
 
     /// The caret moved to `to`: read back a source line it left, and an
     /// Org keyword line (`#+title: …`) typed into a paragraph.
-    pub(crate) fn left_source(&mut self, to: Pos) {
+    pub(crate) fn left_source(&mut self, to: Pos) -> Pos {
+        let mut to = to;
+        let from = self.sel.head.block;
         if let Some(open) = self.raw
             && open != to.block
         {
-            self.reread(open);
+            if self.in_code(open) {
+                // A code block may come apart into several blocks.
+                let grew = self.reread_code(open);
+                if to.block > open {
+                    to.block += grew;
+                }
+            } else {
+                self.reread(open);
+            }
         }
-        let from = self.sel.head.block;
         if from != to.block && (self.is_keyword_line(from) || self.is_planning_line(from)) {
             self.reread(from);
         }
         if from != to.block {
             self.settle_tags(from);
-            if let Some(j) = self.settle_run(from) {
+            if let Some(j) = self.settle_run(from)
+                && to.block > from
+            {
                 // The caret was headed below the lines that joined.
-                let shift = from - j;
-                let to = if to.block > from {
-                    Pos::new(to.block - shift, to.offset)
-                } else {
-                    to
-                };
-                self.sel = Selection::caret(self.clamp(to));
+                to.block -= from - j;
             }
         }
+        self.clamp(to)
     }
 
     /// Tags typed at the end of a heading's title, `Title :a:b:`, become

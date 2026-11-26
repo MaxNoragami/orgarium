@@ -120,3 +120,62 @@ fn folio_play_kind(b: &folio_doc::Block) -> String {
         .unwrap_or("")
         .to_owned()
 }
+
+/// The opening line opens with ← or Backspace at the start of the code,
+/// and is read back when the caret leaves.
+#[test]
+fn a_code_blocks_opening_line_can_be_edited() {
+    let start = "Before\n#+begin_src python :session\nx = 1\n#+end_src\nAfter\n";
+    // A new language.
+    let mut e = editor(start);
+    caret(&mut e, 1, 0);
+    e.move_caret(Dir::Back, Unit::Grapheme, false);
+    assert_eq!(e.rich(1).text, "#+begin_src python :session\nx = 1");
+    assert_eq!(e.sel.head, folio_edit::Pos::new(1, 27), "end of the line");
+    e.move_caret(Dir::Back, Unit::Word, false);
+    e.move_caret(Dir::Back, Unit::Word, false);
+    e.move_caret(Dir::Back, Unit::Word, false);
+    select(&mut e, (1, 12), (1, 18));
+    type_keys(&mut e, "rust");
+    caret(&mut e, 2, 0);
+    assert_eq!(
+        e.org(),
+        "Before\n#+begin_src rust :session\nx = 1\n#+end_src\nAfter\n"
+    );
+    // Another type of block, closed to match.
+    let mut e = editor(start);
+    caret(&mut e, 1, 0);
+    e.delete(Dir::Back, Unit::Grapheme);
+    select(&mut e, (1, 8), (1, 11));
+    type_keys(&mut e, "example");
+    e.enter();
+    assert_eq!(
+        e.sel.head,
+        folio_edit::Pos::new(1, 0),
+        "Enter goes on to the code"
+    );
+    caret(&mut e, 2, 0);
+    assert_eq!(
+        e.org(),
+        "Before\n#+begin_example python :session\nx = 1\n#+end_example\nAfter\n"
+    );
+    // A quote: the lines become a quote.
+    let mut e = editor(start);
+    caret(&mut e, 1, 0);
+    e.delete(Dir::Back, Unit::Grapheme);
+    select(&mut e, (1, 0), (1, 27));
+    type_keys(&mut e, "#+begin_quote");
+    caret(&mut e, 2, 0);
+    assert_eq!(
+        e.org(),
+        "Before\n#+begin_quote\nx = 1\n#+end_quote\nAfter\n"
+    );
+    // The line deleted: the code is text again.
+    let mut e = editor(start);
+    caret(&mut e, 1, 0);
+    e.delete(Dir::Back, Unit::Grapheme);
+    select(&mut e, (1, 0), (1, 28));
+    e.delete(Dir::Back, Unit::Grapheme);
+    caret(&mut e, 0, 0);
+    assert_eq!(e.org(), "Before\nx = 1\nAfter\n");
+}

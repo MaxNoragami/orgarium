@@ -120,6 +120,13 @@ impl Editor {
         if dir == Dir::Back && p.offset == 0 && self.remove_empty_code(p.block) {
             return;
         }
+        // Backspace at the start of code opens its `#+begin_src` line.
+        if dir == Dir::Back && p.offset == 0 && self.in_code(p.block) && self.raw != Some(p.block) {
+            self.open_code_source(p.block);
+            let end = self.code_source_len(p.block);
+            self.sel = Selection::caret(Pos::new(p.block, end));
+            return;
+        }
         // Backspace at the start of a heading title opens its Org prefix.
         if dir == Dir::Back
             && p.offset == 0

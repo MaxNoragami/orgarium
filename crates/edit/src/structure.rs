@@ -46,6 +46,19 @@ fn next_marker(item: &ListItem) -> String {
 impl Editor {
     /// Enter: split the block at the caret.
     pub fn enter(&mut self) {
+        // Enter on a code block's open opening line: done with it, on to
+        // the code.
+        let here = self.sel.head.block;
+        if self.raw == Some(here)
+            && self.in_code(here)
+            && self.sel.is_empty()
+            && self.sel.head.offset <= self.code_source_len(here)
+        {
+            if self.reread_code(here) == 0 && self.in_code(here) {
+                self.sel = Selection::caret(Pos::new(here, 0));
+            }
+            return;
+        }
         if self.in_code(self.sel.head.block) && self.sel.anchor.block == self.sel.head.block {
             return self.code_newline();
         }

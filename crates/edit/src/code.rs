@@ -108,6 +108,125 @@ impl Editor {
         true
     }
 
+    /// Show code block `i`'s opening line, `#+begin_src python`, as the
+    /// first line of its text, the caret at its end. Not an edit.
+    pub fn open_code_source(&mut self, i: usize) -> bool {
+        if self.raw == Some(i) {
+            return true;
+        }
+        if !self.in_code(i) {
+            return false;
+        }
+        if let Some(open) = self.raw {
+            self.reread(open);
+        }
+        let BlockKind::Verbatim(v) = &self.doc.blocks[i].kind else {
+            return false;
+        };
+        let open = v.open.clone();
+        let BlockKind::Verbatim(v) = &mut self.doc.blocks[i].kind else {
+            return false;
+        };
+        let body = std::mem::take(&mut v.body);
+        let mut text = Rich::plain(format!("{open}\n"));
+        rich::append(&mut text, body);
+        v.body = text;
+        self.doc.blocks[i].source = None;
+        for p in [&mut self.sel.anchor, &mut self.sel.head] {
+            if p.block == i {
+                p.offset += open.len() + 1;
+            }
+        }
+        self.raw = Some(i);
+        true
+    }
+
+    /// Open the line and put the caret at its end: ←, Backspace or a click
+    /// on the language.
+    pub fn open_code_line(&mut self, i: usize) {
+        if self.open_code_source(i) {
+            self.sel = Selection::caret(Pos::new(i, self.code_source_len(i)));
+        }
+    }
+
+    /// Length of the opening line while it is shown, or 0.
+    pub fn code_source_len(&self, i: usize) -> usize {
+        if self.raw != Some(i) || !self.in_code(i) {
+            return 0;
+        }
+        let t = &self.rich(i).text;
+        t.find('\n').unwrap_or(t.len())
+    }
+
+    /// Read code block `i` back from its shown opening line: a new
+    /// language or block type, or, with the line gone or no longer a code
+    /// opening, what Org reads the lines as. Returns how many blocks it
+    /// became, less one.
+    pub(crate) fn reread_code(&mut self, i: usize) -> usize {
+        if self.raw == Some(i) {
+            self.raw = None;
+        }
+        let Some(BlockKind::Verbatim(v)) = self.doc.blocks.get(i).map(|b| &b.kind) else {
+            return 0;
+        };
+        let text = v.body.text.clone();
+        let (first, rest) = text.split_once('\n').unwrap_or((&text, ""));
+        let lower = first.trim().to_ascii_lowercase();
+        let name = lower
+            .strip_prefix("#+begin_")
+            .and_then(|n| n.split_whitespace().next())
+            .unwrap_or("")
+            .to_owned();
+        let shift = first.len() + usize::from(text.len() > first.len());
+        if CODE.contains(&name.as_str()) {
+            let upper = first.trim_start().starts_with("#+BEGIN_");
+            let close = if upper {
+                format!("#+END_{}", name.to_ascii_uppercase())
+            } else {
+                format!("#+end_{name}")
+            };
+            self.doc.blocks[i].kind = BlockKind::Verbatim(Verbatim {
+                open: first.trim_end().to_owned(),
+                body: Rich::plain(rest),
+                close,
+            });
+            for p in [&mut self.sel.anchor, &mut self.sel.head] {
+                if p.block == i {
+                    p.offset = p.offset.saturating_sub(shift);
+                }
+            }
+            return 0;
+        }
+        // No longer code: the lines as Org, with a closing line to match
+        // any other block they open.
+        let mut org = String::new();
+        if !first.trim().is_empty() {
+            org.push_str(first);
+            org.push('\n');
+        }
+        if !rest.is_empty() {
+            org.push_str(rest);
+            org.push('\n');
+        }
+        if !name.is_empty() {
+            org.push_str(&format!("#+end_{name}\n"));
+        }
+        let mut parsed = folio_org::parse(&org);
+        parsed.forget_sources();
+        let mut blocks = parsed.blocks;
+        if blocks.is_empty() {
+            blocks.push(empty_paragraph(""));
+        }
+        let n = blocks.len();
+        let trailing = std::mem::take(&mut self.doc.blocks[i].trailing);
+        if let Some(last) = blocks.last_mut() {
+            last.trailing = trailing;
+        }
+        self.doc.blocks.splice(i..=i, blocks);
+        self.sel = Selection::caret(self.clamp(Pos::new(i, 0)));
+        n - 1
+    }
+
     /// Down on the last line of a code block that ends the note: a new
     /// paragraph after it, to keep writing.
     pub fn leave_code(&mut self) -> bool {

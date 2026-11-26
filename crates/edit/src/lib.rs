@@ -203,10 +203,15 @@ impl Editor {
     }
 
     pub fn set_selection(&mut self, sel: Selection) {
-        self.left_source(sel.head);
-        self.sel = Selection {
-            anchor: self.clamp(sel.anchor),
-            head: self.clamp(sel.head),
+        let head = self.left_source(sel.head);
+        // Blocks read back may have moved the target; a caret then.
+        self.sel = if head == self.clamp(sel.head) {
+            Selection {
+                anchor: self.clamp(sel.anchor),
+                head,
+            }
+        } else {
+            Selection::caret(head)
         };
         self.stored = None;
         self.history.close();
@@ -242,6 +247,22 @@ impl Editor {
     pub fn move_caret(&mut self, dir: Dir, unit: Unit, extend: bool) {
         let sel = self.sel;
         if !extend && unit == Unit::Grapheme && sel.is_empty() && self.cross_delimiter(dir) {
+            self.history.close();
+            return;
+        }
+        // ← at the start of code opens its `#+begin_src` line.
+        if !extend
+            && dir == Dir::Back
+            && sel.is_empty()
+            && sel.head.offset == 0
+            && self.in_code(sel.head.block)
+            && self.raw != Some(sel.head.block)
+        {
+            self.open_code_source(sel.head.block);
+            self.sel = Selection::caret(Pos::new(
+                sel.head.block,
+                self.code_source_len(sel.head.block),
+            ));
             self.history.close();
             return;
         }
