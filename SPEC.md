@@ -53,7 +53,7 @@ Test corpus: copies of `archive/uni_sem{3,4,5}.org`, `zettel/{oop,db,philosophy,
 
 ### Blocks
 - Title from `#+title`, filetags as pills under it.
-- Headings: distinct sizes for levels 1–3, weight and indent beyond. Fold chevron on hover. Hidden leading stars.
+- Headings: distinct sizes for levels 1–3, weight and indent beyond. Fold chevron on hover. Stars drawn as `org-bullets` glyphs per level (◉ ○ ✸ ✿ …) hanging in the left margin, like list bullets.
 - TODO keyword as a clickable chip that cycles state; custom sequences from `#+TODO:` / `#+SEQ_TODO:`. Priority badge with picker. Statistics cookies (`[1/3]`, `[33%]`) as progress.
 - Tags: heading tags as pills with add/remove and autocomplete from the notebook; `#+filetags` on the page; inherited tags shown faded; `:ARCHIVE:` dims the subtree.
 - Headings carry inline timestamps (`*** oop lab <2024-11-25 Mon 08:00-09:30 +1w> :lab:`) as chips in the heading line.
@@ -70,12 +70,19 @@ Test corpus: copies of `archive/uni_sem{3,4,5}.org`, `zettel/{oop,db,philosophy,
 
 ### Creation
 - Notion-style autoformat at line start: `* ` heading, `- ` list, `1. ` numbered, `> ` quote, triple backtick source, `$$` math, `|` table.
-- `/` menu for every block type, including board, date, image.
+- Org syntax typed in full becomes what Org reads, at inline and block level: `#+title:`, `#+begin_quote`, `#+begin_src lang` (an editable code block), `| table |` rows, `:PROPERTIES:` drawers.
+- `@` at the start of a word opens recommended actions, filtered by typing: TODO, date, deadline, schedule, link to a note, table, quote, code block, heading, checkbox, math, board, image. Each inserts a snippet or opens its editor: the date picker, note search, or a table size grid chosen by mouse sweep or arrow keys.
 - `[[` opens note search, inserts an `id:` link. New notes get an `:ID:`.
 
 ### Links
 - Click follows. Back/forward restores note and caret.
 - Backlinks listed at the bottom of each note.
+
+### Source at the caret
+- Org syntax is always editable text underneath. Away from the caret it renders as UI: heading bullets, TODO and priority chips, tag pills, date chips, planning chips.
+- The caret entering an element (arrows, Backspace, typing next to it) reveals its Org source as editable text; leaving renders it again. Like emphasis delimiters, this covers heading prefixes (`** TODO [#A] `), tags (`:a:b:`), timestamps (`<2025-06-13 Fri 17:00>`) and planning lines (`DEADLINE: <…>`).
+- Deleting a star raises a heading, typing one lowers it; editing `TODO` or a date's digits changes it once the caret leaves.
+- Clicking a chip selects it and opens its control: date picker with repeat and warning, TODO state menu, priority menu, tag editor with autocomplete. A selected chip also takes typing (replaces it as text), Delete (removes it) and Enter (opens its control).
 
 ### Dates
 - Every Org timestamp kind:
@@ -119,8 +126,8 @@ Test corpus: copies of `archive/uni_sem{3,4,5}.org`, `zettel/{oop,db,philosophy,
 - Visible focus ring on every focusable element; focus never lands on something invisible.
 - Inline elements are reachable from the text: caret onto a chip, then Enter opens it (date picker, TODO cycle, tag editor, drawer expand, table cell, equation source).
 - Pickers and menus: arrow keys move, type-ahead filters, Enter picks, Escape cancels. The date picker accepts typed input (`tomorrow`, `+3d`, `fri 14:00`, `2025-05-29`) like org-read-date.
-- Every action has a shortcut, discoverable in a command palette (`Ctrl+K`) that lists them; tooltips on icon buttons show name and shortcut.
-- Org-familiar keys alongside Notion ones: `Alt+↑/↓` move a block or subtree, `Alt+←/→` promote/demote, `Ctrl+Enter` new heading, `Shift+←/→` cycle TODO, `Ctrl+C .` timestamp, `Ctrl+C Ctrl+S` schedule, `Ctrl+C Ctrl+D` deadline, `Tab` on a heading folds.
+- Shortcuts are optional and discoverable: every chip and control shows its shortcut in its tooltip, the `@` menu lists shortcuts beside actions, and a cheat sheet lists them all. Nothing requires memorising keys.
+- Org-familiar keys alongside Notion ones, chosen to avoid clashing with selection and copy: `Alt+↑/↓` move a block or subtree, `Alt+Shift+←/→` promote/demote, `Alt+←` back, `Ctrl+Enter` follows a link, `Alt+T` / `Alt+Shift+T` cycle TODO, `Alt+P` cycle priority, `Alt+Q` edit tags (Org's `C-c C-q`), `Alt+X` tick a checkbox, `Alt+.` timestamp, `Alt+S` schedule, `Alt+D` deadline, `Tab` on a heading folds.
 - Hit targets at least 24 px; hover and pressed states on every control.
 - Contrast meets WCAG AA in light and dark themes; color never the only signal (chips also differ by icon or shape).
 - Screen reader names and roles exposed through GPUI's accessibility support where the platform provides it.
