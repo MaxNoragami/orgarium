@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+chrono.workspace = true
 folio-doc.workspace = true
 folio-org.workspace = true
 unicode-segmentation.workspace = true

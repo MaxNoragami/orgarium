@@ -5,7 +5,7 @@
 //! entity, a URL), the editor adopts it as its own undo step, so Ctrl+Z
 //! restores the literal characters.
 use crate::{Editor, Group, Pos, Selection, rich};
-use folio_doc::Rich;
+use folio_doc::{MarkKind, Rich};
 
 fn same(a: &Rich, b: &Rich) -> bool {
     let kinds = |r: &Rich| r.atoms.iter().map(|x| x.kind.clone()).collect::<Vec<_>>();
@@ -22,6 +22,12 @@ impl Editor {
             return;
         }
         let current = self.rich(i);
+        // Stars at the start of a paragraph are a heading being typed.
+        let typing_heading = matches!(self.doc.blocks[i].kind, folio_doc::BlockKind::Paragraph(_))
+            && current.text[..caret.offset].bytes().all(|b| b == b'*');
+        if typing_heading {
+            return;
+        }
         let mut parsed = folio_org::parse_inline(&folio_org::write_inline(current));
         if same(current, &parsed) {
             return;
@@ -35,14 +41,60 @@ impl Editor {
         let offset = parsed.text.len() - tail.len();
         rich::normalize(&mut parsed);
         if parsed.text == current.text {
-            // Only mark edges moved (e.g. off a trailing space): part of the
-            // typing, not a separate undo step.
-            *self.rich_mut(i) = parsed;
+            // Same text: adopt only marks that are new, like a URL. Edges
+            // of existing marks (bold over a just-typed space) stay; the
+            // writer moves those on save, and moving them now would end
+            // the bold under the caret.
+            // URLs come from the text itself, so Org's reading replaces
+            // them outright; a URL typed past its first dot grows.
+            let urls = |r: &Rich| {
+                r.marks
+                    .iter()
+                    .filter(|m| m.kind == MarkKind::Url)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            let new: Vec<_> = parsed
+                .marks
+                .iter()
+                .filter(|m| m.kind != MarkKind::Url)
+                .filter(|m| {
+                    !current.marks.iter().any(|c| {
+                        c.kind == m.kind
+                            && c.range.start < m.range.end
+                            && m.range.start < c.range.end
+                    })
+                })
+                .cloned()
+                .collect();
+            if !new.is_empty() || urls(current) != urls(&parsed) {
+                let found = urls(&parsed);
+                self.begin(Group::Other);
+                let r = self.rich_mut(i);
+                r.marks.retain(|m| m.kind != MarkKind::Url);
+                r.marks.extend(found);
+                r.marks.extend(new);
+                rich::normalize(r);
+                self.end(Group::Other);
+            }
             return;
         }
         self.begin(Group::Other);
         *self.rich_mut(i) = parsed;
         self.sel = Selection::caret(Pos::new(i, offset));
+        // Typing the closing delimiter closed the mark: continue outside.
+        let r = self.rich(i);
+        let closed: Vec<_> = r
+            .marks
+            .iter()
+            .filter(|m| m.range.end == offset && m.kind.delimiter().is_some())
+            .map(|m| m.kind.clone())
+            .collect();
+        if !closed.is_empty() {
+            let mut typing = rich::marks_at(r, offset);
+            typing.retain(|k| !closed.contains(k));
+            self.stored = Some(typing);
+        }
         self.end(Group::Other);
     }
 }

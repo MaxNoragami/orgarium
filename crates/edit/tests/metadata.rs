@@ -1,0 +1,184 @@
+//! TODO states, priorities, tags, planning and timestamps.
+#![allow(unused_imports)]
+mod common;
+use common::*;
+use folio_doc::MarkKind;
+use folio_edit::{Dir, Editor, Pos, Selection, Unit};
+
+fn noon() -> chrono::NaiveDateTime {
+    chrono::NaiveDate::from_ymd_opt(2025, 5, 29)
+        .unwrap()
+        .and_hms_opt(12, 5, 0)
+        .unwrap()
+}
+
+#[test]
+fn todo_cycles_and_done_records_closed() {
+    let mut e = editor("* Write report\nDEADLINE: <2025-05-28 Wed 23:00>\nBody\n");
+    caret(&mut e, 2, 0);
+    e.cycle_todo(2, true, noon());
+    assert_eq!(
+        e.org(),
+        "* TODO Write report\nDEADLINE: <2025-05-28 Wed 23:00>\nBody\n"
+    );
+    e.cycle_todo(2, true, noon());
+    assert_eq!(
+        e.org(),
+        "* DONE Write report\nCLOSED: [2025-05-29 Thu 12:05] DEADLINE: <2025-05-28 Wed 23:00>\nBody\n"
+    );
+    e.cycle_todo(2, true, noon());
+    assert_eq!(
+        e.org(),
+        "* Write report\nDEADLINE: <2025-05-28 Wed 23:00>\nBody\n"
+    );
+    assert_eq!(e.sel.head.block, 2, "caret stays on the body");
+}
+
+#[test]
+fn closing_a_task_without_planning_adds_the_line() {
+    let mut e = editor("* TODO Call\n\nBody\n");
+    caret(&mut e, 1, 1);
+    e.cycle_todo(0, true, noon());
+    assert_eq!(
+        e.org(),
+        "* DONE Call\nCLOSED: [2025-05-29 Thu 12:05]\n\nBody\n"
+    );
+    assert_eq!(
+        e.sel.head,
+        folio_edit::Pos::new(2, 1),
+        "caret follows the body down"
+    );
+    e.undo();
+    assert_eq!(e.org(), "* TODO Call\n\nBody\n");
+}
+
+#[test]
+fn priority_and_tags() {
+    let mut e = editor("#+PRIORITIES: A F E\n* Task\n");
+    e.cycle_priority(1, true);
+    e.cycle_priority(1, false);
+    e.cycle_priority(1, false);
+    assert_eq!(e.org(), "#+PRIORITIES: A F E\n* [#F] Task\n");
+    e.set_tags(1, vec!["work".into(), ":home:".into(), "bad tag".into()]);
+    assert_eq!(e.org(), "#+PRIORITIES: A F E\n* [#F] Task :work:home:\n");
+}
+
+#[test]
+fn timestamps_insert_change_and_remove() {
+    let mut e = editor("Meet\n");
+    caret(&mut e, 0, 4);
+    let today = folio_org::parse_timestamp("<2025-05-28 Wed>").unwrap().0;
+    let at = e.insert_timestamp(today.clone());
+    assert_eq!(e.org(), "Meet<2025-05-28 Wed>\n");
+    let moved = folio_edit::read_date::read_date(
+        "fri 14:00",
+        &today,
+        chrono::NaiveDate::from_ymd_opt(2025, 5, 28).unwrap(),
+    )
+    .unwrap();
+    e.set_timestamp(at.block, at.offset, moved);
+    assert_eq!(e.org(), "Meet<2025-05-30 Fri 14:00>\n");
+    e.remove_atom(at.block, at.offset);
+    assert_eq!(e.org(), "Meet\n");
+}
+
+#[test]
+fn moving_a_deadline_changes_only_that_stamp() {
+    let src = "* DONE Lab 6\nCLOSED: [2024-12-05 Thu 12:25] DEADLINE: <2024-12-04 Wed 23:00>\n";
+    let mut e = editor(src);
+    let deadline = folio_org::parse_timestamp("<2024-12-04 Wed 23:00>")
+        .unwrap()
+        .0;
+    let today = chrono::NaiveDate::from_ymd_opt(2024, 12, 1).unwrap();
+    let moved = folio_edit::read_date::read_date("12-05", &deadline, today).unwrap();
+    e.set_planning(0, folio_doc::PlanningKind::Deadline, Some(moved));
+    assert_eq!(
+        e.org(),
+        "* DONE Lab 6\nCLOSED: [2024-12-05 Thu 12:25] DEADLINE: <2024-12-05 Thu 23:00>\n"
+    );
+}
+
+#[test]
+fn typing_a_todo_heading() {
+    let mut e = editor("");
+    type_keys(&mut e, "* TODO [#A] Buy milk");
+    let h = e.heading(0).unwrap();
+    assert_eq!(
+        (h.keyword.as_deref(), h.priority),
+        (Some("TODO"), Some('A'))
+    );
+    assert_eq!(e.rich(0).text, "Buy milk");
+    assert_eq!(e.org(), "* TODO [#A] Buy milk\n");
+}
+
+#[test]
+fn todo_words_later_in_a_title_stay_text() {
+    let mut e = editor("");
+    type_keys(&mut e, "* Notes on TODO lists");
+    assert_eq!(e.heading(0).unwrap().keyword, None);
+}
+
+#[test]
+fn every_heading_level_can_be_typed() {
+    for level in 1..=6 {
+        let mut e = editor("");
+        type_keys(&mut e, &format!("{} Title", "*".repeat(level)));
+        assert_eq!(e.heading(0).map(|h| h.level), Some(level), "level {level}");
+    }
+}
+
+#[test]
+fn deleting_a_star_raises_a_heading() {
+    let mut e = editor("** Plan\n\nBody\n");
+    caret(&mut e, 0, 0);
+    e.move_caret(Dir::Back, Unit::Grapheme, false);
+    assert_eq!(e.source_line(), Some(0));
+    assert_eq!(e.rich(0).text, "** Plan", "the Org line is editable text");
+    e.move_caret(Dir::Back, Unit::Grapheme, false);
+    e.delete(Dir::Back, Unit::Grapheme);
+    caret(&mut e, 1, 0);
+    assert_eq!(e.source_line(), None);
+    assert_eq!(e.org(), "* Plan\n\nBody\n");
+}
+
+#[test]
+fn typing_a_star_lowers_a_heading_and_todo_can_be_typed_in() {
+    let mut e = editor("* Plan\n\nBody\n");
+    caret(&mut e, 0, 0);
+    e.delete(Dir::Back, Unit::Grapheme);
+    type_keys(&mut e, "TODO ");
+    caret(&mut e, 0, 0);
+    type_keys(&mut e, "*");
+    caret(&mut e, 1, 0);
+    assert_eq!(e.org(), "** TODO Plan\n\nBody\n");
+    assert_eq!(e.heading(0).unwrap().keyword.as_deref(), Some("TODO"));
+}
+
+#[test]
+fn removing_the_todo_as_text() {
+    let mut e = editor("* TODO [#A] Plan :work:\n\nBody\n");
+    caret(&mut e, 0, 0);
+    e.move_caret(Dir::Back, Unit::Grapheme, false);
+    assert_eq!(e.rich(0).text, "* TODO [#A] Plan :work:");
+    for _ in 0.."TODO [#A] ".len() {
+        e.delete(Dir::Back, Unit::Grapheme);
+    }
+    assert_eq!(e.rich(0).text, "* Plan :work:", "{:?}", e.rich(0).text);
+    caret(&mut e, 1, 0);
+    let h = e.heading(0).unwrap();
+    assert_eq!(
+        (h.keyword.as_deref(), h.priority, h.tags.clone()),
+        (None, None, vec!["work".to_owned()])
+    );
+}
+
+#[test]
+fn deleting_all_stars_makes_a_paragraph() {
+    let mut e = editor("* Plan\n\nBody\n");
+    caret(&mut e, 0, 0);
+    e.delete(Dir::Back, Unit::Grapheme);
+    e.delete(Dir::Back, Unit::Grapheme);
+    e.delete(Dir::Back, Unit::Grapheme);
+    caret(&mut e, 1, 0);
+    assert_eq!(e.org(), "Plan\n\nBody\n");
+}

@@ -9,11 +9,9 @@ impl Editor {
         if s == e {
             return;
         }
+        // Retyped text gets back what it replaces, links included.
         let first_char: Vec<MarkKind> =
-            rich::marks_over(self.rich(s.block), s.offset..s.offset + 1)
-                .into_iter()
-                .filter(rich::inclusive)
-                .collect();
+            rich::marks_over(self.rich(s.block), s.offset..s.offset + 1);
         if s.block == e.block {
             rich::delete(self.rich_mut(s.block), s.offset..e.offset);
         } else {
@@ -67,7 +65,11 @@ impl Editor {
         let marks = self.typing_marks();
         rich::insert(self.rich_mut(p.block), p.offset, s, &marks);
         self.sel = Selection::caret(Pos::new(p.block, p.offset + s.len()));
-        self.stored = None;
+        // Formatting chosen by a toggle or a deletion lasts for the typing
+        // burst; moving the caret ends it.
+        if self.stored.is_some() {
+            self.stored = Some(marks);
+        }
         if s == " " {
             self.autoformat(p.block);
         }
@@ -105,6 +107,14 @@ impl Editor {
             return;
         }
         let p = self.sel.head;
+        // Backspace at the start of a heading title opens its Org prefix.
+        if dir == Dir::Back
+            && p.offset == 0
+            && matches!(self.doc.blocks[p.block].kind, BlockKind::Heading(_))
+        {
+            self.open_source(p.block);
+            return;
+        }
         let at_edge = match dir {
             Dir::Back => p.offset == 0,
             Dir::Forward => p.offset == self.len(p.block),
@@ -128,10 +138,7 @@ impl Editor {
         self.begin(group);
         let other = self.step(p, dir, unit);
         let range = p.offset.min(other.offset)..p.offset.max(other.offset);
-        let deleted: Vec<MarkKind> = rich::marks_over(self.rich(p.block), range.clone())
-            .into_iter()
-            .filter(rich::inclusive)
-            .collect();
+        let deleted: Vec<MarkKind> = rich::marks_over(self.rich(p.block), range.clone());
         rich::delete(self.rich_mut(p.block), range.clone());
         self.sel = Selection::caret(Pos::new(p.block, range.start));
         self.stored = self.after_delete(deleted);
@@ -213,6 +220,12 @@ impl Editor {
 
     /// Markdown-style shortcuts typed at the start of a paragraph.
     fn autoformat(&mut self, i: usize) {
+        if self.raw == Some(i) {
+            return;
+        }
+        if matches!(self.doc.blocks[i].kind, BlockKind::Heading(_)) {
+            return self.heading_shortcut(i);
+        }
         let BlockKind::Paragraph(p) = &self.doc.blocks[i].kind else {
             return self.checkbox_shortcut(i);
         };
@@ -252,6 +265,37 @@ impl Editor {
             });
             self.renumber_around(i);
         }
+        self.sel = Selection::caret(Pos::new(i, 0));
+    }
+
+    /// A TODO keyword or `[#A]` typed at the start of a heading title
+    /// becomes the heading's state or priority, as Org reads it.
+    fn heading_shortcut(&mut self, i: usize) {
+        let caret = self.sel.head.offset;
+        let typed = self.rich(i).text[..caret].trim_end().to_owned();
+        let keywords = folio_org::TodoKeywords::of(&self.doc);
+        let BlockKind::Heading(h) = &mut self.doc.blocks[i].kind else {
+            return;
+        };
+        let known = keywords
+            .open
+            .iter()
+            .chain(&keywords.done)
+            .any(|k| *k == typed);
+        let b = typed.as_bytes();
+        if known && h.keyword.is_none() && h.priority.is_none() {
+            h.keyword = Some(typed);
+        } else if b.len() == 4
+            && &b[..2] == b"[#"
+            && b[3] == b']'
+            && b[2].is_ascii_uppercase()
+            && h.priority.is_none()
+        {
+            h.priority = Some(b[2] as char);
+        } else {
+            return;
+        }
+        crate::rich::delete(self.rich_mut(i), 0..caret);
         self.sel = Selection::caret(Pos::new(i, 0));
     }
 

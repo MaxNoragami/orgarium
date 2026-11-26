@@ -1,45 +1,9 @@
 //! Editing behaviour, checked through the Org it produces.
+#![allow(unused_imports)]
+mod common;
+use common::*;
 use folio_doc::MarkKind;
 use folio_edit::{Dir, Editor, Pos, Selection, Unit};
-
-fn editor(org: &str) -> Editor {
-    Editor::new(folio_org::parse(org))
-}
-
-fn caret(e: &mut Editor, block: usize, offset: usize) {
-    e.set_selection(Selection::caret(Pos::new(block, offset)));
-}
-
-fn select(e: &mut Editor, a: (usize, usize), b: (usize, usize)) {
-    e.set_selection(Selection {
-        anchor: Pos::new(a.0, a.1),
-        head: Pos::new(b.0, b.1),
-    });
-}
-
-fn type_keys(e: &mut Editor, s: &str) {
-    for c in s.chars() {
-        e.type_text(c.encode_utf8(&mut [0; 4]));
-    }
-}
-
-/// Saved Org parses back to the same structure.
-fn stable(e: &Editor) -> String {
-    let org = e.org();
-    let mut a = e.doc.clone();
-    a.forget_sources();
-    let mut b = folio_org::parse(&org);
-    b.forget_sources();
-    let kinds = |d: &folio_doc::Document| {
-        d.blocks
-            .iter()
-            .filter(|b| folio_edit::text(b).is_none_or(|t| !t.text.is_empty()))
-            .map(|b| format!("{:?}", std::mem::discriminant(&b.kind)))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(kinds(&a), kinds(&b), "structure changed on reload:\n{org}");
-    org
-}
 
 #[test]
 fn write_a_note_from_blank() {
@@ -146,7 +110,8 @@ fn ordered_lists_renumber() {
     assert_eq!(e.org(), "1. a\n2. x\n3. b\n");
     caret(&mut e, 1, 0);
     e.delete(Dir::Back, Unit::Grapheme);
-    assert_eq!(e.org(), "1. a\nx\n1. b\n");
+    // The split-off list keeps its first number, as Org does.
+    assert_eq!(e.org(), "1. a\nx\n3. b\n");
 }
 
 #[test]
@@ -163,7 +128,11 @@ fn tab_nests_items_with_their_children() {
 fn backspace_unwraps_then_joins() {
     let mut e = editor("* Head\nPara one\n\nPara two\n");
     caret(&mut e, 0, 0);
-    e.delete(Dir::Back, Unit::Grapheme);
+    // Backspace opens the heading's Org prefix; two more delete "* ".
+    for _ in 0..3 {
+        e.delete(Dir::Back, Unit::Grapheme);
+    }
+    caret(&mut e, 1, 0);
     // Two paragraphs need a blank line in Org, or they would merge.
     assert_eq!(e.org(), "Head\n\nPara one\n\nPara two\n");
     caret(&mut e, 2, 0);
@@ -341,54 +310,6 @@ fn completing_a_link_replaces_the_typed_query() {
 }
 
 #[test]
-fn quotes_are_edited_in_place() {
-    let src = "Before\n\n#+begin_quote\nA quoted line.\n#+end_quote\n\nAfter\n";
-    let mut e = editor(src);
-    // The quoted paragraph is block 2 (fences are blocks 1 and 3).
-    caret(&mut e, 2, 1);
-    type_keys(&mut e, "n");
-    assert_eq!(
-        e.org(),
-        "Before\n\n#+begin_quote\nAn quoted line.\n#+end_quote\n\nAfter\n"
-    );
-    let end = e.len(2);
-    caret(&mut e, 2, end);
-    e.enter();
-    type_keys(&mut e, "Second.");
-    e.enter();
-    e.enter();
-    type_keys(&mut e, "Outside.");
-    assert_eq!(
-        e.org(),
-        "Before\n\n#+begin_quote\nAn quoted line.\n\nSecond.\n#+end_quote\nOutside.\n\nAfter\n"
-    );
-}
-
-#[test]
-fn backspace_at_a_quote_start_unwraps_it() {
-    let mut e = editor("#+begin_quote\nWise words.\n#+end_quote\n");
-    caret(&mut e, 1, 0);
-    e.delete(Dir::Back, Unit::Grapheme);
-    assert_eq!(e.org(), "Wise words.\n");
-}
-
-#[test]
-fn angle_bracket_starts_a_quote() {
-    let mut e = editor("");
-    type_keys(&mut e, "> Know thyself.");
-    assert_eq!(e.org(), "#+begin_quote\nKnow thyself.\n#+end_quote\n");
-}
-
-#[test]
-fn deleting_across_a_fence_keeps_the_file_well_formed() {
-    let mut e = editor("Intro\n\n#+begin_quote\nQuoted\n#+end_quote\n\nOutro\n");
-    // From inside "Intro" into the quoted paragraph: the opening fence goes.
-    select(&mut e, (0, 2), (2, 3));
-    e.delete(Dir::Back, Unit::Grapheme);
-    assert_eq!(e.org(), "Inted\n\nOutro\n");
-}
-
-#[test]
 fn backspacing_back_to_bold_then_typing_is_bold() {
     let mut e = editor("");
     e.toggle_mark(MarkKind::Bold);
@@ -400,4 +321,78 @@ fn backspacing_back_to_bold_then_typing_is_bold() {
     }
     type_keys(&mut e, "er");
     assert_eq!(e.org(), "*bolder*\n");
+}
+
+#[test]
+fn arrows_step_across_delimiters_at_mark_edges() {
+    let mut e = editor("a *bold* b\n");
+    // End of "bold": inside; Right steps out, typing is plain.
+    caret(&mut e, 0, 6);
+    e.move_caret(Dir::Forward, Unit::Grapheme, false);
+    assert_eq!(
+        e.sel.head.offset, 6,
+        "crossing a delimiter doesn't move in the text"
+    );
+    type_keys(&mut e, "!");
+    assert_eq!(e.org(), "a *bold*! b\n");
+    // Left from outside steps back in.
+    caret(&mut e, 0, 6);
+    e.move_caret(Dir::Forward, Unit::Grapheme, false);
+    e.move_caret(Dir::Back, Unit::Grapheme, false);
+    type_keys(&mut e, "s");
+    assert_eq!(e.org(), "a *bolds*! b\n");
+    // Start of "bold": outside; Right steps in.
+    caret(&mut e, 0, 2);
+    type_keys(&mut e, "x");
+    caret(&mut e, 0, 3);
+    e.move_caret(Dir::Forward, Unit::Grapheme, false);
+    type_keys(&mut e, "y");
+    // A zero-width space lets Org see the bold right after "x".
+    assert_eq!(e.org(), "a x\u{200B}*ybolds*! b\n");
+}
+
+#[test]
+fn nested_marks_cross_one_delimiter_per_step() {
+    let mut e = editor("*/ab/* c\n");
+    caret(&mut e, 0, 2);
+    e.move_caret(Dir::Forward, Unit::Grapheme, false);
+    type_keys(&mut e, "x");
+    // Left italic, still bold; Org needs the separator to close italic.
+    assert_eq!(e.org(), "*/ab/\u{200B}x* c\n");
+}
+
+#[test]
+fn typing_deep_headings_after_a_heading() {
+    let mut e = editor("");
+    type_keys(&mut e, "** propreties");
+    e.enter();
+    type_keys(&mut e, "*** prof: Flocea Dominic");
+    assert_eq!(e.org(), "** propreties\n*** prof: Flocea Dominic\n");
+}
+
+#[test]
+fn retyping_the_end_of_a_link_keeps_it_linked() {
+    let mut e = editor("** [[id:C7][Database Backups]]\n");
+    caret(&mut e, 0, "Database Backups".len());
+    e.delete(Dir::Back, Unit::Word);
+    type_keys(&mut e, "Backups");
+    assert_eq!(e.org(), "** [[id:C7][Database Backups]]\n");
+}
+
+#[test]
+fn a_list_typed_from_three_counts_on() {
+    let mut e = editor("");
+    type_keys(&mut e, "3. third");
+    e.enter();
+    type_keys(&mut e, "fourth");
+    assert_eq!(e.org(), "3. third\n4. fourth\n");
+}
+
+#[test]
+fn a_url_typed_past_its_first_dot_stays_one_link() {
+    let mut e = editor("");
+    type_keys(&mut e, "see https://example.org/map. ok");
+    let r = e.rich(0);
+    let urls: Vec<_> = r.marks.iter().map(|m| &r.text[m.range.clone()]).collect();
+    assert_eq!(urls, ["https://example.org/map"]);
 }

@@ -48,6 +48,9 @@ impl Editor {
     pub fn enter(&mut self) {
         self.begin(Group::Other);
         self.delete_selection();
+        if let Some(open) = self.raw {
+            self.reread(open);
+        }
         let p = self.sel.head;
         if self.leave_fence(p.block) {
             self.end(Group::Other);
@@ -286,9 +289,11 @@ impl Editor {
                     *n
                 }
                 _ => {
-                    // Org numbers every list from 1 unless a [@N] cookie says otherwise.
-                    levels.push((col, 1));
-                    1
+                    // The first item keeps its number, as in Org (M-RET on
+                    // `3. a` gives `4.`); the rest follow it.
+                    let n = number.parse().unwrap_or(1);
+                    levels.push((col, n));
+                    n
                 }
             };
             if item.marker.contains("[@") {

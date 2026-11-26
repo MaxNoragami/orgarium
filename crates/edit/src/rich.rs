@@ -7,15 +7,11 @@ pub fn inclusive(kind: &MarkKind) -> bool {
     !matches!(kind, MarkKind::Link(_) | MarkKind::Url)
 }
 
-/// Marks a character typed at `at` inherits from its neighbours.
+/// Marks a character typed at `at` inherits: those covering the character
+/// before it. At a mark's start the caret is outside it; see
+/// `Editor::cross_delimiter` for stepping in.
 pub fn marks_at(r: &Rich, at: usize) -> Vec<MarkKind> {
-    let covers = |m: &&folio_doc::Mark| {
-        if at == 0 {
-            m.range.start == 0 && m.range.end > 0
-        } else {
-            m.range.start < at && at <= m.range.end
-        }
-    };
+    let covers = |m: &&folio_doc::Mark| m.range.start < at && at <= m.range.end;
     let mut kinds: Vec<MarkKind> = r
         .marks
         .iter()

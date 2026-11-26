@@ -10,8 +10,11 @@ mod fences;
 mod history;
 mod links;
 mod live;
+mod meta;
 pub mod nav;
+pub mod read_date;
 pub mod rich;
+mod source;
 mod structure;
 
 use folio_doc::{Block, BlockKind, Document, MarkKind, Paragraph, Rich};
@@ -118,6 +121,8 @@ pub struct Editor {
     pub version: u64,
     /// Nesting of edit operations; only the outermost records history.
     depth: usize,
+    /// Heading line shown as Org source while the caret is in it.
+    raw: Option<usize>,
 }
 
 impl Editor {
@@ -137,6 +142,7 @@ impl Editor {
             history: History::default(),
             version: 0,
             depth: 0,
+            raw: None,
         }
     }
 
@@ -191,6 +197,7 @@ impl Editor {
     }
 
     pub fn set_selection(&mut self, sel: Selection) {
+        self.left_source(sel.head);
         self.sel = Selection {
             anchor: self.clamp(sel.anchor),
             head: self.clamp(sel.head),
@@ -223,9 +230,26 @@ impl Editor {
         }
     }
 
-    /// Move the caret, or extend the selection, by one unit.
+    /// Move the caret, or extend the selection, by one unit. At the edge
+    /// of bold, italic or code, a single step first crosses the Org
+    /// delimiter, changing whether typed text gets the mark.
     pub fn move_caret(&mut self, dir: Dir, unit: Unit, extend: bool) {
         let sel = self.sel;
+        if !extend && unit == Unit::Grapheme && sel.is_empty() && self.cross_delimiter(dir) {
+            self.history.close();
+            return;
+        }
+        // ← at the start of a heading title opens its Org prefix.
+        if !extend
+            && dir == Dir::Back
+            && sel.is_empty()
+            && sel.head.offset == 0
+            && matches!(self.doc.blocks[sel.head.block].kind, BlockKind::Heading(_))
+        {
+            self.open_source(sel.head.block);
+            self.history.close();
+            return;
+        }
         let head = if !extend && !sel.is_empty() && unit == Unit::Grapheme {
             match dir {
                 Dir::Back => sel.start(),
@@ -276,6 +300,7 @@ impl Editor {
 
     fn after_history(&mut self, done: bool) -> bool {
         if done {
+            self.raw = None;
             self.stored = None;
             self.version += 1;
         }
@@ -283,6 +308,14 @@ impl Editor {
     }
 
     pub(crate) fn begin(&mut self, group: Group) {
+        // An edit elsewhere, or across blocks, reads the source line back
+        // first so block positions stay valid.
+        if self.depth == 0
+            && let Some(open) = self.raw
+            && (self.sel.head.block != open || self.sel.anchor.block != open)
+        {
+            self.reread(open);
+        }
         if self.depth == 0 {
             self.history.before(group, &self.doc, self.sel);
         }
@@ -295,6 +328,64 @@ impl Editor {
             self.history.after(group, self.sel.head);
             self.version += 1;
         }
+    }
+
+    /// Step across one delimiter at the caret without moving through text.
+    /// Closing delimiters are crossed inner mark first, opening ones outer
+    /// mark first. Returns false when there is none to cross.
+    pub fn cross_delimiter(&mut self, dir: Dir) -> bool {
+        let p = self.sel.head;
+        let r = self.rich(p.block);
+        // Marks are stored outer first, so on equal ranges a later index
+        // is the inner mark.
+        let emphasis = |(_, m): &(usize, &folio_doc::Mark)| {
+            m.kind.delimiter().is_some() && !m.range.is_empty()
+        };
+        let marks = || r.marks.iter().enumerate().filter(emphasis);
+        let mut ending: Vec<_> = marks().filter(|(_, m)| m.range.end == p.offset).collect();
+        let mut starting: Vec<_> = marks().filter(|(_, m)| m.range.start == p.offset).collect();
+        ending.sort_by_key(|(i, m)| (m.range.len(), std::cmp::Reverse(*i)));
+        starting.sort_by_key(|(i, m)| (std::cmp::Reverse(m.range.len()), *i));
+        let ending: Vec<_> = ending.into_iter().map(|(_, m)| m).collect();
+        let starting: Vec<_> = starting.into_iter().map(|(_, m)| m).collect();
+        let mut typing = self.typing_marks();
+        let inside = |k: &MarkKind, t: &[MarkKind]| t.contains(k);
+        let change = match dir {
+            Dir::Forward => ending
+                .iter()
+                .find(|m| inside(&m.kind, &typing))
+                .map(|m| (m.kind.clone(), false))
+                .or_else(|| {
+                    let closed = ending.iter().all(|m| !inside(&m.kind, &typing));
+                    starting
+                        .iter()
+                        .find(|m| closed && !inside(&m.kind, &typing))
+                        .map(|m| (m.kind.clone(), true))
+                }),
+            Dir::Back => starting
+                .iter()
+                .rev()
+                .find(|m| inside(&m.kind, &typing))
+                .map(|m| (m.kind.clone(), false))
+                .or_else(|| {
+                    let opened = starting.iter().any(|m| inside(&m.kind, &typing));
+                    ending
+                        .iter()
+                        .rev()
+                        .find(|m| !opened && !inside(&m.kind, &typing))
+                        .map(|m| (m.kind.clone(), true))
+                }),
+        };
+        let Some((kind, add)) = change else {
+            return false;
+        };
+        if add {
+            typing.push(kind);
+        } else {
+            typing.retain(|k| *k != kind);
+        }
+        self.stored = Some(typing);
+        true
     }
 
     /// Marks the next typed character will get.

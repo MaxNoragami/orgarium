@@ -1,0 +1,119 @@
+//! Source at the caret: a heading's prefix (`** TODO [#A] `) and tags
+//! open as the literal Org line while the caret is in them, and are read
+//! back as Org when the caret leaves the line.
+use crate::{Editor, Pos, Selection, rich};
+use folio_doc::{Block, BlockKind, Document, Paragraph, Rich};
+
+impl Editor {
+    /// The heading line currently shown as Org source, if any.
+    pub fn source_line(&self) -> Option<usize> {
+        self.raw
+    }
+
+    /// Show heading `i` as its Org line, keeping the caret on the same
+    /// character. Not an edit: no undo step.
+    pub(crate) fn open_source(&mut self, i: usize) -> bool {
+        if !matches!(self.doc.blocks[i].kind, BlockKind::Heading(_)) {
+            return false;
+        }
+        if let Some(open) = self.raw.filter(|&r| r != i) {
+            self.reread(open);
+        }
+        let BlockKind::Heading(h) = &self.doc.blocks[i].kind else {
+            return false;
+        };
+        let mut prefix = "*".repeat(h.level);
+        prefix.push(' ');
+        if let Some(k) = &h.keyword {
+            prefix.push_str(k);
+            prefix.push(' ');
+        }
+        if let Some(p) = h.priority {
+            prefix.push_str(&format!("[#{p}] "));
+        }
+        let mut line = Rich::plain(prefix.clone());
+        rich::append(&mut line, h.title.clone());
+        if !h.tags.is_empty() {
+            let gap = if h.tags_gap.is_empty() {
+                " "
+            } else {
+                h.tags_gap.as_str()
+            };
+            rich::append(
+                &mut line,
+                Rich::plain(format!("{gap}:{}:", h.tags.join(":"))),
+            );
+        }
+        let block = &mut self.doc.blocks[i];
+        block.kind = BlockKind::Paragraph(Paragraph {
+            indent: String::new(),
+            text: line,
+        });
+        block.source = None;
+        for p in [&mut self.sel.anchor, &mut self.sel.head] {
+            if p.block == i {
+                p.offset += prefix.len();
+            }
+        }
+        self.raw = Some(i);
+        true
+    }
+
+    /// Read block `i` back as Org: a source line becomes whatever Org
+    /// reads it as (a heading of another level, a paragraph, …).
+    pub(crate) fn reread(&mut self, i: usize) {
+        if self.raw == Some(i) {
+            self.raw = None;
+        }
+        let Some(block) = self.doc.blocks.get(i) else {
+            return;
+        };
+        let BlockKind::Paragraph(p) = &block.kind else {
+            return;
+        };
+        let before = p.text.text.len();
+        let mut one = block.clone();
+        one.trailing.clear();
+        one.forget_source();
+        let line = folio_org::write(&Document {
+            blocks: vec![one],
+            final_newline: true,
+            ..Document::default()
+        });
+        let mut parsed = folio_org::parse(&line);
+        parsed.forget_sources();
+        let [read]: [Block; 1] = match parsed.blocks.try_into() {
+            Ok(b) => b,
+            Err(_) => return,
+        };
+        if matches!(read.kind, BlockKind::Paragraph(_)) {
+            // Still a paragraph; it may now need a blank line to stay one.
+            self.separate(i);
+            return;
+        }
+        let after = crate::text(&read).map_or(0, |t| t.text.len());
+        let trailing = std::mem::take(&mut self.doc.blocks[i].trailing);
+        self.doc.blocks[i] = Block { trailing, ..read };
+        // The prefix and tags left the text: keep the caret on its word.
+        let shift = before.saturating_sub(after);
+        for p in [&mut self.sel.anchor, &mut self.sel.head] {
+            if p.block == i {
+                p.offset = p.offset.saturating_sub(shift).min(after);
+            }
+        }
+        self.sel = Selection {
+            anchor: self.clamp(self.sel.anchor),
+            head: self.clamp(self.sel.head),
+        };
+        self.separate(i);
+    }
+
+    /// The caret moved to `to`: read back a source line it left.
+    pub(crate) fn left_source(&mut self, to: Pos) {
+        if let Some(open) = self.raw
+            && open != to.block
+        {
+            self.reread(open);
+        }
+    }
+}
