@@ -48,10 +48,24 @@ impl Editor {
         let keywords = TodoKeywords::of(&self.doc);
         let current = self.heading(h).and_then(|x| x.keyword.clone());
         let next = keywords.next(current.as_deref(), forward);
+        self.set_todo(i, next, now);
+    }
+
+    /// Give the heading over block `i` the state `keyword`, or none.
+    /// Becoming done records CLOSED; leaving done removes it.
+    pub fn set_todo(&mut self, i: usize, keyword: Option<String>, now: NaiveDateTime) {
+        let Some(h) = self.heading_of(i) else {
+            return;
+        };
+        let keywords = TodoKeywords::of(&self.doc);
+        let current = self.heading(h).and_then(|x| x.keyword.clone());
+        if current == keyword {
+            return;
+        }
         let was_done = current.as_deref().is_some_and(|k| keywords.is_done(k));
-        let now_done = next.as_deref().is_some_and(|k| keywords.is_done(k));
+        let now_done = keyword.as_deref().is_some_and(|k| keywords.is_done(k));
         self.begin(Group::Other);
-        self.heading_mut(h).keyword = next;
+        self.heading_mut(h).keyword = keyword;
         if now_done && !was_done {
             let stamp = Timestamp {
                 active: false,
@@ -67,6 +81,25 @@ impl Editor {
         } else if was_done && !now_done {
             self.set_planning_raw(h, PlanningKind::Closed, None);
         }
+        self.end(Group::Other);
+    }
+
+    /// The priorities this file uses, highest first: A to C unless
+    /// `#+PRIORITIES` says otherwise.
+    pub fn priorities(&self) -> Vec<char> {
+        ('A'..=self.lowest_priority()).collect()
+    }
+
+    /// Give the heading over block `i` the priority `p`, or none.
+    pub fn set_priority(&mut self, i: usize, p: Option<char>) {
+        let Some(h) = self.heading_of(i) else {
+            return;
+        };
+        if self.heading(h).and_then(|x| x.priority) == p {
+            return;
+        }
+        self.begin(Group::Other);
+        self.heading_mut(h).priority = p;
         self.end(Group::Other);
     }
 
