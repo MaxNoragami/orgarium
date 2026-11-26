@@ -21,7 +21,6 @@ pub struct Choice {
     pub value: Option<String>,
     pub label: String,
     pub colors: (Hsla, Hsla),
-    pub group: &'static str,
 }
 
 pub struct Menu {
@@ -50,15 +49,14 @@ impl PageView {
         let (current, mut choices) = match kind {
             MenuKind::Todo => {
                 let k = folio_org::TodoKeywords::of(&self.editor.doc);
-                let open = k.open.iter().map(|w| (w, false, "To do"));
-                let done = k.done.iter().map(|w| (w, true, "Done"));
+                let open = k.open.iter().map(|w| (w, false));
+                let done = k.done.iter().map(|w| (w, true));
                 let choices: Vec<Choice> = open
                     .chain(done)
-                    .map(|(w, is_done, group)| Choice {
+                    .map(|(w, is_done)| Choice {
                         value: Some(w.clone()),
                         label: w.clone(),
                         colors: chips::todo(w, is_done),
-                        group,
                     })
                     .collect();
                 (heading.and_then(|x| x.keyword.clone()), choices)
@@ -72,7 +70,6 @@ impl PageView {
                         value: Some(p.to_string()),
                         label: p.to_string(),
                         colors: chips::priority(p),
-                        group: "Priority",
                     })
                     .collect();
                 (heading.and_then(|x| x.priority).map(String::from), choices)
@@ -84,8 +81,7 @@ impl PageView {
                 MenuKind::Todo => "No state".into(),
                 MenuKind::Priority => "No priority".into(),
             },
-            colors: (style::muted(), style::paper()),
-            group: "",
+            colors: (style::muted(), style::chip()),
         });
         let at = choices.iter().position(|c| c.value == current).unwrap_or(0);
         let focus = cx.focus_handle();
@@ -166,6 +162,7 @@ impl PageView {
             }))
             .min_w(px(112.))
             .p(px(3.))
+            .gap(px(1.))
             .flex()
             .flex_col()
             .bg(style::paper())
@@ -176,47 +173,33 @@ impl PageView {
             .font_family(style::SANS)
             .text_size(px(13.))
             .text_color(style::ink());
-        let mut group = "";
         for (n, c) in m.choices.iter().enumerate() {
-            // A thin rule between open and done states, and before None.
-            if n > 0 && c.group != group {
-                list = list.child(div().mx_1().my(px(3.)).h(px(1.)).bg(style::chip()));
-            }
-            group = c.group;
+            // Each choice in its own colour; the current one on its tint.
             let on = c.value == m.current;
+            let (fg, tint) = c.colors;
             let label: SharedString = c.label.clone().into();
-            let pill = div()
-                .px(px(6.))
-                .rounded(px(4.))
-                .text_size(px(12.))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(c.colors.0)
-                .bg(c.colors.1)
-                .child(label.clone());
             let id = SharedString::from(format!("menu-{}", c.label));
             let row = div()
                 .id(id.clone())
                 .child(folio_kit::probe(id.clone()))
                 .role(Role::MenuItemRadio)
-                .aria_label(label)
-                .px_1()
-                .py(px(2.))
+                .aria_label(label.clone())
+                .px_2()
+                .py(px(3.))
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap_2()
+                .gap_3()
                 .rounded(px(5.))
                 .cursor_pointer()
-                .when(n == m.at, |d| d.bg(style::chip()))
-                .hover(|d| d.bg(style::chip()))
-                .child(pill)
-                .child(
-                    div()
-                        .w(px(12.))
-                        .text_size(px(11.))
-                        .text_color(style::muted())
-                        .child(if on { "✓" } else { "" }),
-                )
+                .text_size(px(12.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(fg)
+                .when(on, |d| d.bg(tint))
+                .when(n == m.at && !on, |d| d.bg(style::chip()))
+                .hover(move |d| d.bg(tint))
+                .child(label)
+                .child(div().w(px(10.)).child(if on { "✓" } else { "" }))
                 .on_click(cx.listener(move |v, _, window, cx| v.choose(n, window, cx)));
             list = list.child(row);
         }

@@ -211,6 +211,9 @@ fn listen(view: &Entity<PageView>, hitbox: gpui::Hitbox, window: &mut Window) {
             return;
         }
         v.update(cx, |v, cx| {
+            if v.dismiss(window, cx) {
+                return;
+            }
             window.focus(&v.focus, cx);
             let p = v.to_page(e.position);
             if let Some((block, kind)) = v.layout.chip_at(p) {

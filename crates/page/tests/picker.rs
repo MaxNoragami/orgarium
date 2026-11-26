@@ -167,3 +167,39 @@ fn the_picker_opens_under_its_date_chip() {
     let right = card.right();
     assert!(right <= px(900.), "inside the window: {card:?}");
 }
+
+#[test]
+fn a_click_outside_closes_popovers_and_changes_nothing() {
+    let mut cx = app();
+    let (view, cx) = open(
+        &mut cx,
+        "* TODO Report\nDEADLINE: <2026-11-28 Sat>\n\nText here\n",
+    );
+    cx.simulate_keystrokes("alt-d");
+    click(cx, "day-2026-11-30");
+    let sel = view.read_with(cx, |v, _| v.editor.sel);
+    cx.simulate_click(point(px(850.), px(760.)), Modifiers::none());
+    cx.run_until_parked();
+    assert!(!picking(&view, cx), "the picker closed");
+    assert_eq!(
+        org(&view, cx),
+        "* TODO Report\nDEADLINE: <2026-11-28 Sat>\n\nText here\n"
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel),
+        sel,
+        "the press only closed it"
+    );
+    // The state menu too.
+    let p = view
+        .read_with(cx, |v, _| v.chip_point(0, 0))
+        .expect("todo chip");
+    cx.simulate_click(p, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.popover()), "menu");
+    cx.simulate_click(point(px(850.), px(760.)), Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.popover()), "none");
+    assert_eq!(
+        org(&view, cx),
+        "* TODO Report\nDEADLINE: <2026-11-28 Sat>\n\nText here\n"
+    );
+}

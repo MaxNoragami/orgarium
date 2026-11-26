@@ -197,6 +197,19 @@ impl PageView {
         cx.notify();
     }
 
+    /// A press outside an open picker, menu or field closes it without
+    /// changing anything, as Escape would. True if one was open: the press
+    /// was for closing it, not for the text.
+    pub(crate) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let open =
+            self.picker.take().is_some() | self.menu.take().is_some() | self.field.take().is_some();
+        if open {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+        open
+    }
+
     pub(crate) fn open_link(&mut self, cx: &mut Context<Self>) {
         if let Some(link) = self.editor.link_at(self.editor.sel.head) {
             cx.emit(PageEvent::Open(link.target));
