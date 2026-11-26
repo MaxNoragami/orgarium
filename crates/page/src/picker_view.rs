@@ -349,14 +349,45 @@ impl PageView {
             )
     }
 
+    /// Under the date being edited: its chip, or the date in the text. A
+    /// new planning date opens under the end of its heading's title.
+    fn picker_anchor(&self) -> Option<gpui::Point<gpui::Pixels>> {
+        use crate::picker::PickTarget;
+        let p = self.picker.as_ref()?;
+        let PickTarget::Planning { heading, kind } = p.origin else {
+            let PickTarget::Atom { block, at } = p.target else {
+                return None;
+            };
+            let (caret, h) = self.layout.caret(Pos::new(block, at))?;
+            return Some(self.to_window(caret + point(px(-6.), h + px(4.))));
+        };
+        let item = self
+            .editor
+            .planning(heading)
+            .and_then(|pl| pl.items.iter().position(|it| it.kind == kind));
+        let chip = item.and_then(|n| {
+            [heading, heading + 1].into_iter().find_map(|i| {
+                let b = self.layout.block(i)?;
+                let c = b
+                    .chips
+                    .iter()
+                    .find(|c| c.kind == crate::chips::ChipKind::Planning(n))?;
+                Some(point(c.bounds.left(), c.bounds.bottom() + b.top + px(4.)))
+            })
+        });
+        match chip {
+            Some(at) => Some(self.to_window(at)),
+            None => {
+                let end = Pos::new(heading, self.editor.len(heading));
+                let (caret, h) = self.layout.caret(end)?;
+                Some(self.to_window(caret + point(px(-6.), h + px(4.))))
+            }
+        }
+    }
+
     pub(crate) fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.picker.as_ref()?;
-        let anchor = match p.target {
-            crate::picker::PickTarget::Planning { heading, .. } => Pos::new(heading, 0),
-            crate::picker::PickTarget::Atom { block, at } => Pos::new(block, at),
-        };
-        let (caret, h) = self.layout.caret(anchor)?;
-        let at = self.to_window(caret + point(px(-6.), h + px(4.)));
+        let at = self.picker_anchor()?;
         let body = match p.step {
             Step::Date => {
                 Calendar::new("picker-calendar", &p.calendar, palette()).into_any_element()
@@ -367,6 +398,7 @@ impl PageView {
         let label: SharedString = crate::dates::label(&p.stamp, today()).into();
         let card = div()
             .id("picker")
+            .debug_selector(|| "picker".into())
             .key_context("FolioPicker")
             .role(Role::Dialog)
             .aria_label(label)

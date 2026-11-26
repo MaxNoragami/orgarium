@@ -139,3 +139,23 @@ fn an_event_gets_an_end_time_and_an_end_date() {
         "Party <2026-11-28 Sat 20:00>--<2026-11-29 Sun 02:30> here\n"
     );
 }
+
+#[test]
+fn the_picker_opens_under_its_date_chip() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Report :work:\nDEADLINE: <2026-11-28 Sat>\n");
+    cx.run_until_parked();
+    let chip = view
+        .read_with(cx, |v, _| v.chip_point(0, 0))
+        .expect("the deadline chip is on the heading's line");
+    cx.simulate_click(chip, Modifiers::none());
+    cx.run_until_parked();
+    let card = cx.debug_bounds("picker").expect("picker open");
+    assert!(card.top() > chip.y, "below the chip: {card:?} {chip:?}");
+    assert!(
+        card.top() - chip.y < px(30.),
+        "right below it: {card:?} {chip:?}"
+    );
+    let right = cx.debug_bounds("picker").unwrap().right();
+    assert!(right <= px(900.), "inside the window: {card:?}");
+}
