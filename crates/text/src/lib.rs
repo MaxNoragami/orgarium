@@ -3,9 +3,11 @@
 mod commands;
 mod deco;
 mod edit;
+mod shown;
 pub use deco::{Deco, DecoKind, Face, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 use org_model::{Block, Document};
+pub use shown::{Piece, Shown};
 use std::ops::Range;
 
 pub struct Note {

@@ -1,0 +1,213 @@
+//! What a block shows: its text with concealed parts hidden (or labelled)
+//! and widgets as their labels, and the mapping between text offsets and
+//! shown offsets. Independent of any UI toolkit.
+use crate::{DecoKind, Face, Note, Widget};
+use std::ops::Range;
+
+/// A run of what is shown, and the text it stands for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Piece {
+    /// Text shown as written.
+    Text {
+        source: Range<usize>,
+        shown: Range<usize>,
+    },
+    /// Text hidden, perhaps behind a label.
+    Hidden {
+        source: Range<usize>,
+        shown: Range<usize>,
+    },
+    /// A widget shown as its label.
+    Widget {
+        source: Range<usize>,
+        shown: Range<usize>,
+        widget: Widget,
+    },
+}
+
+impl Piece {
+    pub fn source(&self) -> Range<usize> {
+        match self {
+            Piece::Text { source, .. }
+            | Piece::Hidden { source, .. }
+            | Piece::Widget { source, .. } => source.clone(),
+        }
+    }
+    pub fn shown(&self) -> Range<usize> {
+        match self {
+            Piece::Text { shown, .. }
+            | Piece::Hidden { shown, .. }
+            | Piece::Widget { shown, .. } => shown.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shown {
+    pub text: String,
+    pub pieces: Vec<Piece>,
+    /// Faces over shown ranges.
+    pub faces: Vec<(Range<usize>, Face)>,
+}
+
+impl Shown {
+    /// Where text offset `at` shows. Hidden text shows where it was cut.
+    pub fn to_shown(&self, at: usize) -> usize {
+        for p in &self.pieces {
+            let (s, d) = (p.source(), p.shown());
+            if at < s.start {
+                return d.start;
+            }
+            if at <= s.end {
+                return match p {
+                    Piece::Text { .. } => d.start + (at - s.start),
+                    Piece::Widget { .. } if at == s.end => d.end,
+                    _ => d.start,
+                };
+            }
+        }
+        self.text.len()
+    }
+
+    /// The text offset at shown offset `at`.
+    pub fn to_source(&self, at: usize) -> usize {
+        let mut last = 0;
+        for p in &self.pieces {
+            let (s, d) = (p.source(), p.shown());
+            last = s.end;
+            if at < d.end || (at == d.end && matches!(p, Piece::Text { .. })) {
+                return match p {
+                    Piece::Text { .. } => s.start + (at - d.start).min(s.len()),
+                    Piece::Widget { .. } if at > d.start => s.end,
+                    _ => s.start,
+                };
+            }
+        }
+        last
+    }
+}
+
+impl Note {
+    /// What block `i` shows with the caret at `caret`; `label` names
+    /// widgets.
+    pub fn shown(
+        &self,
+        i: usize,
+        caret: Option<usize>,
+        label: &dyn Fn(&Widget) -> String,
+    ) -> Shown {
+        let Some((_, lines)) = self.block(i) else {
+            return Shown::default();
+        };
+        let text = self.text();
+        let decos = self.decorations(i);
+        let near = |e: &Range<usize>| caret.is_some_and(|c| e.start <= c && c <= e.end);
+        // Ranges replaced: concealed (when the caret is away) and widgets.
+        let mut cuts: Vec<(Range<usize>, Option<Widget>, Option<String>)> = decos
+            .iter()
+            .filter_map(|d| match &d.kind {
+                DecoKind::Conceal { element, label } if !near(element) => {
+                    Some((d.range.clone(), None, label.clone()))
+                }
+                DecoKind::Widget(w) => Some((d.range.clone(), Some(w.clone()), None)),
+                _ => None,
+            })
+            .filter(|(r, _, _)| !r.is_empty())
+            .collect();
+        cuts.sort_by_key(|(r, _, _)| (r.start, std::cmp::Reverse(r.end)));
+        let mut out = Shown::default();
+        let mut at = lines.start;
+        let plain = |out: &mut Shown, r: Range<usize>| {
+            if r.is_empty() {
+                return;
+            }
+            let start = out.text.len();
+            out.text.push_str(&text[r.clone()]);
+            out.pieces.push(Piece::Text {
+                source: r,
+                shown: start..out.text.len(),
+            });
+        };
+        for (r, widget, name) in cuts {
+            if r.start < at {
+                continue;
+            }
+            plain(&mut out, at..r.start);
+            let start = out.text.len();
+            match widget {
+                Some(w) => {
+                    out.text.push_str(&label(&w));
+                    out.pieces.push(Piece::Widget {
+                        source: r.clone(),
+                        shown: start..out.text.len(),
+                        widget: w,
+                    });
+                }
+                None => {
+                    out.text.push_str(name.as_deref().unwrap_or(""));
+                    out.pieces.push(Piece::Hidden {
+                        source: r.clone(),
+                        shown: start..out.text.len(),
+                    });
+                }
+            }
+            at = r.end;
+        }
+        plain(&mut out, at..lines.end);
+        for d in decos {
+            if let DecoKind::Style(face) = d.kind {
+                let (a, b) = (out.to_shown(d.range.start), out.to_shown(d.range.end));
+                if a < b {
+                    out.faces.push((a..b, face));
+                }
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn label(w: &Widget) -> String {
+        match w {
+            Widget::Todo(k) => k.clone(),
+            Widget::Tag(t) => t.clone(),
+            Widget::Date(_) => "Sat 28".into(),
+            _ => "?".into(),
+        }
+    }
+
+    #[test]
+    fn concealed_text_shows_only_near_the_caret() {
+        let note = Note::new("Some *bold* text\n");
+        let away = note.shown(0, None, &label);
+        assert_eq!(away.text, "Some bold text");
+        let near = note.shown(0, Some(6), &label);
+        assert_eq!(near.text, "Some *bold* text");
+        assert_eq!(
+            away.to_shown(6),
+            5,
+            "inside the delimiter, shown at the cut"
+        );
+        assert_eq!(away.to_source(5), 5, "the cut's start");
+        assert_eq!(away.to_source(9), 10);
+        assert_eq!(away.faces.len(), 1);
+    }
+
+    #[test]
+    fn widgets_show_their_labels_and_map_to_their_ends() {
+        let note = Note::new("* TODO Plan :a:\nMeet <2026-11-28 Sat> now\n");
+        let h = note.shown(0, None, &label);
+        assert_eq!(h.text, "TODO Plan a");
+        let p = note.shown(1, None, &label);
+        assert_eq!(p.text, "Meet Sat 28 now");
+        let date = note.text().find('<').unwrap();
+        let end = note.text().find('>').unwrap() + 1;
+        assert_eq!(p.to_shown(date), 5);
+        assert_eq!(p.to_shown(end), 11);
+        assert_eq!(p.to_source(11), end);
+        assert_eq!(p.to_source(5), date);
+    }
+}
