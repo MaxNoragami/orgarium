@@ -1,4 +1,4 @@
-//! The note page: one continuous editing surface for a Folio document.
+//! The note page: one continuous editing surface for a document.
 pub mod check;
 pub mod chips;
 mod dates;
@@ -27,7 +27,7 @@ pub use view::{PageEvent, PageView};
 use gpui::{App, KeyBinding, actions};
 
 actions!(
-    folio_page,
+    note_page,
     [
         Left,
         Right,
@@ -89,7 +89,7 @@ actions!(
     ]
 );
 
-pub const CONTEXT: &str = "FolioPage";
+pub const CONTEXT: &str = "Page";
 
 /// Everything the page needs once per app: GPUI Kit, fonts, key bindings.
 pub fn init(cx: &mut App) {
@@ -109,7 +109,7 @@ pub fn load_fonts(cx: &mut App) {
     ];
     let fonts = faces.into_iter().map(std::borrow::Cow::Borrowed).collect();
     if let Err(e) = cx.text_system().add_fonts(fonts) {
-        eprintln!("folio: bundled fonts failed to load: {e}");
+        eprintln!("page: bundled fonts failed to load: {e}");
     }
 }
 
@@ -125,7 +125,7 @@ pub fn bind_keys(cx: &mut App) {
     } else {
         "ctrl"
     };
-    folio_kit::bind_keys(cx);
+    ui_kit::bind_keys(cx);
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("left", Left, ctx),
@@ -176,11 +176,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{m}-x"), Cut, ctx),
         KeyBinding::new(&format!("{m}-v"), Paste, ctx),
         KeyBinding::new("escape", Cancel, ctx),
-        KeyBinding::new("escape", Cancel, Some("FolioLinkEdit")),
+        KeyBinding::new("escape", Cancel, Some("LinkEdit")),
         KeyBinding::new(&format!("{m}-k"), EditLink, ctx),
         KeyBinding::new(&format!("{m}-shift-k"), RemoveLink, ctx),
         KeyBinding::new(&format!("{m}-enter"), OpenLink, ctx),
-        KeyBinding::new("escape", Cancel, Some("FolioPicker")),
+        KeyBinding::new("escape", Cancel, Some("DatePicker")),
         KeyBinding::new("alt-t", CycleTodo, ctx),
         KeyBinding::new("alt-shift-t", CycleTodoBack, ctx),
         KeyBinding::new("alt-p", CyclePriority, ctx),

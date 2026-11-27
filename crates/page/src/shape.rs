@@ -6,10 +6,10 @@ use crate::markers::Marker;
 use crate::prefix::{mute_prefix, source_prefix};
 use crate::style::{self, BlockStyle};
 use chrono::NaiveDate;
-use folio_doc::{BlockKind, DrawerBody, PlanningKind, When};
-use folio_edit::{Editor, Pos};
-use folio_org::TodoKeywords;
 use gpui::{Pixels, ShapedLine, SharedString, TextRun, Window, point, px};
+use org_edit::{Editor, Pos};
+use org_model::{BlockKind, DrawerBody, PlanningKind, When};
+use org_syntax::TodoKeywords;
 use std::collections::HashSet;
 
 /// What every block's shaping needs to know about the page.
@@ -80,7 +80,7 @@ fn row(chips: Vec<Chip>, x: Pixels, middle: Pixels) -> (Vec<Chip>, Pixels) {
 }
 
 /// Chips for a planning line: one per SCHEDULED/DEADLINE/CLOSED stamp.
-fn planning(cx: &Ctx, i: usize, p: &folio_doc::Planning) -> Vec<Chip> {
+fn planning(cx: &Ctx, i: usize, p: &org_model::Planning) -> Vec<Chip> {
     let done = cx
         .editor
         .heading_of(i)
@@ -139,7 +139,7 @@ fn planning_inline(cx: &Ctx, i: usize) -> bool {
 }
 
 /// The folded summary of a drawer, e.g. `⋯ id` or `logbook · 3`.
-fn drawer_summary(d: &folio_doc::Drawer) -> String {
+fn drawer_summary(d: &org_model::Drawer) -> String {
     match &d.body {
         DrawerBody::Properties(props) => {
             let keys: Vec<String> = props.iter().map(|p| p.key.to_lowercase()).collect();
@@ -170,7 +170,7 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize) -> BlockLayout {
     }
     // A heading line open as Org source keeps its heading's size.
     let source_level = (editor.source_line() == Some(i))
-        .then(|| folio_edit::text(block))
+        .then(|| org_edit::text(block))
         .flatten()
         .map(|t| t.text.bytes().take_while(|b| *b == b'*').count())
         .filter(|n| *n > 0);
@@ -268,7 +268,7 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize) -> BlockLayout {
     }
     // Drawers and settings fold behind their header chip; code shows.
     let folded = header > px(0.) && !open && !matches!(block.kind, BlockKind::Verbatim(_));
-    let (display, runs, editable) = match folio_edit::text(block) {
+    let (display, runs, editable) = match org_edit::text(block) {
         Some(rich) => {
             let reveal = cx.reveal.filter(|p| p.block == i).map(|p| p.offset);
             let display = Display::with_reveal(rich, reveal);
@@ -287,7 +287,7 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize) -> BlockLayout {
             let source = block
                 .source
                 .clone()
-                .unwrap_or_else(|| folio_org::write(&single(block)));
+                .unwrap_or_else(|| org_syntax::write(&single(block)));
             let text = source.trim_end_matches('\n').to_owned();
             let display = Display {
                 text,
@@ -427,10 +427,10 @@ fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels 
     baseline - style.size * fraction
 }
 
-fn single(block: &folio_doc::Block) -> folio_doc::Document {
+fn single(block: &org_model::Block) -> org_model::Document {
     let mut b = block.clone();
     b.trailing.clear();
-    folio_doc::Document {
+    org_model::Document {
         blocks: vec![b],
         final_newline: true,
         ..Default::default()

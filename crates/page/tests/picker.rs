@@ -1,9 +1,9 @@
 //! The date picker driven by mouse: tabs, calendar, clock face, repeat.
-use folio_page::PageView;
 use gpui::{
     Entity, Focusable, Modifiers, MouseButton, Point, TestAppContext, TestDispatcher,
     VisualTestContext, point, px, size,
 };
+use note_page::PageView;
 
 fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
@@ -14,8 +14,8 @@ fn open<'a>(
     cx: &'a mut TestAppContext,
     org: &str,
 ) -> (Entity<PageView>, &'a mut VisualTestContext) {
-    cx.update(folio_page::init);
-    let doc = folio_org::parse(org);
+    cx.update(note_page::init);
+    let doc = org_syntax::parse(org);
     let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
     vcx.simulate_resize(size(px(900.), px(800.)));
     vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
@@ -40,7 +40,7 @@ fn center(cx: &mut VisualTestContext, name: &'static str) -> Point<gpui::Pixels>
 /// Where the control named `name` was drawn, as a playbook finds it.
 fn bounds(cx: &mut VisualTestContext, name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
     cx.run_until_parked();
-    cx.update(|_, cx| folio_kit::Controls::get(cx, name))
+    cx.update(|_, cx| ui_kit::Controls::get(cx, name))
 }
 
 fn click(cx: &mut VisualTestContext, name: &'static str) {
@@ -129,7 +129,7 @@ fn an_event_gets_an_end_time_and_an_end_date() {
     let (view, cx) = open(&mut cx, "Party <2026-11-28 Sat 20:00> here\n");
     cx.run_until_parked();
     let p = view
-        .read_with(cx, |v, _| v.point_of(folio_edit::Pos::new(0, 7)))
+        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 7)))
         .unwrap();
     cx.simulate_click(p, Modifiers::none());
     cx.run_until_parked();
@@ -223,7 +223,7 @@ fn start_and_end_move_on_their_own_within_each_other() {
     let (view, cx) = open(&mut cx, "Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
     cx.run_until_parked();
     let p = view
-        .read_with(cx, |v, _| v.point_of(folio_edit::Pos::new(0, 6)))
+        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
         .unwrap();
     cx.simulate_click(p, Modifiers::none());
     cx.run_until_parked();

@@ -1,4 +1,4 @@
-//! Pickers for Folio: a calendar derived from GPUI Kit 0.6.6 (Longbridge,
+//! Pickers: a calendar derived from GPUI Kit 0.6.6 (Longbridge,
 //! Apache-2.0, see NOTICE) and a clock-face time picker.
 pub mod calendar;
 pub mod clock;
@@ -33,12 +33,12 @@ pub struct Motion {
 }
 
 actions!(
-    folio_kit,
+    ui_kit,
     [Left, Right, Up, Down, PageUp, PageDown, Home, End, Pick]
 );
 
 /// Key context of a focused calendar or clock.
-pub const CONTEXT: &str = "FolioKit";
+pub const CONTEXT: &str = "Kit";
 
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);

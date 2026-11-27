@@ -1,9 +1,9 @@
 [package]
-name = "folio-play"
+name = "playbook"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
 chrono.workspace = true
-folio-doc.workspace = true
-folio-org.workspace = true
+org-model.workspace = true
+org-syntax.workspace = true

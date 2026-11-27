@@ -1,9 +1,9 @@
 [package]
-name = "folio-text"
+name = "org-text"
 version.workspace = true
 edition.workspace = true
 description = "The note as Org text: blocks read from it, edits made to it"
 
 [dependencies]
-folio-doc.workspace = true
-folio-org.workspace = true
+org-model.workspace = true
+org-syntax.workspace = true

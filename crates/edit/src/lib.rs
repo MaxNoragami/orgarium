@@ -1,4 +1,4 @@
-//! Editing a Folio document: caret, selection, typing, structure and undo.
+//! Editing a document: caret, selection, typing, structure and undo.
 //!
 //! Positions address the editable text of a block (heading title,
 //! paragraph, list item, footnote) by byte offset. Other blocks are skipped
@@ -20,10 +20,10 @@ mod runs;
 mod source;
 mod structure;
 
-use folio_doc::{Block, BlockKind, Document, MarkKind, Paragraph, Rich};
 pub use history::Group;
 use history::History;
 pub use links::{LinkKind, LinkSpan};
+use org_model::{Block, BlockKind, Document, MarkKind, Paragraph, Rich};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Pos {
@@ -431,7 +431,7 @@ impl Editor {
         let r = self.rich(p.block);
         // Marks are stored outer first, so on equal ranges a later index
         // is the inner mark.
-        let emphasis = |(_, m): &(usize, &folio_doc::Mark)| {
+        let emphasis = |(_, m): &(usize, &org_model::Mark)| {
             m.kind.delimiter().is_some() && !m.range.is_empty()
         };
         let marks = || r.marks.iter().enumerate().filter(emphasis);
@@ -491,6 +491,6 @@ impl Editor {
 
     /// Org source for the document.
     pub fn org(&self) -> String {
-        folio_org::write(&self.doc)
+        org_syntax::write(&self.doc)
     }
 }

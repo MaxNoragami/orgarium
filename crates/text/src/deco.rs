@@ -2,8 +2,8 @@
 //! which range of text it covers and how the caret treats it; the page
 //! has no other rules for any kind of block.
 use crate::Note;
-use folio_doc::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
-use folio_org::spans::{Span, SpanKind};
+use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
+use org_syntax::spans::{Span, SpanKind};
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -143,7 +143,7 @@ fn widget(range: Range<usize>, w: Widget) -> Deco {
 
 /// `** TODO [#A] Title :a:b:`: stars hidden until the caret is in them,
 /// state, priority and tags as chips, the title as text.
-fn heading(text: &str, at: usize, h: &folio_doc::Heading, out: &mut Vec<Deco>) {
+fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
     let line_end = text.find('\n').unwrap_or(text.len());
     let line = &text[..line_end];
     let stars = h.level;
@@ -181,13 +181,13 @@ fn heading(text: &str, at: usize, h: &folio_doc::Heading, out: &mut Vec<Deco>) {
     }
     out.push(style(at + i..at + title_end, Face::Heading(h.level)));
     let title = &line[i..title_end];
-    for sp in folio_org::spans::spans(title) {
+    for sp in org_syntax::spans::spans(title) {
         span(sp, at + i, out);
     }
 }
 
 /// `SCHEDULED: <…> DEADLINE: <…>`: each item a pill.
-fn planning(text: &str, at: usize, items: &[folio_doc::PlanningItem], out: &mut Vec<Deco>) {
+fn planning(text: &str, at: usize, items: &[org_model::PlanningItem], out: &mut Vec<Deco>) {
     let mut from = 0;
     for item in items {
         let word = match item.kind {
@@ -198,7 +198,7 @@ fn planning(text: &str, at: usize, items: &[folio_doc::PlanningItem], out: &mut 
         let Some(start) = text[from..].find(word).map(|s| s + from) else {
             continue;
         };
-        let stamp = folio_org::spans::spans(&text[start..])
+        let stamp = org_syntax::spans::spans(&text[start..])
             .into_iter()
             .find(|s| matches!(s.kind, SpanKind::Atom(AtomKind::Timestamp(_))));
         let end = stamp.map_or(start + word.len(), |s| start + s.range.end);
@@ -215,7 +215,7 @@ fn inline(text: &str, at: usize, out: &mut Vec<Deco>) {
 }
 
 fn inline_from(text: &str, at: usize, from: usize, out: &mut Vec<Deco>) {
-    for sp in folio_org::spans::spans(&text[from..]) {
+    for sp in org_syntax::spans::spans(&text[from..]) {
         span(sp, at + from, out);
     }
 }

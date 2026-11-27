@@ -1,7 +1,7 @@
 mod common;
 use common::*;
-use folio_doc::BlockKind;
-use folio_edit::{Dir, Unit};
+use org_edit::{Dir, Unit};
+use org_model::BlockKind;
 
 #[test]
 fn typing_an_opening_line_makes_a_code_block() {
@@ -104,7 +104,7 @@ fn tables_drawers_and_environments_typed_line_by_line() {
         e.enter();
         let at = e.doc.blocks.len() - 2;
         assert_eq!(
-            folio_play_kind(&e.doc.blocks[at]),
+            kind_name(&e.doc.blocks[at]),
             *kind,
             "{lines:?} became {:?}",
             e.doc.blocks[at].kind
@@ -113,7 +113,7 @@ fn tables_drawers_and_environments_typed_line_by_line() {
     }
 }
 
-fn folio_play_kind(b: &folio_doc::Block) -> String {
+fn kind_name(b: &org_model::Block) -> String {
     format!("{:?}", b.kind)
         .split('(')
         .next()
@@ -131,7 +131,7 @@ fn a_code_blocks_opening_line_can_be_edited() {
     caret(&mut e, 1, 0);
     e.move_caret(Dir::Back, Unit::Grapheme, false);
     assert_eq!(e.rich(1).text, "#+begin_src python :session\nx = 1");
-    assert_eq!(e.sel.head, folio_edit::Pos::new(1, 27), "end of the line");
+    assert_eq!(e.sel.head, org_edit::Pos::new(1, 27), "end of the line");
     e.move_caret(Dir::Back, Unit::Word, false);
     e.move_caret(Dir::Back, Unit::Word, false);
     e.move_caret(Dir::Back, Unit::Word, false);
@@ -151,7 +151,7 @@ fn a_code_blocks_opening_line_can_be_edited() {
     e.enter();
     assert_eq!(
         e.sel.head,
-        folio_edit::Pos::new(1, 0),
+        org_edit::Pos::new(1, 0),
         "Enter goes on to the code"
     );
     caret(&mut e, 2, 0);

@@ -1,6 +1,6 @@
 //! Copy as Org and plain text; paste Org fragments or plain lines.
 use crate::{Editor, Group, Pos, Selection, rich, text, text_mut};
-use folio_doc::{ATOM, Block, Document, Rich};
+use org_model::{ATOM, Block, Document, Rich};
 
 /// Plain text of rich text: atoms become their Org source.
 pub fn plain(r: &Rich) -> String {
@@ -11,7 +11,7 @@ pub fn plain(r: &Rich) -> String {
             ATOM => atoms
                 .next()
                 .map(|a| {
-                    folio_org::write_inline(&Rich {
+                    org_syntax::write_inline(&Rich {
                         text: ATOM.into(),
                         marks: vec![],
                         atoms: vec![a.clone()],
@@ -54,9 +54,9 @@ impl Editor {
         if let [only] = &blocks[..]
             && let Some(r) = text(only)
         {
-            return folio_org::write_inline(r);
+            return org_syntax::write_inline(r);
         }
-        folio_org::write(&Document {
+        org_syntax::write(&Document {
             leading: String::new(),
             blocks,
             final_newline: true,
@@ -113,7 +113,7 @@ impl Editor {
     pub fn paste_org(&mut self, s: &str) {
         let s = s.strip_suffix('\n').unwrap_or(s);
         if !s.contains('\n') {
-            let r = folio_org::parse_inline(s);
+            let r = org_syntax::parse_inline(s);
             self.begin(Group::Other);
             self.delete_selection();
             let p = self.sel.head;
@@ -127,7 +127,7 @@ impl Editor {
             self.end(Group::Other);
             return;
         }
-        let mut frag = folio_org::parse(&format!("{s}\n"));
+        let mut frag = org_syntax::parse(&format!("{s}\n"));
         frag.forget_sources();
         let blocks = frag.blocks;
         self.begin(Group::Other);

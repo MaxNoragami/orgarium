@@ -5,14 +5,14 @@ use crate::stamp::*;
 use crate::view::PageView;
 use crate::{Cancel, style};
 use chrono::Datelike;
-use folio_doc::{RepeatKind, Repeater, Timestamp, Unit, Warning};
-use folio_edit::Pos;
-use folio_kit::{Palette, calendar::Calendar, clock::Clock};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, InteractiveElement, IntoElement, ParentElement, Role,
     SharedString, Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div,
     point, prelude::FluentBuilder, px,
 };
+use org_edit::Pos;
+use org_model::{RepeatKind, Repeater, Timestamp, Unit, Warning};
+use ui_kit::{Palette, calendar::Calendar, clock::Clock};
 
 pub fn palette() -> Palette {
     Palette {
@@ -30,7 +30,7 @@ pub fn palette() -> Palette {
 /// One segment of a choice row; `on` shows it picked.
 fn choice(id: SharedString, label: &str, about: String, on: bool) -> Stateful<Div> {
     div()
-        .child(folio_kit::probe(id.clone()))
+        .child(ui_kit::probe(id.clone()))
         .id(id)
         .role(Role::RadioButton)
         .aria_label(SharedString::from(about))
@@ -162,7 +162,7 @@ impl PageView {
             let on = p.step == step;
             div()
                 .id(id)
-                .child(folio_kit::probe(id))
+                .child(ui_kit::probe(id))
                 .role(Role::Tab)
                 .aria_label(label.clone())
                 .flex_1()
@@ -303,7 +303,7 @@ impl PageView {
         let button = |id: &'static str, label: &'static str, strong: bool| {
             div()
                 .id(id)
-                .child(folio_kit::probe(id))
+                .child(ui_kit::probe(id))
                 .role(Role::Button)
                 .aria_label(label)
                 .px_3()
@@ -398,8 +398,8 @@ impl PageView {
         let label: SharedString = crate::dates::label(&p.stamp, today()).into();
         let card = div()
             .id("picker")
-            .child(folio_kit::probe("picker"))
-            .key_context("FolioPicker")
+            .child(ui_kit::probe("picker"))
+            .key_context("DatePicker")
             .role(Role::Dialog)
             .aria_label(label)
             .on_action(cx.listener(|v, _: &Cancel, window, cx| {

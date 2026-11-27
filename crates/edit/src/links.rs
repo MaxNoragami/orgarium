@@ -1,6 +1,6 @@
 //! Links at the caret: find, set, edit, remove, insert.
 use crate::{Editor, Group, Pos, Selection, rich};
-use folio_doc::{ATOM, Atom, AtomKind, MarkKind};
+use org_model::{ATOM, Atom, AtomKind, MarkKind};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

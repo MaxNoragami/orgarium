@@ -3,15 +3,15 @@
 //! `cargo run --features dev-playback -- --play SCRIPT NOTE`.
 use crate::fail;
 use crate::shell::Shell;
-use folio_doc::Document;
-use folio_page::play::{Player, Tick};
 use gpui::{AsyncWindowContext, Context, WeakEntity, Window};
+use note_page::play::{Player, Tick};
+use org_model::Document;
 use std::path::PathBuf;
 use std::time::Duration;
 
 /// What to play, from the command line.
 pub struct Playback {
-    pub steps: Vec<folio_play::Step>,
+    pub steps: Vec<playbook::Step>,
     /// The note being rewritten, to compare with at the end.
     pub original: Option<Document>,
     /// Milliseconds between keystrokes.
@@ -40,7 +40,7 @@ pub fn args() -> (PathBuf, Option<Playback>) {
     let (note, playback) = match args.as_slice() {
         [note] => (note.clone(), None),
         [flag, script, note] if flag == "--play" => {
-            let steps = folio_play::parse(&read(script)).unwrap_or_else(|e| fail(e));
+            let steps = playbook::parse(&read(script)).unwrap_or_else(|e| fail(e));
             (
                 note.clone(),
                 Some(Playback {
@@ -51,9 +51,9 @@ pub fn args() -> (PathBuf, Option<Playback>) {
             )
         }
         [flag, source, note] if flag == "--write" => {
-            let original = folio_org::parse(&read(source));
-            let mut steps = folio_play::generate::write(&original).steps;
-            steps.extend(folio_play::generate::revise(&original, 16));
+            let original = org_syntax::parse(&read(source));
+            let mut steps = playbook::generate::write(&original).steps;
+            steps.extend(playbook::generate::revise(&original, 16));
             (
                 note.clone(),
                 Some(Playback {
@@ -127,7 +127,7 @@ impl Shell {
                     })
                     .ok();
                 let diffs = got
-                    .map(|g| folio_play::compare::diff(&original, &g))
+                    .map(|g| playbook::compare::diff(&original, &g))
                     .unwrap_or_default();
                 for d in &diffs {
                     eprintln!(

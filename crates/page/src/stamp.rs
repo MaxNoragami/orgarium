@@ -1,7 +1,7 @@
 //! Reading and changing the parts of a timestamp the picker edits: the
 //! date, the time, and the end of a range.
 use chrono::{NaiveDate, NaiveTime};
-use folio_doc::{Moment, Timestamp, When};
+use org_model::{Moment, Timestamp, When};
 
 pub fn date_of(t: &Timestamp) -> Option<NaiveDate> {
     match &t.when {
@@ -100,16 +100,16 @@ mod tests {
     use super::*;
 
     fn at(s: &str) -> Timestamp {
-        let doc = folio_org::parse(&format!("{s}\n"));
-        let r = folio_edit::text(&doc.blocks[0]).unwrap().clone();
+        let doc = org_syntax::parse(&format!("{s}\n"));
+        let r = org_edit::text(&doc.blocks[0]).unwrap().clone();
         match r.atoms.into_iter().next().unwrap().kind {
-            folio_doc::AtomKind::Timestamp(t) => t,
+            org_model::AtomKind::Timestamp(t) => t,
             _ => panic!("not a timestamp"),
         }
     }
 
     fn org(t: &Timestamp) -> String {
-        folio_org::write_timestamp(t)
+        org_syntax::write_timestamp(t)
     }
 
     #[test]

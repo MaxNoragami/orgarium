@@ -1,13 +1,13 @@
 //! Round-trip checks over a real notes directory.
 //!
-//! Reads `FOLIO_CORPUS` (default `~/notes`) read-only. Skips when absent.
-use folio_doc::{Block, BlockKind, Document};
+//! Reads `NOTES_CORPUS` (default `~/notes`) read-only. Skips when absent.
+use org_model::{Block, BlockKind, Document};
 use std::path::{Path, PathBuf};
 
-/// Org files under `FOLIO_CORPUS` (colon-separated folders), by default
+/// Org files under `NOTES_CORPUS` (colon-separated folders), by default
 /// `~/notes:~/uni`. Hidden folders and `node_modules` are skipped.
 fn corpus() -> Vec<PathBuf> {
-    let roots = std::env::var("FOLIO_CORPUS").unwrap_or_else(|_| {
+    let roots = std::env::var("NOTES_CORPUS").unwrap_or_else(|_| {
         let home = std::env::var("HOME").unwrap_or_default();
         format!("{home}/notes:{home}/uni")
     });
@@ -51,7 +51,7 @@ fn canonical(block: &Block) -> String {
     let mut b = block.clone();
     b.forget_source();
     b.trailing.clear();
-    folio_org::write(&Document {
+    org_syntax::write(&Document {
         leading: String::new(),
         blocks: vec![b],
         final_newline: true,
@@ -78,8 +78,8 @@ fn corpus_round_trips() {
     let mut blocks = 0;
     for path in &files {
         let src = std::fs::read_to_string(path).unwrap();
-        let doc = folio_org::parse(&src);
-        if folio_org::write(&doc) != src {
+        let doc = org_syntax::parse(&src);
+        if org_syntax::write(&doc) != src {
             exact_failures.push(path.display().to_string());
         }
         for block in &doc.blocks {
@@ -104,8 +104,8 @@ fn corpus_round_trips() {
         }
         let mut forgotten = doc.clone();
         forgotten.forget_sources();
-        let rewritten = folio_org::write(&forgotten);
-        if structure(&folio_org::parse(&rewritten)) != structure(&doc) {
+        let rewritten = org_syntax::write(&forgotten);
+        if structure(&org_syntax::parse(&rewritten)) != structure(&doc) {
             reparse_failures.push(path.display().to_string());
         }
     }
@@ -127,19 +127,19 @@ fn corpus_round_trips() {
 }
 
 /// Run `org-table-align` in Emacs on each original table and compare with
-/// Folio's output. Skipped when Emacs is unavailable. `FOLIO_ORG_LISP`
+/// our output. Skipped when Emacs is unavailable. `ORG_LISP`
 /// selects an Org checkout; otherwise Emacs's bundled Org is used.
 fn check_tables_with_emacs(tables: &[(String, String)]) {
     if tables.is_empty() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("folio-align-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("org-align-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for (n, (source, _)) in tables.iter().enumerate() {
         std::fs::write(dir.join(format!("{n}.src")), source).unwrap();
     }
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/align.el");
-    let lisp = std::env::var("FOLIO_ORG_LISP").unwrap_or_default();
+    let lisp = std::env::var("ORG_LISP").unwrap_or_default();
     let status = std::process::Command::new("emacs")
         .args(["-Q", "--batch", "-l"])
         .arg(&script)

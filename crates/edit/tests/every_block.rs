@@ -2,7 +2,7 @@
 //! through, edited and deleted.
 mod common;
 use common::*;
-use folio_edit::{Dir, Unit};
+use org_edit::{Dir, Unit};
 
 /// One of each block that has no text of its own, between paragraphs.
 const NOTE: &str = "\
@@ -28,7 +28,7 @@ Then results.
 After.
 ";
 
-fn kind(e: &folio_edit::Editor, i: usize) -> String {
+fn kind(e: &org_edit::Editor, i: usize) -> String {
     format!("{:?}", e.doc.blocks[i].kind)
         .split('(')
         .next()
@@ -37,7 +37,7 @@ fn kind(e: &folio_edit::Editor, i: usize) -> String {
 }
 
 /// Blocks without text of their own, by index.
-fn closed(e: &folio_edit::Editor) -> Vec<usize> {
+fn closed(e: &org_edit::Editor) -> Vec<usize> {
     (0..e.doc.blocks.len())
         .filter(|&i| e.opens_as_text(i))
         .collect()
@@ -115,7 +115,7 @@ fn the_title_opens_as_its_line_and_can_go() {
     caret(&mut e, 0, 0);
     e.delete(Dir::Back, Unit::Grapheme);
     assert_eq!(e.rich(0).text, "#+title: Hello", "Backspace shows the line");
-    assert_eq!(e.sel.head, folio_edit::Pos::new(0, 9));
+    assert_eq!(e.sel.head, org_edit::Pos::new(0, 9));
     // A new key, then back to a title.
     select(&mut e, (0, 2), (0, 7));
     type_keys(&mut e, "subtitle");

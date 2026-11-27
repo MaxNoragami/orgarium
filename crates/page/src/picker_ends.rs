@@ -8,11 +8,11 @@ use crate::stamp::*;
 use crate::style;
 use crate::view::PageView;
 use chrono::Datelike;
-use folio_doc::PlanningKind;
 use gpui::{
     Context, Div, InteractiveElement, ParentElement, Role, SharedString, Stateful,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
+use org_model::PlanningKind;
 
 /// A type of date: its name, what it means, and how to set it.
 struct Kind {
@@ -68,7 +68,7 @@ const TEXT_KINDS: [Kind; 2] = [
 fn action(id: &'static str, label: SharedString, strong: bool) -> Stateful<Div> {
     div()
         .id(id)
-        .child(folio_kit::probe(id))
+        .child(ui_kit::probe(id))
         .role(Role::Button)
         .aria_label(label.clone())
         .px_2()
@@ -121,7 +121,7 @@ impl PageView {
         let open = p.kind_open;
         let button = div()
             .id("kind")
-            .child(folio_kit::probe("kind"))
+            .child(ui_kit::probe("kind"))
             .role(Role::ComboBox)
             .aria_label(format!("Type: {}", current.name))
             .px_2()
@@ -160,7 +160,7 @@ impl PageView {
                     let on = std::ptr::eq(k, current);
                     div()
                         .id(k.id)
-                        .child(folio_kit::probe(k.id))
+                        .child(ui_kit::probe(k.id))
                         .role(Role::MenuItemRadio)
                         .aria_label(k.name)
                         .px_2()

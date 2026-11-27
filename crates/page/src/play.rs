@@ -1,12 +1,12 @@
 //! Playing a playbook against the page through the window's own event
 //! dispatch: the same path a keyboard and mouse take.
 use crate::PageView;
-use folio_edit::Pos;
-use folio_play::{Expect, Step, Target};
 use gpui::{
     App, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, Window, px,
 };
+use org_edit::Pos;
+use playbook::{Expect, Step, Target};
 use std::collections::VecDeque;
 
 enum Act {
@@ -178,7 +178,7 @@ impl Player {
                     Some(p) => click(window, cx, p, count),
                     None => {
                         let drawn = cx
-                            .try_global::<folio_kit::Controls>()
+                            .try_global::<ui_kit::Controls>()
                             .map(|c| c.drawn.keys().map(|k| k.to_string()).collect::<Vec<_>>())
                             .unwrap_or_default();
                         let hint = match &t {
@@ -252,7 +252,7 @@ impl Player {
                     .doc
                     .blocks
                     .get(i)
-                    .map_or("-".into(), folio_play::compare::kind)
+                    .map_or("-".into(), playbook::compare::kind)
             };
             let b = sel.head.block;
             self.failures.push(format!(
@@ -283,7 +283,7 @@ impl Player {
         } else {
             "left"
         };
-        if std::env::var_os("FOLIO_PLAY_TRACE").is_some() {
+        if std::env::var_os("PLAY_TRACE").is_some() {
             eprintln!("goto {t:?}: {name} at {head:?} y {here:?} (goal {goal:?} y {there:?})");
         }
         window.dispatch_keystroke(Keystroke::parse(name).expect("key name"), cx);
@@ -310,7 +310,7 @@ fn target_pos(v: &PageView, t: &Target) -> Option<Pos> {
 fn click_point(v: &PageView, t: &Target, cx: &App) -> Option<Point<Pixels>> {
     match t {
         Target::Control { name, dx, dy } => {
-            let c = folio_kit::Controls::get(cx, name)?.center();
+            let c = ui_kit::Controls::get(cx, name)?.center();
             Some(gpui::point(c.x + px(*dx as f32), c.y + px(*dy as f32)))
         }
         Target::Text { .. } => v.point_of(find(v, t)?),

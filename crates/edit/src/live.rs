@@ -5,7 +5,7 @@
 //! entity, a URL), the editor adopts it as its own undo step, so Ctrl+Z
 //! restores the literal characters.
 use crate::{Editor, Group, Pos, Selection, rich};
-use folio_doc::{MarkKind, Rich};
+use org_model::{MarkKind, Rich};
 
 fn same(a: &Rich, b: &Rich) -> bool {
     let kinds = |r: &Rich| r.atoms.iter().map(|x| x.kind.clone()).collect::<Vec<_>>();
@@ -23,12 +23,12 @@ impl Editor {
         }
         let current = self.rich(i);
         // Stars at the start of a paragraph are a heading being typed.
-        let typing_heading = matches!(self.doc.blocks[i].kind, folio_doc::BlockKind::Paragraph(_))
+        let typing_heading = matches!(self.doc.blocks[i].kind, org_model::BlockKind::Paragraph(_))
             && current.text[..caret.offset].bytes().all(|b| b == b'*');
         if typing_heading {
             return;
         }
-        let mut parsed = folio_org::parse_inline(&folio_org::write_inline(current));
+        let mut parsed = org_syntax::parse_inline(&org_syntax::write_inline(current));
         if same(current, &parsed) {
             return;
         }

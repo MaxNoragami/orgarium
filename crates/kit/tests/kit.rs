@@ -1,7 +1,7 @@
 use chrono::{NaiveDate, NaiveTime, Weekday};
-use folio_kit::calendar::{CalendarState, CalendarView, Date, Nav, weeks};
-use folio_kit::clock::{ClockState, Mode};
 use gpui::{AppContext, TestAppContext};
+use ui_kit::calendar::{CalendarState, CalendarView, Date, Nav, weeks};
+use ui_kit::clock::{ClockState, Mode};
 
 fn d(y: i32, m: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, day).unwrap()

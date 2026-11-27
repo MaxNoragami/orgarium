@@ -1,9 +1,9 @@
 //! Helpers shared by the editing tests.
 #![allow(dead_code)]
-use folio_edit::{Editor, Pos, Selection};
+use org_edit::{Editor, Pos, Selection};
 
 pub fn editor(org: &str) -> Editor {
-    Editor::new(folio_org::parse(org))
+    Editor::new(org_syntax::parse(org))
 }
 
 pub fn caret(e: &mut Editor, block: usize, offset: usize) {
@@ -28,12 +28,12 @@ pub fn stable(e: &Editor) -> String {
     let org = e.org();
     let mut a = e.doc.clone();
     a.forget_sources();
-    let mut b = folio_org::parse(&org);
+    let mut b = org_syntax::parse(&org);
     b.forget_sources();
-    let kinds = |d: &folio_doc::Document| {
+    let kinds = |d: &org_model::Document| {
         d.blocks
             .iter()
-            .filter(|b| folio_edit::text(b).is_none_or(|t| !t.text.is_empty()))
+            .filter(|b| org_edit::text(b).is_none_or(|t| !t.text.is_empty()))
             .map(|b| format!("{:?}", std::mem::discriminant(&b.kind)))
             .collect::<Vec<_>>()
     };

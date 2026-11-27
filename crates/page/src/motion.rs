@@ -1,7 +1,7 @@
 //! Moving the caret up, down and along rows, over the laid-out page.
 use crate::layout::{Bias, PageLayout, row_starts};
-use folio_edit::{Editor, Pos};
 use gpui::{Pixels, point, px};
+use org_edit::{Editor, Pos};
 
 impl PageLayout {
     /// Up or Down from `pos`, keeping `goal_x`.

@@ -1,15 +1,15 @@
 [package]
-name = "folio-page"
+name = "note-page"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
 chrono.workspace = true
-folio-doc.workspace = true
-folio-edit.workspace = true
-folio-kit.workspace = true
-folio-org.workspace = true
-folio-play.workspace = true
+org-model.workspace = true
+org-edit.workspace = true
+ui-kit.workspace = true
+org-syntax.workspace = true
+playbook.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
 

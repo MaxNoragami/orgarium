@@ -1,7 +1,7 @@
 //! Org timestamps: `<2024-11-25 Mon 08:00-09:30 +1w -2d>`, `[…]`, ranges
 //! `<a>--<b>` and diary sexps `<%%(…)>`.
 use chrono::{Datelike, NaiveDate, NaiveTime, Weekday};
-use folio_doc::{Moment, RepeatKind, Repeater, Timestamp, Unit, Warning, When};
+use org_model::{Moment, RepeatKind, Repeater, Timestamp, Unit, Warning, When};
 
 /// Parse a timestamp at the start of `s`. Returns it and its byte length.
 pub fn parse(s: &str) -> Option<(Timestamp, usize)> {

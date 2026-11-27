@@ -2,7 +2,7 @@
 //! would, then go back and edit it.
 use crate::Step;
 use crate::human::{self, Habits, Pending, Rng};
-use folio_doc::{BlockKind, Document, ListItem, PlanningKind, Rich};
+use org_model::{BlockKind, Document, ListItem, PlanningKind, Rich};
 
 /// A generated playbook and the blocks it could only type as raw text,
 /// because the editor has no way to create them yet.
@@ -55,16 +55,16 @@ impl Typist<'_> {
 fn org(r: &Rich) -> String {
     let mut r = r.clone();
     r.forget_sources();
-    folio_org::write_inline(&r)
+    org_syntax::write_inline(&r)
 }
 
 /// A block as one line of Org, e.g. `DEADLINE: <2025-05-28 Wed 23:00>`.
 fn org_line(kind: &BlockKind) -> String {
     let doc = Document {
-        blocks: vec![folio_doc::Block::new(kind.clone())],
+        blocks: vec![org_model::Block::new(kind.clone())],
         ..Document::default()
     };
-    folio_org::write(&doc).trim_end().to_owned()
+    org_syntax::write(&doc).trim_end().to_owned()
 }
 
 #[derive(PartialEq)]
@@ -278,7 +278,7 @@ fn write_with(doc: &Document, person: Option<(&mut Rng, Habits)>) -> Script {
                 next(&mut steps, &prev);
                 let mut one = b.clone();
                 one.trailing.clear();
-                let source = folio_org::write(&Document {
+                let source = org_syntax::write(&Document {
                     blocks: vec![one],
                     final_newline: true,
                     ..Document::default()
@@ -338,7 +338,7 @@ fn first_marker(item: &ListItem) -> String {
     }
 }
 
-fn previous_had_checkbox(blocks: &[folio_doc::Block], i: usize) -> bool {
+fn previous_had_checkbox(blocks: &[org_model::Block], i: usize) -> bool {
     blocks[..i].iter().rev().find_map(|b| match &b.kind {
         BlockKind::ListItem(x) => Some(x.checkbox().is_some()),
         _ => None,

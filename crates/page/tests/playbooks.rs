@@ -1,9 +1,9 @@
 //! Playbooks: write and revise notes through the real event path.
-use folio_page::{
+use gpui::{Entity, Focusable, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use note_page::{
     PageView,
     play::{Player, Tick},
 };
-use gpui::{Entity, Focusable, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 
 fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
@@ -14,8 +14,8 @@ fn open<'a>(
     cx: &'a mut TestAppContext,
     org: &str,
 ) -> (Entity<PageView>, &'a mut VisualTestContext) {
-    cx.update(folio_page::init);
-    let doc = folio_org::parse(org);
+    cx.update(note_page::init);
+    let doc = org_syntax::parse(org);
     let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
     vcx.simulate_resize(size(px(900.), px(800.)));
     vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
@@ -23,11 +23,7 @@ fn open<'a>(
     (view, vcx)
 }
 
-fn play(
-    view: &Entity<PageView>,
-    cx: &mut VisualTestContext,
-    steps: Vec<folio_play::Step>,
-) -> Player {
+fn play(view: &Entity<PageView>, cx: &mut VisualTestContext, steps: Vec<playbook::Step>) -> Player {
     let mut player = Player::new(steps);
     loop {
         let tick = cx.update(|window, cx| player.tick(view, window, cx));
@@ -40,7 +36,7 @@ fn play(
 
 #[test]
 fn headings_playbook() {
-    let steps = folio_play::parse(include_str!("playbooks/headings.play")).unwrap();
+    let steps = playbook::parse(include_str!("playbooks/headings.play")).unwrap();
     let mut cx = app();
     let (view, cx) = open(&mut cx, "");
     let player = play(&view, cx, steps);
@@ -54,7 +50,7 @@ fn headings_playbook() {
 
 #[test]
 fn writing_playbook() {
-    let steps = folio_play::parse(include_str!("playbooks/writing.play")).unwrap();
+    let steps = playbook::parse(include_str!("playbooks/writing.play")).unwrap();
     let mut cx = app();
     let (view, cx) = open(&mut cx, "");
     let player = play(&view, cx, steps);
@@ -67,11 +63,11 @@ fn writing_playbook() {
 }
 
 /// Notes from the corpus to write from scratch and revise. Read at test
-/// time from `FOLIO_CORPUS` folders (default `~/notes:~/uni`), never stored.
+/// time from `NOTES_CORPUS` folders (default `~/notes:~/uni`), never stored.
 /// Slow, so run on demand (`make corpus`), one test per note, in parallel;
 /// each fails until its note comes back exactly.
 fn corpus_note(rel: &str) -> Option<String> {
-    let roots = std::env::var("FOLIO_CORPUS").unwrap_or_else(|_| {
+    let roots = std::env::var("NOTES_CORPUS").unwrap_or_else(|_| {
         let home = std::env::var("HOME").unwrap_or_default();
         format!("{home}/notes:{home}/uni")
     });
@@ -85,14 +81,14 @@ fn write_and_revise(rel: &str) {
         eprintln!("{rel}: not found, skipped");
         return;
     };
-    let original = folio_org::parse(&src);
-    let mut steps = folio_play::generate::write(&original).steps;
-    steps.extend(folio_play::generate::revise(&original, 16));
+    let original = org_syntax::parse(&src);
+    let mut steps = playbook::generate::write(&original).steps;
+    steps.extend(playbook::generate::revise(&original, 16));
     let mut cx = app();
     let (view, cx) = open(&mut cx, "");
     let player = play(&view, cx, steps);
     let got = view.read_with(cx, |v, _| v.editor.doc.clone());
-    let diffs = folio_play::compare::diff(&original, &got);
+    let diffs = playbook::compare::diff(&original, &got);
     let mut report = format!(
         "== {rel}: {} blocks, {} differ, {} player failures\n",
         original.blocks.len(),
@@ -138,19 +134,19 @@ corpus! {
 #[test]
 fn fuzz_writing_a_note() {
     let src = include_str!("playbooks/notes/expedition.org");
-    let original = folio_org::parse(src);
-    let seeds: u64 = std::env::var("FOLIO_FUZZ_SEEDS")
+    let original = org_syntax::parse(src);
+    let seeds: u64 = std::env::var("FUZZ_SEEDS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(4);
     let mut report = String::new();
     for seed in 1..=seeds {
-        let script = folio_play::generate::write_human(&original, seed, Default::default());
+        let script = playbook::generate::write_human(&original, seed, Default::default());
         let mut cx = app();
         let (view, cx) = open(&mut cx, "");
         let player = play(&view, cx, script.steps);
         let got = view.read_with(cx, |v, _| v.editor.doc.clone());
-        let diffs = folio_play::compare::diff(&original, &got);
+        let diffs = playbook::compare::diff(&original, &got);
         if !diffs.is_empty() || !player.failures.is_empty() {
             report.push_str(&format!(
                 "\n== seed {seed}: {} differ, {} player failures\n",

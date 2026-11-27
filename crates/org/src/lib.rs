@@ -1,4 +1,4 @@
-//! Org mode reading and writing for Folio documents.
+//! Org mode reading and writing.
 //!
 //! `parse` followed by `write` reproduces the input byte for byte. Edited
 //! blocks are written in Org's canonical layout.
@@ -12,7 +12,7 @@ mod time;
 mod write;
 mod write_rich;
 
-use folio_doc::{Document, Rich, Timestamp};
+use org_model::{Document, Rich, Timestamp};
 
 pub fn parse(src: &str) -> Document {
     let final_newline = src.is_empty() || src.ends_with('\n');
@@ -41,7 +41,7 @@ impl TodoKeywords {
     pub fn of(doc: &Document) -> Self {
         let (mut open, mut done) = (Vec::new(), Vec::new());
         for b in &doc.blocks {
-            let folio_doc::BlockKind::Keyword(k) = &b.kind else {
+            let org_model::BlockKind::Keyword(k) = &b.kind else {
                 continue;
             };
             if !["todo", "seq_todo", "typ_todo"].contains(&k.key.to_ascii_lowercase().as_str()) {

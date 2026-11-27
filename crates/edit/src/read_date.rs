@@ -5,7 +5,7 @@
 //! `++1w`, `.+1w`) adds a repeater and `-3d` (`--3d`) a warning, in the
 //! order they appear in an Org timestamp.
 use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime, Weekday};
-use folio_doc::{Moment, RepeatKind, Repeater, Timestamp, Unit, Warning, When};
+use org_model::{Moment, RepeatKind, Repeater, Timestamp, Unit, Warning, When};
 
 fn amount(s: &str) -> Option<(u32, Unit)> {
     let unit = match s.chars().last()? {
@@ -164,7 +164,7 @@ mod tests {
     use super::*;
 
     fn base() -> Timestamp {
-        folio_org::parse_timestamp("<2025-05-28 Wed 23:00>")
+        org_syntax::parse_timestamp("<2025-05-28 Wed 23:00>")
             .unwrap()
             .0
     }
@@ -172,7 +172,7 @@ mod tests {
     fn read(s: &str) -> String {
         let today = NaiveDate::from_ymd_opt(2025, 5, 28).unwrap();
         read_date(s, &base(), today)
-            .map(|t| folio_org::write_timestamp(&t))
+            .map(|t| org_syntax::write_timestamp(&t))
             .unwrap_or_default()
     }
 

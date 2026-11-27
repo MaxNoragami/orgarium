@@ -1,16 +1,16 @@
 //! Window shell: client-side frame, draggable header, autosave.
-use folio_edit::Pos;
-use folio_notes::{Destination, Index};
-use folio_page::{NoteRef, PageEvent, PageView, style};
 use gpui::{
     Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, HitboxBehavior, IntoElement,
     MouseButton, Pixels, Point, ResizeEdge, Size, Subscription, Task, Window, actions, canvas, div,
     point, prelude::*, px,
 };
+use note_page::{NoteRef, PageEvent, PageView, style};
+use notebook::{Destination, Index};
+use org_edit::Pos;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-actions!(folio, [Quit, SaveNow, GoBack]);
+actions!(app, [Quit, SaveNow, GoBack]);
 
 const FRAME: Pixels = px(8.);
 const HEADER: Pixels = px(40.);
@@ -42,7 +42,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> std::io::Result<Self> {
         let saved = read(&path)?;
-        let index = Index::scan(&folio_notes::root_for(&path));
+        let index = Index::scan(&notebook::root_for(&path));
         let page = Self::page(&path, &saved, &index, window, cx);
         let events = cx.subscribe_in(&page, window, Self::on_page);
         Ok(Self {
@@ -71,7 +71,7 @@ impl Shell {
     ) -> Entity<PageView> {
         let notes = notes_for(index, path);
         let page = cx.new(|cx| {
-            let mut page = PageView::new(folio_org::parse(text), cx);
+            let mut page = PageView::new(org_syntax::parse(text), cx);
             page.set_notes(notes, cx);
             page
         });
@@ -161,16 +161,14 @@ impl Shell {
         if text == self.saved {
             return;
         }
-        let tmp = self.path.with_extension("org.folio-tmp");
+        let tmp = self.path.with_extension("org.notes-tmp");
         let result = std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(&tmp, &self.path));
         self.error = result.err().map(|e| e.to_string());
         if self.error.is_none() {
             // Keep the index current: titles and IDs may have changed.
             let doc = &self.page.read(cx).editor.doc;
             self.index.notes.retain(|n| n.path != self.path);
-            self.index
-                .notes
-                .extend(folio_notes::notes_in(doc, &self.path));
+            self.index.notes.extend(notebook::notes_in(doc, &self.path));
             self.saved = text;
         }
         cx.notify();
@@ -291,7 +289,7 @@ impl Render for Shell {
             .child(self.header(cx))
             .child(div().flex_1().min_h_0().child(self.page.clone()));
         div()
-            .key_context("Folio")
+            .key_context("App")
             .size_full()
             .on_action(cx.listener(|shell, _: &SaveNow, _, cx| shell.save(cx)))
             .on_action(cx.listener(|shell, _: &GoBack, window, cx| shell.back(window, cx)))

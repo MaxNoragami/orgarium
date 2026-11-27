@@ -2,13 +2,13 @@
 use crate::layout::{Bias, PageLayout};
 use crate::style;
 use crate::view::{COLUMN, PageView};
-use folio_edit::{Pos, Selection};
 use gpui::{
     App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId, ElementInputHandler,
     Entity, GlobalElementId, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollWheelEvent, Style,
     TextAlign, Window, fill, point, px, relative, size,
 };
+use org_edit::{Pos, Selection};
 
 pub struct PageElement {
     view: Entity<PageView>,

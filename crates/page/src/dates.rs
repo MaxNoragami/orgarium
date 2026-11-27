@@ -1,6 +1,6 @@
 //! How timestamps read on the page.
 use chrono::{Datelike, NaiveDate};
-use folio_doc::{Moment, RepeatKind, Repeater, Timestamp, Unit, When};
+use org_model::{Moment, RepeatKind, Repeater, Timestamp, Unit, When};
 
 fn day(date: NaiveDate, today: NaiveDate) -> String {
     match (date - today).num_days() {
@@ -128,7 +128,7 @@ mod tests {
     use super::*;
 
     fn stamp(s: &str) -> Timestamp {
-        folio_org::parse_timestamp(s).unwrap().0
+        org_syntax::parse_timestamp(s).unwrap().0
     }
 
     #[test]

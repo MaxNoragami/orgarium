@@ -2,7 +2,7 @@
 //! lines are plain text, typed with no Org shortcuts. `#+begin_src python`
 //! and Enter opens one, its `#+end_src` written for you.
 use crate::{Editor, Group, Pos, Selection, empty_paragraph, rich};
-use folio_doc::{Block, BlockKind, Rich, Verbatim};
+use org_model::{Block, BlockKind, Rich, Verbatim};
 
 /// The kinds of block whose lines are kept as written.
 const CODE: [&str; 3] = ["src", "example", "export"];
@@ -211,7 +211,7 @@ impl Editor {
         if !name.is_empty() {
             org.push_str(&format!("#+end_{name}\n"));
         }
-        let mut parsed = folio_org::parse(&org);
+        let mut parsed = org_syntax::parse(&org);
         parsed.forget_sources();
         let mut blocks = parsed.blocks;
         if blocks.is_empty() {

@@ -2,15 +2,15 @@
 //! popovers, shown text, and positions.
 use crate::layout::PageLayout;
 use crate::view::PageView;
-use folio_edit::{Pos, Selection};
 use gpui::{Context, Pixels, Point, point, px};
+use org_edit::{Pos, Selection};
 
 impl PageView {
     /// The date the picker is editing, as Org (for tests and tools).
     pub fn picking(&self) -> Option<String> {
         self.picker
             .as_ref()
-            .map(|p| folio_org::write_timestamp(&p.stamp))
+            .map(|p| org_syntax::write_timestamp(&p.stamp))
     }
 
     /// The last layout (for tests and tools).

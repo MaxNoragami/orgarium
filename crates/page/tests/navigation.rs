@@ -1,6 +1,6 @@
 //! Moving the caret with the arrows across kinds of block.
-use folio_page::PageView;
 use gpui::{Entity, Focusable, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use note_page::PageView;
 
 fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
@@ -11,8 +11,8 @@ fn open<'a>(
     cx: &'a mut TestAppContext,
     org: &str,
 ) -> (Entity<PageView>, &'a mut VisualTestContext) {
-    cx.update(folio_page::init);
-    let doc = folio_org::parse(org);
+    cx.update(note_page::init);
+    let doc = org_syntax::parse(org);
     let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
     vcx.simulate_resize(size(px(900.), px(700.)));
     vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));

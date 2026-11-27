@@ -1,12 +1,12 @@
 //! Display text for a block: atoms expanded to their labels, with offset
 //! mapping between model text and display text.
-use folio_doc::{ATOM, Atom, AtomKind, MarkKind, Rich};
+use org_model::{ATOM, Atom, AtomKind, MarkKind, Rich};
 use std::ops::Range;
 
 /// What an atom shows on the page.
 pub fn label(a: &Atom) -> String {
     match &a.kind {
-        AtomKind::Entity(name) => folio_org::entity(name)
+        AtomKind::Entity(name) => org_syntax::entity(name)
             .map(str::to_owned)
             .unwrap_or_else(|| format!("\\{name}")),
         AtomKind::Link(target) => target
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn maps_through_atoms() {
-        let r = folio_org::parse_inline("a \\alpha b <2019-01-06 Sun> c");
+        let r = org_syntax::parse_inline("a \\alpha b <2019-01-06 Sun> c");
         let d = Display::build(&r);
         assert_eq!(d.text, "a α b Sun 6 Jan 2019 c");
         let after_ts = r.text.find(" c").unwrap();
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn ghosts_show_delimiters_at_the_caret() {
-        let r = folio_org::parse_inline("a */bc/* d *e*");
+        let r = org_syntax::parse_inline("a */bc/* d *e*");
         assert_eq!(Display::with_reveal(&r, None).text, "a bc d e");
         let d = Display::with_reveal(&r, Some(3));
         assert_eq!(d.text, "a */bc/* d e");

@@ -3,7 +3,7 @@
 //! goes there, and is read back when it leaves: every block can be edited
 //! and deleted.
 use crate::{Editor, Pos, Selection, empty_paragraph};
-use folio_doc::{Block, BlockKind, Document, Paragraph, Rich};
+use org_model::{Block, BlockKind, Document, Paragraph, Rich};
 
 impl Editor {
     /// Can block `i` open as its Org text? Blocks with text of their own
@@ -56,7 +56,7 @@ impl Editor {
         let kind = self.doc.blocks[i].kind.clone();
         let mut one = self.doc.blocks[i].clone();
         one.trailing.clear();
-        let text = folio_org::write(&Document {
+        let text = org_syntax::write(&Document {
             blocks: vec![one],
             ..Document::default()
         })
@@ -108,7 +108,7 @@ impl Editor {
             }
             _ => Vec::new(),
         };
-        let mut org = folio_org::write(&Document {
+        let mut org = org_syntax::write(&Document {
             blocks: context.clone(),
             ..Document::default()
         });
@@ -117,7 +117,7 @@ impl Editor {
         }
         org.push_str(&text);
         org.push('\n');
-        let mut parsed = folio_org::parse(&org);
+        let mut parsed = org_syntax::parse(&org);
         parsed.forget_sources();
         let mut blocks: Vec<Block> = parsed
             .blocks

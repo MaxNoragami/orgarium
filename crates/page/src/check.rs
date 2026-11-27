@@ -6,8 +6,8 @@ use crate::layout::BlockLayout;
 use crate::markers::Marker;
 use crate::style;
 use crate::view::PageView;
-use folio_doc::BlockKind;
 use gpui::{App, Pixels, Size, px};
+use org_model::BlockKind;
 
 /// Where a row's text is centred, from the font GPUI laid it out with: the
 /// baseline less `fraction` of the size.
@@ -201,7 +201,7 @@ impl PageView {
             }
         }
         // Popovers and their controls: inside the window, big enough.
-        if let Some(controls) = cx.try_global::<folio_kit::Controls>() {
+        if let Some(controls) = cx.try_global::<ui_kit::Controls>() {
             for (name, r) in &controls.drawn {
                 let inside = r.left() >= px(-0.5)
                     && r.top() >= px(-0.5)

@@ -3,7 +3,7 @@
 //! block. Each line is its own paragraph while typed (kept apart by a
 //! blank line); once the lines read as one element, they become it.
 use crate::{Editor, Pos, Selection};
-use folio_doc::{Block, BlockKind, Document};
+use org_model::{Block, BlockKind, Document};
 
 /// Lines that start an element spanning several lines.
 fn opens(text: &str) -> bool {
@@ -85,12 +85,12 @@ impl Editor {
             b.forget_source();
             blocks.push(b);
         }
-        let text = folio_org::write(&Document {
+        let text = org_syntax::write(&Document {
             blocks,
             final_newline: true,
             ..Document::default()
         });
-        let mut parsed = folio_org::parse(&text);
+        let mut parsed = org_syntax::parse(&text);
         parsed.forget_sources();
         if parsed.blocks.len() != n + 1 {
             return None;
@@ -114,7 +114,7 @@ impl Editor {
 fn org_of(b: &Block) -> String {
     let mut b = b.clone();
     b.trailing.clear();
-    folio_org::write(&Document {
+    org_syntax::write(&Document {
         blocks: vec![b],
         ..Document::default()
     })

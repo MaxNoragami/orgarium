@@ -2,9 +2,9 @@
 //! Coordinates are relative to the top-left of the page content.
 use crate::display::Display;
 use crate::style::BlockStyle;
-use folio_doc::BlockKind;
-use folio_edit::{Editor, Pos, Selection};
 use gpui::{Bounds, Pixels, Point, Window, WrappedLine, point, px, size};
+use org_edit::{Editor, Pos, Selection};
+use org_model::BlockKind;
 
 pub struct Line {
     pub wrapped: WrappedLine,
@@ -54,7 +54,7 @@ pub struct PageLayout {
     pub width: Pixels,
     pub quotes: Vec<QuoteSpan>,
     /// Where delimiters are revealed, and the marks typing there gets.
-    reveal: Option<(Pos, Vec<folio_doc::MarkKind>)>,
+    reveal: Option<(Pos, Vec<org_model::MarkKind>)>,
 }
 
 /// The vertical extent of a quote or callout, for its bar or box.
@@ -122,7 +122,7 @@ impl PageLayout {
             window,
             width,
             reveal,
-            todo: folio_org::TodoKeywords::of(&editor.doc),
+            todo: org_syntax::TodoKeywords::of(&editor.doc),
             today: chrono::Local::now().date_naive(),
             expanded,
         };
@@ -168,7 +168,7 @@ impl PageLayout {
             }
             b.top = y;
             if let BlockKind::Begin(_) = kind {
-                let first = editor.doc.blocks.get(i + 1).and_then(folio_edit::text);
+                let first = editor.doc.blocks.get(i + 1).and_then(org_edit::text);
                 let callout =
                     first.is_some_and(|t| t.text.starts_with("[!") && t.text.contains(']'));
                 open.push((y, callout));
@@ -204,8 +204,8 @@ impl PageLayout {
         let d = line.start + line.wrapped.index_for_position(at, b.line_height).ok()?;
         let (m, _) = b.display.atoms().find(|(_, r)| r.start <= d && d < r.end)?;
         let rich = editor.rich(b.block);
-        let n = rich.text[..m].matches(folio_doc::ATOM).count();
-        matches!(rich.atoms.get(n)?.kind, folio_doc::AtomKind::Timestamp(_))
+        let n = rich.text[..m].matches(org_model::ATOM).count();
+        matches!(rich.atoms.get(n)?.kind, org_model::AtomKind::Timestamp(_))
             .then_some(Pos::new(b.block, m))
     }
 

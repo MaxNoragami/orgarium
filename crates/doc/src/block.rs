@@ -232,7 +232,7 @@ pub enum LiteralKind {
     Clock,
     Diary,
     Dynamic,
-    /// Anything Folio has no structure for; edited as source.
+    /// Anything without a structure of its own here; edited as source.
     Unknown,
 }
 

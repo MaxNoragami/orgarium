@@ -1,18 +1,23 @@
 [package]
-name = "folio"
+name = "app"
 version.workspace = true
 edition.workspace = true
 
+# The product's name, for the command and the window.
+[[bin]]
+name = "folio"
+path = "src/main.rs"
+
 [dependencies]
-folio-doc.workspace = true
-folio-edit.workspace = true
-folio-notes.workspace = true
-folio-org.workspace = true
-folio-play = { workspace = true, optional = true }
-folio-page.workspace = true
+org-model.workspace = true
+org-edit.workspace = true
+notebook.workspace = true
+org-syntax.workspace = true
+playbook = { workspace = true, optional = true }
+note-page.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 
 [features]
 # `--play` and `--write`, for driving the window in development.
-dev-playback = ["dep:folio-play"]
+dev-playback = ["dep:playbook"]

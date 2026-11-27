@@ -1,11 +1,11 @@
 //! The page driven through GPUI with simulated keyboard and mouse, using
 //! the platform's real text shaping for hit testing and wrapping.
-use folio_edit::Pos;
-use folio_page::PageView;
 use gpui::{
     Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, TestAppContext, TestDispatcher,
     VisualTestContext, point, px, size,
 };
+use note_page::PageView;
+use org_edit::Pos;
 
 fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
@@ -16,8 +16,8 @@ fn open<'a>(
     cx: &'a mut TestAppContext,
     org: &str,
 ) -> (Entity<PageView>, &'a mut VisualTestContext) {
-    cx.update(folio_page::init);
-    let doc = folio_org::parse(org);
+    cx.update(note_page::init);
+    let doc = org_syntax::parse(org);
     let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
     vcx.simulate_resize(size(px(900.), px(700.)));
     vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
@@ -156,7 +156,7 @@ fn bold_and_italic_resolve_to_their_own_faces() {
             ts.resolve_font(&gpui::Font {
                 weight,
                 style,
-                ..gpui::font(folio_page::style::SERIF)
+                ..gpui::font(note_page::style::SERIF)
             })
         };
         [
@@ -233,11 +233,11 @@ fn typing_org_syntax_formats_live_from_keys() {
     );
 }
 
-fn notes() -> Vec<folio_page::NoteRef> {
+fn notes() -> Vec<note_page::NoteRef> {
     ["Kant's Synthesis", "Cave Allegory", "Know Thyself"]
         .iter()
         .enumerate()
-        .map(|(i, t)| folio_page::NoteRef {
+        .map(|(i, t)| note_page::NoteRef {
             title: (*t).into(),
             target: format!("id:N{i}"),
             detail: "zettel".into(),
@@ -314,8 +314,8 @@ fn ctrl_enter_and_ctrl_click_follow_links() {
     let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = opened.clone();
     cx.update(|_, cx| {
-        cx.subscribe(&view, move |_, e: &folio_page::PageEvent, _| {
-            if let folio_page::PageEvent::Open(t) = e {
+        cx.subscribe(&view, move |_, e: &note_page::PageEvent, _| {
+            if let note_page::PageEvent::Open(t) = e {
                 sink.borrow_mut().push(t.clone());
             }
         })

@@ -1,15 +1,15 @@
 //! Compare inline objects with Emacs's `org-element` over the notes corpus.
 //!
-//! Needs `emacs` on PATH; `FOLIO_ORG_LISP` selects an Org checkout.
+//! Needs `emacs` on PATH; `ORG_LISP` selects an Org checkout.
 //! Skipped when Emacs or the corpus is unavailable.
-use folio_doc::*;
+use org_model::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Org files under `FOLIO_CORPUS` (colon-separated folders), by default
+/// Org files under `NOTES_CORPUS` (colon-separated folders), by default
 /// `~/notes:~/uni`. Hidden folders and `node_modules` are skipped.
 fn corpus() -> Vec<PathBuf> {
-    let roots = std::env::var("FOLIO_CORPUS").unwrap_or_else(|_| {
+    let roots = std::env::var("NOTES_CORPUS").unwrap_or_else(|_| {
         let home = std::env::var("HOME").unwrap_or_default();
         format!("{home}/notes:{home}/uni")
     });
@@ -97,7 +97,7 @@ fn slice(r: &Rich, range: std::ops::Range<usize>, from: usize) -> Rich {
 fn objects(r: &Rich, out: &mut Vec<String>) {
     let mut items: Vec<(usize, usize, String)> = Vec::new();
     for (n, m) in r.marks.iter().enumerate() {
-        let raw = folio_org::write_inline(&slice(r, m.range.clone(), n));
+        let raw = org_syntax::write_inline(&slice(r, m.range.clone(), n));
         items.push((
             m.range.start,
             n,
@@ -105,7 +105,7 @@ fn objects(r: &Rich, out: &mut Vec<String>) {
         ));
     }
     for ((offset, atom), n) in r.atom_offsets().zip(&r.atoms).zip(r.marks.len()..) {
-        let raw = folio_org::write_inline(&Rich {
+        let raw = org_syntax::write_inline(&Rich {
             text: ATOM.into(),
             marks: vec![],
             atoms: vec![atom.clone()],
@@ -184,13 +184,13 @@ fn inline_objects_match_org_element() {
         eprintln!("no corpus; skipping");
         return;
     }
-    let out = std::env::temp_dir().join(format!("folio-objects-{}.txt", std::process::id()));
+    let out = std::env::temp_dir().join(format!("org-objects-{}.txt", std::process::id()));
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/objects.el");
     let status = std::process::Command::new("emacs")
         .args(["-Q", "--batch", "-l"])
         .arg(&script)
         .arg(&out)
-        .arg(std::env::var("FOLIO_ORG_LISP").unwrap_or_default())
+        .arg(std::env::var("ORG_LISP").unwrap_or_default())
         .args(&files)
         .stderr(std::process::Stdio::null())
         .status();
@@ -216,7 +216,7 @@ fn inline_objects_match_org_element() {
         let key = path.display().to_string();
         let theirs = emacs.remove(&key).unwrap_or_default();
         let mut ours = Vec::new();
-        let doc = folio_org::parse(&std::fs::read_to_string(path).unwrap());
+        let doc = org_syntax::parse(&std::fs::read_to_string(path).unwrap());
         document(&doc, &mut ours);
         elements(&doc, &mut ours);
         total += theirs.len();
@@ -224,7 +224,7 @@ fn inline_objects_match_org_element() {
             continue;
         }
         differing += 1;
-        if std::env::var_os("FOLIO_DEBUG").is_some() {
+        if std::env::var_os("DEBUG_LAYOUT").is_some() {
             let at = ours
                 .iter()
                 .zip(&theirs)
@@ -233,7 +233,7 @@ fn inline_objects_match_org_element() {
             let lo = at.saturating_sub(2);
             eprintln!("first difference at {at}");
             eprintln!("  emacs: {:#?}", &theirs[lo..(at + 3).min(theirs.len())]);
-            eprintln!("  folio: {:#?}", &ours[lo..(at + 3).min(ours.len())]);
+            eprintln!("  ours: {:#?}", &ours[lo..(at + 3).min(ours.len())]);
         }
         let only_emacs: Vec<_> = theirs
             .iter()
@@ -245,7 +245,7 @@ fn inline_objects_match_org_element() {
             .filter(|o| !theirs.contains(o))
             .take(6)
             .collect();
-        eprintln!("--- {key}\n  emacs only: {only_emacs:?}\n  folio only: {only_ours:?}");
+        eprintln!("--- {key}\n  emacs only: {only_emacs:?}\n  ours only: {only_ours:?}");
     }
     eprintln!(
         "{} files, {total} objects, {differing} files differ",

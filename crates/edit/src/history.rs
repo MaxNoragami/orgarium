@@ -1,6 +1,6 @@
 //! Undo history of whole-document snapshots, grouped by typing bursts.
 use crate::{Pos, Selection};
-use folio_doc::Document;
+use org_model::Document;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {

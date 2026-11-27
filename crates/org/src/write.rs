@@ -1,6 +1,6 @@
 //! Org output. Blocks with remembered source are written verbatim; edited
 //! blocks are written from their structure in Org's canonical layout.
-use folio_doc::*;
+use org_model::*;
 
 pub use crate::write_rich::rich;
 

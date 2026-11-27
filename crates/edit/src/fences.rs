@@ -1,6 +1,6 @@
 //! Quote, center and special blocks: content between fence blocks.
 use crate::{Editor, Pos, Selection, empty_paragraph};
-use folio_doc::{Block, BlockKind, Fence};
+use org_model::{Block, BlockKind, Fence};
 
 impl Editor {
     /// Index of the fence opening the block that contains block `i`.

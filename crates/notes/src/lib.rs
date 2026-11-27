@@ -1,5 +1,5 @@
 //! Notes in a folder tree: titles, Org IDs, and link resolution.
-use folio_doc::{BlockKind, Document, DrawerBody};
+use org_model::{BlockKind, Document, DrawerBody};
 use std::path::{Component, Path, PathBuf};
 
 /// A link destination: a whole note or a heading with an ID.
@@ -71,8 +71,8 @@ pub fn title(doc: &Document, path: &Path) -> String {
         })
 }
 
-fn plain(r: &folio_doc::Rich) -> String {
-    r.text.replace(folio_doc::ATOM, "").trim().to_owned()
+fn plain(r: &org_model::Rich) -> String {
+    r.text.replace(org_model::ATOM, "").trim().to_owned()
 }
 
 /// Destinations defined in one document.
@@ -126,7 +126,7 @@ impl Index {
                 } else if path.extension().is_some_and(|e| e == "org")
                     && let Ok(src) = std::fs::read_to_string(&path)
                 {
-                    notes.extend(notes_in(&folio_org::parse(&src), &path));
+                    notes.extend(notes_in(&org_syntax::parse(&src), &path));
                 }
             }
         }
@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn indexes_titles_ids_and_resolves_links() {
-        let dir = std::env::temp_dir().join(format!("folio-notes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("notes-{}", std::process::id()));
         let sub = dir.join("zettel");
         std::fs::create_dir_all(&sub).unwrap();
         std::fs::create_dir_all(dir.join(".git")).unwrap();

@@ -2,8 +2,8 @@
 #![allow(unused_imports)]
 mod common;
 use common::*;
-use folio_doc::MarkKind;
-use folio_edit::{Dir, Editor, Pos, Selection, Unit};
+use org_edit::{Dir, Editor, Pos, Selection, Unit};
+use org_model::MarkKind;
 
 #[test]
 fn quotes_are_edited_in_place() {

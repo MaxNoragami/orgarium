@@ -4,11 +4,11 @@
 use crate::stamp::*;
 use crate::view::PageView;
 use chrono::{NaiveDate, NaiveTime};
-use folio_doc::{Moment, PlanningKind, Timestamp, When};
-use folio_edit::Pos;
-use folio_kit::calendar::{CalendarEvent, CalendarState, Date};
-use folio_kit::clock::{ClockEvent, ClockState};
 use gpui::{AppContext, Context, Entity, FocusHandle, Subscription, Window};
+use org_edit::Pos;
+use org_model::{Moment, PlanningKind, Timestamp, When};
+use ui_kit::calendar::{CalendarEvent, CalendarState, Date};
+use ui_kit::clock::{ClockEvent, ClockState};
 
 /// What the picker edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +143,7 @@ impl PageView {
         let here = self.editor.sel.head.block;
         let on_heading = matches!(
             self.editor.doc.blocks.get(here).map(|b| &b.kind),
-            Some(folio_doc::BlockKind::Heading(_))
+            Some(org_model::BlockKind::Heading(_))
         );
         if !on_heading {
             return self.insert_date(window, cx);
@@ -197,7 +197,7 @@ impl PageView {
             .zip(&r.atoms)
             .find(|(o, _)| *o == pos.offset);
         let Some((_, atom)) = found else { return };
-        let folio_doc::AtomKind::Timestamp(t) = &atom.kind else {
+        let org_model::AtomKind::Timestamp(t) = &atom.kind else {
             return;
         };
         let target = PickTarget::Atom {
@@ -368,7 +368,7 @@ impl PageView {
         p.sync(cx);
         if step == Step::Time {
             p.clock
-                .update(cx, |c, cx| c.set_mode(folio_kit::clock::Mode::Hour, cx));
+                .update(cx, |c, cx| c.set_mode(ui_kit::clock::Mode::Hour, cx));
         }
         self.focus_step(window, cx);
         cx.notify();

@@ -1,6 +1,6 @@
 //! Block parser: splits Org source into a flat list of blocks.
 use crate::lines::*;
-use folio_doc::*;
+use org_model::*;
 
 pub struct Context {
     pub todo: Vec<String>,

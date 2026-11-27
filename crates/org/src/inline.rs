@@ -1,7 +1,7 @@
 //! Inline Org objects: emphasis, links, timestamps, LaTeX fragments,
 //! footnote references and statistics cookies. Rules follow
 //! `org-element.el` (`org-element--parse-generic-emphasis` and friends).
-use folio_doc::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
+use org_model::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
 
 const ZWSP: char = '\u{200B}';
 

@@ -1,5 +1,5 @@
 [package]
-name = "folio-doc"
+name = "org-model"
 version.workspace = true
 edition.workspace = true
 

@@ -10,14 +10,14 @@ edition = "2024"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 unicode-width = "0.2"
 unicode-segmentation = "1"
-folio-doc = { path = "crates/doc" }
-folio-org = { path = "crates/org" }
-folio-edit = { path = "crates/edit" }
-folio-page = { path = "crates/page" }
-folio-notes = { path = "crates/notes" }
-folio-play = { path = "crates/play" }
-folio-kit = { path = "crates/kit" }
-folio-text = { path = "crates/text" }
+org-model = { path = "crates/doc" }
+org-syntax = { path = "crates/org" }
+org-edit = { path = "crates/edit" }
+note-page = { path = "crates/page" }
+notebook = { path = "crates/notes" }
+playbook = { path = "crates/play" }
+ui-kit = { path = "crates/kit" }
+org-text = { path = "crates/text" }
 gpui = { package = "gpui-pre", version = "=0.3.6" }
 gpui_base = { package = "gpui-base", version = "=0.6.6" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = ["wayland", "x11"] }

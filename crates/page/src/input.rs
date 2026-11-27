@@ -3,8 +3,8 @@
 //! The platform sees the caret's block as the text buffer; offsets are
 //! UTF-16 within that block's model text.
 use crate::view::PageView;
-use folio_edit::{Dir, Pos, Selection, Unit};
 use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, px, size};
+use org_edit::{Dir, Pos, Selection, Unit};
 use std::ops::Range;
 
 fn to_utf16(text: &str, offset: usize) -> usize {

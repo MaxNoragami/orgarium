@@ -1,10 +1,10 @@
 //! Heading metadata: TODO state, priority, tags, planning.
 use crate::{Editor, Group};
 use chrono::NaiveDateTime;
-use folio_doc::{
+use org_model::{
     Block, BlockKind, Heading, Moment, Planning, PlanningItem, PlanningKind, Timestamp, When,
 };
-use folio_org::TodoKeywords;
+use org_syntax::TodoKeywords;
 
 /// Order Org writes planning keywords in.
 fn rank(kind: PlanningKind) -> u8 {
@@ -258,8 +258,8 @@ impl Editor {
             return;
         };
         self.begin(Group::Other);
-        self.rich_mut(i).atoms[n] = folio_doc::Atom {
-            kind: folio_doc::AtomKind::Timestamp(stamp),
+        self.rich_mut(i).atoms[n] = org_model::Atom {
+            kind: org_model::AtomKind::Timestamp(stamp),
             source: None,
         };
         self.end(Group::Other);
@@ -271,7 +271,7 @@ impl Editor {
             return;
         }
         self.begin(Group::Other);
-        crate::rich::delete(self.rich_mut(i), at..at + folio_doc::ATOM.len_utf8());
+        crate::rich::delete(self.rich_mut(i), at..at + org_model::ATOM.len_utf8());
         self.sel = crate::Selection::caret(crate::Pos::new(i, at));
         self.end(Group::Other);
     }
@@ -281,14 +281,14 @@ impl Editor {
         self.begin(Group::Other);
         self.delete_selection();
         let p = self.sel.head;
-        let atom = folio_doc::Atom {
-            kind: folio_doc::AtomKind::Timestamp(stamp),
+        let atom = org_model::Atom {
+            kind: org_model::AtomKind::Timestamp(stamp),
             source: None,
         };
         crate::rich::insert_atom(self.rich_mut(p.block), p.offset, atom);
         self.sel = crate::Selection::caret(crate::Pos::new(
             p.block,
-            p.offset + folio_doc::ATOM.len_utf8(),
+            p.offset + org_model::ATOM.len_utf8(),
         ));
         self.end(Group::Other);
         p

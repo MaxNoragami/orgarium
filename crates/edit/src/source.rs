@@ -2,7 +2,7 @@
 //! open as the literal Org line while the caret is in them, and are read
 //! back as Org when the caret leaves the line.
 use crate::{Editor, Pos, Selection, rich};
-use folio_doc::{Block, BlockKind, Document, Paragraph, Rich};
+use org_model::{Block, BlockKind, Document, Paragraph, Rich};
 
 impl Editor {
     /// The heading line currently shown as Org source, if any.
@@ -134,12 +134,12 @@ impl Editor {
             blocks.insert(0, heading);
         }
         let context = blocks.len() - 1;
-        let line = folio_org::write(&Document {
+        let line = org_syntax::write(&Document {
             blocks,
             final_newline: true,
             ..Document::default()
         });
-        let mut parsed = folio_org::parse(&line);
+        let mut parsed = org_syntax::parse(&line);
         parsed.forget_sources();
         if parsed.blocks.len() != context + 1 {
             return;

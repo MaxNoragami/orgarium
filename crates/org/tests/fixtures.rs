@@ -1,5 +1,5 @@
 //! Constructs outside the notes corpus, plus writing edited structures.
-use folio_doc::*;
+use org_model::*;
 
 const SAMPLE: &str = r#"#+title: Fixture
 #+TODO: TODO NEXT(n) WAIT | DONE CANCELLED
@@ -56,8 +56,8 @@ fn headings(doc: &Document) -> Vec<&Heading> {
 
 #[test]
 fn sample_round_trips_exactly_and_canonically() {
-    let doc = folio_org::parse(SAMPLE);
-    assert_eq!(folio_org::write(&doc), SAMPLE);
+    let doc = org_syntax::parse(SAMPLE);
+    assert_eq!(org_syntax::write(&doc), SAMPLE);
     for block in &doc.blocks {
         let mut b = block.clone();
         b.forget_source();
@@ -66,7 +66,7 @@ fn sample_round_trips_exactly_and_canonically() {
             final_newline: true,
             ..Document::default()
         };
-        let written = folio_org::write(&one);
+        let written = org_syntax::write(&one);
         assert_eq!(
             &written,
             &format!("{}{}", block.source.as_deref().unwrap(), block.trailing)
@@ -76,7 +76,7 @@ fn sample_round_trips_exactly_and_canonically() {
 
 #[test]
 fn sample_structure() {
-    let doc = folio_org::parse(SAMPLE);
+    let doc = org_syntax::parse(SAMPLE);
     let h = headings(&doc);
     assert_eq!(h[0].keyword.as_deref(), Some("NEXT"));
     assert_eq!(h[0].priority, Some('A'));
@@ -137,7 +137,7 @@ fn sample_structure() {
 
 #[test]
 fn timestamps_and_objects_parse() {
-    let doc = folio_org::parse(SAMPLE);
+    let doc = org_syntax::parse(SAMPLE);
     let atoms: Vec<&AtomKind> = doc
         .blocks
         .iter()
@@ -190,10 +190,10 @@ fn edited_marks_stay_well_nested() {
         ],
         atoms: vec![],
     };
-    let written = folio_org::write_inline(&rich);
+    let written = org_syntax::write_inline(&rich);
     // Org can't nest crossing marks; split italic, keep the space outside.
     assert_eq!(written, "*ab /cd/* /ef/");
-    let back = folio_org::parse_inline(&written);
+    let back = org_syntax::parse_inline(&written);
     assert_eq!(back.text, "ab cd ef");
     let kinds: Vec<_> = back
         .marks
@@ -220,16 +220,16 @@ fn mid_word_marks_get_zero_width_separators() {
         }],
         atoms: vec![],
     };
-    let written = folio_org::write_inline(&rich);
+    let written = org_syntax::write_inline(&rich);
     assert_eq!(written, "a\u{200B}*bc*\u{200B}de");
-    let back = folio_org::parse_inline(&written);
+    let back = org_syntax::parse_inline(&written);
     assert_eq!(back.marks.len(), 1);
     assert_eq!(&back.text[back.marks[0].range.clone()], "bc");
 }
 
 #[test]
 fn edited_blocks_use_canonical_layout() {
-    let mut doc = folio_org::parse("* TODO Task :a:\nDEADLINE: <2025-05-28 Wed 23:00>\n");
+    let mut doc = org_syntax::parse("* TODO Task :a:\nDEADLINE: <2025-05-28 Wed 23:00>\n");
     let BlockKind::Planning(p) = &mut doc.blocks[1].kind else {
         panic!()
     };
@@ -239,15 +239,15 @@ fn edited_blocks_use_canonical_layout() {
     m.date = m.date.succ_opt().unwrap();
     doc.forget_sources();
     assert_eq!(
-        folio_org::write(&doc),
+        org_syntax::write(&doc),
         "* TODO Task :a:\nDEADLINE: <2025-05-29 Thu 23:00>\n"
     );
 }
 
 #[test]
 fn todo_keywords_cycle_like_org() {
-    let doc = folio_org::parse(SAMPLE);
-    let k = folio_org::TodoKeywords::of(&doc);
+    let doc = org_syntax::parse(SAMPLE);
+    let k = org_syntax::TodoKeywords::of(&doc);
     assert_eq!(
         (k.open.join(" "), k.done.join(" ")),
         ("TODO NEXT WAIT".into(), "DONE CANCELLED".into())
@@ -256,6 +256,6 @@ fn todo_keywords_cycle_like_org() {
     assert_eq!(k.next(Some("WAIT"), true).as_deref(), Some("DONE"));
     assert_eq!(k.next(Some("CANCELLED"), true), None);
     assert_eq!(k.next(None, false).as_deref(), Some("CANCELLED"));
-    let plain = folio_org::TodoKeywords::of(&folio_org::parse("* x\n"));
+    let plain = org_syntax::TodoKeywords::of(&org_syntax::parse("* x\n"));
     assert_eq!(plain.next(Some("TODO"), true).as_deref(), Some("DONE"));
 }

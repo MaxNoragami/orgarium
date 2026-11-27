@@ -22,7 +22,7 @@ lines:
 # Write and revise real notes (read from ~/notes and ~/uni at test time),
 # one test per note, in parallel. Fails until each comes back exactly.
 corpus:
-	cargo test -p folio-page --all-features --test playbooks -- --ignored corpus_
+	cargo test -p note-page --all-features --test playbooks -- --ignored corpus_
 
 # Everything, including the notes that still fail.
 all: check corpus

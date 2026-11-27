@@ -2,8 +2,8 @@
 #![allow(unused_imports)]
 mod common;
 use common::*;
-use folio_doc::{BlockKind, MarkKind};
-use folio_edit::{Dir, Editor, Pos, Selection, Unit};
+use org_edit::{Dir, Editor, Pos, Selection, Unit};
+use org_model::{BlockKind, MarkKind};
 
 fn noon() -> chrono::NaiveDateTime {
     chrono::NaiveDate::from_ymd_opt(2025, 5, 29)
@@ -45,7 +45,7 @@ fn closing_a_task_without_planning_adds_the_line() {
     );
     assert_eq!(
         e.sel.head,
-        folio_edit::Pos::new(2, 1),
+        org_edit::Pos::new(2, 1),
         "caret follows the body down"
     );
     e.undo();
@@ -67,10 +67,10 @@ fn priority_and_tags() {
 fn timestamps_insert_change_and_remove() {
     let mut e = editor("Meet\n");
     caret(&mut e, 0, 4);
-    let today = folio_org::parse_timestamp("<2025-05-28 Wed>").unwrap().0;
+    let today = org_syntax::parse_timestamp("<2025-05-28 Wed>").unwrap().0;
     let at = e.insert_timestamp(today.clone());
     assert_eq!(e.org(), "Meet<2025-05-28 Wed>\n");
-    let moved = folio_edit::read_date::read_date(
+    let moved = org_edit::read_date::read_date(
         "fri 14:00",
         &today,
         chrono::NaiveDate::from_ymd_opt(2025, 5, 28).unwrap(),
@@ -86,12 +86,12 @@ fn timestamps_insert_change_and_remove() {
 fn moving_a_deadline_changes_only_that_stamp() {
     let src = "* DONE Lab 6\nCLOSED: [2024-12-05 Thu 12:25] DEADLINE: <2024-12-04 Wed 23:00>\n";
     let mut e = editor(src);
-    let deadline = folio_org::parse_timestamp("<2024-12-04 Wed 23:00>")
+    let deadline = org_syntax::parse_timestamp("<2024-12-04 Wed 23:00>")
         .unwrap()
         .0;
     let today = chrono::NaiveDate::from_ymd_opt(2024, 12, 1).unwrap();
-    let moved = folio_edit::read_date::read_date("12-05", &deadline, today).unwrap();
-    e.set_planning(0, folio_doc::PlanningKind::Deadline, Some(moved));
+    let moved = org_edit::read_date::read_date("12-05", &deadline, today).unwrap();
+    e.set_planning(0, org_model::PlanningKind::Deadline, Some(moved));
     assert_eq!(
         e.org(),
         "* DONE Lab 6\nCLOSED: [2024-12-05 Thu 12:25] DEADLINE: <2024-12-05 Thu 23:00>\n"
@@ -219,7 +219,7 @@ fn the_title_is_editable_and_can_be_typed() {
     assert_eq!(e.org(), "#+title: Hey\n\nText\n");
     assert!(matches!(
         e.doc.blocks[0].kind,
-        folio_doc::BlockKind::Title(_)
+        org_model::BlockKind::Title(_)
     ));
 }
 
@@ -240,7 +240,7 @@ fn a_typed_planning_line_becomes_the_headings_planning() {
     );
     assert!(matches!(
         e.doc.blocks[1].kind,
-        folio_doc::BlockKind::Planning(_)
+        org_model::BlockKind::Planning(_)
     ));
     // Not under a heading: a paragraph like any other.
     let mut e = editor("Intro\n");
@@ -250,7 +250,7 @@ fn a_typed_planning_line_becomes_the_headings_planning() {
     e.enter();
     assert!(matches!(
         e.doc.blocks[1].kind,
-        folio_doc::BlockKind::Paragraph(_)
+        org_model::BlockKind::Paragraph(_)
     ));
 }
 
@@ -261,7 +261,7 @@ fn a_typed_planning_line_becomes_the_headings_planning() {
 fn heading_metadata_typed_every_way() {
     type Case = (
         &'static str,
-        &'static dyn Fn(&mut folio_edit::Editor),
+        &'static dyn Fn(&mut org_edit::Editor),
         &'static str,
     );
     let cases: &[Case] = &[
@@ -324,10 +324,10 @@ fn heading_metadata_typed_every_way() {
             &|e| {
                 // → steps into the tags; select them with the space; delete.
                 caret(e, 0, 4);
-                e.move_caret(folio_edit::Dir::Forward, folio_edit::Unit::Grapheme, false);
+                e.move_caret(org_edit::Dir::Forward, org_edit::Unit::Grapheme, false);
                 assert_eq!(e.sel.head, Pos::new(0, 6), "inside the first tag");
                 select(e, (0, 4), (0, 8));
-                e.delete(folio_edit::Dir::Back, folio_edit::Unit::Grapheme);
+                e.delete(org_edit::Dir::Back, org_edit::Unit::Grapheme);
                 caret(e, 1, 0);
             },
             "* yeah\nBody\n",
@@ -359,7 +359,7 @@ fn heading_metadata_typed_every_way() {
         let mut e = editor(start);
         act(&mut e);
         assert_eq!(e.org(), *want, "case {n}: from {start:?}");
-        let back = folio_org::parse(want);
+        let back = org_syntax::parse(want);
         let (BlockKind::Heading(got), BlockKind::Heading(exp)) =
             (&e.doc.blocks[0].kind, &back.blocks[0].kind)
         else {

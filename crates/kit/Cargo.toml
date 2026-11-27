@@ -1,5 +1,5 @@
 [package]
-name = "folio-kit"
+name = "ui-kit"
 version.workspace = true
 edition.workspace = true
 license = "Apache-2.0"

@@ -1,14 +1,14 @@
 //! Links on the page: `[[` completion, the link popover, editing targets.
 use crate::view::PageView;
 use crate::{PageEvent, style};
-use folio_doc::{ATOM, MarkKind};
-use folio_edit::LinkKind;
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
     Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, anchored,
     deferred, div, point, prelude::FluentBuilder, px,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
+use org_edit::LinkKind;
+use org_model::{ATOM, MarkKind};
 
 /// A note the page can link to.
 #[derive(Clone, Debug)]
@@ -281,7 +281,7 @@ impl PageView {
             };
             let at = below(anchor)?;
             let field = card()
-                .key_context("FolioLinkEdit")
+                .key_context("LinkEdit")
                 .on_action(cx.listener(|v, _: &crate::Cancel, window, cx| v.cancel(window, cx)))
                 // The field's keys stop here; they must not edit the page.
                 .on_action(|_: &crate::Enter, _, _| {})
@@ -306,7 +306,7 @@ impl PageView {
                     anchored()
                         .position(at)
                         .snap_to_window_with_margin(px(8.))
-                        .child(field.child(folio_kit::probe("link-field")).occlude()),
+                        .child(field.child(ui_kit::probe("link-field")).occlude()),
                 )
                 .into_any_element(),
             );
@@ -315,7 +315,7 @@ impl PageView {
             return None;
         }
         if let Some(c) = &self.completion {
-            let at = below(folio_edit::Pos::new(c.block, c.start))?;
+            let at = below(org_edit::Pos::new(c.block, c.start))?;
             let rows = c.items.iter().enumerate().map(|(n, &i)| {
                 let note = &self.notes[i];
                 div()
@@ -355,7 +355,7 @@ impl PageView {
                     anchored()
                         .position(at)
                         .snap_to_window_with_margin(px(8.))
-                        .child(list.child(folio_kit::probe("completion")).occlude()),
+                        .child(list.child(ui_kit::probe("completion")).occlude()),
                 )
                 .into_any_element(),
             );
@@ -364,7 +364,7 @@ impl PageView {
             return None;
         }
         let link = self.editor.link_at(head)?;
-        let at = below(folio_edit::Pos::new(link.block, link.range.start))?;
+        let at = below(org_edit::Pos::new(link.block, link.range.start))?;
         let shown: SharedString = self
             .notes
             .iter()
@@ -419,7 +419,7 @@ impl PageView {
                 anchored()
                     .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(bar.child(folio_kit::probe("link-bar")).occlude()),
+                    .child(bar.child(ui_kit::probe("link-bar")).occlude()),
             )
             .into_any_element(),
         )

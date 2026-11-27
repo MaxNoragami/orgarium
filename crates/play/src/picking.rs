@@ -3,7 +3,7 @@
 //! the time on the clock, pick the repeat, Done.
 use crate::{Step, Target};
 use chrono::{Datelike, NaiveDate};
-use folio_doc::{PlanningItem, PlanningKind, RepeatKind, Unit, When};
+use org_model::{PlanningItem, PlanningKind, RepeatKind, Unit, When};
 
 fn click(name: impl Into<String>) -> Step {
     Step::Click {

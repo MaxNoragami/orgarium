@@ -5,7 +5,7 @@
 //! moving edge whitespace outside and inserting a zero-width space wherever
 //! Org would otherwise not recognize a delimiter (e.g. inside a word).
 use crate::inline::{POST, PRE, is_ws};
-use folio_doc::{ATOM, Atom, AtomKind, MarkKind, MathDelim, Rich};
+use org_model::{ATOM, Atom, AtomKind, MarkKind, MathDelim, Rich};
 use std::ops::Range;
 
 const ZWSP: char = '\u{200B}';

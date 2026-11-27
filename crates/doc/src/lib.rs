@@ -1,4 +1,4 @@
-//! Format-neutral document model for Folio notes.
+//! Format-neutral document model for notes.
 //!
 //! A note is a flat sequence of blocks. Headings carry a level and the
 //! outline is derived from it, so caret movement and selection stay linear

@@ -1,5 +1,5 @@
 //! Edits on rich text: insert, delete, slice, join and mark changes.
-use folio_doc::{ATOM, MarkKind, Rich};
+use org_model::{ATOM, MarkKind, Rich};
 use std::ops::Range;
 
 /// Marks that grow when typing at their end.
@@ -11,7 +11,7 @@ pub fn inclusive(kind: &MarkKind) -> bool {
 /// before it. At a mark's start the caret is outside it; see
 /// `Editor::cross_delimiter` for stepping in.
 pub fn marks_at(r: &Rich, at: usize) -> Vec<MarkKind> {
-    let covers = |m: &&folio_doc::Mark| m.range.start < at && at <= m.range.end;
+    let covers = |m: &&org_model::Mark| m.range.start < at && at <= m.range.end;
     let mut kinds: Vec<MarkKind> = r
         .marks
         .iter()
@@ -53,7 +53,7 @@ pub fn insert(r: &mut Rich, at: usize, text: &str, marks: &[MarkKind]) {
             m.range.end += len;
         }
         if inside && !marks.contains(&m.kind) {
-            split.push(folio_doc::Mark {
+            split.push(org_model::Mark {
                 range: at + len..m.range.end,
                 kind: m.kind.clone(),
             });
@@ -82,7 +82,7 @@ pub fn insert(r: &mut Rich, at: usize, text: &str, marks: &[MarkKind]) {
         {
             m.range.start = at;
         } else {
-            r.marks.push(folio_doc::Mark {
+            r.marks.push(org_model::Mark {
                 range: at..at + len,
                 kind: kind.clone(),
             });
@@ -96,7 +96,7 @@ fn atoms_before(r: &Rich, at: usize) -> usize {
 }
 
 /// Insert an atom at `at`. Marks around it grow over it.
-pub fn insert_atom(r: &mut Rich, at: usize, atom: folio_doc::Atom) {
+pub fn insert_atom(r: &mut Rich, at: usize, atom: org_model::Atom) {
     let index = atoms_before(r, at);
     r.text.insert(at, ATOM);
     r.atoms.insert(index, atom);
@@ -146,7 +146,7 @@ pub fn slice(r: &Rich, range: Range<usize>) -> Rich {
             .marks
             .iter()
             .filter(|m| m.range.start < range.end && m.range.end > range.start)
-            .map(|m| folio_doc::Mark {
+            .map(|m| org_model::Mark {
                 range: m.range.start.max(range.start) - range.start
                     ..m.range.end.min(range.end) - range.start,
                 kind: m.kind.clone(),
@@ -163,7 +163,7 @@ pub fn append(a: &mut Rich, b: Rich) {
     let shift = a.text.len();
     a.text.push_str(&b.text);
     a.atoms.extend(b.atoms);
-    a.marks.extend(b.marks.into_iter().map(|m| folio_doc::Mark {
+    a.marks.extend(b.marks.into_iter().map(|m| org_model::Mark {
         range: m.range.start + shift..m.range.end + shift,
         kind: m.kind,
     }));
@@ -194,7 +194,7 @@ pub fn add_mark(r: &mut Rich, range: Range<usize>, kind: MarkKind) {
     if range.is_empty() {
         return;
     }
-    r.marks.push(folio_doc::Mark { range, kind });
+    r.marks.push(org_model::Mark { range, kind });
     normalize(r);
 }
 
@@ -206,13 +206,13 @@ pub fn remove_mark(r: &mut Rich, range: Range<usize>, kind: &MarkKind) {
             continue;
         }
         if m.range.start < range.start {
-            out.push(folio_doc::Mark {
+            out.push(org_model::Mark {
                 range: m.range.start..range.start,
                 kind: m.kind.clone(),
             });
         }
         if m.range.end > range.end {
-            out.push(folio_doc::Mark {
+            out.push(org_model::Mark {
                 range: range.end..m.range.end,
                 kind: m.kind,
             });
@@ -226,11 +226,11 @@ pub fn remove_mark(r: &mut Rich, range: Range<usize>, kind: &MarkKind) {
 /// keeping outer marks first.
 pub fn normalize(r: &mut Rich) {
     r.marks.retain(|m| !m.range.is_empty());
-    let mut merged: Vec<folio_doc::Mark> = Vec::new();
+    let mut merged: Vec<org_model::Mark> = Vec::new();
     let mut marks = std::mem::take(&mut r.marks);
     marks.sort_by_key(|m| (m.range.start, std::cmp::Reverse(m.range.end)));
     for m in marks {
-        let joins = |o: &folio_doc::Mark| {
+        let joins = |o: &org_model::Mark| {
             o.kind == m.kind
                 && o.range.start <= m.range.end
                 && m.range.start <= o.range.end
@@ -249,7 +249,7 @@ pub fn normalize(r: &mut Rich) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use folio_doc::Mark;
+    use org_model::Mark;
 
     fn bold(range: Range<usize>) -> Mark {
         Mark {

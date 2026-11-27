@@ -41,7 +41,7 @@ fn main() {
         std::process::exit(1);
     }
     gpui_platform::application().run(move |cx: &mut App| {
-        folio_page::init(cx);
+        note_page::init(cx);
         let m = if cfg!(target_os = "macos") {
             "cmd"
         } else {

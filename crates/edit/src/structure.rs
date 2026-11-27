@@ -1,7 +1,7 @@
 //! Block structure: Enter, Backspace at a block start, joins, list
 //! indentation and numbering, and blank-line separation Org needs.
 use crate::{Editor, Group, Pos, Selection, empty_paragraph, rich, text_mut};
-use folio_doc::{Block, BlockKind, ListItem, Paragraph};
+use org_model::{Block, BlockKind, ListItem, Paragraph};
 
 /// What Enter or Backspace is acting on.
 enum Shape {

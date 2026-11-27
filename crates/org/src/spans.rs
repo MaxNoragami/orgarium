@@ -2,7 +2,7 @@
 //! draws over the text (a date as a pill, emphasis delimiters hidden
 //! away from the caret), found by the same scanner the parser uses.
 use crate::inline::{Found, object_at};
-use folio_doc::{AtomKind, MarkKind};
+use org_model::{AtomKind, MarkKind};
 use std::ops::Range;
 
 /// An inline object at `range` of the text it was found in.

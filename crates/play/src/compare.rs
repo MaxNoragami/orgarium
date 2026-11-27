@@ -1,5 +1,5 @@
 //! Compare a written note with the original, block by block.
-use folio_doc::{Block, BlockKind, Document, PlanningKind};
+use org_model::{Block, BlockKind, Document, PlanningKind};
 
 /// A block as canonical Org, without trailing blank lines. CLOSED stamps
 /// are dropped: they record when a task was closed, which a replay can't
@@ -26,7 +26,7 @@ pub fn summary(b: &Block) -> Option<String> {
         final_newline: true,
         ..Document::default()
     };
-    Some(folio_org::write(&doc).trim_end().to_owned())
+    Some(org_syntax::write(&doc).trim_end().to_owned())
 }
 
 /// Empty paragraphs are blank lines: spacing, not content.
@@ -116,15 +116,15 @@ mod tests {
 
     #[test]
     fn spacing_and_closed_stamps_are_not_differences() {
-        let a = folio_org::parse("* DONE A\nCLOSED: [2025-01-01 Wed 10:00]\n\nText\n\n\n- x\n");
-        let b = folio_org::parse("* DONE A\nText\n- x\n");
+        let a = org_syntax::parse("* DONE A\nCLOSED: [2025-01-01 Wed 10:00]\n\nText\n\n\n- x\n");
+        let b = org_syntax::parse("* DONE A\nText\n- x\n");
         assert_eq!(diff(&a, &b), []);
     }
 
     #[test]
     fn reports_each_problem_once() {
-        let a = folio_org::parse("* A\n\n| x |\n\nTail\n");
-        let b = folio_org::parse("* A\n\nTail\n");
+        let a = org_syntax::parse("* A\n\n| x |\n\nTail\n");
+        let b = org_syntax::parse("* A\n\nTail\n");
         let d = diff(&a, &b);
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].expected.as_deref(), Some("| x |"));

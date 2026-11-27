@@ -1,5 +1,5 @@
 //! Org tables, aligned the way `org-table-align` does it.
-use folio_doc::{Rich, Row, Table};
+use org_model::{Rich, Row, Table};
 use unicode_width::UnicodeWidthStr;
 
 pub fn parse_row(line: &str) -> Row {
@@ -54,7 +54,7 @@ fn is_number(s: &str) -> bool {
 fn width(cell: &Rich, _written: &str) -> usize {
     let mut atoms = cell.atoms.iter();
     cell.text
-        .split(folio_doc::ATOM)
+        .split(org_model::ATOM)
         .enumerate()
         .map(|(n, part)| {
             let atom = if n == 0 {
@@ -67,14 +67,14 @@ fn width(cell: &Rich, _written: &str) -> usize {
         .sum()
 }
 
-fn atom_width(a: &folio_doc::Atom) -> usize {
+fn atom_width(a: &org_model::Atom) -> usize {
     match (&a.kind, &a.source) {
-        (folio_doc::AtomKind::Link(target), _) => target.width(),
+        (org_model::AtomKind::Link(target), _) => target.width(),
         (_, Some(s)) => s.width(),
         (kind, None) => crate::write::rich(&Rich {
-            text: folio_doc::ATOM.into(),
+            text: org_model::ATOM.into(),
             marks: vec![],
-            atoms: vec![folio_doc::Atom {
+            atoms: vec![org_model::Atom {
                 kind: kind.clone(),
                 source: None,
             }],

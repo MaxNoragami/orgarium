@@ -48,7 +48,7 @@ impl PageView {
         let heading = self.editor.heading(h);
         let (current, mut choices) = match kind {
             MenuKind::Todo => {
-                let k = folio_org::TodoKeywords::of(&self.editor.doc);
+                let k = org_syntax::TodoKeywords::of(&self.editor.doc);
                 let open = k.open.iter().map(|w| (w, false));
                 let done = k.done.iter().map(|w| (w, true));
                 let choices: Vec<Choice> = open
@@ -146,7 +146,7 @@ impl PageView {
         let at = self.to_window(below + point(px(0.), b.top));
         let mut list = div()
             .id("menu")
-            .key_context("FolioMenu")
+            .key_context("Menu")
             .track_focus(&m.focus)
             .role(Role::Menu)
             .aria_label(match m.kind {
@@ -181,7 +181,7 @@ impl PageView {
             let id = SharedString::from(format!("menu-{}", c.label));
             let row = div()
                 .id(id.clone())
-                .child(folio_kit::probe(id.clone()))
+                .child(ui_kit::probe(id.clone()))
                 .role(Role::MenuItemRadio)
                 .aria_label(label.clone())
                 .px_2()
@@ -208,7 +208,7 @@ impl PageView {
                 anchored()
                     .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(list.child(folio_kit::probe("menu")).occlude()),
+                    .child(list.child(ui_kit::probe("menu")).occlude()),
             )
             .into_any_element(),
         )

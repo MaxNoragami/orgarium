@@ -2,7 +2,7 @@
 //! edit, with where each sits in it; edits are text replaced.
 mod deco;
 pub use deco::{Deco, DecoKind, Face, Widget};
-use folio_doc::{Block, Document};
+use org_model::{Block, Document};
 use std::ops::Range;
 
 pub struct Note {
@@ -69,7 +69,7 @@ impl Note {
     }
 
     fn read(&mut self) {
-        self.doc = folio_org::parse(&self.text);
+        self.doc = org_syntax::parse(&self.text);
         self.lines.clear();
         let mut at = self.doc.leading.len();
         for b in &self.doc.blocks {
@@ -92,7 +92,7 @@ impl Note {
 fn single(b: &Block) -> String {
     let mut b = b.clone();
     b.trailing.clear();
-    folio_org::write(&Document {
+    org_syntax::write(&Document {
         blocks: vec![b],
         final_newline: true,
         ..Document::default()
@@ -131,7 +131,7 @@ mod tests {
         note.replace(0..1, "**");
         assert_eq!(note.text(), "** Head\nText\n");
         let (b, r) = note.block(0).unwrap();
-        assert!(matches!(&b.kind, folio_doc::BlockKind::Heading(h) if h.level == 2));
+        assert!(matches!(&b.kind, org_model::BlockKind::Heading(h) if h.level == 2));
         assert_eq!(r, 0..7);
     }
 }

@@ -1,7 +1,7 @@
 //! Revisions of a written note that leave it as it was: words deleted
 //! and retyped across the note, and edits inside code blocks, undone.
 use crate::{Step, Target};
-use folio_doc::{BlockKind, Document, Rich};
+use org_model::{BlockKind, Document, Rich};
 
 /// Words worth editing: at least four letters, outside atoms.
 fn words(r: &Rich) -> Vec<String> {
@@ -17,7 +17,7 @@ fn words(r: &Rich) -> Vec<String> {
 /// note, so targets are unambiguous; they jump between the start and the
 /// end so navigation crosses blocks of every kind.
 pub fn revise(doc: &Document, edits: usize) -> Vec<Step> {
-    let source = folio_org::write(doc);
+    let source = org_syntax::write(doc);
     let mut candidates: Vec<String> = doc
         .blocks
         .iter()

@@ -1,12 +1,12 @@
 //! Page state and commands.
 use crate::layout::{Bias, PageLayout};
 use crate::*;
-use folio_doc::{Document, MarkKind};
-use folio_edit::{Dir, Editor, Pos, Selection, Unit};
 use gpui::{
     Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, IntoElement, Pixels,
     Point, Render, Window, div, point, prelude::*, px,
 };
+use org_edit::{Dir, Editor, Pos, Selection, Unit};
+use org_model::{Document, MarkKind};
 use std::ops::Range;
 
 pub enum PageEvent {
@@ -283,7 +283,7 @@ impl PageView {
 impl Render for PageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Controls register themselves as they are drawn.
-        folio_kit::Controls::clear(cx);
+        ui_kit::Controls::clear(cx);
         let overlays = self.overlays(window, cx);
         let picker = self.picker_overlay(cx);
         let menu = self.menu_overlay(cx);
@@ -412,10 +412,10 @@ impl Render for PageView {
                 v.edit(cx, |e| e.open_tags(block, None))
             }))
             .on_action(cx.listener(|v, _: &Schedule, window, cx| {
-                v.pick_planning(folio_doc::PlanningKind::Scheduled, window, cx)
+                v.pick_planning(org_model::PlanningKind::Scheduled, window, cx)
             }))
             .on_action(cx.listener(|v, _: &Deadline, window, cx| {
-                v.pick_planning(folio_doc::PlanningKind::Deadline, window, cx)
+                v.pick_planning(org_model::PlanningKind::Deadline, window, cx)
             }))
             .on_action(cx.listener(|v, _: &InsertDate, window, cx| v.insert_date(window, cx)))
             .on_action(cx.listener(|v, _: &ToggleCheckbox, _, cx| {

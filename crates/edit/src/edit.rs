@@ -1,6 +1,6 @@
 //! Text edits: typing, deleting, formatting.
 use crate::{Dir, Editor, Group, Pos, Selection, Unit, rich, text_mut};
-use folio_doc::{BlockKind, Heading, ListItem, MarkKind, Paragraph, Rich};
+use org_model::{BlockKind, Heading, ListItem, MarkKind, Paragraph, Rich};
 
 impl Editor {
     /// Remove the selected text, joining the blocks at its ends.
@@ -344,7 +344,7 @@ impl Editor {
         }
         let caret = self.sel.head.offset;
         let typed = self.rich(i).text[..caret].trim_end().to_owned();
-        let keywords = folio_org::TodoKeywords::of(&self.doc);
+        let keywords = org_syntax::TodoKeywords::of(&self.doc);
         let BlockKind::Heading(h) = &self.doc.blocks[i].kind else {
             return;
         };

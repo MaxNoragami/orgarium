@@ -2,8 +2,8 @@
 #![allow(unused_imports)]
 mod common;
 use common::*;
-use folio_doc::MarkKind;
-use folio_edit::{Dir, Editor, Pos, Selection, Unit};
+use org_edit::{Dir, Editor, Pos, Selection, Unit};
+use org_model::MarkKind;
 
 #[test]
 fn write_a_note_from_blank() {
@@ -69,7 +69,7 @@ fn bold_inside_a_word_survives_saving() {
     e.toggle_mark(MarkKind::Bold);
     let org = e.org();
     assert_eq!(org, "r\u{200B}*ip*\u{200B}e\n");
-    let back = Editor::new(folio_org::parse(&org));
+    let back = Editor::new(org_syntax::parse(&org));
     assert_eq!(back.rich(0).marks.len(), 1);
     assert_eq!(back.rich(0).text, "ripe", "separators stay out of the text");
     assert_eq!(back.org(), org, "and come back on save");
@@ -276,7 +276,7 @@ fn link_the_selection_then_edit_and_remove_it() {
     let link = e.link_at(e.sel.head).unwrap();
     assert_eq!(
         (link.kind, link.range.clone()),
-        (folio_edit::LinkKind::Described, 9..15)
+        (org_edit::LinkKind::Described, 9..15)
     );
     e.set_link("id:ABC");
     assert_eq!(e.org(), "Read the [[id:ABC][manual]] today\n");
@@ -294,7 +294,7 @@ fn bare_links_and_urls_at_the_caret() {
     let url = e.link_at(e.sel.head).unwrap();
     assert_eq!(
         (url.kind, url.target.as_str()),
-        (folio_edit::LinkKind::Url, "https://a.org")
+        (org_edit::LinkKind::Url, "https://a.org")
     );
     assert!(!e.remove_link(), "plain URLs are links in Org");
 }

@@ -1,10 +1,10 @@
 //! Typography and colors, and text runs for a block's display text.
 use crate::display::Display;
-use folio_doc::{BlockKind, MarkKind, Rich};
 use gpui::{
     Font, FontStyle, FontWeight, Hsla, Pixels, StrikethroughStyle, TextRun, UnderlineStyle, font,
     hsla, px, rgb,
 };
+use org_model::{BlockKind, MarkKind, Rich};
 
 /// Prose face, bundled; the user's Emacs variable-pitch choice.
 pub const SERIF: &str = "ETbb";
@@ -193,8 +193,8 @@ pub fn runs(rich: &Rich, display: &Display, style: &BlockStyle) -> Vec<TextRun> 
             .collect();
         let atom = display.atoms().find(|(_, r)| r.start <= a && b <= r.end);
         let inactive = atom.is_some_and(|(m, _)| {
-            let n = rich.text[..m].matches(folio_doc::ATOM).count();
-            matches!(rich.atoms.get(n).map(|x| &x.kind), Some(folio_doc::AtomKind::Timestamp(t)) if !t.active)
+            let n = rich.text[..m].matches(org_model::ATOM).count();
+            matches!(rich.atoms.get(n).map(|x| &x.kind), Some(org_model::AtomKind::Timestamp(t)) if !t.active)
         });
         let atom = atom.is_some();
         if display.ghosts().any(|r| r.start <= a && b <= r.end) {

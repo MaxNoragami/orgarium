@@ -1,8 +1,8 @@
 [package]
-name = "folio-notes"
+name = "notebook"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-folio-doc.workspace = true
-folio-org.workspace = true
+org-model.workspace = true
+org-syntax.workspace = true
