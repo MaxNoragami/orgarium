@@ -190,8 +190,8 @@ Bugs we have not fixed yet; each is a failing check or test until it is. Tick th
 - [ ] Chips are selectable and copyable like text (Text, scenario 16).
 - [ ] The `@` menu: date here, deadline, scheduled, table with a size grid, quote, code, link.
 - [ ] Dates in text drawn as two-part pills like heading dates.
-- [ ] Settings lines (`#+author:`, `#+startup:`, `#+filetags:` …) are editable where they show, as Org text read back on leaving; today the ⚙ fold opens them read-only.
-- [ ] Property drawers and LaTeX environments edited in place (now they become blocks but are read-only).
+- [x] Settings lines (`#+author:`, `#+startup:`, `#+filetags:` …) are editable where they show, as Org text read back on leaving; today the ⚙ fold opens them read-only.
+- [ ] Property drawers, tables and LaTeX environments get their own editors (today they open as their Org text, which is editable).
 - [ ] More of the corpus in `make corpus`, then all of it.
 
 ## Later
