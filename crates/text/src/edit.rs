@@ -43,7 +43,7 @@ pub enum Unit {
 
 /// What an undo step groups: a run of typing stays one step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Group {
+pub(crate) enum Group {
     Typing,
     Other,
 }
@@ -160,7 +160,7 @@ impl TextEditor {
     }
 
     /// Replace `range` with `with`; the caret ends after it.
-    fn replace(&mut self, range: Range<usize>, with: &str, group: Group) {
+    pub(crate) fn replace_text(&mut self, range: Range<usize>, with: &str, group: Group) {
         if self.last != Some(group) || group == Group::Other {
             self.undo.push((self.text().to_owned(), self.sel));
             self.redo.clear();
@@ -178,13 +178,13 @@ impl TextEditor {
         } else {
             Group::Typing
         };
-        self.replace(self.sel.range(), s, group);
+        self.replace_text(self.sel.range(), s, group);
     }
 
     /// Backspace or Delete: the selection, or one unit (a widget whole).
     pub fn delete(&mut self, dir: Dir, unit: Unit) {
         if !self.sel.is_empty() {
-            return self.replace(self.sel.range(), "", Group::Other);
+            return self.replace_text(self.sel.range(), "", Group::Other);
         }
         let at = self.sel.head;
         if dir == Dir::Back && unit == Unit::Grapheme && self.delete_marker(at) {
@@ -193,7 +193,7 @@ impl TextEditor {
         let to = self.step(at, dir, unit);
         let range = at.min(to)..at.max(to);
         if !range.is_empty() {
-            self.replace(range, "", Group::Other);
+            self.replace_text(range, "", Group::Other);
         }
     }
 
@@ -214,7 +214,7 @@ impl TextEditor {
                 if at != marker.end {
                     return false;
                 }
-                self.replace(marker.clone(), "", Group::Other);
+                self.replace_text(marker.clone(), "", Group::Other);
                 self.sel = Selection::caret(marker.start);
                 true
             }
@@ -230,7 +230,7 @@ impl TextEditor {
                     lines.start..lines.start + prefix
                 };
                 let n = remove.len();
-                self.replace(remove, "", Group::Other);
+                self.replace_text(remove, "", Group::Other);
                 self.sel = Selection::caret(at - n);
                 true
             }
@@ -254,7 +254,7 @@ impl TextEditor {
                 let empty = self.text()[line_start..line_end].trim() == item.marker.trim();
                 if empty && self.sel.is_empty() {
                     // Leave the list: the empty item's marker goes.
-                    self.replace(line_start..line_end, "", Group::Other);
+                    self.replace_text(line_start..line_end, "", Group::Other);
                     return;
                 }
                 let next = next_marker(&item.marker);
@@ -270,7 +270,7 @@ impl TextEditor {
             Some(BlockKind::Paragraph(_)) if at == line_end => "\n\n".into(),
             _ => "\n".into(),
         };
-        self.replace(self.sel.range(), &insert, Group::Other);
+        self.replace_text(self.sel.range(), &insert, Group::Other);
     }
 
     pub fn undo(&mut self) -> bool {

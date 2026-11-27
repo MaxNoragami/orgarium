@@ -1,5 +1,6 @@
 //! The note is its Org text. Blocks are read from the text after every
 //! edit, with where each sits in it; edits are text replaced.
+mod commands;
 mod deco;
 mod edit;
 pub use deco::{Deco, DecoKind, Face, Widget};

@@ -5,6 +5,7 @@ edition.workspace = true
 description = "The note as Org text: blocks read from it, edits made to it"
 
 [dependencies]
+chrono.workspace = true
 org-model.workspace = true
 org-syntax.workspace = true
 unicode-segmentation.workspace = true
