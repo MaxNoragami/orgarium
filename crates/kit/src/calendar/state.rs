@@ -86,6 +86,9 @@ pub struct CalendarState {
     /// Days shown as one span, e.g. both ends of an event, whatever is
     /// being picked.
     span: Option<(NaiveDate, NaiveDate)>,
+    /// Days that can be picked, inclusive; outside them days are shown but
+    /// disabled (an end can't come before its start).
+    limits: (Option<NaiveDate>, Option<NaiveDate>),
 }
 
 impl EventEmitter<CalendarEvent> for CalendarState {}
@@ -104,6 +107,7 @@ impl CalendarState {
             first_day: Weekday::Mon,
             cursor: today,
             span: None,
+            limits: (None, None),
         }
     }
 
@@ -144,6 +148,13 @@ impl CalendarState {
     pub fn span(&self) -> Option<(NaiveDate, NaiveDate)> {
         self.span
     }
+    /// Only days from `min` to `max` can be picked.
+    pub fn set_limits(&mut self, min: Option<NaiveDate>, max: Option<NaiveDate>) {
+        self.limits = (min, max);
+    }
+    pub fn allows(&self, d: NaiveDate) -> bool {
+        self.limits.0.is_none_or(|m| d >= m) && self.limits.1.is_none_or(|m| d <= m)
+    }
     pub fn date(&self) -> Date {
         self.date
     }
@@ -174,6 +185,9 @@ impl CalendarState {
 
     /// Pick `value`; true once the date (or range) is complete.
     pub fn select_date(&mut self, value: NaiveDate) -> bool {
+        if !self.allows(value) {
+            return false;
+        }
         self.date = match self.date {
             Date::Single(_) => Date::Single(Some(value)),
             Date::Range(Some(start), None) if value >= start => {

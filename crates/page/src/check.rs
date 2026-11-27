@@ -214,6 +214,24 @@ impl PageView {
                     out.push(format!("control {name} too small to hit: {:?}", r.size));
                 }
             }
+            // Controls side by side must not cover each other (one inside
+            // another, like a button in its card, is fine).
+            let all: Vec<_> = controls.drawn.iter().collect();
+            for (n, (a, ra)) in all.iter().enumerate() {
+                for (b, rb) in &all[n + 1..] {
+                    let inside = |x: &gpui::Bounds<Pixels>, y: &gpui::Bounds<Pixels>| {
+                        x.left() >= y.left() - px(0.5)
+                            && x.top() >= y.top() - px(0.5)
+                            && x.right() <= y.right() + px(0.5)
+                            && x.bottom() <= y.bottom() + px(0.5)
+                    };
+                    let overlap = ra.intersect(rb);
+                    let real = overlap.size.width > px(1.) && overlap.size.height > px(1.);
+                    if real && !inside(ra, rb) && !inside(rb, ra) {
+                        out.push(format!("controls {a} and {b} cover each other"));
+                    }
+                }
+            }
             for open in ["picker", "menu"] {
                 if self.popover() == open && !controls.drawn.contains_key(open) {
                     out.push(format!("the {open} is open but not drawn"));

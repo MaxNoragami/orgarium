@@ -34,6 +34,8 @@ pub struct Picker {
     pub origin: PickTarget,
     /// Editing the end of a range rather than its start.
     pub end: bool,
+    /// The type dropdown is open.
+    pub kind_open: bool,
     /// The date was put in by Alt+. just now: closing without Done takes
     /// it out again.
     pub fresh: bool,
@@ -63,7 +65,24 @@ impl Picker {
             start
         };
         let span = start.zip(end_date(t));
+        // Start and end move on their own; each may only go as far as the
+        // other: the end after the start, the start before the end.
+        let one_day = chrono::Days::new(1);
+        let (lo, hi) = if self.end {
+            (start.and_then(|d| d.checked_add_days(one_day)), None)
+        } else {
+            (None, end_date(t).and_then(|d| d.checked_sub_days(one_day)))
+        };
+        let same_day = end_date(t).is_none();
+        let minute = chrono::TimeDelta::minutes(1);
+        let (tlo, thi) = match (self.end, time_of(t), end_time(t)) {
+            (true, Some(start), _) if same_day => (Some(start + minute), None),
+            (false, _, Some(until)) if same_day => (None, Some(until - minute)),
+            _ => (None, None),
+        };
+        self.clock.update(cx, |c, _| c.set_limits(tlo, thi));
         self.calendar.update(cx, |c, cx| {
+            c.set_limits(lo, hi);
             if let Some(day) = day
                 && c.date().start() != Some(day)
             {
@@ -225,6 +244,10 @@ impl PageView {
                     _ => with_date(&p.stamp, day),
                 };
                 page.set_stamp(stamp.clone(), cx);
+                // The last day picked: back to the start.
+                if let Some(p) = page.picker.as_mut() {
+                    p.end = false;
+                }
                 if matches!(event, CalendarEvent::Confirmed(_)) {
                     page.apply_date(Some(stamp), window, cx);
                 }
@@ -253,6 +276,7 @@ impl PageView {
             target,
             origin: target,
             end: false,
+            kind_open: false,
             fresh: false,
             stamp: base,
             step: Step::Date,

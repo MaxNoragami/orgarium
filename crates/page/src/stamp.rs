@@ -17,21 +17,12 @@ pub fn time_of(t: &Timestamp) -> Option<NaiveTime> {
     }
 }
 
-/// `t` moved to `day`; a range keeps its length.
+/// `t` starting on `day`; the end of a range stays where it is.
 pub fn with_date(t: &Timestamp, day: NaiveDate) -> Timestamp {
     let mut t = t.clone();
     t.when = match t.when {
         When::At(m) => When::At(Moment { date: day, ..m }),
-        When::Range(a, b) => {
-            let shift = day - a.date;
-            When::Range(
-                Moment { date: day, ..a },
-                Moment {
-                    date: b.date + shift,
-                    ..b
-                },
-            )
-        }
+        When::Range(a, b) => When::Range(Moment { date: day, ..a }, b),
         When::Diary(_) => When::At(Moment {
             date: day,
             time: None,
@@ -41,15 +32,13 @@ pub fn with_date(t: &Timestamp, day: NaiveDate) -> Timestamp {
     t
 }
 
-/// `t` at `time`, or all day; an end time goes with the time.
+/// `t` starting at `time`, or all day (and then no end time either); an
+/// end time stays where it is.
 pub fn with_time(t: &Timestamp, time: Option<NaiveTime>) -> Timestamp {
     let mut t = t.clone();
     if let When::At(m) | When::Range(m, _) = &mut t.when {
         if time.is_none() {
             m.until = None;
-        } else if let (Some(old), Some(until), Some(new)) = (m.time, m.until, time) {
-            // Keep the length of a time range.
-            m.until = Some(until + (new - old));
         }
         m.time = time;
     }
@@ -142,10 +131,10 @@ mod tests {
         assert_eq!(
             org(&with_date(
                 &r,
-                NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()
+                NaiveDate::from_ymd_opt(2026, 11, 27).unwrap()
             )),
-            "<2026-12-01 Tue 10:00>--<2026-12-03 Thu 11:30>",
-            "a range keeps its length"
+            "<2026-11-27 Fri 10:00>--<2026-11-30 Mon 11:30>",
+            "the start moves alone"
         );
     }
 }

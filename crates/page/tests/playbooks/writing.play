@@ -73,6 +73,7 @@ expect org "DEADLINE: <2025-06-14 Sat 09:30 +1w>"
 
 say Make it scheduled instead, by the dial
 click chip planning "Plan the"
+click control "kind"
 click control "kind-scheduled"
 click control "picker-time"
 click control "dial" 92 0

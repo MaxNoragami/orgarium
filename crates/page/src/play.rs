@@ -171,6 +171,9 @@ impl Player {
                     }
                     _ => click_point(view.read(cx), &t, cx),
                 };
+                // Look at what's shown before each click: popovers are open
+                // then, and their controls must be usable.
+                self.look(view, window, cx);
                 match at {
                     Some(p) => click(window, cx, p, count),
                     None => {

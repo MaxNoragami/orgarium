@@ -186,6 +186,7 @@ impl Calendar {
                     let active = date.is_active(&day);
                     let label = day.format("%A %-d %B %Y").to_string();
                     let id = ("calendar-day", day.num_days_from_ce() as usize);
+                    let allowed = s.allows(day);
                     let d = picked(id, label, active, &p)
                         .child(crate::probe(format!("day-{day}")))
                         .flex_1()
@@ -195,10 +196,13 @@ impl Calendar {
                         .when(day == today && !active, |d| {
                             d.text_color(p.accent).font_weight(gpui::FontWeight::BOLD)
                         })
+                        .when(!allowed, |d| d.opacity(0.35).cursor_default())
                         .child(day.day().to_string())
                         .on_click(move |_, _, cx| {
                             state.update(cx, |s, cx| {
-                                s.activate_date(day, cx);
+                                if s.allows(day) {
+                                    s.activate_date(day, cx);
+                                }
                             })
                         });
                     cursor_ring(d, focused && day == cursor, &p)

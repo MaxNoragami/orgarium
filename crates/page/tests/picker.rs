@@ -117,6 +117,7 @@ fn a_deadline_can_become_scheduled() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat>\n");
     cx.simulate_keystrokes("alt-d");
+    click(cx, "kind");
     click(cx, "kind-scheduled");
     click(cx, "date-done");
     assert_eq!(org(&view, cx), "* Report\nSCHEDULED: <2026-11-28 Sat>\n");

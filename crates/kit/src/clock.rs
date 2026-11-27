@@ -41,6 +41,8 @@ pub struct ClockState {
     /// Has a time been chosen? Until then the shown time is only a
     /// suggestion, drawn in grey.
     chosen: bool,
+    /// Times that can be picked, inclusive (an end after its start).
+    limits: (Option<NaiveTime>, Option<NaiveTime>),
 }
 
 impl EventEmitter<ClockEvent> for ClockState {}
@@ -56,6 +58,7 @@ impl ClockState {
             dial: Rc::default(),
             dragging: false,
             chosen: true,
+            limits: (None, None),
         }
     }
 
@@ -88,8 +91,33 @@ impl ClockState {
         cx.notify();
     }
 
+    /// Only times from `min` to `max` can be picked; others show disabled.
+    pub fn set_limits(&mut self, min: Option<NaiveTime>, max: Option<NaiveTime>) {
+        self.limits = (min, max);
+    }
+
+    /// Can `hour`, or `hour:minute`, be picked?
+    pub fn allows(&self, hour: u32, minute: Option<u32>) -> bool {
+        let (lo, hi) = self.limits;
+        let at = |m: u32| NaiveTime::from_hms_opt(hour, m, 0).unwrap_or_default();
+        let (first, last) = match minute {
+            Some(m) => (at(m), at(m)),
+            None => (at(0), at(59)),
+        };
+        lo.is_none_or(|lo| last >= lo) && hi.is_none_or(|hi| first <= hi)
+    }
+
     fn set(&mut self, hour: u32, minute: u32, cx: &mut Context<Self>) {
-        (self.hour, self.minute) = (hour % 24, minute % 60);
+        let mut t = NaiveTime::from_hms_opt(hour % 24, minute % 60, 0).unwrap_or_default();
+        // Outside the limits: the nearest time inside them.
+        if let Some(lo) = self.limits.0 {
+            t = t.max(lo);
+        }
+        if let Some(hi) = self.limits.1 {
+            t = t.min(hi);
+        }
+        let (hour, minute) = (t.hour(), t.minute());
+        (self.hour, self.minute) = (hour, minute);
         self.chosen = true;
         cx.emit(ClockEvent::Changed(self.time()));
         cx.notify();
@@ -317,7 +345,18 @@ impl Clock {
                     .into_iter()
                     .filter(|(_, k, r)| clear(spot(*k, *r)))
                     .map(|(text, k, r)| {
-                        let color = if r == INNER { p.muted } else { p.ink };
+                        let n: u32 = text.parse().unwrap_or(0);
+                        let allowed = match s.mode {
+                            Mode::Hour => s.allows(n, None),
+                            Mode::Minute => s.allows(s.hour, Some(n)),
+                        };
+                        let color = if !allowed {
+                            p.faint
+                        } else if r == INNER {
+                            p.muted
+                        } else {
+                            p.ink
+                        };
                         label(text, spot(k, r), small(r)).text_color(color)
                     }),
             )

@@ -6,6 +6,13 @@ use folio_edit::{Pos, Selection};
 use gpui::{Context, Pixels, Point, point, px};
 
 impl PageView {
+    /// The date the picker is editing, as Org (for tests and tools).
+    pub fn picking(&self) -> Option<String> {
+        self.picker
+            .as_ref()
+            .map(|p| folio_org::write_timestamp(&p.stamp))
+    }
+
     /// The last layout (for tests and tools).
     pub fn layout(&self) -> &PageLayout {
         &self.layout

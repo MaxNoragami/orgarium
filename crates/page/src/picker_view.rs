@@ -438,13 +438,15 @@ impl PageView {
             // One height for every tab, so the card holds still.
             .child(
                 div()
-                    .h(px(340.))
+                    .h(px(376.))
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap_2()
-                    .children(self.ends_row(cx))
-                    .child(body),
+                    // Under the calendar, over the clock: the start and end.
+                    .when(p.step != Step::Date, |d| d.children(self.ends_row(cx)))
+                    .child(body)
+                    .when(p.step == Step::Date, |d| d.children(self.ends_row(cx))),
             )
             .child(self.footer(cx));
         Some(
