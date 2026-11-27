@@ -1,0 +1,15 @@
+# Editing the text
+
+The note is its Org text (`crates/text`). Caret and selection are byte
+offsets in it; every change replaces text and the blocks are read again.
+
+- **Widgets are one thing**: the caret never rests inside a chip or a date
+  pill; arrows step over it, Backspace takes it whole.
+- **Markers are one thing**: Backspace at the start of a list item's text
+  takes its marker; at the start of a heading's title one star, and the last
+  star with its space.
+- **Enter** continues the line's kind: the next list marker (an unticked
+  box for checklists), code indentation, a blank line after a paragraph.
+- **Commands change the least text**: setting a state, priority, tags or a
+  date edits only that part of the line; the rest stays as written.
+- **Undo** groups a run of typing; every other command is its own step.

@@ -38,6 +38,9 @@ Test corpus: copies of `archive/uni_sem{3,4,5}.org`, `zettel/{oop,db,philosophy,
 
 ## Architecture: the text is the document
 
+Details: `docs/editing.md`, `docs/rendering.md`, `docs/org-rules.md`. Code carries short doc comments only; rules and reasons live in those files.
+
+
 The note's Org text is the only document. The editor edits text; the page draws that text, replacing ranges of it with UI. Nothing is stored that isn't in the text, so saving is writing the text, and every edit, of any kind, is a text edit.
 
 - **Caret and selection** are byte offsets in the note's text. Left/Right walk the text (stepping over concealed ranges as below); Up/Down move between rows as drawn; a click lands on a text offset or on a widget.

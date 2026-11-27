@@ -163,7 +163,6 @@ fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
         out.push(widget(at + i..at + end, Widget::Priority(p)));
         i = end + usize::from(line[end..].starts_with(' '));
     }
-    // Tags at the end: `:a:b:` after the gap.
     let mut title_end = line.len() - h.tail.len();
     if !h.tags.is_empty() {
         let tags = format!(":{}:", h.tags.join(":"));

@@ -1,27 +1,8 @@
 //! The date picker driven by mouse: tabs, calendar, clock face, repeat.
-use gpui::{
-    Entity, Focusable, Modifiers, MouseButton, Point, TestAppContext, TestDispatcher,
-    VisualTestContext, point, px, size,
-};
+mod common;
+use common::{app, open};
+use gpui::{Entity, Modifiers, MouseButton, Point, VisualTestContext, point, px};
 use note_page::PageView;
-
-fn app() -> TestAppContext {
-    let text = gpui_platform::current_platform(true).text_system();
-    TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
-}
-
-fn open<'a>(
-    cx: &'a mut TestAppContext,
-    org: &str,
-) -> (Entity<PageView>, &'a mut VisualTestContext) {
-    cx.update(note_page::init);
-    let doc = org_syntax::parse(org);
-    let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
-    vcx.simulate_resize(size(px(900.), px(800.)));
-    vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
-    vcx.run_until_parked();
-    (view, vcx)
-}
 
 fn org(view: &Entity<PageView>, cx: &mut VisualTestContext) -> String {
     view.read_with(cx, |v, _| v.editor.org())

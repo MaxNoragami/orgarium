@@ -1,27 +1,11 @@
 //! Playbooks: write and revise notes through the real event path.
-use gpui::{Entity, Focusable, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+mod common;
+use common::{app, open};
+use gpui::{Entity, VisualTestContext};
 use note_page::{
     PageView,
     play::{Player, Tick},
 };
-
-fn app() -> TestAppContext {
-    let text = gpui_platform::current_platform(true).text_system();
-    TestAppContext::build_with_text_system(TestDispatcher::new(11), None, text)
-}
-
-fn open<'a>(
-    cx: &'a mut TestAppContext,
-    org: &str,
-) -> (Entity<PageView>, &'a mut VisualTestContext) {
-    cx.update(note_page::init);
-    let doc = org_syntax::parse(org);
-    let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
-    vcx.simulate_resize(size(px(900.), px(800.)));
-    vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
-    vcx.run_until_parked();
-    (view, vcx)
-}
 
 fn play(view: &Entity<PageView>, cx: &mut VisualTestContext, steps: Vec<playbook::Step>) -> Player {
     let mut player = Player::new(steps);

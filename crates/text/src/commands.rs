@@ -127,7 +127,6 @@ impl TextEditor {
             (Some(a), Some(b)) => {
                 let mut start = a.start;
                 if text.is_empty() {
-                    // The gap before them goes too.
                     while start > 0 && self.text()[..start].ends_with([' ', '\t']) {
                         start -= 1;
                     }
@@ -168,7 +167,6 @@ impl TextEditor {
                 planning.items.remove(n);
             }
             (None, Some(s)) => {
-                // Org's order: CLOSED, DEADLINE, SCHEDULED as it writes them.
                 let item = PlanningItem {
                     kind,
                     stamp: s,
@@ -305,7 +303,6 @@ impl TextEditor {
     pub(crate) fn edit(&mut self, range: Range<usize>, with: &str) {
         let sel = self.sel;
         self.replace_text(range.clone(), with, Group::Other);
-        // Keep the caret on the same text when the edit was before it.
         let delta = with.len() as isize - range.len() as isize;
         let follow = |o: usize| {
             if o >= range.end {

@@ -1,29 +1,10 @@
 //! The page driven through GPUI with simulated keyboard and mouse, using
 //! the platform's real text shaping for hit testing and wrapping.
-use gpui::{
-    Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, TestAppContext, TestDispatcher,
-    VisualTestContext, point, px, size,
-};
+mod common;
+use common::{app, open};
+use gpui::{Entity, Modifiers, MouseButton, MouseDownEvent, VisualTestContext, point, px};
 use note_page::PageView;
 use org_edit::Pos;
-
-fn app() -> TestAppContext {
-    let text = gpui_platform::current_platform(true).text_system();
-    TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
-}
-
-fn open<'a>(
-    cx: &'a mut TestAppContext,
-    org: &str,
-) -> (Entity<PageView>, &'a mut VisualTestContext) {
-    cx.update(note_page::init);
-    let doc = org_syntax::parse(org);
-    let (view, vcx) = cx.add_window_view(|_, cx| PageView::new(doc, cx));
-    vcx.simulate_resize(size(px(900.), px(700.)));
-    vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
-    vcx.run_until_parked();
-    (view, vcx)
-}
 
 fn at(
     view: &Entity<PageView>,

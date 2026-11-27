@@ -253,7 +253,6 @@ impl TextEditor {
             Some(BlockKind::ListItem(item)) => {
                 let empty = self.text()[line_start..line_end].trim() == item.marker.trim();
                 if empty && self.sel.is_empty() {
-                    // Leave the list: the empty item's marker goes.
                     self.replace_text(line_start..line_end, "", Group::Other);
                     return;
                 }
@@ -329,8 +328,6 @@ mod tests {
     #[test]
     fn arrows_step_over_widgets_and_through_everything() {
         let mut e = TextEditor::new("* TODO Plan :a:\nDEADLINE: <2026-11-28 Sat>\nText\n");
-        // From the start to the end and back, every stop is outside a widget
-        // and every offset outside widgets is visited.
         let mut stops = vec![0];
         e.set_selection(Selection::caret(0));
         while e.sel.head < e.text().len() {
