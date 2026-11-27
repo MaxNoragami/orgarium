@@ -205,7 +205,7 @@ Goal: the notebook is queryable data, not just files. Replaces hacks like `#+beg
 - Query blocks live in notes and render live in the page: list, table, calendar, board, or graph view of the result. The block's source stays in the Org file, so Emacs sees it as a normal block.
 - Example uses: this week's calendar with repeats evaluated; open TODOs across a folder; notes tagged `:lfa:` changed this month; backlinks of the current note; unlinked mentions.
 - Language: open question. Candidates are SQL over the SQLite index (no new language, works with any SQLite tool), an embedded scripting language (Lua, Rhai, Steel, a small Lisp), or a small query DSL compiled to SQL. Start with whatever covers the examples above with the least machinery, then add scripting for custom widgets.
-- Open decision, to discuss with the user at this step: read and write org-roam's own SQLite database (`org-roam.db`: nodes, links, tags, aliases, refs), so Emacs and Folio share one index, or keep a Folio schema and import/export.
+- Decided: our own index, designed for queries and the dashboard, never the source of truth (deleted, it is rebuilt from the notes). org-roam compatibility lives in the files: `:ID:` properties and `id:` links are written exactly as org-roam writes them. `org-roam.db` is not read or written.
 - Study Notion databases (typed properties as columns, views over one collection, relations, rollups) and decide what maps onto Org headings and properties.
 
 ## Dashboard
@@ -228,6 +228,9 @@ Bugs we have not fixed yet; each is a failing check or test until it is. Tick th
 - [ ] Dates in text drawn as two-part pills like heading dates.
 - [x] Settings lines (`#+author:`, `#+startup:`, `#+filetags:` …) are editable where they show, as Org text read back on leaving; today the ⚙ fold opens them read-only.
 - [ ] Property drawers, tables and LaTeX environments get their own editors (today they open as their Org text, which is editable).
+- [ ] Repeating tasks: DONE moves the date by its repeat, back to TODO, logged to `:LOGBOOK:` with `LAST_REPEAT`, as Org does (checked against Emacs).
+- [ ] Links to headings create `:ID:` properties and `id:` links, as org-roam does.
+- [ ] The text core (Architecture): caret and editing on text, the page drawn from decorations, kit controls, UI rule checks, then the switch.
 - [ ] More of the corpus in `make corpus`, then all of it.
 
 ## Later
