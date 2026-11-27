@@ -50,6 +50,15 @@ The note's Org text is the only document. The editor edits text; the page draws 
 - Copy gives the selected text; undo restores text. A new kind of block is a new decoration, never new caret, click or selection code.
 - **Planning** (`SCHEDULED:`, `DEADLINE:`, `CLOSED:`) stays on its own line under the headline, as in Org: the line drawn as date pills, the caret moving into it like any line.
 
+## Org parity
+
+The line is drawn by what touches the file.
+
+1. **File fidelity: full parity.** Everything Org can write is read, kept byte for byte and written back; unknown syntax included. Emacs reading a saved file sees the same structure. Checked by round trips over the corpus and by Emacs as an oracle.
+2. **Writes to the file: exactly what Org writes.** When an action here changes the file, the result is what Org would write, checked against Emacs: DONE adds `CLOSED:`; a repeating task done moves its date by the repeat, returns to TODO and logs to `:LOGBOOK:` with `LAST_REPEAT`; state-change logging where the file asks for it; `#+TODO` sequences and priority ranges; table alignment; `:ID:` properties created for links; archiving and moving subtrees. Reading dates for the agenda (deadline warnings, scheduled carry-over, repeats, time ranges) matches `org-agenda`.
+3. **Workflows: designed here, from need.** Capture, refile, agenda views, search, clocking, the index behind links and queries: built for how notes are actually used, not copied from Emacs. Org-style keys stay optional extras.
+4. **Out of scope:** running Elisp (configuration lives in the files' own settings and a small app settings file), executing code blocks, Org's export engine (export gets its own pipeline later).
+
 ## UI rules
 
 Enforced by checks; a break is a failing test.
