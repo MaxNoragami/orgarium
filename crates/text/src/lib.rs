@@ -1,7 +1,9 @@
 //! The note is its Org text. Blocks are read from the text after every
 //! edit, with where each sits in it; edits are text replaced.
 mod deco;
+mod edit;
 pub use deco::{Deco, DecoKind, Face, Widget};
+pub use edit::{Dir, Selection, TextEditor, Unit};
 use org_model::{Block, Document};
 use std::ops::Range;
 

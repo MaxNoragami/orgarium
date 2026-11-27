@@ -1,0 +1,398 @@
+//! Editing the note's text: a selection of byte offsets, caret moves
+//! that step over widgets as one thing, typing and deleting, Enter that
+//! knows the line it is on, and undo. Every change is text replaced.
+use crate::{DecoKind, Note};
+use org_model::BlockKind;
+use std::ops::Range;
+use unicode_segmentation::UnicodeSegmentation;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub anchor: usize,
+    pub head: usize,
+}
+
+impl Selection {
+    pub fn caret(at: usize) -> Self {
+        Self {
+            anchor: at,
+            head: at,
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.anchor == self.head
+    }
+    pub fn range(&self) -> Range<usize> {
+        self.anchor.min(self.head)..self.anchor.max(self.head)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dir {
+    Back,
+    Forward,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    Grapheme,
+    Word,
+    Line,
+    Document,
+}
+
+/// What an undo step groups: a run of typing stays one step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Group {
+    Typing,
+    Other,
+}
+
+pub struct TextEditor {
+    pub note: Note,
+    pub sel: Selection,
+    undo: Vec<(String, Selection)>,
+    redo: Vec<(String, Selection)>,
+    last: Option<Group>,
+}
+
+impl TextEditor {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            note: Note::new(text),
+            sel: Selection::default(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last: None,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        self.note.text()
+    }
+
+    /// Widgets are one thing: their inside is no place for the caret.
+    pub fn widget_at(&self, offset: usize) -> Option<Range<usize>> {
+        let i = self.note.block_at(offset)?;
+        self.note
+            .decorations(i)
+            .into_iter()
+            .filter(|d| matches!(d.kind, DecoKind::Widget(_)))
+            .map(|d| d.range)
+            .find(|r| r.start < offset && offset < r.end)
+    }
+
+    /// One `unit` from `at` in `dir`, stepping over widgets whole.
+    pub fn step(&self, at: usize, dir: Dir, unit: Unit) -> usize {
+        let text = self.text();
+        let to = match (unit, dir) {
+            (Unit::Document, Dir::Back) => 0,
+            (Unit::Document, Dir::Forward) => text.len(),
+            (Unit::Line, Dir::Back) => text[..at].rfind('\n').map_or(0, |n| n + 1),
+            (Unit::Line, Dir::Forward) => text[at..].find('\n').map_or(text.len(), |n| at + n),
+            (Unit::Grapheme, Dir::Back) => text[..at]
+                .grapheme_indices(true)
+                .next_back()
+                .map_or(0, |(i, _)| i),
+            (Unit::Grapheme, Dir::Forward) => text[at..]
+                .graphemes(true)
+                .next()
+                .map_or(at, |g| at + g.len()),
+            (Unit::Word, Dir::Back) => {
+                let mut to = 0;
+                for (i, w) in text[..at].split_word_bound_indices().rev() {
+                    to = i;
+                    if w.chars().any(char::is_alphanumeric) {
+                        break;
+                    }
+                }
+                to
+            }
+            (Unit::Word, Dir::Forward) => {
+                let mut to = text.len();
+                for (i, w) in text[at..].split_word_bound_indices() {
+                    if w.chars().any(char::is_alphanumeric) {
+                        to = at + i + w.len();
+                        break;
+                    }
+                }
+                to
+            }
+        };
+        match self.widget_at(to) {
+            Some(w) if dir == Dir::Back => w.start,
+            Some(w) => w.end,
+            None => to,
+        }
+    }
+
+    /// Move the caret, or the selection's head with `extend`.
+    pub fn move_caret(&mut self, dir: Dir, unit: Unit, extend: bool) {
+        let s = self.sel;
+        let head = if !extend && !s.is_empty() && unit == Unit::Grapheme {
+            match dir {
+                Dir::Back => s.range().start,
+                Dir::Forward => s.range().end,
+            }
+        } else {
+            self.step(s.head, dir, unit)
+        };
+        self.set_selection(Selection {
+            anchor: if extend { s.anchor } else { head },
+            head,
+        });
+    }
+
+    pub fn set_selection(&mut self, sel: Selection) {
+        let len = self.text().len();
+        let fit = |o: usize| {
+            let o = o.min(len);
+            match self.widget_at(o) {
+                Some(w) => w.start,
+                None => o,
+            }
+        };
+        self.sel = Selection {
+            anchor: fit(sel.anchor),
+            head: fit(sel.head),
+        };
+        self.last = None;
+    }
+
+    /// Replace `range` with `with`; the caret ends after it.
+    fn replace(&mut self, range: Range<usize>, with: &str, group: Group) {
+        if self.last != Some(group) || group == Group::Other {
+            self.undo.push((self.text().to_owned(), self.sel));
+            self.redo.clear();
+        }
+        self.last = Some(group);
+        let end = range.start + with.len();
+        self.note.replace(range, with);
+        self.sel = Selection::caret(end);
+    }
+
+    /// Type `s` at the caret, over the selection.
+    pub fn type_text(&mut self, s: &str) {
+        let group = if s.contains('\n') {
+            Group::Other
+        } else {
+            Group::Typing
+        };
+        self.replace(self.sel.range(), s, group);
+    }
+
+    /// Backspace or Delete: the selection, or one unit (a widget whole).
+    pub fn delete(&mut self, dir: Dir, unit: Unit) {
+        if !self.sel.is_empty() {
+            return self.replace(self.sel.range(), "", Group::Other);
+        }
+        let at = self.sel.head;
+        if dir == Dir::Back && unit == Unit::Grapheme && self.delete_marker(at) {
+            return;
+        }
+        let to = self.step(at, dir, unit);
+        let range = at.min(to)..at.max(to);
+        if !range.is_empty() {
+            self.replace(range, "", Group::Other);
+        }
+    }
+
+    /// Backspace at the start of a list item's text or a heading's title
+    /// takes the item's marker, or one star (and the last star with its
+    /// space), as a person means it; not a single hidden character.
+    fn delete_marker(&mut self, at: usize) -> bool {
+        let Some(i) = self.note.block_at(at) else {
+            return false;
+        };
+        let Some((block, lines)) = self.note.block(i) else {
+            return false;
+        };
+        match &block.kind {
+            BlockKind::ListItem(item) => {
+                let marker = lines.start + item.indent.len()
+                    ..lines.start + item.indent.len() + item.marker.len();
+                if at != marker.end {
+                    return false;
+                }
+                self.replace(marker.clone(), "", Group::Other);
+                self.sel = Selection::caret(marker.start);
+                true
+            }
+            BlockKind::Heading(h) => {
+                let line = &self.text()[lines.clone()];
+                let prefix = h.level + usize::from(line[h.level..].starts_with(' '));
+                if at != lines.start + prefix {
+                    return false;
+                }
+                let remove = if h.level > 1 {
+                    lines.start..lines.start + 1
+                } else {
+                    lines.start..lines.start + prefix
+                };
+                let n = remove.len();
+                self.replace(remove, "", Group::Other);
+                self.sel = Selection::caret(at - n);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Enter: a new line that continues what this one is (another list
+    /// item, the same indentation in code); on an empty list item, leave
+    /// the list. Between paragraphs Org needs a blank line.
+    pub fn enter(&mut self) {
+        let at = self.sel.range().start;
+        let i = self.note.block_at(at);
+        let line_start = self.text()[..at].rfind('\n').map_or(0, |n| n + 1);
+        let line_end = self.step(at, Dir::Forward, Unit::Line);
+        let kind = i
+            .and_then(|i| self.note.block(i))
+            .map(|(b, _)| b.kind.clone());
+        let insert = match kind {
+            Some(BlockKind::ListItem(item)) => {
+                let empty = self.text()[line_start..line_end].trim() == item.marker.trim();
+                if empty && self.sel.is_empty() {
+                    // Leave the list: the empty item's marker goes.
+                    self.replace(line_start..line_end, "", Group::Other);
+                    return;
+                }
+                let next = next_marker(&item.marker);
+                format!("\n{}{next}", item.indent)
+            }
+            Some(BlockKind::Verbatim(_)) => {
+                let indent: String = self.text()[line_start..at]
+                    .chars()
+                    .take_while(|c| *c == ' ' || *c == '\t')
+                    .collect();
+                format!("\n{indent}")
+            }
+            Some(BlockKind::Paragraph(_)) if at == line_end => "\n\n".into(),
+            _ => "\n".into(),
+        };
+        self.replace(self.sel.range(), &insert, Group::Other);
+    }
+
+    pub fn undo(&mut self) -> bool {
+        let Some((text, sel)) = self.undo.pop() else {
+            return false;
+        };
+        self.redo.push((self.text().to_owned(), self.sel));
+        self.note = Note::new(text);
+        self.sel = sel;
+        self.last = None;
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some((text, sel)) = self.redo.pop() else {
+            return false;
+        };
+        self.undo.push((self.text().to_owned(), self.sel));
+        self.note = Note::new(text);
+        self.sel = sel;
+        self.last = None;
+        true
+    }
+}
+
+/// The marker after `marker`: the same bullet, the next number, an
+/// unticked box.
+fn next_marker(marker: &str) -> String {
+    let bullet = marker.split_whitespace().next().unwrap_or("-");
+    let next = match bullet.strip_suffix(['.', ')']) {
+        Some(n) => match n.parse::<u64>() {
+            Ok(n) => format!("{}{}", n + 1, &bullet[bullet.len() - 1..]),
+            Err(_) => bullet.to_owned(),
+        },
+        None => bullet.to_owned(),
+    };
+    let checkbox = marker.contains("[ ]")
+        || marker.contains("[X]")
+        || marker.contains("[x]")
+        || marker.contains("[-]");
+    if checkbox {
+        format!("{next} [ ] ")
+    } else {
+        format!("{next} ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(e: &TextEditor, needle: &str) -> usize {
+        e.text().find(needle).expect("in the text")
+    }
+
+    #[test]
+    fn arrows_step_over_widgets_and_through_everything() {
+        let mut e = TextEditor::new("* TODO Plan :a:\nDEADLINE: <2026-11-28 Sat>\nText\n");
+        // From the start to the end and back, every stop is outside a widget
+        // and every offset outside widgets is visited.
+        let mut stops = vec![0];
+        e.set_selection(Selection::caret(0));
+        while e.sel.head < e.text().len() {
+            e.move_caret(Dir::Forward, Unit::Grapheme, false);
+            stops.push(e.sel.head);
+        }
+        assert!(stops.iter().all(|&o| e.widget_at(o).is_none()));
+        let todo = at(&e, "TODO");
+        assert!(
+            stops.contains(&todo) && stops.contains(&(todo + 4)) && !stops.contains(&(todo + 2))
+        );
+        let dl = at(&e, "DEADLINE");
+        assert!(stops.contains(&dl) && !stops.contains(&(dl + 3)));
+    }
+
+    #[test]
+    fn backspace_takes_widgets_and_markers_whole() {
+        let mut e = TextEditor::new("* TODO Plan\n");
+        let after = at(&e, "TODO") + 4;
+        e.set_selection(Selection::caret(after));
+        e.delete(Dir::Back, Unit::Grapheme);
+        assert_eq!(e.text(), "*  Plan\n");
+        let mut e = TextEditor::new("** Plan\n- item\n");
+        e.set_selection(Selection::caret(3));
+        e.delete(Dir::Back, Unit::Grapheme);
+        assert_eq!(e.text(), "* Plan\n- item\n", "one star");
+        e.delete(Dir::Back, Unit::Grapheme);
+        assert_eq!(e.text(), "Plan\n- item\n", "the last star and its space");
+        let item = at(&e, "item");
+        e.set_selection(Selection::caret(item));
+        e.delete(Dir::Back, Unit::Grapheme);
+        assert_eq!(e.text(), "Plan\nitem\n", "the marker");
+    }
+
+    #[test]
+    fn enter_continues_lists_and_leaves_them() {
+        let mut e = TextEditor::new("- [ ] milk\n");
+        e.set_selection(Selection::caret(10));
+        e.enter();
+        e.type_text("eggs");
+        assert_eq!(e.text(), "- [ ] milk\n- [ ] eggs\n");
+        e.enter();
+        e.enter();
+        e.type_text("Done.");
+        assert_eq!(e.text(), "- [ ] milk\n- [ ] eggs\nDone.\n");
+        let mut e = TextEditor::new("3. c\n");
+        e.set_selection(Selection::caret(4));
+        e.enter();
+        assert_eq!(e.text(), "3. c\n4. \n");
+    }
+
+    #[test]
+    fn typing_is_one_undo_step() {
+        let mut e = TextEditor::new("Text\n");
+        e.set_selection(Selection::caret(4));
+        for c in [" a", "b", "c"] {
+            e.type_text(c);
+        }
+        assert_eq!(e.text(), "Text abc\n");
+        e.undo();
+        assert_eq!(e.text(), "Text\n");
+        e.redo();
+        assert_eq!(e.text(), "Text abc\n");
+    }
+}
