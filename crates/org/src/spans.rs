@@ -1,0 +1,95 @@
+//! Inline Org objects with their places in the source: what the page
+//! draws over the text (a date as a pill, emphasis delimiters hidden
+//! away from the caret), found by the same scanner the parser uses.
+use crate::inline::{Found, object_at};
+use folio_doc::{AtomKind, MarkKind};
+use std::ops::Range;
+
+/// An inline object at `range` of the text it was found in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Span {
+    pub range: Range<usize>,
+    pub kind: SpanKind,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SpanKind {
+    /// Drawn as one thing: a date, a plain link, math, an entity.
+    Atom(AtomKind),
+    /// Text with a style, between delimiters: `inner` is the text, the
+    /// rest of `range` its delimiters (or a link's target).
+    Mark {
+        kind: MarkKind,
+        inner: Range<usize>,
+        children: Vec<Span>,
+    },
+}
+
+/// Inline objects in `s`, outermost first, offsets into `s`.
+pub fn spans(s: &str) -> Vec<Span> {
+    let mut out = Vec::new();
+    scan(s, 0..s.len(), true, &mut out);
+    out
+}
+
+fn scan(s: &str, within: Range<usize>, links: bool, out: &mut Vec<Span>) {
+    let mut i = within.start;
+    while i < within.end {
+        let part = &s[..within.end];
+        match object_at(part, i, links) {
+            Some(Found::Atom(kind, len)) => {
+                out.push(Span {
+                    range: i..i + len,
+                    kind: SpanKind::Atom(kind),
+                });
+                i += len;
+            }
+            Some(Found::Span { kind, inner, len }) => {
+                let inner = i + inner.start..i + inner.end;
+                let mut children = Vec::new();
+                if !kind.literal() {
+                    let links = links && !matches!(kind, MarkKind::Link(_));
+                    scan(s, inner.clone(), links, &mut children);
+                }
+                out.push(Span {
+                    range: i..i + len,
+                    kind: SpanKind::Mark {
+                        kind,
+                        inner,
+                        children,
+                    },
+                });
+                i += len;
+            }
+            None => i += s[i..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spans_point_into_the_source() {
+        let s = "Meet *bold /it/* at <2026-11-28 Sat> and [[https://x.org][site]].";
+        let found = spans(s);
+        let texts: Vec<&str> = found.iter().map(|sp| &s[sp.range.clone()]).collect();
+        assert_eq!(
+            texts,
+            ["*bold /it/*", "<2026-11-28 Sat>", "[[https://x.org][site]]"]
+        );
+        let SpanKind::Mark {
+            inner, children, ..
+        } = &found[0].kind
+        else {
+            panic!("bold")
+        };
+        assert_eq!(&s[inner.clone()], "bold /it/");
+        assert_eq!(&s[children[0].range.clone()], "/it/");
+        let SpanKind::Mark { inner, .. } = &found[2].kind else {
+            panic!("link")
+        };
+        assert_eq!(&s[inner.clone()], "site");
+    }
+}

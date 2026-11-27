@@ -6,6 +6,7 @@ mod entities;
 mod inline;
 mod lines;
 mod parse;
+pub mod spans;
 mod table;
 mod time;
 mod write;

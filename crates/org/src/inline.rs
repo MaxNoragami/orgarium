@@ -61,7 +61,7 @@ fn into(rich: &mut Rich, s: &str, links: bool) {
     rich.text.push_str(&s[plain..]);
 }
 
-enum Found {
+pub(crate) enum Found {
     Atom(AtomKind, usize),
     Span {
         kind: MarkKind,
@@ -75,7 +75,7 @@ fn prev_char(s: &str, i: usize) -> Option<char> {
     s[..i].chars().next_back()
 }
 
-fn object_at(s: &str, i: usize, links: bool) -> Option<Found> {
+pub(crate) fn object_at(s: &str, i: usize, links: bool) -> Option<Found> {
     let rest = &s[i..];
     let c = rest.chars().next()?;
     match c {
