@@ -3593,6 +3593,7 @@ dependencies = [
  "org-edit",
  "org-model",
  "org-syntax",
+ "org-text",
  "playbook",
  "ui-kit",
 ]

@@ -23,7 +23,12 @@ pub enum DecoKind {
         label: Option<String>,
     },
     /// Drawn as one thing; the caret steps over it, a click opens it.
-    Widget(Widget),
+    /// With `reveal`, it shows as its text while the caret is in that
+    /// range (a heading's prefix, its tags), where the caret can edit it.
+    Widget {
+        widget: Widget,
+        reveal: Option<Range<usize>>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,7 +78,10 @@ impl Note {
                         ));
                         out.push(Deco {
                             range: at + bullet_end..at + marker.end,
-                            kind: DecoKind::Widget(Widget::Checkbox(c)),
+                            kind: DecoKind::Widget {
+                                widget: Widget::Checkbox(c),
+                                reveal: None,
+                            },
                         });
                     }
                     None => out.push(conceal(
@@ -136,7 +144,20 @@ fn style(range: Range<usize>, face: Face) -> Deco {
 fn widget(range: Range<usize>, w: Widget) -> Deco {
     Deco {
         range,
-        kind: DecoKind::Widget(w),
+        kind: DecoKind::Widget {
+            widget: w,
+            reveal: None,
+        },
+    }
+}
+
+fn revealed(range: Range<usize>, w: Widget, reveal: Range<usize>) -> Deco {
+    Deco {
+        range,
+        kind: DecoKind::Widget {
+            widget: w,
+            reveal: Some(reveal),
+        },
     }
 }
 
@@ -147,20 +168,32 @@ fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
     let line = &text[..line_end];
     let stars = h.level;
     let mut i = stars + usize::from(line[stars..].starts_with(' '));
-    out.push(conceal(at..at + i, at..at + i, None));
+    let stars_end = i;
+    let mut chips = Vec::new();
+    let mut gaps = Vec::new();
     if let Some(k) = &h.keyword
         && line[i..].starts_with(k.as_str())
     {
         let end = i + k.len();
-        out.push(widget(at + i..at + end, Widget::Todo(k.clone())));
+        chips.push((i..end, Widget::Todo(k.clone())));
         i = end + usize::from(line[end..].starts_with(' '));
+        gaps.push(end..i);
     }
     if let Some(p) = h.priority
         && line[i..].starts_with("[#")
     {
         let end = i + 4;
-        out.push(widget(at + i..at + end, Widget::Priority(p)));
+        chips.push((i..end, Widget::Priority(p)));
         i = end + usize::from(line[end..].starts_with(' '));
+        gaps.push(end..i);
+    }
+    let prefix = at..at + i;
+    out.push(conceal(at..at + stars_end, prefix.clone(), None));
+    for (r, w) in chips {
+        out.push(revealed(at + r.start..at + r.end, w, prefix.clone()));
+    }
+    for g in gaps.into_iter().filter(|g| !g.is_empty()) {
+        out.push(conceal(at + g.start..at + g.end, prefix.clone(), None));
     }
     let mut title_end = line.len() - h.tail.len();
     if !h.tags.is_empty() {
@@ -168,9 +201,14 @@ fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
         if let Some(start) = line[..title_end].rfind(&tags) {
             let mut t = start + 1;
             let last = h.tags.len() - 1;
+            let all = at + start..at + start + tags.len();
             for (n, tag) in h.tags.iter().enumerate() {
                 let end = t + tag.len() + usize::from(n == last);
-                out.push(widget(at + t - 1..at + end, Widget::Tag(tag.clone())));
+                out.push(revealed(
+                    at + t - 1..at + end,
+                    Widget::Tag(tag.clone()),
+                    all.clone(),
+                ));
                 t += tag.len() + 1;
             }
             title_end = start.saturating_sub(h.tags_gap.len()).max(i);
@@ -252,7 +290,7 @@ mod tests {
                 let k = match d.kind {
                     DecoKind::Style(_) => "style",
                     DecoKind::Conceal { .. } => "conceal",
-                    DecoKind::Widget(_) => "widget",
+                    DecoKind::Widget { .. } => "widget",
                 };
                 (t, k)
             })

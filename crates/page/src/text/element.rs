@@ -310,6 +310,39 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
 }
 
 impl TextPage {
+    /// Rows as drawn: top and height in the page (for tests and tools).
+    pub fn rows(&self) -> Vec<(Pixels, Pixels)> {
+        self.layout
+            .rows()
+            .into_iter()
+            .map(|(t, h, _)| (t, h))
+            .collect()
+    }
+
+    /// The row the caret is in, by index into [`Self::rows`].
+    pub fn caret_row(&self) -> Option<usize> {
+        let (p, h) = self.layout.caret(self.editor.sel.head)?;
+        let y = p.y + h / 2.;
+        self.rows()
+            .iter()
+            .position(|(t, rh)| y >= *t && y < *t + *rh)
+    }
+
+    /// Window point at the middle of row `n`, `x` into the column.
+    pub fn row_point(&self, n: usize, x: Pixels) -> Option<Point<Pixels>> {
+        let (t, h) = *self.rows().get(n)?;
+        Some(self.to_window(point(x, t + h / 2.)))
+    }
+
+    /// Text the page shows for the block at text offset `at`.
+    pub fn shown_at(&self, at: usize) -> String {
+        self.layout
+            .blocks
+            .iter()
+            .find(|b| b.source.start <= at && at <= b.source.end)
+            .map_or_else(String::new, |b| b.shown.text.clone())
+    }
+
     /// Window point of text offset `at` (for tests and tools).
     pub fn point_of(&self, at: usize) -> Option<Point<Pixels>> {
         self.layout

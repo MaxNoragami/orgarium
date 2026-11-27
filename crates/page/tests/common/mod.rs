@@ -20,3 +20,16 @@ pub fn open<'a>(
     vcx.run_until_parked();
     (view, vcx)
 }
+
+pub fn open_text<'a>(
+    cx: &'a mut TestAppContext,
+    org: &str,
+) -> (Entity<note_page::text::TextPage>, &'a mut VisualTestContext) {
+    cx.update(note_page::init);
+    let org = org.to_owned();
+    let (view, vcx) = cx.add_window_view(move |_, cx| note_page::text::TextPage::new(org, cx));
+    vcx.simulate_resize(size(px(900.), px(800.)));
+    vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
+    vcx.run_until_parked();
+    (view, vcx)
+}

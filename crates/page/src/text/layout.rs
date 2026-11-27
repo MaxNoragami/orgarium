@@ -23,6 +23,9 @@ pub struct Block {
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
     pub boxed: bool,
+    /// The caret's offset from a row's top and its height: the font's
+    /// ascent and descent, centred as the text is.
+    pub glyph: (Pixels, Pixels),
 }
 
 /// A blank line: a row where the caret can be, at `source`.
@@ -30,6 +33,7 @@ pub struct Gap {
     pub source: usize,
     pub top: Pixels,
     pub height: Pixels,
+    pub glyph: (Pixels, Pixels),
 }
 
 #[derive(Default)]
@@ -84,12 +88,16 @@ impl TextLayout {
         let mut prev_end = 0;
         let mut open: Vec<Pixels> = Vec::new();
         let gap = px(9.);
+        let paragraph = style::block_style(&BlockKind::Paragraph(Default::default()));
+        // A blank line's caret is as tall as body text, centred on it.
+        let body = glyph(&paragraph, gap, window);
         for (i, block, source) in note.blocks() {
             for at in blank_lines(text, prev_end, source.start) {
                 out.gaps.push(Gap {
                     source: at,
                     top: y,
                     height: gap,
+                    glyph: body,
                 });
                 y += gap;
             }
@@ -122,6 +130,7 @@ impl TextLayout {
                 source: at,
                 top: y,
                 height: gap,
+                glyph: body,
             });
             y += gap;
         }
@@ -132,6 +141,7 @@ impl TextLayout {
                 source: text.len(),
                 top: y,
                 height,
+                glyph: glyph(&paragraph, height, window),
             });
             y += height;
         }
@@ -170,7 +180,7 @@ impl TextLayout {
     /// Caret position and height for text offset `at`.
     pub fn caret(&self, at: usize) -> Option<(Point<Pixels>, Pixels)> {
         if let Some(g) = self.gaps.iter().find(|g| g.source == at) {
-            return Some((point(px(0.), g.top), g.height));
+            return Some((point(px(0.), g.top + g.glyph.0), g.glyph.1));
         }
         let b = self
             .blocks
@@ -180,12 +190,19 @@ impl TextLayout {
         let k = b.lines.iter().rposition(|l| l.start <= d).unwrap_or(0);
         let line = &b.lines[k];
         let local = (d - line.start).min(line.wrapped.len());
+        // At a wrap the offset ends one row and starts the next; the caret
+        // goes to the start of the next, where typing would appear.
+        let starts = crate::layout::row_starts(&line.wrapped);
+        if let Some(r) = starts.iter().position(|&s| s == local && s > 0) {
+            let y = b.style.line_height * r as f32;
+            return Some((point(b.left, b.top + line.top + y + b.glyph.0), b.glyph.1));
+        }
         let p = line
             .wrapped
             .position_for_index(local, b.style.line_height)?;
         Some((
-            point(b.left + p.x, b.top + line.top + p.y),
-            b.style.line_height,
+            point(b.left + p.x, b.top + line.top + p.y + b.glyph.0),
+            b.glyph.1,
         ))
     }
 
@@ -196,7 +213,8 @@ impl TextLayout {
             Row::Text { block, line, y } => {
                 let b = &self.blocks[block];
                 let l = &b.lines[line];
-                let local = point(x - b.left, y - l.top);
+                // The middle of the row: its top edge is also the row above's.
+                let local = point(x - b.left, y - l.top + b.style.line_height / 2.);
                 let i = match l
                     .wrapped
                     .closest_index_for_position(local, b.style.line_height)
@@ -221,15 +239,34 @@ impl TextLayout {
 
     /// Up or Down from text offset `at`, keeping the column `goal_x`.
     pub fn vertical(&self, at: usize, goal_x: Pixels, down: bool) -> Option<usize> {
-        let (p, _) = self.caret(at)?;
+        let (p, h) = self.caret(at)?;
+        let y = p.y + h / 2.;
         let rows = self.rows();
         let here = rows
             .iter()
-            .position(|(top, h, _)| p.y >= *top && p.y < *top + *h)?;
+            .position(|(top, rh, _)| y >= *top && y < *top + *rh)
+            .or_else(|| {
+                rows.iter()
+                    .position(|(top, _, _)| *top > y)
+                    .map(|n| n.saturating_sub(1))
+            })?;
         let next = if down { here + 1 } else { here.checked_sub(1)? };
         let (_, _, row) = rows.get(next)?;
         Some(self.offset_in_row(*row, goal_x))
     }
+}
+
+/// Where the caret stands in a row of `style` that is `line_height`
+/// tall: its top offset and its height, from the font's metrics.
+fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) -> (Pixels, Pixels) {
+    let font = gpui::Font {
+        weight: style.weight,
+        ..gpui::font(style.family)
+    };
+    let ts = window.text_system();
+    let id = ts.resolve_font(&font);
+    let h = ts.ascent(id, style.size) + ts.descent(id, style.size).abs();
+    ((line_height - h) / 2., h)
 }
 
 fn block_style(kind: &BlockKind, depth: usize) -> BlockStyle {
@@ -284,7 +321,9 @@ fn shape(
     if height == px(0.) {
         style.above = px(0.);
     }
-    let gutter = gutter(&block.kind, &style, middle);
+    // A heading whose prefix shows as text has no bullet beside it.
+    let gutter = gutter(&block.kind, &style, middle).filter(|_| !shown.text.starts_with('*'));
+    let glyph = glyph(&style, style.line_height, window);
     let pills = if heading {
         Vec::new()
     } else {
@@ -296,6 +335,7 @@ fn shape(
         height,
         left,
         boxed: matches!(block.kind, BlockKind::Verbatim(_)),
+        glyph,
         style,
         shown,
         lines,

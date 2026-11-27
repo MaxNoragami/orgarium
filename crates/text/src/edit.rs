@@ -71,14 +71,24 @@ impl TextEditor {
         self.note.text()
     }
 
-    /// Widgets are one thing: their inside is no place for the caret.
+    /// Widgets are one thing: their inside is no place for the caret,
+    /// unless the caret at `from` already shows them as text.
     pub fn widget_at(&self, offset: usize) -> Option<Range<usize>> {
+        self.atom_at(offset, offset)
+    }
+
+    fn atom_at(&self, offset: usize, from: usize) -> Option<Range<usize>> {
         let i = self.note.block_at(offset)?;
         self.note
             .decorations(i)
             .into_iter()
-            .filter(|d| matches!(d.kind, DecoKind::Widget(_)))
-            .map(|d| d.range)
+            .filter_map(|d| match d.kind {
+                DecoKind::Widget { reveal, .. } => {
+                    let open = reveal.is_some_and(|e| e.start <= from && from <= e.end);
+                    (!open).then_some(d.range)
+                }
+                _ => None,
+            })
             .find(|r| r.start < offset && offset < r.end)
     }
 
@@ -119,7 +129,7 @@ impl TextEditor {
                 to
             }
         };
-        match self.widget_at(to) {
+        match self.atom_at(to, at) {
             Some(w) if dir == Dir::Back => w.start,
             Some(w) => w.end,
             None => to,
@@ -337,7 +347,8 @@ mod tests {
         assert!(stops.iter().all(|&o| e.widget_at(o).is_none()));
         let todo = at(&e, "TODO");
         assert!(
-            stops.contains(&todo) && stops.contains(&(todo + 4)) && !stops.contains(&(todo + 2))
+            (todo..=todo + 4).all(|o| stops.contains(&o)),
+            "a heading's prefix is text where the caret is"
         );
         let dl = at(&e, "DEADLINE");
         assert!(stops.contains(&dl) && !stops.contains(&(dl + 3)));
@@ -345,11 +356,11 @@ mod tests {
 
     #[test]
     fn backspace_takes_widgets_and_markers_whole() {
-        let mut e = TextEditor::new("* TODO Plan\n");
-        let after = at(&e, "TODO") + 4;
+        let mut e = TextEditor::new("Meet <2026-11-28 Sat> now\n");
+        let after = at(&e, ">") + 1;
         e.set_selection(Selection::caret(after));
         e.delete(Dir::Back, Unit::Grapheme);
-        assert_eq!(e.text(), "*  Plan\n");
+        assert_eq!(e.text(), "Meet  now\n", "a date goes whole");
         let mut e = TextEditor::new("** Plan\n- item\n");
         e.set_selection(Selection::caret(3));
         e.delete(Dir::Back, Unit::Grapheme);

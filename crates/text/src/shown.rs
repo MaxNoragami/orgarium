@@ -109,7 +109,12 @@ impl Note {
                 DecoKind::Conceal { element, label } if !near(element) => {
                     Some((d.range.clone(), None, label.clone()))
                 }
-                DecoKind::Widget(w) => Some((d.range.clone(), Some(w.clone()), None)),
+                DecoKind::Widget {
+                    reveal: Some(e), ..
+                } if near(e) => None,
+                DecoKind::Widget { widget, .. } => {
+                    Some((d.range.clone(), Some(widget.clone()), None))
+                }
                 _ => None,
             })
             .filter(|(r, _, _)| !r.is_empty())
@@ -200,7 +205,7 @@ mod tests {
     fn widgets_show_their_labels_and_map_to_their_ends() {
         let note = Note::new("* TODO Plan :a:\nMeet <2026-11-28 Sat> now\n");
         let h = note.shown(0, None, &label);
-        assert_eq!(h.text, "TODO Plan a");
+        assert_eq!(h.text, "TODOPlan a", "the space after a chip goes with it");
         let p = note.shown(1, None, &label);
         assert_eq!(p.text, "Meet Sat 28 now");
         let date = note.text().find('<').unwrap();

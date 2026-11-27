@@ -24,7 +24,7 @@ impl TextEditor {
             .decorations(i)
             .into_iter()
             .filter_map(|d| match d.kind {
-                DecoKind::Widget(w) => Some((d.range, w)),
+                DecoKind::Widget { widget, .. } => Some((d.range, widget)),
                 _ => None,
             })
             .collect()
