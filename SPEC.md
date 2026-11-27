@@ -36,6 +36,33 @@ Test corpus: copies of `archive/uni_sem{3,4,5}.org`, `zettel/{oop,db,philosophy,
 - Autosave on idle. Single-writer lock per notebook. Reopens the last notebook and note.
 - Formats behind a trait. Markdown slots in later as a second format.
 
+## Architecture: the text is the document
+
+The note's Org text is the only document. The editor edits text; the page draws that text, replacing ranges of it with UI. Nothing is stored that isn't in the text, so saving is writing the text, and every edit, of any kind, is a text edit.
+
+- **Caret and selection** are byte offsets in the note's text. Left/Right walk the text (stepping over concealed ranges as below); Up/Down move between rows as drawn; a click lands on a text offset or on a widget.
+- **Structure** is read from the text after each edit (the changed blocks, with the lines around them that decide what they are): the same parser that reads files.
+- **Decorations** turn ranges of text into what is shown. Each declares what it shows, how the caret treats it, and what a click does:
+  - *Style*: the range drawn in a face (emphasis, headings, code).
+  - *Conceal, revealed at the caret*: the range hidden while the caret is away and shown as text when it is in or beside it: emphasis delimiters, heading stars, a setting's `#+key:`, a code block's `#+begin_src` line, link targets.
+  - *Inline widget, atomic*: the range drawn as a chip or pill (TODO, priority, tags, dates, math). The caret steps over it as one unit; a click selects it and opens its control; typing over it replaces its text.
+  - *Block widget*: a whole block drawn as a component (table grid, figure, query result, board, display math). Arrows stop on it as one unit; Enter or a click works inside it, where its own keys apply; its edits rewrite its text. "Edit as Org" shows the text.
+- Copy gives the selected text; undo restores text. A new kind of block is a new decoration, never new caret, click or selection code.
+- **Planning** (`SCHEDULED:`, `DEADLINE:`, `CLOSED:`) stays on its own line under the headline, as in Org: the line drawn as date pills, the caret moving into it like any line.
+
+## UI rules
+
+Enforced by checks; a break is a failing test.
+
+- Every block and element is reachable with the arrows (Left/Right through every text offset, Up/Down through every drawn row) and with the mouse, and can be edited and deleted.
+- Selecting everything and copying gives exactly the file; any selection of whole blocks gives exactly their Org.
+- Opening a popover, a menu or a picker, or moving the caret, shifts no other block.
+- Menus and dropdowns are popovers over the content, anchored to what opened them. A section expands in place only as a deliberate collapsible section (labelled header and chevron, one component everywhere).
+- Labels are a word or two. Explanations go in tooltips and the accessible description, not in the card.
+- Text meets 4.5:1 contrast against its background, control edges 3:1.
+- Controls are kit components (button, menu, dropdown, segmented, field, calendar, clock), named, inside the window, at least 24 px, not covering each other. Page code builds no clickable element of its own.
+- Chosen things (a picked date, the current state, a selected option) show in soft pastel tints, as the state chips do.
+
 ## Editor
 
 ### Text
