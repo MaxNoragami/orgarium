@@ -1,7 +1,7 @@
 # `make check` runs its parts side by side; clippy builds in its own
 # target dir so it doesn't wait on the tests' build.
 MAKEFLAGS += -j
-.PHONY: check fmt clippy test lines corpus all
+.PHONY: check fmt clippy test lines corpus all env
 
 check: lines fmt clippy test
 
@@ -26,3 +26,11 @@ corpus:
 
 # Everything, including the notes that still fail.
 all: check corpus
+
+# The nix-shell environment, captured once to target/devenv.sh, so tools
+# run as `source target/devenv.sh && cargo …` without a nix-shell (and its
+# temp dir) per command. Temp files go to the big disk.
+env:
+	mkdir -p /mnt/shared/tmp
+	TMPDIR=/mnt/shared/tmp nix-shell --run 'export -p | grep -v -E "^declare -x (PWD|OLDPWD|SHLVL|_|TMPDIR|TMP|TEMP|TEMPDIR|NIX_BUILD_TOP)=" > target/devenv.sh'
+	echo 'export TMPDIR=/mnt/shared/tmp' >> target/devenv.sh
