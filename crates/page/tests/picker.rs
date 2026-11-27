@@ -216,3 +216,38 @@ fn escape_takes_back_a_date_alt_dot_just_put_in() {
     cx.simulate_keystrokes("alt-. enter");
     assert!(org(&view, cx).starts_with("Meet <"), "Enter keeps it");
 }
+
+#[test]
+fn start_and_end_move_on_their_own_within_each_other() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
+    cx.run_until_parked();
+    let p = view
+        .read_with(cx, |v, _| v.point_of(folio_edit::Pos::new(0, 6)))
+        .unwrap();
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    // A new start: the end stays.
+    click(cx, "day-2026-11-22");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.picking()).unwrap(),
+        "<2026-11-22 Sun>--<2026-11-25 Wed>"
+    );
+    // A start after the end can't be picked.
+    click(cx, "day-2026-11-27");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.picking()).unwrap(),
+        "<2026-11-22 Sun>--<2026-11-25 Wed>",
+        "days after the end are disabled for the start"
+    );
+    // The end: only days after the start.
+    click(cx, "edit-end");
+    click(cx, "day-2026-11-21");
+    click(cx, "edit-end");
+    click(cx, "day-2026-11-28");
+    click(cx, "date-done");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.org()),
+        "Trip <2026-11-22 Sun>--<2026-11-28 Sat> here\n"
+    );
+}
