@@ -9,6 +9,7 @@ org-model.workspace = true
 org-edit.workspace = true
 ui-kit.workspace = true
 org-syntax.workspace = true
+org-text.workspace = true
 playbook.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true

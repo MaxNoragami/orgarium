@@ -19,6 +19,8 @@ mod prefix;
 mod shape;
 mod stamp;
 pub mod style;
+#[deny(clippy::too_many_lines)]
+pub mod text;
 mod view;
 
 pub use links::NoteRef;

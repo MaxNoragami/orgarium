@@ -91,8 +91,7 @@ impl Note {
             }
             BlockKind::Keyword(k) => {
                 let key = k.indent.len() + 2 + k.key.len() + 1 + k.gap.len();
-                let label = Some(k.key.to_lowercase());
-                out.push(conceal(at..at + key, at..at + key, label));
+                out.push(conceal(at..at + key, at..at + key, None));
             }
             BlockKind::Planning(p) => planning(text, at, &p.items, &mut out),
             BlockKind::Begin(_) | BlockKind::End(_) => {
@@ -102,12 +101,12 @@ impl Note {
                 let open = text.find('\n').unwrap_or(text.len());
                 let lang = v.language().map_or_else(|| v.kind(), str::to_owned);
                 out.push(conceal(at..at + open, at..at + open, Some(lang)));
-                let close = text.rfind('\n').map_or(text.len(), |n| n + 1);
+                let close = text.rfind('\n').unwrap_or(text.len());
                 if close > open {
                     out.push(conceal(
                         at + close..at + text.len(),
                         at + close..at + text.len(),
-                        Some(String::new()),
+                        None,
                     ));
                     out.push(style(at + open + 1..at + close, Face::Code));
                 }
@@ -168,11 +167,10 @@ fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
         let tags = format!(":{}:", h.tags.join(":"));
         if let Some(start) = line[..title_end].rfind(&tags) {
             let mut t = start + 1;
-            for tag in &h.tags {
-                out.push(widget(
-                    at + t - 1..at + t + tag.len() + 1,
-                    Widget::Tag(tag.clone()),
-                ));
+            let last = h.tags.len() - 1;
+            for (n, tag) in h.tags.iter().enumerate() {
+                let end = t + tag.len() + usize::from(n == last);
+                out.push(widget(at + t - 1..at + end, Widget::Tag(tag.clone())));
                 t += tag.len() + 1;
             }
             title_end = start.saturating_sub(h.tags_gap.len()).max(i);
@@ -270,11 +268,8 @@ mod tests {
         assert_eq!(h[0], ("** ".into(), "conceal"));
         assert_eq!(h[1], ("TODO".into(), "widget"));
         assert_eq!(h[2], ("[#A]".into(), "widget"));
-        assert!(h.contains(&(":a:".into(), "widget")), "{h:?}");
-        assert!(
-            h.contains(&("b:".into(), "widget")) || h.contains(&(":b:".into(), "widget")),
-            "{h:?}"
-        );
+        assert!(h.contains(&(":a".into(), "widget")), "{h:?}");
+        assert!(h.contains(&(":b:".into(), "widget")), "{h:?}");
         assert!(h.contains(&("Plan *it*".into(), "style")), "{h:?}");
         assert!(h.contains(&("*".into(), "conceal")), "{h:?}");
         assert_eq!(
@@ -288,7 +283,7 @@ mod tests {
         let note = Note::new("#+begin_src python\nx = 1\n#+end_src\n");
         let d = shown(&note, 0);
         assert_eq!(d[0], ("#+begin_src python".into(), "conceal"));
-        assert_eq!(d[1], ("#+end_src".into(), "conceal"));
-        assert_eq!(d[2], ("x = 1\n".into(), "style"));
+        assert_eq!(d[1], ("\n#+end_src".into(), "conceal"));
+        assert_eq!(d[2], ("x = 1".into(), "style"));
     }
 }

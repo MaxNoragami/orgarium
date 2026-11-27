@@ -108,7 +108,7 @@ pub struct Title {
     pub text: Rich,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Default, Debug, PartialEq)]
 pub struct Paragraph {
     pub indent: String,
     /// Lines joined by `\n`, with the common indent removed.

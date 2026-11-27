@@ -406,13 +406,13 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize) -> BlockLayout {
 }
 
 /// The column heading bullets are centred on, left of the text.
-const BULLET_COLUMN: f32 = 18.;
+pub(crate) const BULLET_COLUMN: f32 = 18.;
 
 /// Height above the baseline at `fraction` of the font size, from the
 /// block top: about 0.21 is the middle of lowercase letters, 0.34 of
 /// capitals. Margin markers and chips are centred there. The baseline
 /// comes from the block's own font, so it holds still while text changes.
-fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels {
+pub(crate) fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels {
     let font = gpui::Font {
         weight: style.weight,
         ..gpui::font(style.family)
