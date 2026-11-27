@@ -70,7 +70,10 @@ fn block(kind: &BlockKind, out: &mut String) {
             out.push_str(&rich(&t.text));
         }
         BlockKind::Keyword(k) => {
-            out.push_str(&format!("{}#+{}:{}{}", k.indent, k.key, k.gap, k.value));
+            out.push_str(&format!(
+                "{}#+{}:{}{}",
+                k.indent, k.key, k.gap, k.value.text
+            ));
         }
         BlockKind::Paragraph(p) => {
             out.push_str(&p.indent);

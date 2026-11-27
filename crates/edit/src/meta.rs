@@ -110,7 +110,7 @@ impl Editor {
             .iter()
             .find_map(|b| match &b.kind {
                 BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("priorities") => {
-                    k.value.split_whitespace().nth(1)?.chars().next()
+                    k.value.text.split_whitespace().nth(1)?.chars().next()
                 }
                 _ => None,
             })

@@ -78,7 +78,8 @@ impl Element for PageElement {
         let v = self.view.read(cx);
         // Delimiters show only while the caret rests, so text never shifts
         // under the mouse during a selection.
-        let reveal = (v.editor.sel.is_empty() && !v.dragging).then_some(v.editor.sel.head);
+        let reveal = (v.editor.sel.is_empty() && !v.dragging && !v.vertical_motion)
+            .then_some(v.editor.sel.head);
         let layout = PageLayout::compute(&v.editor, width, window, reveal, &v.expanded, previous);
         let first = self.view.update(cx, |v, _| {
             let max = (layout.height - bounds.size.height).max(px(0.));
@@ -234,6 +235,13 @@ fn listen(view: &Entity<PageView>, hitbox: gpui::Hitbox, window: &mut Window) {
                 && let Some(at) = v.layout.timestamp_at(&v.editor, p)
             {
                 v.pick_atom(at, window, cx);
+                return;
+            }
+            // Anything without text of its own opens as its Org text.
+            if let Some((i, offset)) = v.layout.raw_at(&v.editor, p) {
+                v.edit(cx, |e| {
+                    e.open_raw(i, offset);
+                });
                 return;
             }
             let pos = v.layout.hit(&v.editor, p, Bias::Nearest);

@@ -95,7 +95,8 @@ pub struct Keyword {
     pub indent: String,
     pub key: String,
     pub gap: String,
-    pub value: String,
+    /// Plain text, edited in place like a property's value.
+    pub value: Rich,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -192,7 +193,7 @@ impl Fence {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Verbatim {
     pub open: String,
     /// The lines between, joined by `\n`, without a final one: plain

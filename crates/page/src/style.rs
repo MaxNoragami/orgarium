@@ -55,6 +55,8 @@ pub struct BlockStyle {
 }
 
 pub const BODY: f32 = 17.;
+/// Width of the key column of settings.
+pub const SETTING_KEYS: f32 = 104.;
 
 fn columns(indent: &str) -> usize {
     indent
@@ -95,6 +97,14 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
             line_height: px(14. * 1.6),
             indent: px(26.),
             color: muted(),
+            ..body
+        },
+        // Settings read as page properties: a key column, then the value.
+        BlockKind::Keyword(_) => BlockStyle {
+            size: px(14.),
+            line_height: px(22.),
+            family: SANS,
+            indent: px(SETTING_KEYS),
             ..body
         },
         BlockKind::Verbatim(_) => BlockStyle {

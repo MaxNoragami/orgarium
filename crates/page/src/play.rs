@@ -280,6 +280,9 @@ impl Player {
         } else {
             "left"
         };
+        if std::env::var_os("FOLIO_PLAY_TRACE").is_some() {
+            eprintln!("goto {t:?}: {name} at {head:?} y {here:?} (goal {goal:?} y {there:?})");
+        }
         window.dispatch_keystroke(Keystroke::parse(name).expect("key name"), cx);
         self.acts.push_front(Act::GoTo(t, tries + 1));
         Tick::Next(self.key_delay)

@@ -46,6 +46,9 @@ fn next_marker(item: &ListItem) -> String {
 impl Editor {
     /// Enter: split the block at the caret.
     pub fn enter(&mut self) {
+        if self.sel.is_empty() && self.raw_newline() {
+            return;
+        }
         // Enter on a code block's open opening line: done with it, on to
         // the code.
         let here = self.sel.head.block;
@@ -73,6 +76,16 @@ impl Editor {
         let here = self.sel.head.block;
         self.settle_tags(here);
         let here = self.settle_run(here).unwrap_or(here);
+        // Enter in a setting's value: a line to write on below it.
+        if matches!(self.doc.blocks[here].kind, BlockKind::Keyword(_)) {
+            let trailing = std::mem::take(&mut self.doc.blocks[here].trailing);
+            let mut next = empty_paragraph("");
+            next.trailing = trailing;
+            self.doc.blocks.insert(here + 1, next);
+            self.sel = Selection::caret(Pos::new(here + 1, 0));
+            self.end(Group::Other);
+            return;
+        }
         if !self.editable(here) {
             // The lines became a table, drawer or the like: write on below.
             let trailing = std::mem::take(&mut self.doc.blocks[here].trailing);
@@ -85,7 +98,7 @@ impl Editor {
         }
         if self.is_keyword_line(here) || self.is_planning_line(here) {
             self.reread(here);
-            if !self.editable(here) {
+            if !self.editable(here) || matches!(self.doc.blocks[here].kind, BlockKind::Keyword(_)) {
                 // Now a planning line, which holds no text: write on below.
                 let trailing = std::mem::take(&mut self.doc.blocks[here].trailing);
                 let mut next = empty_paragraph("");

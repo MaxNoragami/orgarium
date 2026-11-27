@@ -3,6 +3,7 @@ use crate::chips::{self, Chip, ChipKind};
 use crate::display::Display;
 use crate::layout::{BlockLayout, Gutter, Line, QUOTE_INDENT};
 use crate::markers::Marker;
+use crate::prefix::{mute_prefix, source_prefix};
 use crate::style::{self, BlockStyle};
 use chrono::NaiveDate;
 use folio_doc::{BlockKind, DrawerBody, PlanningKind, When};
@@ -21,16 +22,6 @@ pub(crate) struct Ctx<'a> {
     pub today: NaiveDate,
     /// Blocks whose fold is open.
     pub expanded: &'a HashSet<usize>,
-}
-
-/// How a block takes part in folding.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Fold {
-    None,
-    /// First of `n` settings lines (`#+…` keywords).
-    Lead(usize),
-    /// A later settings line in a folded group.
-    Hidden,
 }
 
 pub(crate) fn shape_one(
@@ -160,15 +151,23 @@ fn drawer_summary(d: &folio_doc::Drawer) -> String {
     }
 }
 
-pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout {
+pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize) -> BlockLayout {
     let (editor, window) = (cx.editor, cx.window);
     let block = &editor.doc.blocks[i];
     let mut style = style::block_style(&block.kind);
     let open = cx.expanded.contains(&i);
-    if matches!(block.kind, BlockKind::Begin(_) | BlockKind::End(_)) || fold == Fold::Hidden {
+    if matches!(block.kind, BlockKind::Begin(_) | BlockKind::End(_)) {
         return empty(i, style);
     }
     style.indent += px(QUOTE_INDENT * depth as f32);
+    // A block open as its Org text reads as source, like code.
+    if editor.raw_block() == Some(i) {
+        style = BlockStyle {
+            indent: style.indent,
+            above: style.above,
+            ..style::block_style(&BlockKind::Verbatim(Default::default()))
+        };
+    }
     // A heading line open as Org source keeps its heading's size.
     let source_level = (editor.source_line() == Some(i))
         .then(|| folio_edit::text(block))
@@ -240,21 +239,17 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
             b.style.above = px(2.);
             return b;
         }
-        BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("filetags") => {
-            let tags = k.value.split(':').filter(|t| !t.trim().is_empty());
-            let tags = tags.map(|t| {
-                Chip::new(
-                    window,
-                    t.trim().to_owned(),
-                    ChipKind::Label,
-                    chips::neutral(),
-                )
-            });
-            let (placed, _) = row(tags.collect(), style.indent, px(chips::HEIGHT + 6.) / 2.);
-            let mut b = empty(i, style);
-            b.chips = placed;
-            b.height = px(chips::HEIGHT + 6.);
-            return b;
+        // A setting: its key as a muted label in the left column, its
+        // value as text, like a page property.
+        BlockKind::Keyword(k) => {
+            let label = Chip::new(
+                window,
+                k.key.to_lowercase(),
+                ChipKind::Label,
+                chips::setting(),
+            );
+            let mid = optical_middle(window, &style, 0.21);
+            chips.push(label.at(px(-chips::text_pad()), mid - px(chips::HEIGHT) / 2.));
         }
         // A code block: its language over the code, its fences hidden;
         // with its opening line open, that line is the label's place.
@@ -266,12 +261,6 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize, fold: Fold) -> BlockLayout
         }
         BlockKind::Drawer(d) => {
             let chip = Chip::new(window, drawer_summary(d), ChipKind::Fold, chips::neutral());
-            chips.push(chip.at(style.indent, px(2.)));
-            header = px(chips::HEIGHT + 6.);
-        }
-        BlockKind::Keyword(_) if matches!(fold, Fold::Lead(_)) => {
-            let Fold::Lead(n) = fold else { unreachable!() };
-            let chip = Chip::new(window, format!("⚙ {n}"), ChipKind::Fold, chips::neutral());
             chips.push(chip.at(style.indent, px(2.)));
             header = px(chips::HEIGHT + 6.);
         }
@@ -436,52 +425,6 @@ fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels 
     // GPUI centres the font's ascent and descent in the line box.
     let baseline = (style.line_height - ascent - descent) / 2. + ascent;
     baseline - style.size * fraction
-}
-
-/// Length of `** TODO [#A] ` at the start of a heading's Org line.
-fn source_prefix(text: &str) -> usize {
-    let stars = text.bytes().take_while(|b| *b == b'*').count();
-    let mut end = stars + usize::from(text[stars..].starts_with(' '));
-    let rest = &text[end..];
-    let word = rest.split(' ').next().unwrap_or("");
-    if !word.is_empty() && word.chars().all(|c| c.is_ascii_uppercase()) && rest.len() > word.len() {
-        end += word.len() + 1;
-    }
-    let b = text.as_bytes();
-    if b.len() >= end + 5 && &b[end..end + 2] == b"[#" && b[end + 3] == b']' {
-        end += 5;
-    }
-    end.min(text.len())
-}
-
-/// Show the first `len` bytes of a run list in the muted color.
-fn mute_prefix(runs: &mut Vec<TextRun>, len: usize) {
-    let mut out = Vec::with_capacity(runs.len() + 1);
-    let mut at = 0;
-    for run in runs.drain(..) {
-        let whole = run.len;
-        if at >= len || run.len == 0 {
-            out.push(run);
-        } else if at + run.len <= len {
-            out.push(TextRun {
-                color: style::muted(),
-                ..run
-            });
-        } else {
-            let head = len - at;
-            out.push(TextRun {
-                len: head,
-                color: style::muted(),
-                ..run.clone()
-            });
-            out.push(TextRun {
-                len: run.len - head,
-                ..run
-            });
-        }
-        at += whole;
-    }
-    *runs = out;
 }
 
 fn single(block: &folio_doc::Block) -> folio_doc::Document {

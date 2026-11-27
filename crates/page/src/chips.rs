@@ -128,6 +128,17 @@ fn tint(hue: f32) -> (Hsla, Hsla) {
     (hsla(hue, 0.55, 0.32, 1.), hsla(hue, 0.6, 0.93, 1.))
 }
 
+/// A setting's key: muted text, no box.
+pub fn setting() -> (Hsla, Hsla) {
+    (style::muted(), style::paper())
+}
+
+/// The space before a chip's text; a label without a box lines up with
+/// the text column by shifting left by it.
+pub fn text_pad() -> f32 {
+    PAD
+}
+
 pub fn neutral() -> (Hsla, Hsla) {
     (style::muted(), style::chip())
 }

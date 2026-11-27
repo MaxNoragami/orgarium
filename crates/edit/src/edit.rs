@@ -65,6 +65,16 @@ impl Editor {
             return;
         }
         self.ensure_text_here();
+        // A block open as text, or a setting's value: the characters as
+        // they are, no Org shortcuts.
+        let plain = self.raw_block() == Some(self.sel.head.block)
+            || matches!(
+                self.doc.blocks[self.sel.head.block].kind,
+                BlockKind::Keyword(_)
+            );
+        if plain && self.sel.anchor.block == self.sel.head.block && !s.contains('\n') {
+            return self.type_raw(s);
+        }
         if self.in_code(self.sel.head.block) && self.sel.anchor.block == self.sel.head.block {
             return self.type_code(s);
         }
@@ -131,6 +141,29 @@ impl Editor {
         }
         let p = self.sel.head;
         if dir == Dir::Back && p.offset == 0 && self.remove_empty_code(p.block) {
+            return;
+        }
+        // A block open as text keeps to itself; emptied, Backspace removes
+        // it and goes on to the block before.
+        if self.raw_block() == Some(p.block) {
+            let edge = match dir {
+                Dir::Back => p.offset == 0,
+                Dir::Forward => p.offset == self.len(p.block),
+            };
+            if edge {
+                if dir == Dir::Back && self.len(p.block) == 0 {
+                    self.begin(Group::Other);
+                    self.reread_raw(p.block);
+                    if let Some(prev) = self.prev_editable(p.block.min(self.doc.blocks.len())) {
+                        self.sel = Selection::caret(Pos::new(prev, self.len(prev)));
+                    }
+                    self.end(Group::Other);
+                }
+                return;
+            }
+        }
+        // Backspace at the start of the title opens its `#+title:` line.
+        if dir == Dir::Back && p.offset == 0 && self.open_title_source(p.block) {
             return;
         }
         // Backspace at the start of code opens its `#+begin_src` line.

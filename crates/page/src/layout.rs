@@ -73,7 +73,6 @@ fn block_key(
     editor: &Editor,
     i: usize,
     depth: usize,
-    fold: crate::shape::Fold,
     reveal: Option<Pos>,
     expanded: &std::collections::HashSet<usize>,
     common: u64,
@@ -92,7 +91,6 @@ fn block_key(
         }
     }
     depth.hash(&mut h);
-    format!("{fold:?}").hash(&mut h);
     reveal
         .filter(|p| p.block == i)
         .map(|p| (p.offset, format!("{:?}", editor.typing_marks())))
@@ -101,38 +99,6 @@ fn block_key(
     let source = editor.source_line();
     (source == Some(i), source == Some(i.wrapping_sub(1))).hash(&mut h);
     h.finish()
-}
-
-/// Consecutive `#+…` settings lines fold behind their first line.
-fn settings_folds(
-    editor: &Editor,
-    expanded: &std::collections::HashSet<usize>,
-) -> Vec<crate::shape::Fold> {
-    use crate::shape::Fold;
-    let setting = |b: &folio_doc::Block| match &b.kind {
-        BlockKind::Keyword(k) => {
-            !["title", "filetags"].contains(&k.key.to_ascii_lowercase().as_str())
-        }
-        _ => false,
-    };
-    let blocks = &editor.doc.blocks;
-    let mut folds = vec![Fold::None; blocks.len()];
-    let mut i = 0;
-    while i < blocks.len() {
-        if !setting(&blocks[i]) {
-            i += 1;
-            continue;
-        }
-        let n = blocks[i..].iter().take_while(|b| setting(b)).count();
-        folds[i] = Fold::Lead(n);
-        if !expanded.contains(&i) {
-            for f in &mut folds[i + 1..i + n] {
-                *f = Fold::Hidden;
-            }
-        }
-        i += n;
-    }
-    folds
 }
 
 /// Indent per level of quote nesting.
@@ -160,7 +126,6 @@ impl PageLayout {
             today: chrono::Local::now().date_naive(),
             expanded,
         };
-        let folds = settings_folds(editor, expanded);
         // Blocks laid out last frame from the same inputs are kept: typing
         // reshapes one block, not the note.
         let mut reuse: std::collections::HashMap<u64, Vec<BlockLayout>> = Default::default();
@@ -178,7 +143,7 @@ impl PageLayout {
         let mut blocks = Vec::with_capacity(editor.doc.blocks.len());
         let mut quotes = Vec::new();
         let mut open: Vec<(Pixels, bool)> = Vec::new();
-        for (i, fold) in folds.iter().enumerate() {
+        for i in 0..editor.doc.blocks.len() {
             let kind = &editor.doc.blocks[i].kind;
             if let BlockKind::End(_) = kind
                 && let Some((top, callout)) = open.pop()
@@ -191,11 +156,11 @@ impl PageLayout {
                     callout,
                 });
             }
-            let key = block_key(editor, i, open.len(), *fold, reveal, expanded, common);
+            let key = block_key(editor, i, open.len(), reveal, expanded, common);
             keys.push(key);
             let mut b = match reuse.get_mut(&key).and_then(Vec::pop) {
                 Some(b) => b,
-                None => crate::shape::shape(&cx, i, open.len(), *fold),
+                None => crate::shape::shape(&cx, i, open.len()),
             };
             b.block = i;
             if i > 0 {
@@ -298,6 +263,22 @@ impl PageLayout {
         }
     }
 
+    /// A block without text of its own under the point (a table, a drawer,
+    /// a settings line), and the offset in its Org text nearest the point.
+    pub fn raw_at(&self, editor: &Editor, p: Point<Pixels>) -> Option<(usize, usize)> {
+        let i = self
+            .blocks
+            .iter()
+            .position(|b| b.height > px(0.) && p.y >= b.top && p.y < b.top + b.height)?;
+        let b = &self.blocks[i];
+        let offset = if b.lines.is_empty() {
+            0
+        } else {
+            b.offset_at(p - point(b.left, b.top))
+        };
+        editor.opens_as_text(i).then_some((i, offset))
+    }
+
     /// Caret position and height, in page coordinates.
     pub fn caret(&self, pos: Pos) -> Option<(Point<Pixels>, Pixels)> {
         let b = self.block(pos.block)?;
@@ -308,87 +289,6 @@ impl PageLayout {
         let (line, local) = b.line_at(d);
         let p = line.wrapped.position_for_index(local, b.line_height)?;
         Some((point(b.left + p.x, b.top + line.top + p.y), b.line_height))
-    }
-
-    /// Up or Down from `pos`, keeping `goal_x`.
-    pub fn vertical(&self, editor: &Editor, pos: Pos, goal_x: Pixels, down: bool) -> Pos {
-        let Some((p, h)) = self.caret(pos) else {
-            return pos;
-        };
-        let mut y = if down { p.y + h + px(1.) } else { p.y - px(1.) };
-        // Below a block's last text row (chips may sit there): the next
-        // block.
-        if down
-            && let Some(b) = self.block(pos.block)
-            && y >= b.top + b.text_bottom()
-        {
-            y = b.top + b.height + px(1.);
-        }
-        // Above a block's first text row (a code block's label sits there):
-        // the block before.
-        if !down
-            && let Some(b) = self.block(pos.block)
-            && y < b.top + b.lines.first().map_or(px(0.), |l| l.top)
-        {
-            y = b.top - px(1.);
-        }
-        if y < px(0.) {
-            return Pos::new(pos.block, 0);
-        }
-        let bias = if down { Bias::After } else { Bias::Before };
-        let hit = self.hit(editor, point(goal_x, y), bias);
-        if let Some(b) = self.block(hit.block)
-            && hit.block != pos.block
-        {
-            // Entering a block: land on its first or last row at goal_x.
-            let row_y = if down {
-                b.top
-            } else {
-                b.top + b.text_bottom() - b.line_height / 2.
-            };
-            return Pos::new(
-                hit.block,
-                b.offset_at(point(goal_x - b.left, row_y - b.top)),
-            );
-        }
-        if hit == pos {
-            // Already at the edge of this block: on to the next text above
-            // or below, past blocks that hold none (results, tables, …).
-            let edge = if down {
-                Pos::new(pos.block, editor.len(pos.block))
-            } else {
-                Pos::new(pos.block, 0)
-            };
-            if edge != pos {
-                return edge;
-            }
-            let next = if down {
-                editor.next_editable(pos.block).map(|b| Pos::new(b, 0))
-            } else {
-                editor
-                    .prev_editable(pos.block)
-                    .map(|b| Pos::new(b, editor.len(b)))
-            };
-            return next.unwrap_or(edge);
-        }
-        hit
-    }
-
-    /// Start or end of the visual row containing `pos`.
-    pub fn row_edge(&self, pos: Pos, end: bool) -> Pos {
-        let Some(b) = self.block(pos.block) else {
-            return pos;
-        };
-        let d = b.display.to_display(pos.offset);
-        let (line, local) = b.line_at(d);
-        let rows = row_starts(&line.wrapped);
-        let row = rows.iter().rposition(|&r| r <= local).unwrap_or(0);
-        let edge = if end {
-            rows.get(row + 1).copied().unwrap_or(line.wrapped.len())
-        } else {
-            rows[row]
-        };
-        Pos::new(pos.block, b.display.to_model(line.start + edge))
     }
 
     /// Selection rectangles in page coordinates.

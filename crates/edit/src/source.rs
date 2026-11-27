@@ -106,6 +106,13 @@ impl Editor {
             self.reread_code(i);
             return;
         }
+        if self.raw == Some(i) && self.raw_block {
+            self.reread_raw(i);
+            return;
+        }
+        if self.raw == Some(i) {
+            self.raw_block = false;
+        }
         if self.raw == Some(i) {
             self.raw = None;
         }
@@ -175,6 +182,12 @@ impl Editor {
                 let grew = self.reread_code(open);
                 if to.block > open {
                     to.block += grew;
+                }
+            } else if self.raw_block {
+                // So may a block opened as text, or go entirely.
+                let grew = self.reread_raw(open);
+                if to.block > open {
+                    to.block = to.block.saturating_add_signed(grew);
                 }
             } else {
                 self.reread(open);

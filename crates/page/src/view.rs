@@ -38,6 +38,8 @@ pub struct PageView {
     /// Scroll this position into view on the next frame.
     pub(crate) scroll_target: Option<Pos>,
     pub(crate) picker: Option<crate::picker::Picker>,
+    /// The caret got here by Up or Down: no delimiters revealed yet.
+    pub(crate) vertical_motion: bool,
     /// The state or priority menu of a heading.
     pub(crate) menu: Option<crate::menu::Menu>,
     /// Blocks whose fold (drawer, settings) is open.
@@ -73,6 +75,7 @@ impl PageView {
             field: None,
             scroll_target: None,
             picker: None,
+            vertical_motion: false,
             menu: None,
             expanded: Default::default(),
         }
@@ -133,6 +136,9 @@ impl PageView {
         if !keep_goal {
             self.goal_x = None;
         }
+        // Up and Down keep their column: delimiters stay hidden so the
+        // lines don't reflow under a caret moving through them.
+        self.vertical_motion = keep_goal;
         self.autoscroll = true;
         if self.editor.version != before {
             self.marked = None;
@@ -163,7 +169,37 @@ impl PageView {
                 return;
             }
         }
+        // Up or Down into a block without text of its own: it opens as
+        // its Org text, entered from the side the caret came.
         let head = self.editor.sel.head;
+        if !extend {
+            let leaving = {
+                let next = self.layout.vertical(&self.editor, head, px(0.), down);
+                next.block != head.block || next == head
+            };
+            let mut j = head.block;
+            let next = loop {
+                j = match (down, j.checked_sub(1)) {
+                    (true, _) => j + 1,
+                    (false, Some(k)) => k,
+                    (false, None) => break None,
+                };
+                match self.layout.block(j) {
+                    Some(b) if b.height == px(0.) => continue,
+                    Some(_) => break Some(j),
+                    None => break None,
+                }
+            };
+            if let Some(j) = next
+                && leaving
+                && self.editor.opens_as_text(j)
+            {
+                let before = self.editor.version;
+                self.editor.open_raw(j, if down { 0 } else { usize::MAX });
+                self.changed(before, false, cx);
+                return;
+            }
+        }
         let goal = self
             .goal_x
             .unwrap_or_else(|| self.layout.caret(head).map_or(px(0.), |(p, _)| p.x));

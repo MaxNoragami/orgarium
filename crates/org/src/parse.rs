@@ -194,7 +194,7 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
             indent: indent.into(),
             key: key.into(),
             gap: gap.into(),
-            value: value.into(),
+            value: Rich::plain(value),
         };
         return (BlockKind::Keyword(kw), 1);
     }

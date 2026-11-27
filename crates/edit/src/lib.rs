@@ -13,6 +13,7 @@ mod links;
 mod live;
 mod meta;
 pub mod nav;
+mod raw;
 pub mod read_date;
 pub mod rich;
 mod runs;
@@ -94,6 +95,7 @@ pub fn text(b: &Block) -> Option<&Rich> {
         BlockKind::Footnote(f) => Some(&f.text),
         BlockKind::Title(t) => Some(&t.text),
         BlockKind::Verbatim(v) => Some(&v.body),
+        BlockKind::Keyword(k) => Some(&k.value),
         _ => None,
     }
 }
@@ -106,6 +108,7 @@ pub fn text_mut(b: &mut Block) -> Option<&mut Rich> {
         BlockKind::Footnote(f) => Some(&mut f.text),
         BlockKind::Title(t) => Some(&mut t.text),
         BlockKind::Verbatim(v) => Some(&mut v.body),
+        BlockKind::Keyword(k) => Some(&mut k.value),
         _ => None,
     }
 }
@@ -129,6 +132,11 @@ pub struct Editor {
     depth: usize,
     /// Heading line shown as Org source while the caret is in it.
     raw: Option<usize>,
+    /// The open line is a whole block shown as its Org text (a table, a
+    /// drawer, a settings line), not a heading's prefix.
+    raw_block: bool,
+    /// … and Enter in it starts a new line (a table, a drawer).
+    raw_lines: bool,
 }
 
 impl Editor {
@@ -149,6 +157,8 @@ impl Editor {
             version: 0,
             depth: 0,
             raw: None,
+            raw_block: false,
+            raw_lines: false,
         }
     }
 
@@ -253,6 +263,38 @@ impl Editor {
     pub fn move_caret(&mut self, dir: Dir, unit: Unit, extend: bool) {
         let sel = self.sel;
         if !extend && unit == Unit::Grapheme && sel.is_empty() && self.cross_delimiter(dir) {
+            self.history.close();
+            return;
+        }
+        // Arrows go into blocks without text of their own and through
+        // them: the block opens as its Org text.
+        if !extend && unit == Unit::Grapheme && sel.is_empty() {
+            let i = sel.head.block;
+            let at_end = sel.head.offset == self.len(i);
+            if dir == Dir::Forward && at_end && self.opens_as_text(i + 1) {
+                self.open_raw(i + 1, 0);
+                self.history.close();
+                return;
+            }
+            if dir == Dir::Back
+                && sel.head.offset == 0
+                && i > 0
+                && self.opens_as_text(i - 1)
+                && !matches!(self.doc.blocks[i].kind, BlockKind::Heading(_))
+                && !self.in_code(i)
+            {
+                self.open_raw(i - 1, usize::MAX);
+                self.history.close();
+                return;
+            }
+        }
+        // ← at the start of the title opens its `#+title:` line.
+        if !extend
+            && dir == Dir::Back
+            && sel.is_empty()
+            && sel.head.offset == 0
+            && self.open_title_source(sel.head.block)
+        {
             self.history.close();
             return;
         }

@@ -48,6 +48,7 @@ impl TodoKeywords {
             }
             let words: Vec<String> = k
                 .value
+                .text
                 .split_whitespace()
                 .map(|w| w.split('(').next().unwrap_or(w).to_owned())
                 .collect();
