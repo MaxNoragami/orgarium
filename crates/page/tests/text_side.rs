@@ -1,6 +1,6 @@
 //! The side of a position at a soft wrap holds wherever the page uses the caret: scrolling to it, a right click, and the bounds the input method asks for.
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::{EntityInputHandler, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, px, size};
 
 fn paragraph() -> String {
@@ -22,7 +22,7 @@ fn starts(rows: &[String]) -> Vec<usize> {
 fn end_on_the_last_row_in_view_does_not_scroll_to_the_next() {
     let org = paragraph();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     cx.simulate_resize(size(px(900.), px(300.)));
     cx.run_until_parked();
     let rows = view.read_with(cx, |v, _| v.rows());
@@ -45,7 +45,7 @@ fn end_on_the_last_row_in_view_does_not_scroll_to_the_next() {
 fn a_right_click_right_of_a_wrapped_row_puts_the_caret_on_that_row() {
     let org = paragraph();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     let s = starts(&view.read_with(cx, |v, _| v.row_texts()));
     let p = view.read_with(cx, |v, _| v.row_point(1, px(740.)).unwrap());
     cx.simulate_event(MouseDownEvent {
@@ -78,7 +78,7 @@ fn a_right_click_right_of_a_wrapped_row_puts_the_caret_on_that_row() {
 fn the_bounds_of_a_range_ending_at_a_wrap_cover_its_row() {
     let org = paragraph();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     let s = starts(&view.read_with(cx, |v, _| v.row_texts()));
     let row = view.read_with(cx, |v, _| v.rows()[1]);
     let b = cx

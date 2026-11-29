@@ -1,6 +1,6 @@
 //! Typing latency in a 5,000-line note, key to page painted (acceptance scenario 14).
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use org_text::Selection;
 use std::time::{Duration, Instant};
 
@@ -74,7 +74,7 @@ fn stats(mut times: Vec<Duration>) -> (Duration, Duration) {
 /// `KEYS` keys typed at `at`: their mean time on the CPU, if the clock moved, and each one's wall time.
 fn type_at(text: &str, at: usize) -> (Option<Duration>, Vec<Duration>) {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, text);
+    let (view, cx) = open(&mut cx, text);
     view.update(cx, |v, cx| {
         v.editor.set_selection(Selection::caret(at));
         cx.notify();

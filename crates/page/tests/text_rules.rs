@@ -1,6 +1,6 @@
 //! Byte-level rules for the source-first page.
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::{Modifiers, px};
 use org_text::Selection;
 
@@ -9,7 +9,7 @@ fn copying_returns_exact_org_for_a_note_or_whole_blocks() {
     let heading = "* TODO [#A] Préparer :work:\nDEADLINE: <2026-11-28 Sat>\n\n";
     let org = format!("#+title: Test\n\n{heading}Read *this* on <2026-12-01 Tue>.");
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     cx.simulate_keystrokes("ctrl-a ctrl-c");
     let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
     assert_eq!(copied.as_deref(), Some(org.as_str()));
@@ -30,7 +30,7 @@ fn copying_returns_exact_org_for_a_note_or_whole_blocks() {
 #[test]
 fn the_state_menu_choices_are_large_enough_and_do_not_overlap() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "* TODO Pack\n");
+    let (view, cx) = open(&mut cx, "* TODO Pack\n");
     cx.simulate_keystrokes("end");
     let p = view.read_with(cx, |v, _| v.row_point(0, px(12.)).unwrap());
     cx.simulate_click(p, Modifiers::none());
@@ -46,7 +46,7 @@ fn the_state_menu_choices_are_large_enough_and_do_not_overlap() {
 #[test]
 fn a_tag_chip_opens_its_source() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "* Plan :work:\n");
+    let (view, cx) = open(&mut cx, "* Plan :work:\n");
     cx.simulate_keystrokes("right right right");
     let p = view.read_with(cx, |v, _| {
         let at = v.point_of("* Plan ".len()).unwrap();
@@ -63,7 +63,7 @@ fn a_tag_chip_opens_its_source() {
 #[test]
 fn a_checkbox_writes_only_its_mark() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "- [ ] pack\n");
+    let (view, cx) = open(&mut cx, "- [ ] pack\n");
     // With the caret on the marker, the box shows as its text.
     cx.simulate_keystrokes("ctrl-end");
     let p = view.read_with(cx, |v, _| {

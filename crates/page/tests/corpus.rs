@@ -1,6 +1,6 @@
 //! Real notes keep their exact text through an edit, undo, and copy on the page.
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 
 #[test]
 #[ignore = "real notes; make corpus"]
@@ -8,7 +8,7 @@ fn corpus_text_source_survives_a_page_edit() {
     for (i, note) in testkit::notes().iter().enumerate() {
         let src = &note.text;
         let mut cx = app();
-        let (view, cx) = open_text(&mut cx, src);
+        let (view, cx) = open(&mut cx, src);
         cx.simulate_keystrokes("ctrl-end");
         cx.simulate_input("x");
         assert!(

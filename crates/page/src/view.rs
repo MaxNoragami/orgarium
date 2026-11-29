@@ -7,7 +7,6 @@ use super::layout::TextLayout;
 use super::links::Links;
 pub(crate) use super::mouse::MouseSelection;
 use super::rows::Spot;
-use crate::picker_view::PickerOverlay;
 use crate::*;
 use gpui::{
     Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,

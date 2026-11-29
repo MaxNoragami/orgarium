@@ -1,8 +1,6 @@
 //! Drawing the page from its layout, and the mouse.
 use super::layout::TextLayout;
 use super::view::TextPage;
-use crate::menu::MenuHost;
-use crate::picker::PickerHost;
 use crate::style;
 use gpui::{
     App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId, ElementInputHandler,

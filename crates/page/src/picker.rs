@@ -2,8 +2,9 @@
 //! face) and repeat and reminder options. Every control edits one stamp;
 //! Done or Enter writes it. Typed dates belong in the text itself.
 use crate::stamp::*;
+use crate::view::TextPage;
 use chrono::{NaiveDate, NaiveTime};
-use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, Point, Subscription, Window, px};
+use gpui::{AppContext, Context, Entity, FocusHandle, Subscription, Window, px};
 use org_model::{PlanningKind, Timestamp};
 use ui_kit::calendar::{CalendarState, Date};
 use ui_kit::clock::ClockState;
@@ -125,14 +126,8 @@ impl Picker {
     }
 }
 
-pub(crate) trait PickerHost: Sized + 'static {
-    fn picker(&self) -> &Option<Picker>;
-    fn picker_mut(&mut self) -> &mut Option<Picker>;
-    fn picker_anchor(&self) -> Option<Point<Pixels>>;
-    fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>);
-    fn apply_date(&mut self, stamp: Option<Timestamp>, window: &mut Window, cx: &mut Context<Self>);
-
-    fn open_picker(
+impl TextPage {
+    pub(crate) fn open_picker(
         &mut self,
         target: PickTarget,
         base: Timestamp,
@@ -157,7 +152,7 @@ pub(crate) trait PickerHost: Sized + 'static {
         let subs = crate::picker_events::subscribe(&calendar, &clock, window, cx);
         let focus = calendar.read(cx).focus_handle.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        let picker = self.picker_mut().insert(Picker {
+        let picker = self.picker.insert(Picker {
             target,
             origin: target,
             end: false,
@@ -174,8 +169,8 @@ pub(crate) trait PickerHost: Sized + 'static {
     }
 
     /// Edit the stamp and show it in the calendar and the clock.
-    fn set_stamp(&mut self, stamp: Timestamp, cx: &mut Context<Self>) {
-        let Some(p) = self.picker_mut().as_mut() else {
+    pub(crate) fn set_stamp(&mut self, stamp: Timestamp, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_mut() else {
             return;
         };
         p.stamp = stamp;
@@ -184,8 +179,8 @@ pub(crate) trait PickerHost: Sized + 'static {
     }
 
     /// Edit the start or end of the date or time range.
-    fn edit_end(&mut self, end: bool, cx: &mut Context<Self>) {
-        let Some(p) = self.picker_mut().as_mut() else {
+    pub(crate) fn edit_end(&mut self, end: bool, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_mut() else {
             return;
         };
         if end && p.step == Step::Time && time_of(&p.stamp).is_none() {
@@ -197,8 +192,8 @@ pub(crate) trait PickerHost: Sized + 'static {
     }
 
     /// Drop the end of the range on the current tab.
-    fn clear_end(&mut self, cx: &mut Context<Self>) {
-        let Some(p) = self.picker_mut().as_mut() else {
+    pub(crate) fn clear_end(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_mut() else {
             return;
         };
         p.stamp = match p.step {
@@ -211,12 +206,12 @@ pub(crate) trait PickerHost: Sized + 'static {
     }
 
     /// Change the kind of planning item.
-    fn set_kind(&mut self, to: PlanningKind, cx: &mut Context<Self>) {
+    pub(crate) fn set_kind(&mut self, to: PlanningKind, cx: &mut Context<Self>) {
         if let Some(Picker {
             target: PickTarget::Planning { kind, .. },
             stamp,
             ..
-        }) = self.picker_mut().as_mut()
+        }) = self.picker.as_mut()
         {
             *kind = to;
             stamp.active = to != PlanningKind::Closed;
@@ -225,8 +220,13 @@ pub(crate) trait PickerHost: Sized + 'static {
     }
 
     /// Tab and Shift+Tab: the next or previous tab of the picker.
-    fn cycle_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(p) = self.picker().as_ref() else {
+    pub(crate) fn cycle_step(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = self.picker.as_ref() else {
             return;
         };
         const ORDER: [Step; 3] = [Step::Date, Step::Time, Step::Repeat];
@@ -236,8 +236,8 @@ pub(crate) trait PickerHost: Sized + 'static {
     }
 
     /// Show a tab of the picker and give it the keyboard.
-    fn show_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(p) = self.picker_mut().as_mut() else {
+    pub(crate) fn show_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_mut() else {
             return;
         };
         p.step = step;
@@ -252,8 +252,8 @@ pub(crate) trait PickerHost: Sized + 'static {
     }
 
     /// Give the keyboard to the tab's control.
-    fn focus_step(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(p) = self.picker().as_ref() else {
+    pub(crate) fn focus_step(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_ref() else {
             return;
         };
         let focus = match p.step {

@@ -3,7 +3,7 @@ mod common;
 #[allow(dead_code)]
 #[path = "../examples/text_page.rs"]
 mod example;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::px;
 use org_text::Selection;
 use std::time::Duration;
@@ -12,7 +12,7 @@ use std::time::Duration;
 fn home_and_end_go_to_the_ends_of_the_row_as_drawn() {
     let org = format!("{}\n", ["wrapping words"; 40].join(" "));
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     let rows = view.read_with(cx, |v, _| v.rows().len());
     assert!(rows >= 4, "the paragraph wraps");
     let p = view.read_with(cx, |v, _| v.row_point(1, px(200.)).unwrap());
@@ -47,7 +47,7 @@ fn home_and_end_go_to_the_ends_of_the_row_as_drawn() {
 fn up_and_down_keep_the_column_across_a_short_row() {
     let org = "A long first line of text\nab\nAnother long line of text\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     let start = org.find("line").unwrap();
     view.update(cx, |v, cx| {
         v.editor.set_selection(Selection::caret(start));
@@ -70,7 +70,7 @@ fn up_and_down_keep_the_column_across_a_short_row() {
 fn the_caret_blinks_but_not_while_keys_are_pressed() {
     let mut cx = app();
     let clock = cx.executor();
-    let (view, cx) = open_text(&mut cx, "Some text\n");
+    let (view, cx) = open(&mut cx, "Some text\n");
     let shown = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.caret_visible());
     let wait = |cx: &mut gpui::VisualTestContext, ms| {
         clock.advance_clock(Duration::from_millis(ms));
@@ -95,7 +95,7 @@ fn the_caret_blinks_but_not_while_keys_are_pressed() {
 fn undo_takes_back_a_word_or_a_burst_of_typing_at_a_time() {
     let mut cx = app();
     let clock = cx.executor();
-    let (view, cx) = open_text(&mut cx, "");
+    let (view, cx) = open(&mut cx, "");
     let text = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.text().to_owned());
     cx.simulate_input("hi you");
     cx.simulate_keystrokes("ctrl-z");
@@ -116,7 +116,7 @@ fn undo_takes_back_a_word_or_a_burst_of_typing_at_a_time() {
 fn opening_a_setting_or_the_title_shifts_no_value() {
     let org = "#+title: Trip\n#+author: me\n\nBody\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     for (key, value) in [("#+title: ", "Trip"), ("#+author: ", "me")] {
         let line = org.find(key).unwrap();
         let at = line + key.len();

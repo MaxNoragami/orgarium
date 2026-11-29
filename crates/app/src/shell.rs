@@ -8,7 +8,7 @@ use gpui::{
     Size, Styled, Subscription, Task, Window, actions, canvas, div, point, prelude::FluentBuilder,
     px,
 };
-use note_page::{NoteRef, PageEvent, style, text::TextPage};
+use note_page::{NoteRef, PageEvent, TextPage, style};
 use notebook::{Destination, Index, Place};
 use std::path::{Path, PathBuf};
 use std::time::Duration;

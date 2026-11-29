@@ -3,9 +3,10 @@
 //! The type is a dropdown in the card's header; what each type means is in
 //! its tooltip. An end is an action inside the Date and Time tabs:
 //! `+ Add end`, then the end itself, which you click to change or × to drop.
-use crate::picker::{PickTarget, Picker, PickerHost, Step};
+use crate::picker::{PickTarget, Picker, Step};
 use crate::stamp::*;
 use crate::style;
+use crate::view::TextPage;
 use chrono::Datelike;
 use gpui::{Context, Div, ParentElement, SharedString, Styled, div, px};
 use org_model::PlanningKind;
@@ -99,10 +100,10 @@ fn time(t: chrono::NaiveTime) -> String {
     t.format("%H:%M").to_string()
 }
 
-pub(crate) trait PickerEnds: PickerHost {
+impl TextPage {
     /// The header: the type as a dropdown.
-    fn kind_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.picker().as_ref()?;
+    pub(crate) fn kind_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.picker.as_ref()?;
         let current = current_kind(p)?;
         let mut list = Dropdown::new("kind", "Type", style::palette()).current(current);
         for k in kinds(p.target) {
@@ -114,7 +115,7 @@ pub(crate) trait PickerEnds: PickerHost {
             });
         }
         let list = list.on_pick(cx.listener(|v, n: &usize, window, cx| {
-            let Some(p) = v.picker().as_ref() else { return };
+            let Some(p) = v.picker.as_ref() else { return };
             let Some(k) = kinds(p.target).get(*n) else {
                 return;
             };
@@ -134,8 +135,8 @@ pub(crate) trait PickerEnds: PickerHost {
     /// Under the calendar or over the clock: the start and the end, the
     /// end an action until it is set. A heading's planning date is one
     /// day, so it has no end date; any date can have an end time.
-    fn ends_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.picker().as_ref()?;
+    pub(crate) fn ends_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.picker.as_ref()?;
         let (start, end, add, pick) = match p.step {
             Step::Date if !matches!(p.target, PickTarget::Planning { .. }) => (
                 date_of(&p.stamp).map(day),
@@ -213,5 +214,3 @@ pub(crate) trait PickerEnds: PickerHost {
         )
     }
 }
-
-impl<V: PickerHost> PickerEnds for V {}

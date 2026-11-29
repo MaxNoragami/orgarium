@@ -1,19 +1,38 @@
-//! The note page: one continuous editing surface for a document.
+//! The note page: the note's Org text drawn through its decorations, with the caret, the selection, and the keys and controls that edit it.
+mod auto_scroll;
+mod blink;
+mod block;
+mod breaker;
 pub mod chips;
+mod context;
 mod dates;
+mod element;
+mod gutter;
+mod input;
+mod layout;
+mod line;
+mod links;
+mod marker_press;
 mod markers;
+mod measure;
 mod menu;
+mod mouse;
+mod notes;
 mod picker;
 mod picker_ends;
 mod picker_events;
 mod picker_limits;
 mod picker_view;
+mod pills;
+mod reuse;
+mod rows;
+mod runs;
 mod stamp;
 pub mod style;
-#[deny(clippy::too_many_lines)]
-pub mod text;
+mod view;
 
-pub use text::NoteRef;
+pub use notes::NoteRef;
+pub use view::TextPage;
 
 pub enum PageEvent {
     /// The note changed; carries the source revision.

@@ -2,12 +2,12 @@
 //! and Shift by the unit first selected, clicks off the text landing on
 //! the nearest row, scrolling while a drag holds an edge, the edit menu.
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::{
     Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, VisualTestContext, point,
     px,
 };
-use note_page::text::TextPage;
+use note_page::TextPage;
 use std::time::Duration;
 
 fn press(cx: &mut VisualTestContext, p: Point<Pixels>, n: usize, modifiers: Modifiers) {
@@ -50,7 +50,7 @@ fn selected(cx: &mut VisualTestContext, view: &gpui::Entity<TextPage>) -> String
 fn two_clicks_take_a_word_three_a_paragraph_four_a_block() {
     let org = "First line of para\nsecond line, here\n\n#+begin_src sh\nls\npwd\n#+end_src\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     let second = at(cx, &view, org.find("second").unwrap() + 2);
     clicks(cx, second, 2);
     assert_eq!(selected(cx, &view), "second");
@@ -67,7 +67,7 @@ fn two_clicks_take_a_word_three_a_paragraph_four_a_block() {
 fn a_double_click_takes_punctuation_spaces_and_widgets_whole() {
     let org = "Wait... what?  ok <2026-11-28 Sat> *now*.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     for (needle, k, word) in [("...", 1, "..."), ("  ok", 1, "  "), ("now", 1, "now")] {
         let p = at(cx, &view, org.find(needle).unwrap() + k);
         clicks(cx, p, 2);
@@ -79,7 +79,7 @@ fn a_double_click_takes_punctuation_spaces_and_widgets_whole() {
     assert_eq!(selected(cx, &view), "<2026-11-28 Sat>", "a date pill whole");
 
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "* TODO Pack\n");
+    let (view, cx) = open(&mut cx, "* TODO Pack\n");
     cx.simulate_keystrokes("end");
     let chip = view.read_with(cx, |v, _| v.row_point(0, px(14.)).unwrap());
     clicks(cx, chip, 2);
@@ -90,7 +90,7 @@ fn a_double_click_takes_punctuation_spaces_and_widgets_whole() {
 fn dragging_and_shift_after_a_double_click_go_by_whole_words() {
     let org = "alpha beta gamma delta\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     let beta = at(cx, &view, org.find("beta").unwrap() + 1);
     press(cx, beta, 1, Modifiers::none());
     release(cx, beta, 1);
@@ -112,7 +112,7 @@ fn dragging_and_shift_after_a_double_click_go_by_whole_words() {
 fn a_click_off_the_text_lands_on_the_nearest_row_at_the_nearest_x() {
     let org = "Short\n\n#+begin_src sh\nls -la\n#+end_src\n\nA longer paragraph line\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     let rows = view.read_with(cx, |v, _| v.rows());
     let origin = view.read_with(cx, |v, _| {
         let (t, h) = v.rows()[0];
@@ -157,7 +157,7 @@ fn a_drag_past_the_bottom_edge_scrolls_and_selects_on() {
     let org: String = (0..120).map(|n| format!("Line {n}\n")).collect();
     let mut cx = app();
     let clock = cx.executor();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     let from = view.read_with(cx, |v, _| v.row_point(0, px(10.)).unwrap());
     press(cx, from, 1, Modifiers::none());
     let edge = point(from.x, px(830.));
@@ -204,7 +204,7 @@ fn control(cx: &mut VisualTestContext, name: &str) -> gpui::Bounds<Pixels> {
 fn the_edit_menu_works_on_the_selection_it_was_opened_on() {
     let org = "Copy this text.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     let this = at(cx, &view, org.find("this").unwrap() + 2);
     clicks(cx, this, 2);
     right_click(cx, this);

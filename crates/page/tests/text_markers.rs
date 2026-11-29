@@ -1,8 +1,8 @@
 //! A list item's bullet, number or checkbox and a heading's glyph are one decoration: the page shows either the marker in the margin or its text, never both and never neither, wherever the caret is.
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::{Entity, Modifiers, MouseButton, Pixels, VisualTestContext, px};
-use note_page::text::TextPage;
+use note_page::TextPage;
 use org_text::Selection;
 
 /// Each line's marker as written, and the margin marker it draws.
@@ -77,7 +77,7 @@ fn one_marker(
 fn every_marker_shows_once_wherever_the_caret_is() {
     let org = note();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     for (n, (line, marker, _)) in LINES.iter().enumerate() {
         let start = org.find(&format!("\n{line}\n")).unwrap() + 1;
         let text = start + marker.len();
@@ -100,7 +100,7 @@ fn every_marker_shows_once_wherever_the_caret_is() {
 fn a_nested_bullet_keeps_the_same_gap_to_its_text_at_every_depth() {
     let org = "- one\n  - two\n    - three\n      - four\n\nEnd.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     caret(&view, cx, org.len());
     let gaps: Vec<Pixels> = ["one", "two", "three", "four"]
         .iter()
@@ -121,7 +121,7 @@ fn a_nested_bullet_keeps_the_same_gap_to_its_text_at_every_depth() {
 fn a_revealed_marker_hangs_left_so_the_text_stays() {
     let org = "- [ ] *bold* box\n1. one\n\nEnd.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     for (line, marker) in [(0, "- [ ] "), (org.find("1.").unwrap(), "1. ")] {
         let text = line + marker.len();
         caret(&view, cx, org.len());
@@ -137,7 +137,7 @@ fn a_revealed_marker_hangs_left_so_the_text_stays() {
 fn a_bullet_takes_its_shape_from_the_items_that_hold_it_however_indented() {
     let org = "- one\n\t- two\n\t\t- three\n\nEnd.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     caret(&view, cx, org.len());
     for (word, shape) in [
         ("one", "bullet 0"),
@@ -156,7 +156,7 @@ fn a_bullet_takes_its_shape_from_the_items_that_hold_it_however_indented() {
 fn a_settings_key_is_a_label_in_the_key_column_until_the_caret_comes() {
     let org = "#+author: me\n\nEnd.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     view.update(cx, |v, cx| {
         v.record_chips();
         cx.notify();

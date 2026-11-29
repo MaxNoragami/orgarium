@@ -1,7 +1,7 @@
 //! The page on the text core, held to the UI rules: every row reached by
 //! the arrows and by a click, every element entered.
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::{Modifiers, MouseButton, px};
 use note_page::chips;
 use org_text::Selection;
@@ -11,7 +11,7 @@ const NOTE: &str = "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack the boat :tr
 #[test]
 fn down_and_up_visit_every_row() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, NOTE);
+    let (view, cx) = open(&mut cx, NOTE);
     let rows = view.read_with(cx, |v, _| v.rows().len());
     let mut seen = vec![view.read_with(cx, |v, _| v.caret_row())];
     for _ in 0..rows * 2 {
@@ -34,7 +34,7 @@ fn down_and_up_visit_every_row() {
 #[test]
 fn a_click_on_any_row_lands_in_it() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, NOTE);
+    let (view, cx) = open(&mut cx, NOTE);
     let rows = view.read_with(cx, |v, _| v.rows().len());
     for n in 0..rows {
         for x in [px(-32.), px(230.), px(600.)] {
@@ -50,7 +50,7 @@ fn a_click_on_any_row_lands_in_it() {
 #[test]
 fn left_from_a_title_enters_its_state_and_priority() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "* TODO [#A] Pack\n");
+    let (view, cx) = open(&mut cx, "* TODO [#A] Pack\n");
     cx.simulate_keystrokes("end left left left left left");
     let shown = view.read_with(cx, |v, _| v.shown_at(0));
     assert_eq!(shown, "* TODO [#A] Pack", "the prefix shows as text");
@@ -66,7 +66,7 @@ fn left_from_a_title_enters_its_state_and_priority() {
 fn a_state_menu_edits_org_without_moving_the_rows_when_opened() {
     let mut cx = app();
     let org = "* NEXT Pack\n\nBody\n#+TODO: NEXT | DONE\n";
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     cx.simulate_keystrokes("end");
     let (p, rows) = view.read_with(cx, |v, _| (v.row_point(0, px(14.)).unwrap(), v.rows()));
     cx.simulate_click(p, Modifiers::none());
@@ -84,7 +84,7 @@ fn a_state_menu_edits_org_without_moving_the_rows_when_opened() {
 #[test]
 fn the_priority_menu_respects_the_notes_priority_range() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "* [#C] Pack\n\n#+PRIORITIES: A D B\n");
+    let (view, cx) = open(&mut cx, "* [#C] Pack\n\n#+PRIORITIES: A D B\n");
     cx.simulate_keystrokes("end");
     let p = view.read_with(cx, |v, _| v.row_point(0, px(10.)).unwrap());
     cx.simulate_click(p, Modifiers::none());
@@ -105,7 +105,7 @@ fn date_pills_write_back_to_their_org_ranges() {
         ("Meet <2026-11-28 Sat> here.\n", "Meet "),
     ] {
         let mut cx = app();
-        let (view, cx) = open_text(&mut cx, org);
+        let (view, cx) = open(&mut cx, org);
         let (p, rows) = view.read_with(cx, |v, _| {
             let at = v.point_of(prefix.len()).unwrap();
             (gpui::point(at.x + px(8.), at.y), v.rows())
@@ -127,9 +127,9 @@ fn date_pills_write_back_to_their_org_ranges() {
 fn repeated_presses_keep_a_revealed_source_fence_open() {
     let mut cx = app();
     let org = "Intro\n\n#+begin_src python\nx = 1\n#+end_src\n";
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     let fence = org.find("#+begin").unwrap();
-    let shown = |v: &note_page::text::TextPage| v.shown_at(fence);
+    let shown = |v: &note_page::TextPage| v.shown_at(fence);
     assert_eq!(view.read_with(cx, |v, _| shown(v)), "python\nx = 1\n");
     let label = view.read_with(cx, |v, _| v.point_of(fence).unwrap());
     cx.simulate_click(label, Modifiers::none());
@@ -158,7 +158,7 @@ fn repeated_presses_keep_a_revealed_source_fence_open() {
 fn clicks_keep_source_revealed_on_the_same_org_line() {
     let org = "Start *bold* plain /italic/ end.\nNext line.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     for (word, shown) in [
         ("bold", "Start *bold* plain italic end.\nNext line."),
         ("plain", "Start *bold* plain italic end.\nNext line."),
@@ -189,7 +189,7 @@ fn dragging_selects_the_whole_title_as_it_reveals() {
     let start = org.find("A whole").unwrap();
     let end = org.find('\n').unwrap();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     cx.simulate_keystrokes("ctrl-end");
     assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), "A whole title");
     let from = view.read_with(cx, |v, _| v.point_of(start).unwrap());
@@ -214,7 +214,7 @@ fn dragging_selects_the_whole_title_as_it_reveals() {
 fn dragging_reveals_the_current_range_not_the_pointer_path() {
     let org = "Start *bold* and /italic/.\n\n#+begin_src python\nx = 1\n#+end_src\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     let anchor = 1;
     let fence = org.find("#+begin").unwrap();
     let from = view.read_with(cx, |v, _| v.point_of(anchor).unwrap());
@@ -271,7 +271,7 @@ fn dragging_reveals_the_current_range_not_the_pointer_path() {
 #[test]
 fn editing_before_a_block_keeps_its_source_hit_testing() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "First\n\nLater *bold* text.\n");
+    let (view, cx) = open(&mut cx, "First\n\nLater *bold* text.\n");
     let prefix = "Éxtra\n\n";
     view.update(cx, |v, cx| {
         v.editor.type_text(prefix);
@@ -305,8 +305,8 @@ fn editing_before_a_block_keeps_its_source_hit_testing() {
 #[test]
 fn editing_todo_keywords_reshapes_a_heading_with_unchanged_source() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "#+TODO: NEXT | DONE\n\n* NEXT Fix it\n");
-    let shown = |v: &note_page::text::TextPage| v.shown_at(v.text().find("* NEXT").unwrap());
+    let (view, cx) = open(&mut cx, "#+TODO: NEXT | DONE\n\n* NEXT Fix it\n");
+    let shown = |v: &note_page::TextPage| v.shown_at(v.text().find("* NEXT").unwrap());
     assert_eq!(view.read_with(cx, |v, _| shown(v)), "Fix it");
     view.update(cx, |v, _| {
         let start = v.text().find("NEXT").unwrap();
@@ -323,7 +323,7 @@ fn editing_todo_keywords_reshapes_a_heading_with_unchanged_source() {
 fn removing_a_quote_repositions_its_unchanged_body() {
     let quote = "#+begin_quote\nBody\n#+end_quote\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, quote);
+    let (view, cx) = open(&mut cx, quote);
     let before = view.read_with(cx, |v, _| v.point_of(quote.find("Body").unwrap()).unwrap());
     let opener = "#+begin_quote\n";
     view.update(cx, |v, _| {
@@ -340,7 +340,7 @@ fn removing_a_quote_repositions_its_unchanged_body() {
 #[test]
 fn a_blank_line_has_the_body_line_box() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "First\n\nSecond\n");
+    let (view, cx) = open(&mut cx, "First\n\nSecond\n");
     let blank = "First\n".len();
     view.update(cx, |v, cx| {
         v.editor.set_selection(Selection::caret(blank));
@@ -359,7 +359,7 @@ fn a_blank_line_has_the_body_line_box() {
 fn backspace_through_trailing_blank_lines() {
     for original in ["First\n\n\n\n", "* Heading\n\n\n", "\n\n\n", "First\n\n"] {
         let mut cx = app();
-        let (view, cx) = open_text(&mut cx, original);
+        let (view, cx) = open(&mut cx, original);
         cx.simulate_keystrokes("ctrl-end");
         for _ in 0..original.len() + 2 {
             cx.simulate_keystrokes("backspace");
@@ -373,7 +373,7 @@ fn backspace_through_trailing_blank_lines() {
 
 /// Which chips the last frame painted with the selection's tint.
 fn tinted(
-    view: &gpui::Entity<note_page::text::TextPage>,
+    view: &gpui::Entity<note_page::TextPage>,
     cx: &mut gpui::VisualTestContext,
 ) -> Vec<(String, bool)> {
     cx.run_until_parked();
@@ -397,7 +397,7 @@ fn tinted(
 #[test]
 fn a_selection_paints_exactly_the_chips_it_takes_in() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, NOTE);
+    let (view, cx) = open(&mut cx, NOTE);
     let none = view.read_with(cx, |v, _| v.chips_painted().is_empty());
     assert!(none, "nothing is recorded until asked");
     view.update(cx, |v, cx| {
@@ -452,7 +452,7 @@ fn a_date_picker_closed_without_a_change_leaves_the_text_byte_for_byte() {
     for org in odd {
         for close in ["escape", "outside", "date-done", "enter"] {
             let mut cx = app();
-            let (view, cx) = open_text(&mut cx, org);
+            let (view, cx) = open(&mut cx, org);
             let at = org.find('<').unwrap();
             let p = view.read_with(cx, |v, _| v.point_of(at).unwrap());
             cx.simulate_click(gpui::point(p.x + px(8.), p.y), Modifiers::none());

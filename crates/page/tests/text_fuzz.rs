@@ -1,7 +1,7 @@
 //! Random notes laid out and edited in a real window: no panic, and every block laid out with a height.
 mod common;
 
-use common::{app, open_text};
+use common::{app, open};
 use testkit::{Rng, cases, random};
 
 const KEYS: &[&str] = &[
@@ -27,7 +27,7 @@ fn random_notes_lay_out_and_take_keys() {
             _ => seeds[rng.below(seeds.len())].chars().take(3000).collect(),
         };
         let mut cx = app();
-        let (view, cx) = open_text(&mut cx, &note);
+        let (view, cx) = open(&mut cx, &note);
         for _ in 0..12 {
             match rng.below(3) {
                 0 => cx.simulate_input(&random::insertion(&mut rng, &seeds)),

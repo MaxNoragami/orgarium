@@ -1,8 +1,8 @@
 //! Rows in every script: right-to-left and mixed text wraps whole and is hit and selected where it is drawn; CJK, combining marks, emoji sequences and CRLF lines break only between graphemes.
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::{Entity, Modifiers, MouseButton, Pixels, VisualTestContext, px};
-use note_page::text::TextPage;
+use note_page::TextPage;
 use org_text::Selection;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -28,7 +28,7 @@ fn rows_and_reach(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> (Vec<S
 /// `text` wraps onto several rows that hold all of it, none past the column.
 fn wraps_whole(text: &str) -> Vec<String> {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &format!("{text}\n"));
+    let (view, cx) = open(&mut cx, &format!("{text}\n"));
     let (rows, reach) = rows_and_reach(&view, cx);
     assert!(rows.len() >= 4, "wraps: {rows:?}");
     assert_eq!(rows.concat(), text, "every row holds its part");
@@ -53,7 +53,7 @@ fn page_x(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize) -> Pix
 fn a_word_in_mixed_text_is_hit_and_selected_where_it_is_drawn() {
     let org = "the river שלום עולם runs ומה שלומך on\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     for word in ["river", "שלום", "עולם", "runs", "שלומך"] {
         let a = org.find(word).unwrap();
         let b = a + word.len();
@@ -117,7 +117,7 @@ fn cjk_combining_marks_and_emoji_sequences_break_between_graphemes() {
 #[test]
 fn a_crlf_line_ends_where_its_text_does() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "line one\r\nline two\r\n");
+    let (view, cx) = open(&mut cx, "line one\r\nline two\r\n");
     let end = "line one".len();
     let (text_end, line_end) = (page_x(&view, cx, end), page_x(&view, cx, end + 1));
     assert_eq!(text_end, line_end, "the carriage return takes no room");
@@ -130,7 +130,7 @@ fn the_caret_stands_on_the_glyph_boundaries_the_row_is_drawn_with() {
     use gpui::{FontWeight, SharedString, TextRun};
     let line = "AVATAR office ffi fl To. Wave Yo, LTA";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &format!("{line}\n\nEnd.\n"));
+    let (view, cx) = open(&mut cx, &format!("{line}\n\nEnd.\n"));
     cx.simulate_keystrokes("ctrl-end");
     cx.run_until_parked();
     let shaped = cx.update(|window, _| {
@@ -161,7 +161,7 @@ fn the_caret_stands_on_the_glyph_boundaries_the_row_is_drawn_with() {
 fn a_date_in_right_to_left_text_draws_its_pill_and_opens_the_picker() {
     let org = "שלום <2026-11-28 Sat> עולם\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     cx.simulate_keystrokes("ctrl-end");
     cx.run_until_parked();
     let pills = view.read_with(cx, |v, _| v.pills_drawn());
@@ -189,7 +189,7 @@ fn input_method_bounds_of_a_right_to_left_word_cover_where_it_is_drawn() {
         org.find("שלום").unwrap() + "שלום".len(),
     );
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     view.update(cx, |v, cx| {
         v.editor.set_selection(Selection { anchor: a, head: b });
         cx.notify();

@@ -1,5 +1,5 @@
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::{EntityInputHandler, Modifiers, px};
 use note_page::{NoteRef, PageEvent};
 use org_text::Selection;
@@ -8,7 +8,7 @@ use std::{cell::RefCell, rc::Rc};
 #[test]
 fn complete_an_org_link_and_cancel_a_second_query() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "\n\n");
+    let (view, cx) = open(&mut cx, "\n\n");
     view.update(cx, |v, cx| {
         v.set_notes(
             ["Calendar", "Cave"]
@@ -37,7 +37,7 @@ fn complete_an_org_link_and_cancel_a_second_query() {
 #[test]
 fn a_title_with_brackets_completes_to_one_link() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "\n");
+    let (view, cx) = open(&mut cx, "\n");
     let note = |title: &str, target: &str| NoteRef {
         title: title.to_owned().into(),
         target: target.to_owned(),
@@ -59,7 +59,7 @@ fn a_title_with_brackets_completes_to_one_link() {
 fn edit_follow_and_remove_a_link_through_the_window() {
     let source = "Read the manual, please.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, source);
+    let (view, cx) = open(&mut cx, source);
     let events = Rc::new(RefCell::new(Vec::new()));
     let sink = events.clone();
     cx.update(|_, cx| {
@@ -111,7 +111,7 @@ fn edit_follow_and_remove_a_link_through_the_window() {
 fn no_link_completion_in_code() {
     let source = "#+begin_src text\n\n#+end_src\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, source);
+    let (view, cx) = open(&mut cx, source);
     view.update(cx, |v, cx| {
         v.set_notes(
             vec![NoteRef {
@@ -134,7 +134,7 @@ fn no_link_completion_in_code() {
 #[test]
 fn no_completion_while_composing_and_the_query_as_committed_after() {
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, "\n");
+    let (view, cx) = open(&mut cx, "\n");
     view.update(cx, |v, cx| {
         let cave = NoteRef {
             title: "Cave".into(),
@@ -185,7 +185,7 @@ fn scroll(cx: &mut gpui::VisualTestContext, dy: f32) {
 fn the_link_field_stays_in_view_while_it_has_the_keys() {
     let mut cx = app();
     let source = format!("Here\n{}", "Line\n\n".repeat(200));
-    let (view, cx) = open_text(&mut cx, &source);
+    let (view, cx) = open(&mut cx, &source);
     view.update(cx, |v, cx| v.set_caret(2, cx));
     cx.simulate_keystrokes("ctrl-k");
     scroll(cx, -3000.);
@@ -202,7 +202,7 @@ fn the_link_field_stays_in_view_while_it_has_the_keys() {
 fn completion_keys_wait_while_the_list_is_scrolled_away() {
     let mut cx = app();
     let source = format!("\n{}", "Line\n\n".repeat(200));
-    let (view, cx) = open_text(&mut cx, &source);
+    let (view, cx) = open(&mut cx, &source);
     view.update(cx, |v, cx| {
         let cave = NoteRef {
             title: "Cave".into(),

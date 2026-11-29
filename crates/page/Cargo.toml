@@ -21,3 +21,6 @@ testkit.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
 libc.workspace = true
+
+[lints.clippy]
+too_many_lines = "deny"

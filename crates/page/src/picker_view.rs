@@ -1,9 +1,9 @@
 //! The picker's card: the type, Date / Time / Repeat tabs, the calendar,
 //! the clock or the repeat and reminder choices, and Remove / Done. Every
 //! control is a kit component; what each does is in its tooltip.
-use crate::picker::{PickerHost, Step, today};
-use crate::picker_ends::PickerEnds;
+use crate::picker::{Step, today};
 use crate::stamp::*;
+use crate::view::TextPage;
 use crate::{Cancel, style};
 use chrono::Datelike;
 use gpui::{
@@ -93,23 +93,23 @@ fn tab_labels(stamp: &Timestamp) -> [SharedString; 3] {
     [date.into(), time.into(), repeat.into()]
 }
 
-pub(crate) trait PickerOverlay: PickerHost {
+impl TextPage {
     /// Change the stamp with `f` from a control in the card.
-    fn tweak(
+    pub(crate) fn tweak(
         &self,
         f: impl Fn(&mut Timestamp) + 'static,
         cx: &mut Context<Self>,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
         cx.listener(move |v, _: &ClickEvent, _, cx| {
-            let Some(p) = v.picker().as_ref() else { return };
+            let Some(p) = v.picker.as_ref() else { return };
             let mut stamp = p.stamp.clone();
             f(&mut stamp);
             v.set_stamp(stamp, cx);
         })
     }
 
-    fn tabs(&self, cx: &mut Context<Self>) -> Option<Segmented> {
-        let p = self.picker().as_ref()?;
+    pub(crate) fn tabs(&self, cx: &mut Context<Self>) -> Option<Segmented> {
+        let p = self.picker.as_ref()?;
         let pal = style::palette();
         let tabs = [
             ("picker-date", Step::Date, "Pick the day  Tab"),
@@ -128,7 +128,7 @@ pub(crate) trait PickerOverlay: PickerHost {
         Some(row)
     }
 
-    fn repeat_row(&self, r: Option<Repeater>, cx: &mut Context<Self>) -> Segmented {
+    pub(crate) fn repeat_row(&self, r: Option<Repeater>, cx: &mut Context<Self>) -> Segmented {
         let pal = style::palette();
         let mut row = Segmented::new("repeat", "Repeat", pal);
         for (label, every) in REPEATS {
@@ -169,7 +169,7 @@ pub(crate) trait PickerOverlay: PickerHost {
         }
     }
 
-    fn then_row(&self, r: Repeater, cx: &mut Context<Self>) -> Segmented {
+    pub(crate) fn then_row(&self, r: Repeater, cx: &mut Context<Self>) -> Segmented {
         let pal = style::palette();
         let mut row = Segmented::new("repeat-kind", "Then", pal);
         for (label, kind, about) in KINDS {
@@ -191,7 +191,7 @@ pub(crate) trait PickerOverlay: PickerHost {
         row
     }
 
-    fn remind_row(&self, w: Option<Warning>, cx: &mut Context<Self>) -> Segmented {
+    pub(crate) fn remind_row(&self, w: Option<Warning>, cx: &mut Context<Self>) -> Segmented {
         let pal = style::palette();
         let mut row = Segmented::new("remind", "Remind", pal);
         for (label, before) in WARNINGS {
@@ -234,8 +234,8 @@ pub(crate) trait PickerOverlay: PickerHost {
         }
     }
 
-    fn options(&self, cx: &mut Context<Self>) -> Div {
-        let Some(p) = self.picker().as_ref() else {
+    pub(crate) fn options(&self, cx: &mut Context<Self>) -> Div {
+        let Some(p) = self.picker.as_ref() else {
             return div();
         };
         let (rep, warn) = (p.stamp.repeater, p.stamp.warning);
@@ -250,15 +250,15 @@ pub(crate) trait PickerOverlay: PickerHost {
             .child(row("Remind", self.remind_row(warn, cx)))
     }
 
-    fn footer(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn footer(&self, cx: &mut Context<Self>) -> Div {
         let pal = style::palette();
-        let step = self.picker().as_ref().map(|p| p.step);
+        let step = self.picker.as_ref().map(|p| p.step);
         let done = cx.listener(|v, _, window, cx| {
-            let stamp = v.picker().as_ref().map(|p| p.stamp.clone());
+            let stamp = v.picker.as_ref().map(|p| p.stamp.clone());
             v.apply_date(stamp, window, cx);
         });
         let all_day = cx.listener(|v, _, window, cx| {
-            let stamp = v.picker().as_ref().map(|p| with_time(&p.stamp, None));
+            let stamp = v.picker.as_ref().map(|p| with_time(&p.stamp, None));
             v.apply_date(stamp, window, cx);
         });
         div()
@@ -289,8 +289,8 @@ pub(crate) trait PickerOverlay: PickerHost {
             )
     }
 
-    fn picker_body(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.picker().as_ref()?;
+    pub(crate) fn picker_body(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.picker.as_ref()?;
         let body = match p.step {
             Step::Date => {
                 Calendar::new("picker-calendar", &p.calendar, style::palette()).into_any_element()
@@ -313,16 +313,16 @@ pub(crate) trait PickerOverlay: PickerHost {
         )
     }
 
-    fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = self.picker().as_ref()?;
-        let at = self.picker_anchor()?;
+    pub(crate) fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = self.picker.as_ref()?;
+        let at = self.picker_at()?;
         let label: SharedString = crate::dates::label(&p.stamp, today()).into();
         let card = ui_kit::dialog("picker", label)
             .key_context("DatePicker")
             .on_action(cx.listener(|v, _: &Cancel, window, cx| v.dismiss_picker(window, cx)))
             .track_focus(&p.focus)
             .on_action(cx.listener(|v, _: &crate::Enter, window, cx| {
-                let stamp = v.picker().as_ref().map(|p| p.stamp.clone());
+                let stamp = v.picker.as_ref().map(|p| p.stamp.clone());
                 v.apply_date(stamp, window, cx);
             }))
             .on_action(|_: &crate::Up, window, cx| window.focus_prev(cx))
@@ -362,5 +362,3 @@ pub(crate) trait PickerOverlay: PickerHost {
         )
     }
 }
-
-impl<V: PickerHost> PickerOverlay for V {}

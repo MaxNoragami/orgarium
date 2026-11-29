@@ -3,7 +3,7 @@ use gpui::{
     App, AppContext, Bounds, Focusable, KeyBinding, WindowBounds, WindowHandle, WindowOptions,
     actions, px, size,
 };
-use note_page::text::TextPage;
+use note_page::TextPage;
 use org_text::Selection;
 
 actions!(example, [Save]);

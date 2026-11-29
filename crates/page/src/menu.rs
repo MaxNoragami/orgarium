@@ -1,11 +1,12 @@
-//! State and priority choices shared by both pages.
+//! The state and priority menus that heading chips open.
 use crate::chips::{self, ChipKind};
+use crate::view::TextPage;
 use crate::{Cancel, Down, Enter, Up, style};
 use gpui::{
     AnyElement, Context, FocusHandle, Hsla, InteractiveElement, ParentElement, Pixels, Point,
-    Window, div,
+    Window, div, point, px,
 };
-use org_model::{BlockKind, Document};
+use org_model::{BlockKind, Document, Moment};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuKind {
@@ -98,16 +99,16 @@ impl Menu {
         self.choices[n].value.as_deref()
     }
 
-    pub fn overlay<V: MenuHost>(&self, at: Point<Pixels>, cx: &mut Context<V>) -> AnyElement {
+    pub fn overlay(&self, at: Point<Pixels>, cx: &mut Context<TextPage>) -> AnyElement {
         let mut list = div()
             .id("menu")
             .key_context("Menu")
             .track_focus(&self.focus)
             .on_action(cx.listener(|v, _: &Cancel, window, cx| v.close_menu(window, cx)))
-            .on_action(cx.listener(|v, _: &Up, _, cx| move_in_menu(v, -1, cx)))
-            .on_action(cx.listener(|v, _: &Down, _, cx| move_in_menu(v, 1, cx)))
+            .on_action(cx.listener(|v, _: &Up, _, cx| v.move_in_menu(-1, cx)))
+            .on_action(cx.listener(|v, _: &Down, _, cx| v.move_in_menu(1, cx)))
             .on_action(cx.listener(|v, _: &Enter, window, cx| {
-                if let Some(at) = v.menu().as_ref().map(|m| m.at) {
+                if let Some(at) = v.menu.as_ref().map(|m| m.at) {
                     v.choose(at, window, cx);
                 }
             }));
@@ -125,15 +126,84 @@ impl Menu {
     }
 }
 
-pub(crate) trait MenuHost: Sized + 'static {
-    fn menu(&mut self) -> &mut Option<Menu>;
-    fn choose(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>);
-    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>);
+impl TextPage {
+    pub(crate) fn menu_press(
+        &mut self,
+        p: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.menu.is_some() {
+            self.close_menu(window, cx);
+            return true;
+        }
+        let p = self.to_page(p);
+        let hit = self.layout.blocks.iter().enumerate().find_map(|(i, b)| {
+            let local = p - point(px(0.), b.top);
+            b.chips
+                .iter()
+                .find_map(|c| {
+                    c.bounds
+                        .contains(&local)
+                        .then(|| MenuKind::from_chip(&c.kind))
+                        .flatten()
+                })
+                .map(|kind| (i, kind))
+        });
+        let Some((i, kind)) = hit else { return false };
+        self.menu = Menu::new(self.editor.note.doc(), i, kind, window, cx);
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn menu_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let m = self.menu.as_ref()?;
+        let b = self.layout.blocks.get(m.block)?;
+        let chip = b
+            .chips
+            .iter()
+            .find(|c| MenuKind::from_chip(&c.kind) == Some(m.kind))?;
+        let at = self.to_window(point(
+            chip.bounds.left(),
+            b.top + chip.bounds.bottom() + px(4.),
+        ));
+        Some(m.overlay(at, cx))
+    }
 }
 
-fn move_in_menu<V: MenuHost>(view: &mut V, by: isize, cx: &mut Context<V>) {
-    if let Some(m) = view.menu().as_mut() {
-        m.at = (m.at as isize + by).rem_euclid(m.choices.len() as isize) as usize;
+impl TextPage {
+    fn move_in_menu(&mut self, by: isize, cx: &mut Context<Self>) {
+        if let Some(m) = self.menu.as_mut() {
+            m.at = (m.at as isize + by).rem_euclid(m.choices.len() as isize) as usize;
+            cx.notify();
+        }
+    }
+
+    fn choose(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.take() else { return };
+        let value = menu.value(n);
+        match menu.kind {
+            MenuKind::Todo => {
+                let now = chrono::Local::now().naive_local();
+                let now = Moment {
+                    date: now.date(),
+                    time: Some(now.time()),
+                    until: None,
+                };
+                self.edit(cx, |e| e.set_todo(menu.block, value, now));
+            }
+            MenuKind::Priority => {
+                self.edit(cx, |e| {
+                    e.set_priority(menu.block, value.and_then(|v| v.chars().next()))
+                });
+            }
+        }
+        window.focus(&self.focus, cx);
+    }
+
+    pub(crate) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 }

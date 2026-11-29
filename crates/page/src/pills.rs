@@ -1,7 +1,7 @@
-//! Date pills open the shared picker and write back to Org source.
+//! Date pills open the picker, and the picked date goes back into their Org source.
 use super::element::pill_rects;
 use super::view::TextPage;
-use crate::picker::{PickTarget, Picker, PickerHost};
+use crate::picker::PickTarget;
 use gpui::{Context, Pixels, Point, Window, point, px};
 use org_model::Timestamp;
 use org_text::{Piece, Widget};
@@ -73,26 +73,19 @@ impl TextPage {
     }
 }
 
-impl PickerHost for TextPage {
-    fn picker(&self) -> &Option<Picker> {
-        &self.picker
-    }
-
-    fn picker_mut(&mut self) -> &mut Option<Picker> {
-        &mut self.picker
-    }
-
-    fn picker_anchor(&self) -> Option<Point<Pixels>> {
+impl TextPage {
+    /// Where the picker's card goes: under the pill it opened on.
+    pub(crate) fn picker_at(&self) -> Option<Point<Pixels>> {
         Some(self.to_window(self.picker_anchor))
     }
 
-    fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.picker = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
-    fn apply_date(
+    pub(crate) fn apply_date(
         &mut self,
         stamp: Option<Timestamp>,
         window: &mut Window,

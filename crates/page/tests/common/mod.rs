@@ -10,13 +10,13 @@ pub fn app() -> TestAppContext {
     TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
 }
 
-pub fn open_text<'a>(
+pub fn open<'a>(
     cx: &'a mut TestAppContext,
     org: &str,
-) -> (Entity<note_page::text::TextPage>, &'a mut VisualTestContext) {
+) -> (Entity<note_page::TextPage>, &'a mut VisualTestContext) {
     cx.update(note_page::init);
     let org = org.to_owned();
-    let (view, vcx) = cx.add_window_view(move |_, cx| note_page::text::TextPage::new(org, cx));
+    let (view, vcx) = cx.add_window_view(move |_, cx| note_page::TextPage::new(org, cx));
     vcx.simulate_resize(size(px(900.), px(800.)));
     vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
     vcx.run_until_parked();

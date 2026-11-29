@@ -1,16 +1,16 @@
 //! What the calendar and the clock tell the picker: a day or a time for
 //! the end being edited, and Enter to write the stamp as it stands.
-use crate::picker::PickerHost;
 use crate::stamp::*;
+use crate::view::TextPage;
 use gpui::{Context, Entity, Subscription, Window};
 use ui_kit::calendar::{CalendarEvent, CalendarState};
 use ui_kit::clock::{ClockEvent, ClockState};
 
-pub(crate) fn subscribe<V: PickerHost>(
+pub(crate) fn subscribe(
     calendar: &Entity<CalendarState>,
     clock: &Entity<ClockState>,
     window: &mut Window,
-    cx: &mut Context<V>,
+    cx: &mut Context<TextPage>,
 ) -> Vec<Subscription> {
     vec![
         cx.subscribe_in(calendar, window, |page, _, event, window, cx| {
@@ -23,7 +23,7 @@ pub(crate) fn subscribe<V: PickerHost>(
             }
         }),
         cx.subscribe_in(clock, window, |page, _, event, window, cx| {
-            let Some(p) = page.picker().as_ref() else {
+            let Some(p) = page.picker.as_ref() else {
                 return;
             };
             let (ClockEvent::Changed(t) | ClockEvent::Done(t)) = event;
@@ -45,11 +45,11 @@ pub(crate) fn subscribe<V: PickerHost>(
     ]
 }
 
-pub(crate) trait PickerEvents: PickerHost {
+impl TextPage {
     /// A day picked: the end while it is edited, else the start. The next
     /// day picked is the start, and the calendar's cursor goes to it.
-    fn pick_day(&mut self, day: chrono::NaiveDate, cx: &mut Context<Self>) {
-        let Some(p) = self.picker_mut().as_mut() else {
+    pub(crate) fn pick_day(&mut self, day: chrono::NaiveDate, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_mut() else {
             return;
         };
         let stamp = match p.end {
@@ -61,10 +61,8 @@ pub(crate) trait PickerEvents: PickerHost {
     }
 
     /// Write the stamp as edited so far and close the picker.
-    fn apply_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let stamp = self.picker().as_ref().map(|p| p.stamp.clone());
+    pub(crate) fn apply_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let stamp = self.picker.as_ref().map(|p| p.stamp.clone());
         self.apply_date(stamp, window, cx);
     }
 }
-
-impl<V: PickerHost> PickerEvents for V {}

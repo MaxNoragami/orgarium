@@ -1,6 +1,6 @@
 //! Driving the date picker: open it on a date pill, click its named controls, read the text back.
 use gpui::{Entity, Modifiers, Point, VisualTestContext, px};
-use note_page::text::TextPage;
+use note_page::TextPage;
 
 pub fn org(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> String {
     view.read_with(cx, |v, _| v.text().to_owned())
@@ -43,7 +43,7 @@ pub fn open_on<'a>(
     cx: &'a mut gpui::TestAppContext,
     org: &str,
 ) -> (Entity<TextPage>, &'a mut VisualTestContext) {
-    let (view, cx) = super::open_text(cx, org);
+    let (view, cx) = super::open(cx, org);
     let p = pill(&view, cx, org);
     cx.simulate_click(p, Modifiers::none());
     cx.run_until_parked();

@@ -1,8 +1,8 @@
 //! Soft wraps on the text page: a selection is drawn on every row it takes in, each from the row's own range, and rows break only where a line may break, never inside code but after a space.
 mod common;
-use common::{app, open_text};
+use common::{app, open};
 use gpui::{Entity, Modifiers, Pixels, VisualTestContext, px, size};
-use note_page::text::TextPage;
+use note_page::TextPage;
 use org_text::Selection;
 
 fn paragraph() -> String {
@@ -50,7 +50,7 @@ fn covers(b: [Pixels; 4], left: Pixels, last: Pixels, n: usize) {
 fn a_selection_over_three_wrapped_rows_tints_each_row() {
     let org = paragraph();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     let s = row_starts(&view, cx);
     let (anchor, head) = (s[0] + 3, s[2] + 4);
     view.update(cx, |v, cx| {
@@ -70,7 +70,7 @@ fn a_selection_over_three_wrapped_rows_tints_each_row() {
 fn three_clicks_on_a_wrapped_paragraph_tint_every_row() {
     let org = paragraph();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     let s = row_starts(&view, cx);
     let p = view.read_with(cx, |v, _| v.row_point(1, px(100.)).unwrap());
     for n in 1..=3 {
@@ -100,7 +100,7 @@ fn three_clicks_on_a_wrapped_paragraph_tint_every_row() {
 fn shift_end_to_a_soft_wrap_tints_that_row_only() {
     let org = paragraph();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     let s = row_starts(&view, cx);
     view.update(cx, |v, cx| {
         v.editor.set_selection(Selection::caret(s[1]));
@@ -120,7 +120,7 @@ fn shift_end_to_a_soft_wrap_tints_that_row_only() {
 fn code_breaks_only_after_a_space_at_any_width() {
     let org = "To try the page, run ~cargo run -p note-page --example text_page -- path/to/note.org~ with a path such as ~path/to/note.org~ and settings such as ~#+filetags~ near the edge of the column.\n";
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     for w in (420..=900).step_by(12) {
         cx.simulate_resize(size(px(w as f32), px(800.)));
         cx.run_until_parked();
@@ -140,7 +140,7 @@ fn a_date_at_the_wrap_moves_whole_and_its_pill_opens_the_picker() {
     let org = "We meet by the old boathouse on the river bank on <2026-11-28 Sat> and then we paddle on together.\n";
     let date = org.find('<').unwrap();
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, org);
+    let (view, cx) = open(&mut cx, org);
     for w in (380..=900).step_by(6) {
         cx.simulate_resize(size(px(w as f32), px(800.)));
         cx.simulate_keystrokes("ctrl-end");
@@ -164,7 +164,7 @@ fn opening_a_marker_keeps_an_overlong_first_word_on_its_row() {
     let org = format!("- {} end\n\nEnd.\n", "x".repeat(200));
     let text = 2;
     let mut cx = app();
-    let (view, cx) = open_text(&mut cx, &org);
+    let (view, cx) = open(&mut cx, &org);
     let at = |cx: &mut VisualTestContext, caret: usize| {
         view.update(cx, |v, cx| {
             v.editor.set_selection(Selection::caret(caret));
