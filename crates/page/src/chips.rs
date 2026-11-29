@@ -151,10 +151,7 @@ impl Chip {
 fn shape(window: &Window, text: SharedString, color: Hsla, weight: FontWeight) -> ShapedLine {
     let run = TextRun {
         len: text.len(),
-        font: gpui::Font {
-            weight,
-            ..gpui::font(style::SANS)
-        },
+        font: style::face(style::SANS, weight, false),
         color,
         background_color: None,
         underline: None,

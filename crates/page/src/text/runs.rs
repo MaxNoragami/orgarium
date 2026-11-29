@@ -1,8 +1,6 @@
 //! Text runs and labels for what a block shows.
 use crate::style::{self, BlockStyle};
-use gpui::{
-    Font, FontStyle, FontWeight, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, font, px,
-};
+use gpui::{FontWeight, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, px};
 use org_model::{AtomKind, MarkKind, PlanningKind};
 use org_text::{Face, Piece, Shown, Widget};
 use std::ops::Range;
@@ -43,18 +41,6 @@ pub fn colors(w: &Widget) -> (Hsla, Hsla) {
         Widget::Todo(k) => crate::chips::todo(k, k == "DONE"),
         Widget::Priority(p) => crate::chips::priority(*p),
         _ => crate::chips::neutral(),
-    }
-}
-
-fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
-    Font {
-        weight,
-        style: if italic {
-            FontStyle::Italic
-        } else {
-            FontStyle::Normal
-        },
-        ..font(family)
     }
 }
 
@@ -120,7 +106,7 @@ fn run(base: &BlockStyle, len: usize, faces: &[&Face], piece: Option<&Piece>) ->
     };
     TextRun {
         len,
-        font: face(family, weight, has(&MarkKind::Italic)),
+        font: style::face(family, weight, has(&MarkKind::Italic)),
         color,
         background_color: None,
         underline: (has(&MarkKind::Underline) || link).then(|| UnderlineStyle {

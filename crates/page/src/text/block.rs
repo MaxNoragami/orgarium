@@ -57,10 +57,7 @@ fn planning_style() -> BlockStyle {
 /// Where the caret stands in a row of `style` that is `line_height`
 /// tall: its top offset and its height, from the font's metrics.
 pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) -> (Pixels, Pixels) {
-    let font = gpui::Font {
-        weight: style.weight,
-        ..gpui::font(style.family)
-    };
+    let font = style::face(style.family, style.weight, false);
     let ts = window.text_system();
     let id = ts.resolve_font(&font);
     let h = ts.ascent(id, style.size) + ts.descent(id, style.size).abs();
@@ -182,10 +179,7 @@ fn shape_lines(
 fn space_width(style: &BlockStyle, window: &Window) -> Pixels {
     let run = gpui::TextRun {
         len: 1,
-        font: gpui::Font {
-            weight: style.weight,
-            ..gpui::font(style.family)
-        },
+        font: style::face(style.family, style.weight, false),
         color: style.color,
         background_color: None,
         underline: None,

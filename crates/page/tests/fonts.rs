@@ -1,19 +1,14 @@
-//! Every face the page names ships in `crates/page/fonts`, at every
-//! weight it uses, and the page registers each file, so no named face
-//! falls back to a system font.
+//! Every face the page asks for is a face it ships: `style::face` gives each family, weight and slant a bundled face, and GPUI draws it from the bundled bytes, not from a system font of the same name.
 mod common;
-use gpui::{Font, FontWeight, font};
-use note_page::style::{MONO, SANS, SERIF};
-
-/// The weights the page sets each family in.
-const USED: &[(&str, &[u16])] = &[
-    (SERIF, &[400, 700]),
-    (MONO, &[400, 700]),
-    (SANS, &[400, 500, 600, 700]),
-];
+use gpui::{Font, FontStyle, FontWeight, font, px};
+use note_page::style::{self, BUNDLED, MONO, SANS, SERIF};
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([b[at], b[at + 1]])
+}
+
+fn i16_at(b: &[u8], at: usize) -> i16 {
+    i16::from_be_bytes([b[at], b[at + 1]])
 }
 
 /// Where table `tag` starts in an OpenType file.
@@ -25,47 +20,83 @@ fn table(b: &[u8], tag: &[u8; 4]) -> usize {
         .expect("table")
 }
 
-/// A face's family, as Windows names it (typographic family first),
-/// and its weight.
-fn family_and_weight(b: &[u8]) -> (String, u16) {
+/// A shipped face as its tables describe it.
+#[derive(Debug, PartialEq)]
+struct Face {
+    family: String,
+    weight: u16,
+    italic: bool,
+    units_per_em: u16,
+    /// Ascender and descender from `hhea`, x and cap height from `OS/2`, in font units.
+    metrics: [i16; 4],
+}
+
+/// The family, as Windows names it (typographic family first), weight, slant and metrics of a font file.
+fn face_of(b: &[u8]) -> Face {
     let name = table(b, b"name");
     let strings = name + u16_at(b, name + 4) as usize;
     let records = (0..u16_at(b, name + 2) as usize).map(|n| name + 6 + 12 * n);
     let named = |id: u16| {
-        records
+        let mut found = records
             .clone()
-            .find(|&r| u16_at(b, r) == 3 && u16_at(b, r + 6) == id)
-            .map(|r| {
-                let at = strings + u16_at(b, r + 10) as usize;
-                let units: Vec<u16> = (0..u16_at(b, r + 8) as usize / 2)
-                    .map(|k| u16_at(b, at + 2 * k))
-                    .collect();
-                String::from_utf16_lossy(&units)
-            })
+            .filter(|&r| u16_at(b, r) == 3 && u16_at(b, r + 6) == id);
+        found.next().map(|r| {
+            let at = strings + u16_at(b, r + 10) as usize;
+            let units: Vec<u16> = (0..u16_at(b, r + 8) as usize / 2)
+                .map(|k| u16_at(b, at + 2 * k))
+                .collect();
+            String::from_utf16_lossy(&units)
+        })
     };
-    let family = named(16).or_else(|| named(1)).expect("a family name");
-    (family, u16_at(b, table(b, b"OS/2") + 4))
+    let (os2, head, hhea) = (table(b, b"OS/2"), table(b, b"head"), table(b, b"hhea"));
+    Face {
+        family: named(16).or_else(|| named(1)).expect("a family name"),
+        weight: u16_at(b, os2 + 4),
+        italic: u16_at(b, os2 + 62) & 1 == 1,
+        units_per_em: u16_at(b, head + 18),
+        metrics: [
+            i16_at(b, hhea + 4),
+            i16_at(b, hhea + 6),
+            i16_at(b, os2 + 86),
+            i16_at(b, os2 + 88),
+        ],
+    }
+}
+
+fn shipped() -> Vec<Face> {
+    note_page::FONTS.iter().map(|b| face_of(b)).collect()
 }
 
 #[test]
-fn every_named_family_ships_at_every_weight_it_is_used_in() {
-    let shipped: Vec<(String, u16)> = note_page::FONTS
-        .iter()
-        .map(|b| family_and_weight(b))
-        .collect();
-    for (family, weights) in USED {
+fn every_family_weight_and_slant_the_page_asks_for_is_a_shipped_face() {
+    let faces = shipped();
+    for family in [SERIF, MONO, SANS] {
+        for w in (100..=900).step_by(100) {
+            for italic in [false, true] {
+                let f = style::face(family, FontWeight(w as f32), italic);
+                let want = (family, f.weight.0 as u16, f.style == FontStyle::Italic);
+                let found = faces
+                    .iter()
+                    .any(|s| (s.family.as_str(), s.weight, s.italic) == want);
+                assert!(
+                    found,
+                    "{family} {w} italic {italic} asks for {want:?}, which is not shipped"
+                );
+            }
+        }
+    }
+    for (family, weights, italics) in BUNDLED {
+        let f = style::face(family, FontWeight(400.), true);
+        assert_eq!(f.style == FontStyle::Italic, *italics, "{family} italics");
         for w in *weights {
-            let face = (family.to_string(), *w);
-            assert!(
-                shipped.contains(&face),
-                "{face:?} is not bundled: {shipped:?}"
-            );
+            let f = style::face(family, FontWeight(f32::from(*w)), false);
+            assert_eq!(f.weight.0 as u16, *w, "{family} ships {w}");
         }
     }
 }
 
 #[test]
-fn the_page_registers_every_font_file_it_ships() {
+fn the_page_registers_every_font_file_it_ships_with_its_license() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fonts");
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -79,7 +110,8 @@ fn the_page_registers_every_font_file_it_ships() {
             note_page::FONTS.contains(&bytes.as_slice()),
             "{f:?} is not registered"
         );
-        let license = format!("{}-LICENSE", family_file(f));
+        let stem = f.file_stem().unwrap().to_string_lossy();
+        let license = format!("{}-LICENSE", stem.split('-').next().unwrap());
         assert!(
             std::path::Path::new(dir).join(&license).exists(),
             "{license} ships"
@@ -88,36 +120,39 @@ fn the_page_registers_every_font_file_it_ships() {
     assert_eq!(files.len(), note_page::FONTS.len());
 }
 
-/// `ETbb` for `ETbb-Regular.otf`.
-fn family_file(f: &std::path::Path) -> String {
-    let stem = f.file_stem().unwrap().to_string_lossy();
-    stem.split('-').next().unwrap().to_owned()
-}
-
 #[test]
-fn every_named_face_resolves_to_its_own_face_once_the_page_is_set_up() {
-    let mut cx = common::app();
+fn gpui_draws_each_shipped_face_from_the_bundled_bytes() {
+    let cx = common::app();
     cx.update(note_page::init);
-    let id =
-        |f: &Font, cx: &mut gpui::TestAppContext| cx.update(|cx| cx.text_system().resolve_font(f));
-    let fallback = id(&font("No Such Family"), &mut cx);
-    for (family, weights) in USED {
-        let ids: Vec<_> = weights
-            .iter()
-            .map(|w| {
-                let f = Font {
-                    weight: FontWeight(*w as f32),
-                    ..font(*family)
-                };
-                id(&f, &mut cx)
-            })
-            .collect();
-        assert!(!ids.contains(&fallback), "{family} falls back");
-        let mut distinct = ids.clone();
-        distinct.dedup();
-        assert_eq!(
-            distinct, ids,
-            "{family}: a face of its own for each of {weights:?}"
-        );
+    for s in shipped() {
+        let family: &'static str = [SERIF, MONO, SANS]
+            .into_iter()
+            .find(|f| *f == s.family)
+            .unwrap();
+        let slant = if s.italic {
+            FontStyle::Italic
+        } else {
+            FontStyle::Normal
+        };
+        let f = Font {
+            weight: FontWeight(f32::from(s.weight)),
+            style: slant,
+            ..font(family)
+        };
+        let (units, drawn) = cx.update(|cx| {
+            let ts = cx.text_system();
+            let id = ts.resolve_font(&f);
+            let units = ts.units_per_em(id);
+            let u = px(units as f32);
+            let m = [
+                ts.ascent(id, u),
+                ts.descent(id, u),
+                ts.x_height(id, u),
+                ts.cap_height(id, u),
+            ];
+            (units, m.map(|v| f32::from(v).round() as i16))
+        });
+        assert_eq!(units, u32::from(s.units_per_em), "{s:?}");
+        assert_eq!(drawn, s.metrics, "{s:?} is drawn from its own bytes");
     }
 }

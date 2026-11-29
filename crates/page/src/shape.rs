@@ -32,7 +32,7 @@ pub(crate) fn shape_one(
 ) -> ShapedLine {
     let run = TextRun {
         len: text.len(),
-        font: gpui::font(style.family),
+        font: style::face(style.family, style.weight, false),
         color,
         background_color: None,
         underline: None,
@@ -413,10 +413,7 @@ pub(crate) const BULLET_COLUMN: f32 = 18.;
 /// capitals. Margin markers and chips are centred there. The baseline
 /// comes from the block's own font, so it holds still while text changes.
 pub(crate) fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels {
-    let font = gpui::Font {
-        weight: style.weight,
-        ..gpui::font(style.family)
-    };
+    let font = style::face(style.family, style.weight, false);
     let ts = window.text_system();
     let id = ts.resolve_font(&font);
     // Font tables give the descent as a negative number; GPUI's line

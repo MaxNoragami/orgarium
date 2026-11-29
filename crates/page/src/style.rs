@@ -170,10 +170,27 @@ pub fn heading(level: usize) -> BlockStyle {
     }
 }
 
-fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
+/// Each family the app ships, the weights it ships in, and whether it ships italics.
+pub const BUNDLED: &[(&str, &[u16], bool)] = &[
+    (SERIF, &[400, 700], true),
+    (MONO, &[400, 700], true),
+    (SANS, &[400, 500, 600, 700], false),
+];
+
+/// The face to set text in: `family` at the shipped weight nearest `weight`, the heavier one on a tie, italic where the family ships italics.
+pub fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
+    let (weights, italics) = BUNDLED
+        .iter()
+        .find(|(f, _, _)| *f == family)
+        .map_or((&[400u16][..], false), |(_, w, i)| (*w, *i));
+    let want = weight.0;
+    let near = weights.iter().copied().min_by(|a, b| {
+        let (da, db) = ((f32::from(*a) - want).abs(), (f32::from(*b) - want).abs());
+        da.total_cmp(&db).then(b.cmp(a))
+    });
     Font {
-        weight,
-        style: if italic {
+        weight: FontWeight(f32::from(near.unwrap_or(400))),
+        style: if italic && italics {
             FontStyle::Italic
         } else {
             FontStyle::Normal

@@ -5,7 +5,7 @@ use crate::layout::Gutter;
 use crate::markers::Marker;
 use crate::shape::BULLET_COLUMN;
 use crate::style::{self, BlockStyle};
-use gpui::{Font, Pixels, ShapedLine, TextRun, Window, font, point, px};
+use gpui::{Pixels, ShapedLine, TextRun, Window, point, px};
 use org_text::{Bullet, Piece, Shown, Widget};
 
 /// Space between a list item's marker and its text.
@@ -58,10 +58,7 @@ pub(super) fn gutter(
 fn number(n: &str, style: &BlockStyle, window: &Window) -> ShapedLine {
     let run = TextRun {
         len: n.len(),
-        font: Font {
-            weight: style.weight,
-            ..font(style.family)
-        },
+        font: style::face(style.family, style.weight, false),
         color: style::muted(),
         background_color: None,
         underline: None,
