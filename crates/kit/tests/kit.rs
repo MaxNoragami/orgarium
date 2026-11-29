@@ -1,6 +1,6 @@
 use chrono::{NaiveDate, NaiveTime, Weekday};
 use gpui::{AppContext, TestAppContext};
-use ui_kit::calendar::{CalendarState, CalendarView, Date, Nav, weeks};
+use ui_kit::calendar::{CalendarState, CalendarView, Date, Nav, halves, weeks};
 use ui_kit::clock::{ClockState, Mode};
 
 fn d(y: i32, m: u32, day: u32) -> NaiveDate {
@@ -58,6 +58,81 @@ fn month_and_year_views_return_to_days(cx: &mut TestAppContext) {
             (CalendarView::Day, 2031, 1)
         );
     });
+}
+
+#[gpui::test]
+fn picking_an_end_previews_the_band_up_to_the_hovered_day(cx: &mut TestAppContext) {
+    let cal = cx.new(|cx| {
+        let mut c = CalendarState::new(cx).with_today(d(2026, 11, 26));
+        c.set_date(d(2026, 11, 20));
+        c
+    });
+    cal.update(cx, |c, cx| {
+        assert_eq!(c.band(), None, "one day, no band");
+        c.set_span(Some((d(2026, 11, 20), d(2026, 11, 24))));
+        assert_eq!(c.band(), Some((d(2026, 11, 20), d(2026, 11, 24))));
+        c.set_anchor(Some(d(2026, 11, 20)));
+        c.set_limits(Some(d(2026, 11, 21)), Some(d(2026, 12, 10)));
+        assert!(c.hover(d(2026, 11, 27), true));
+        assert_eq!(c.band(), Some((d(2026, 11, 20), d(2026, 11, 27))));
+        assert!(c.hover(d(2026, 12, 12), true));
+        assert_eq!(
+            c.band(),
+            Some((d(2026, 11, 20), d(2026, 11, 24))),
+            "a day outside the limits previews nothing"
+        );
+        assert!(!c.hover(d(2026, 11, 27), false), "left another day");
+        assert!(c.hover(d(2026, 12, 12), false));
+        assert_eq!(c.hovered(), None);
+        assert!(!c.select_date(d(2026, 12, 12)), "outside the limits");
+        c.hover(d(2026, 11, 28), true);
+        c.nav(Nav::Right, cx);
+        assert_eq!(c.hovered(), None, "the keyboard takes over");
+        assert_eq!(
+            c.band(),
+            Some((d(2026, 11, 20), d(2026, 11, 21))),
+            "the cursor previews like the mouse"
+        );
+        c.set_anchor(None);
+        assert_eq!(c.band(), Some((d(2026, 11, 20), d(2026, 11, 24))));
+    });
+}
+
+#[gpui::test]
+fn a_range_being_picked_previews_from_its_first_day(cx: &mut TestAppContext) {
+    let cal = cx.new(|cx| {
+        let mut c = CalendarState::new(cx).with_today(d(2025, 2, 1));
+        c.set_date(Date::Range(None, None));
+        c
+    });
+    cal.update(cx, |c, _| {
+        c.select_date(d(2025, 2, 10));
+        assert_eq!(c.anchor(), Some(d(2025, 2, 10)));
+        c.hover(d(2025, 2, 14), true);
+        assert_eq!(c.band(), Some((d(2025, 2, 10), d(2025, 2, 14))));
+        c.hover(d(2025, 2, 3), true);
+        assert_eq!(c.band(), None, "nothing before the start");
+        c.select_date(d(2025, 2, 14));
+        assert_eq!(c.anchor(), None);
+        assert_eq!(c.band(), Some((d(2025, 2, 10), d(2025, 2, 14))));
+    });
+}
+
+#[test]
+fn the_band_stops_at_its_ends_and_at_week_edges() {
+    let band = Some((d(2026, 11, 20), d(2026, 11, 24)));
+    // Fri 20 in column 4 (from Monday) to Tue 24 in column 1.
+    assert_eq!(halves(band, d(2026, 11, 20), 4), (false, true));
+    assert_eq!(halves(band, d(2026, 11, 22), 6), (true, true));
+    assert_eq!(halves(band, d(2026, 11, 23), 0), (true, true));
+    assert_eq!(halves(band, d(2026, 11, 24), 1), (true, false));
+    assert_eq!(halves(band, d(2026, 11, 25), 2), (false, false));
+    // An end at a week's edge draws no stub past it.
+    let edge = Some((d(2026, 11, 22), d(2026, 11, 23)));
+    assert_eq!(halves(edge, d(2026, 11, 22), 6), (false, false));
+    assert_eq!(halves(edge, d(2026, 11, 23), 0), (false, false));
+    let one = Some((d(2026, 11, 22), d(2026, 11, 22)));
+    assert_eq!(halves(one, d(2026, 11, 22), 6), (false, false));
 }
 
 #[gpui::test]

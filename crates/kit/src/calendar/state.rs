@@ -89,6 +89,10 @@ pub struct CalendarState {
     /// Days that can be picked, inclusive; outside them days are shown but
     /// disabled (an end can't come before its start).
     limits: (Option<NaiveDate>, Option<NaiveDate>),
+    /// The day under the mouse.
+    hover: Option<NaiveDate>,
+    /// Picking the end of a range that starts on this day.
+    anchor: Option<NaiveDate>,
 }
 
 impl EventEmitter<CalendarEvent> for CalendarState {}
@@ -108,6 +112,8 @@ impl CalendarState {
             cursor: today,
             span: None,
             limits: (None, None),
+            hover: None,
+            anchor: None,
         }
     }
 
@@ -154,6 +160,46 @@ impl CalendarState {
     }
     pub fn allows(&self, d: NaiveDate) -> bool {
         self.limits.0.is_none_or(|m| d >= m) && self.limits.1.is_none_or(|m| d <= m)
+    }
+    /// Pick the end of a range starting on `start`: the band follows the
+    /// mouse, or the cursor, until a day is picked.
+    pub fn set_anchor(&mut self, start: Option<NaiveDate>) {
+        self.anchor = start;
+    }
+    /// The start of the range whose end is being picked.
+    pub fn anchor(&self) -> Option<NaiveDate> {
+        match self.date {
+            Date::Range(Some(a), None) => Some(a),
+            _ => self.anchor,
+        }
+    }
+    /// The mouse entered `day` (`on`) or left it; true if that changed it.
+    pub fn hover(&mut self, day: NaiveDate, on: bool) -> bool {
+        let next = if on {
+            Some(day)
+        } else {
+            self.hover.filter(|d| *d != day)
+        };
+        let changed = next != self.hover;
+        self.hover = next;
+        changed
+    }
+    pub fn hovered(&self) -> Option<NaiveDate> {
+        self.hover
+    }
+    /// The days drawn as one band: while an end is picked, from its start
+    /// to the day under the mouse (or the cursor) if that day can be
+    /// picked; otherwise the span, or the picked range.
+    pub fn band(&self) -> Option<(NaiveDate, NaiveDate)> {
+        let preview = self.anchor().and_then(|a| {
+            let to = self.hover.unwrap_or(self.cursor);
+            (to >= a && self.allows(to)).then_some((a, to))
+        });
+        let picked = match self.date {
+            Date::Range(Some(a), Some(b)) => Some((a, b)),
+            _ => None,
+        };
+        preview.or(self.span).or(picked)
     }
     pub fn date(&self) -> Date {
         self.date
@@ -291,6 +337,7 @@ impl CalendarState {
     }
 
     fn nav_days(&mut self, nav: Nav, cx: &mut Context<Self>) -> bool {
+        self.hover = None;
         let c = self.cursor;
         let back =
             (7 + c.weekday().num_days_from_monday() - self.first_day.num_days_from_monday()) % 7;
