@@ -318,3 +318,54 @@ fn no_key_or_click_moves_a_start_past_its_end() {
         );
     }
 }
+
+/// Open the picker on the first date in a one-line note.
+fn open_on(org: &str) -> (Entity<PageView>, &'static mut VisualTestContext) {
+    let cx = Box::leak(Box::new(app()));
+    let (view, cx) = open(cx, org);
+    let at = org.find('<').unwrap() + 1;
+    let p = view
+        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, at)))
+        .unwrap();
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    assert!(picking(&view, cx));
+    (view, cx)
+}
+
+#[test]
+fn enter_on_a_new_end_day_leaves_the_start() {
+    let (view, cx) = open_on("Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
+    click(cx, "edit-end");
+    cx.simulate_keystrokes("right enter");
+    assert_eq!(
+        org(&view, cx),
+        "Trip <2026-11-20 Fri>--<2026-11-26 Thu> here\n"
+    );
+}
+
+#[test]
+fn the_end_can_take_the_start_day_when_the_times_allow() {
+    let (view, cx) = open_on("Trip <2026-11-20 Fri 10:00>--<2026-11-25 Wed 11:30> here\n");
+    click(cx, "edit-end");
+    click(cx, "day-2026-11-20");
+    click(cx, "date-done");
+    assert_eq!(
+        org(&view, cx),
+        "Trip <2026-11-20 Fri 10:00>--<2026-11-20 Fri 11:30> here\n"
+    );
+}
+
+#[test]
+fn enter_on_the_clock_never_writes_an_end_before_the_start() {
+    let (view, cx) = open_on("Late <2026-11-20 Fri 23:30> here\n");
+    click(cx, "picker-time");
+    click(cx, "edit-end");
+    cx.simulate_keystrokes("enter enter");
+    assert_eq!(org(&view, cx), "Late <2026-11-20 Fri 23:30-23:30> here\n");
+    let (view, cx) = open_on("Meet <2026-12-01 Tue 10:00-11:30> here\n");
+    click(cx, "picker-time");
+    click(cx, "edit-end");
+    cx.simulate_keystrokes("enter enter");
+    assert_eq!(org(&view, cx), "Meet <2026-12-01 Tue 10:00-11:30> here\n");
+}
