@@ -114,12 +114,16 @@ impl Picker {
         // Start and end move on their own; each may only go as far as the
         // other: the end after the start, the start before the end.
         let one_day = chrono::Days::new(1);
+        let last = end_date(t).map(|e| match ends_early(&with_date(t, e)) {
+            true => e.checked_sub_days(one_day).unwrap_or(e),
+            false => e,
+        });
         let (lo, hi) = if self.end {
             (start.and_then(|d| d.checked_add_days(one_day)), None)
         } else {
-            (None, end_date(t).and_then(|d| d.checked_sub_days(one_day)))
+            (None, last)
         };
-        let same_day = end_date(t).is_none();
+        let same_day = end_date(t).is_none_or(|e| Some(e) == start);
         let minute = chrono::TimeDelta::minutes(1);
         let (tlo, thi) = match (self.end, time_of(t), end_time(t)) {
             (true, Some(start), _) if same_day => (Some(start + minute), None),
@@ -269,7 +273,7 @@ pub(crate) trait PickerHost: Sized + 'static {
         let subs = subscribe(&calendar, &clock, window, cx);
         let focus = calendar.read(cx).focus_handle.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        *self.picker_mut() = Some(Picker {
+        let picker = self.picker_mut().insert(Picker {
             target,
             origin: target,
             end: false,
@@ -281,6 +285,7 @@ pub(crate) trait PickerHost: Sized + 'static {
             clock,
             _subs: subs,
         });
+        picker.sync(cx);
         cx.notify();
     }
 

@@ -279,3 +279,42 @@ fn the_picker_warns_of_odd_times_in_one_line() {
     let warning = view.read_with(cx, |v, _| v.picker_warning());
     assert_eq!(warning, Some("Ends before it starts"));
 }
+
+#[test]
+fn no_key_or_click_moves_a_start_past_its_end() {
+    let meet = "Meet <2026-12-01 Tue 10:00>--<2026-12-01 Tue 11:30> here\n";
+    for keys in ["end enter", "pagedown enter", "right enter", "down enter"] {
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, meet);
+        let p = view
+            .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
+            .unwrap();
+        cx.simulate_click(p, Modifiers::none());
+        cx.run_until_parked();
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        if bounds(cx, "day-2026-12-03").is_some() {
+            click(cx, "day-2026-12-03");
+        }
+        let now = view.read_with(cx, |v, _| v.picking());
+        let stamp = "<2026-12-01 Tue 10:00>--<2026-12-01 Tue 11:30>";
+        assert_eq!(
+            now.as_deref(),
+            Some(stamp),
+            "{keys}: days after the end are disabled"
+        );
+        click(cx, "picker-time");
+        cx.simulate_keystrokes("1 2 0 0");
+        cx.run_until_parked();
+        let now = view.read_with(cx, |v, _| v.picking()).unwrap();
+        assert_eq!(
+            now, "<2026-12-01 Tue 11:00>--<2026-12-01 Tue 11:30>",
+            "{keys}"
+        );
+        click(cx, "date-done");
+        assert_eq!(
+            org(&view, cx),
+            "Meet <2026-12-01 Tue 11:00>--<2026-12-01 Tue 11:30> here\n"
+        );
+    }
+}

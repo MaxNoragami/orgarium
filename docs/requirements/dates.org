@@ -24,6 +24,6 @@ The app reads, shows, and edits every Org timestamp kind:
 - A click on a pill opens the date picker. It edits only that timestamp in the file.
 - The type is a dropdown. On a heading, it switches between Scheduled, Deadline, and Closed. In text, it switches between an active date and an inactive one.
 - Tabs show a calendar, a clock face for the time, and repeat and reminder options.
-- An end date and an end time are explicit actions. The start and the end move independently, and days or times the other end rules out are disabled.
+- An end date and an end time are explicit actions. The start and the end move independently, and days or times the other end rules out are disabled. This holds from the moment the picker opens, for clicks and for keys, so the picker never writes an end before its start.
 - The picker warns about an end before its start and a deadline at 00:00.
 - Alt+S and Alt+D on a heading open its scheduled date or deadline. In text, Alt+S, Alt+D, and Alt+. insert a date at the caret.
