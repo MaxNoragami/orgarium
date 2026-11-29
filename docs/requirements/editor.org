@@ -3,7 +3,8 @@
 * Text
 
 - A note is one surface. The caret and the selection cross every block.
-- The mouse places the caret, drags a selection, selects a word on double-click, selects a block on triple-click, and extends with Shift.
+- The mouse places the caret, drags a selection, selects a word on double-click, a paragraph on triple-click, and a block on a fourth click, and extends with Shift.
+- The edit menu opens on mouse press, as is usual on Linux.
 - The keyboard moves by character, word, line, and document, with Shift variants, Home, and End.
 - Undo groups a run of typing into one step. Formatting and moving blocks are single steps.
 - Copy gives Org text, and plain text where the target asks for it. Paste takes Org or plain text. IME input works.
@@ -18,10 +19,14 @@
 
 * Blocks
 
-- The title comes from ~#+title~. Other settings show as property rows under it, with the key in a muted left column.
+- The settings at the top of a note, its ~#+key:~ lines, form one settings block.
+  - While the caret is outside it, the title shows as the large page title at the body's left edge. Other settings show as rows under it: the key as written in the file, such as ~author~, in a muted column, and the value beside it. A date value is a pill and ~#+filetags~ are tag chips.
+  - When the caret enters any line of the block, the whole block opens as Org text. Each key becomes its ~#+key:~ in the same column, so values do not move. The title's ~#+title:~ opens in front of it on its own line and moves only the title.
+  - A row is at least 28 px tall and shows a hover tint. A click on a value puts the caret there, and a click on a key puts the caret on the key.
+  - A note without ~#+title~ shows no title. Nothing is made up.
 - Headings have distinct sizes for levels 1 to 3, and weight and indent beyond that. A chevron folds a heading on hover. Bullet glyphs per level hang in the left margin, like list bullets.
 - A heading's TODO state is a chip that opens a menu of the file's states, including custom sequences from ~#+TODO:~ and ~#+SEQ_TODO:~. The priority is a chip with its own menu. Statistics cookies such as ~[1/3]~ and ~[33%]~ show as progress.
-- Heading tags are pills you can add and remove, with completion from the notebook. ~#+filetags~ show on the page. Inherited tags show faded, and ~:ARCHIVE:~ dims its subtree.
+- Heading tags are pills you can add and remove, with completion from the notebook. They line up in one column at the right of the heading lines, as Org's tag column does. ~#+filetags~ show on the page. Inherited tags show faded, and ~:ARCHIVE:~ dims its subtree.
 - A timestamp in a heading, such as ~*** lab <2024-11-25 Mon 08:00-09:30 +1w> :lab:~, shows as a pill in the heading line.
 - Lists have bullets, numbers, and nesting with Tab and Shift+Tab. Enter continues a list, and Enter on an empty item leaves it. Checkboxes toggle on click.
 - A quote shows a bar. A quote that starts with ~[!type]~ shows as a callout.

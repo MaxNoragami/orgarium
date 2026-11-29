@@ -4,30 +4,56 @@
 
 The editor is moving to the architecture in [[file:./architecture.org][About the architecture]].
 
-- The new core is ~org-text~ (~crates/text~), with the page that draws it in ~crates/page/src/text~ (~TextPage~). Menus, the date picker, checkboxes, and tags work on it.
+- The new core is ~org-text~ (~crates/text~), with the page that draws it in ~crates/page/src/text~ (~TextPage~). Menus, the date picker, checkboxes, and tags work on it. It parses again only the blocks an edit touches.
 - The old block editor is ~org-edit~ (~crates/edit~), with its page ~PageView~ in the rest of ~crates/page/src~. The app still opens notes in ~PageView~. Both pages share the menu and the date picker until the switch.
 - The parser in ~crates/org~ is lossless on the test corpus and matches Emacs on elements and inline objects.
 
 * Next steps
 
-1. Make the parser fast and robust. Parse again only the blocks an edit touches. Add a test that feeds random input and checks that parsing never panics and always round-trips. Add a typing-latency test on a 5,000-line note to ~make check~ (acceptance scenario 14). Evaluate orgize 0.10 as a replacement.
-2. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
-3. Close the known gaps below.
-4. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
-5. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-6. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+1. Make the parser robust. Feed it random input and check that parsing never panics and always round-trips.
+2. Fix the page at the causes the visual audit found. List markers become one decoration, positions at a soft wrap know their row, and every font ships with the app. Add ~make look~, which renders sample notes to images for review.
+3. Tidy the tests as [[file:./testing.org][About the tests]] describes. Run every check over every input source, compare with Emacs on all of them, report skips, and stop naming real notes. List the ~org-edit~ and ~PageView~ tests whose behavior must move to ~TextPage~.
+4. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
+5. Rebuild the date picker as one state with one function that applies actions, as [[file:./architecture.org][About the architecture]] describes, with a property test over random actions. Then add picking a range by dragging, and restyle the controls.
+6. Build the settings block, aligned heading tags, and collapsed property drawers as decorations.
+7. Close the known gaps below.
+8. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
+9. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+10. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+
+* Plans for the restyle
+
+- Keep today's look: the warm paper, the serif text, and the pastel tints. Remove only heavy borders, large shadows, and outlined selections.
+- Borders at rest are 1 px and quiet. Focus shows a thin ring. A chosen item gets a darker fill instead of an outline.
+- Popovers, menus, dropdowns, and tooltips get a quiet 1 px border, a small soft shadow, and a smaller radius.
+- The contrast rule for control edges changes with it. Borders at rest need no 3:1 contrast, and the focus ring and the chosen fill keep 3:1.
+- In the calendar, a press on a day starts a range and a drag picks its end. Shift with the arrow keys extends it. Each day's hit area covers half the gap to its neighbors, so the hover never falls back to the chosen day between cells.
+- Icons are SVG, drawn for the app or taken from a set whose license allows bundling, such as Hugeicons.
 
 * Open decisions
 
 - Caret height. The caret is as tall as the font's letters. The other choice is the full line height.
 - Clicks and reveals. A plain click keeps an open reveal on the same Org line. Confirm that it feels right in use.
-- Triple-click selects the paragraph, and a fourth click the block. Confirm that it feels right in use.
-- The edit menu opens on mouse-down, the usual Linux behavior. GPUI Kit opens it on mouse-up.
 
 * Known gaps
 
 Each gap is a failing check or test until it is fixed. Mark it done here when it lands.
 
+- [ ] A bold word at the start of a list item hides the item's bullet when its marks show.
+- [ ] A list item shows both its bullet and its raw marker while the caret is at its start.
+- [ ] Numbered list items draw a bullet instead of their number.
+- [ ] A selection over soft-wrapped rows is drawn only on its last row.
+- [ ] Code falls back to a proportional system font because no monospace font ships with the app.
+- [ ] A source block inside a list item loses the item's indent, and its own indent is not stripped.
+- [ ] Inline code wraps before ~/~ and after ~#~.
+- [ ] The gap between a nested bullet and its text grows with depth.
+- [ ] Buttons and menus use text characters such as triangles and arrows as icons.
+- [ ] The edit menu, dropdowns, and the date picker use heavy borders and large shadows.
+- [ ] In the calendar, the hover falls back to the chosen end day while the pointer is between days.
+- [ ] Corpus tests default to fixed note folders, and some name real notes.
+- [ ] Corpus and Emacs tests pass silently when the notes or Emacs are missing.
+- [ ] Undo keeps a copy of the whole text for every step. The note text is one string, and the page rebuilds and sorts its row list on every key. Each should scale with the edit, not the note.
+- [ ] The planning order is not yet checked against ~org-add-planning-info~.
 - [ ] Markdown-style emphasis typed as ~*Bold*~ reads as Org reads it, with no hidden separator added.
 - [ ] Tables draw their cells, with links and emphasis, and edit as a grid.
 - [ ] Dynamic blocks draw as the list they hold.
@@ -42,3 +68,4 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] A code block's opening line can be edited: language, header arguments, and block type. Deleting it turns the code back into text.
 - [x] Chips and pills can be selected and copied like text.
 - [x] Settings lines are editable where they show.
+- [x] Days from neighboring months in the calendar meet the text contrast rule.
