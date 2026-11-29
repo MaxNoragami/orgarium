@@ -15,7 +15,7 @@ mod write_rich;
 
 use org_model::{Document, Rich, Timestamp};
 pub use parse::Context;
-pub use resume::{Above, Partial, parse_from};
+pub use resume::{Above, Partial, opens_past_heading, parse_from};
 
 /// Lowest priority given by `#+PRIORITIES: A C B`, or C by default.
 pub fn lowest_priority(doc: &Document) -> char {

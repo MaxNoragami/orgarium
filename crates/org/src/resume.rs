@@ -1,6 +1,5 @@
-//! Reading blocks again from a point in the text, for edits that touch
-//! only part of a note.
-use crate::lines::{blank, keyword};
+//! Reading blocks again from a point in the text, after an edit.
+use crate::lines::{blank, keyword, split_indent};
 use crate::parse::{Context, blocks_until};
 use org_model::{Block, BlockKind, Document, LiteralKind};
 
@@ -19,6 +18,13 @@ impl Context {
         }
         todo
     }
+}
+
+/// Can the block opened on `line` run past a heading on the next line?
+pub fn opens_past_heading(line: &str) -> bool {
+    let rest = split_indent(line).1;
+    rest.get(..8)
+        .is_some_and(|r| r.eq_ignore_ascii_case("#+begin_") || r.eq_ignore_ascii_case("#+begin:"))
 }
 
 fn comment(b: &Block) -> bool {
@@ -53,9 +59,7 @@ pub struct Partial {
     pub final_newline: bool,
 }
 
-/// Blocks of `src` from byte `from`, where a top-level block starts (or
-/// 0), after the blocks `above` it, read as the whole text would read
-/// them; reading stops where a top-level block starts and `stop` holds.
+/// Blocks of `src` from top-level block start `from`, after `above`, until `stop` holds at one.
 pub fn parse_from(
     src: &str,
     cx: &Context,
@@ -119,6 +123,34 @@ mod tests {
         let tail = parse_from(NOTE, &cx, b, &whole.blocks[..3], |_, _| false);
         assert_eq!(tail.blocks, whole.blocks[3..]);
         assert_eq!(tail.end, NOTE.len());
+    }
+
+    #[test]
+    fn only_openers_run_past_a_heading_below_them() {
+        let lines = [
+            ("#+begin_src", "#+end_src"),
+            ("  #+BEGIN_EXAMPLE x", "#+END_EXAMPLE"),
+            ("#+begin_quote", "#+end_quote"),
+            ("#+begin_foo", "#+end_foo"),
+            ("#+begin: clocktable", "#+end:"),
+            (":PROPERTIES:", ":END:"),
+            (":LOGBOOK:", ":END:"),
+            ("\\begin{equation}", "\\end{equation}"),
+            ("[fn:1] a note", "more"),
+            ("- item", "  more"),
+            ("| a |", "| b |"),
+            ("# comment", "# more"),
+            (": fixed", ": more"),
+            ("#+title: T", "x"),
+            ("Text", "more"),
+        ];
+        for (open, close) in lines {
+            let doc = crate::parse(&format!("{open}\n* H\n{close}\n"));
+            let first = &doc.blocks[0];
+            let fenced = matches!(first.kind, BlockKind::Begin(_));
+            let past = fenced || first.source.as_deref().unwrap().contains("* H");
+            assert_eq!(opens_past_heading(open), past, "{open}");
+        }
     }
 
     #[test]

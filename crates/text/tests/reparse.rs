@@ -82,6 +82,34 @@ fn edit(rng: &mut Rng, text: &str) -> (Range<usize>, String) {
     }
 }
 
+const FENCES: [(&str, &str); 6] = [
+    ("#+begin_src\n", "#+end_src\n"),
+    ("#+begin_example\n", "#+end_example\n"),
+    ("#+begin: x\n", "#+end:\n"),
+    ("#+begin_quote\n", "#+end_quote\n"),
+    (":LOGBOOK:\n", ":END:\n"),
+    ("\\begin{x}\n", "\\end{x}\n"),
+];
+
+/// Two edits: an opener put right above a heading, then its closer some lines below.
+fn fence(rng: &mut Rng, text: &str) -> Option<[(Range<usize>, String); 2]> {
+    let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(n, _)| n + 1));
+    let headings: Vec<usize> = starts.filter(|&at| text[at..].starts_with(['*'])).collect();
+    let heading = *headings.get(rng.below(headings.len()))?;
+    let (open, close) = FENCES[rng.below(FENCES.len())];
+    let moved = format!("{}{open}{}", &text[..heading], &text[heading..]);
+    let mut below = heading + open.len();
+    for _ in 0..1 + rng.below(3) {
+        below = moved[below..]
+            .find('\n')
+            .map_or(moved.len(), |n| below + n + 1);
+    }
+    Some([
+        (heading..heading, open.to_owned()),
+        (below..below, close.to_owned()),
+    ])
+}
+
 fn assert_same(note: &Note, history: &[(Range<usize>, String)]) {
     let full = Note::new(note.text());
     let ranges = |n: &Note| n.blocks().map(|(_, _, r)| r).collect::<Vec<_>>();
@@ -99,10 +127,15 @@ fn random_edits_read_as_the_whole_note_reads() {
             let mut note = Note::new(*base);
             let mut history = Vec::new();
             for _ in 0..40 {
-                let (range, with) = edit(&mut rng, note.text());
-                history.push((range.clone(), with.clone()));
-                note.replace(range, &with);
-                assert_same(&note, &history);
+                let edits = match fence(&mut rng, note.text()).filter(|_| rng.below(5) == 0) {
+                    Some(two) => two.to_vec(),
+                    None => vec![edit(&mut rng, note.text())],
+                };
+                for (range, with) in edits {
+                    history.push((range.clone(), with.clone()));
+                    note.replace(range, &with);
+                    assert_same(&note, &history);
+                }
             }
         }
     }
@@ -130,4 +163,33 @@ fn blocks_an_edit_leaves_alone_keep_their_ids() {
     assert_eq!(after[..3], before[..3]);
     assert_ne!(after[3], before[3], "the edited paragraph");
     assert_eq!(after[4], before[4]);
+}
+
+/// An opener right above a heading looks past it, so closing it below rereads the opener.
+#[test]
+fn closing_an_opener_above_a_heading_reads_it_again() {
+    let cases = [
+        ("#+begin_src\n", "#+end_src\n"),
+        ("#+BEGIN_EXAMPLE\n", "#+END_EXAMPLE\n"),
+        ("  #+begin_verse\n", "#+end_verse\n"),
+        ("#+begin: test\n", "#+end:\n"),
+        ("#+begin_quote\n", "#+end_quote\n"),
+        ("#+begin_center\n", "#+end_center\n"),
+        (":PROPERTIES:\n", ":END:\n"),
+        (":LOGBOOK:\n", ":END:\n"),
+        ("\\begin{equation}\n", "\\end{equation}\n"),
+        ("[fn:1] note\n", "more\n"),
+        ("- item\n", "  more\n"),
+    ];
+    for (open, close) in cases {
+        for before in ["", "* Top\n", "* Top\nText\n\n"] {
+            let text = format!("{before}{open}* H\nx\n");
+            let at = text.len() - 2;
+            let mut note = Note::new(text.as_str());
+            note.replace(at..at, close);
+            assert_same(&note, &[(at..at, close.to_owned())]);
+            note.replace(at..at + close.len(), "");
+            assert_same(&note, &[(at..at + close.len(), String::new())]);
+        }
+    }
 }

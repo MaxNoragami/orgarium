@@ -1,6 +1,4 @@
-//! Reading again only the blocks an edit touches. The rules, and why
-//! they give the same blocks as reading the whole note, are in
-//! `docs/architecture.org` under "Speed".
+//! Reading again only the blocks an edit touches, by the rules in `docs/architecture.org`.
 use crate::Note;
 use org_model::{Block, BlockKind};
 use org_syntax::{Above, Context};
@@ -85,18 +83,22 @@ impl Note {
         );
     }
 
-    /// The first block to read again for an edit to the line at `line`:
-    /// at the last heading above that line, or the start of the note.
+    /// The first block to read again for an edit to `line`: see "Speed" in `docs/architecture.org`.
     fn restart(&self, line: usize) -> Option<usize> {
         let blocks = &self.doc.blocks;
         let above = self.lines.partition_point(|r| r.start < line);
         let k = (0..above)
             .rev()
             .find(|&k| matches!(blocks[k].kind, BlockKind::Heading(_)))?;
-        let opens = k > 0
-            && matches!(blocks[k - 1].kind, BlockKind::Begin(_))
-            && self.lines[k - 1].end + 1 == self.lines[k].start;
-        Some(if opens { k - 1 } else { k })
+        let heading = self.lines[k].start;
+        let Some(end) = heading.checked_sub(1) else {
+            return Some(k);
+        };
+        let start = self.text[..end].rfind('\n').map_or(0, |n| n + 1);
+        if org_syntax::opens_past_heading(&self.text[start..end]) {
+            return self.block_at(start);
+        }
+        Some(k)
     }
 
     /// Put the blocks read again in place of `old`, and move the rest by `delta`.
@@ -148,8 +150,7 @@ impl Cursor {
     }
 }
 
-/// Ids for `new` blocks: those equal to an old block at the same place
-/// from either end keep its id, so the page keeps their layout.
+/// Ids for `new` blocks, keeping the old id of each block equal from either end.
 pub(crate) fn same_ids(old: &[Block], new: &[Block], ids: &[u64]) -> Vec<u64> {
     let same = |a: &Block, b: &Block| a.source == b.source && a.kind == b.kind;
     let front = old.iter().zip(new).take_while(|(a, b)| same(a, b)).count();
