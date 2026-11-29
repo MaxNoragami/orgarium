@@ -49,4 +49,4 @@ Some checks need Emacs or the real notes. When they are missing, the test report
 
 * People check the looks
 
-The tests check positions, sizes, contrast, and layout shift. They do not check how the page looks. After a visual change, open the changed notes in the app and look at them, and put screenshots in the review.
+The tests check positions, sizes, contrast, and layout shift. They do not check how the page looks. After a visual change, run ~make look~ and look at the notes it renders, or open the changed notes in the app. Put screenshots in the review. [[file:./development.org][Set up a development machine]] explains ~make look~.

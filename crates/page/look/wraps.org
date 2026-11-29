@@ -1,0 +1,10 @@
+#+title: Wrapping fixture
+#+filetags: :look:
+
+An earlier design kept a tree of blocks and wrote Org from it. Each kind of block then needed its own rules for the caret, clicks, selection, and copy. Every new kind of block added places the arrows could not reach or keys the mouse could not click.
+
+To try the new page on its own, run ~cargo run -p note-page --example text_page -- path/to/note.org~ with a path that ends in ~path/to/note.org~ near the edge.
+
+Settings such as ~#+filetags~ and ~#+title~ show as rows, and ~crates/page/tests/common~ holds the helpers that ~crates/page/tests/text_page.rs~ uses.
+
+- A list item with *bold* text that runs long enough to wrap onto the next row of the column at this width.

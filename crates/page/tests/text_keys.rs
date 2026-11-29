@@ -165,3 +165,21 @@ fn ctrl_s_in_the_example_saves_the_note() {
     cx.simulate_keystrokes("ctrl-home");
     assert_eq!(head(cx), Selection::caret(0));
 }
+
+#[test]
+fn the_example_reads_its_note_selection_and_height() {
+    let read = |s: &str| example::args(s.split(' ').map(str::to_owned));
+    let a = read("n.org --select 3..9 --height 1200").expect("flags");
+    assert_eq!(a.path, "n.org");
+    assert_eq!(a.select, Some(Selection { anchor: 3, head: 9 }));
+    assert_eq!(a.height, Some(1200.));
+    assert!(read("n.org").is_some_and(|a| a.select.is_none()));
+    assert!(
+        read("n.org --select 3").is_none(),
+        "a selection needs two ends"
+    );
+    assert!(
+        read("n.org --zoom 2").is_none(),
+        "unknown flags are refused"
+    );
+}

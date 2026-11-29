@@ -1,0 +1,10 @@
+# NAME NOTE [SELECT-FROM SELECT-TO] : one PNG per line, in target/look/.
+# NOTE is relative to the repository. SELECT-FROM and SELECT-TO are
+# text in the note (underscores for spaces); the selection runs from the
+# first's start to the second's end.
+expedition crates/page/tests/playbooks/notes/expedition.org
+lists crates/page/look/lists.org
+wraps crates/page/look/wraps.org
+wraps-selected crates/page/look/wraps.org Each_kind arrows_could
+development docs/development.org
+roadmap docs/roadmap.org
