@@ -3,6 +3,7 @@
 mod common;
 use common::{app, open_text};
 use gpui::{Modifiers, px};
+use org_text::Selection;
 
 const NOTE: &str = "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack the boat :travel:outdoor:\nDEADLINE: <2026-12-04 Fri 09:00>\nMeet at the *boathouse* on <2026-11-28 Sat>, and read the long paragraph that wraps over more than one row of the column when it is laid out.\n\n- [ ] paddles\n- rope\n\n#+begin_quote\nNot all who wander are lost.\n#+end_quote\n\n#+begin_src python\nprint(\"hi\")\n#+end_src\n";
 
@@ -58,4 +59,38 @@ fn left_from_a_title_enters_its_state_and_priority() {
     cx.simulate_keystrokes("end");
     let shown = view.read_with(cx, |v, _| v.shown_at(0));
     assert_eq!(shown, "Pack", "away from the prefix, chips again");
+}
+
+#[test]
+fn a_blank_line_has_the_body_line_box() {
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, "First\n\nSecond\n");
+    let blank = "First\n".len();
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection::caret(blank));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (blank_row, rows) = view.read_with(cx, |v, _| (v.caret_row().unwrap(), v.rows()));
+    let body_row = blank_row - 1;
+    assert_eq!(
+        rows[blank_row].1, rows[body_row].1,
+        "an empty body line uses the same line box as body text"
+    );
+}
+
+#[test]
+fn backspace_through_trailing_blank_lines() {
+    for original in ["First\n\n\n\n", "* Heading\n\n\n", "\n\n\n", "First\n\n"] {
+        let mut cx = app();
+        let (view, cx) = open_text(&mut cx, original);
+        cx.simulate_keystrokes("ctrl-end");
+        for _ in 0..original.len() + 2 {
+            cx.simulate_keystrokes("backspace");
+            cx.run_until_parked();
+            let (at, len) = view.read_with(cx, |v, _| (v.editor.sel.head, v.text().len()));
+            assert!(at <= len, "caret past EOF after deleting from {original:?}");
+        }
+        assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), "");
+    }
 }

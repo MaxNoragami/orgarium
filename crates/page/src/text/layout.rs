@@ -87,9 +87,8 @@ impl TextLayout {
         let mut y = px(PAD_TOP);
         let mut prev_end = 0;
         let mut open: Vec<Pixels> = Vec::new();
-        let gap = px(9.);
         let paragraph = style::block_style(&BlockKind::Paragraph(Default::default()));
-        // A blank line's caret is as tall as body text, centred on it.
+        let gap = paragraph.line_height;
         let body = glyph(&paragraph, gap, window);
         for (i, block, source) in note.blocks() {
             for at in blank_lines(text, prev_end, source.start) {

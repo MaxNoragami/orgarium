@@ -82,7 +82,7 @@ impl Note {
                 Some(s) => s.len(),
                 None => single(b).len(),
             };
-            let end = at + own;
+            let end = (at + own).min(self.text.len());
             let lines_end = if self.text[..end].ends_with('\n') {
                 end - 1
             } else {
@@ -138,5 +138,14 @@ mod tests {
         let (b, r) = note.block(0).unwrap();
         assert!(matches!(&b.kind, org_model::BlockKind::Heading(h) if h.level == 2));
         assert_eq!(r, 0..7);
+    }
+
+    #[test]
+    fn final_block_without_newline_ends_at_eof() {
+        for text in ["First", "* Heading", "First\nSecond", "First\n\nLast"] {
+            let note = Note::new(text);
+            let (_, _, last) = note.blocks().last().unwrap();
+            assert_eq!(last.end, text.len(), "block range for {text:?}");
+        }
     }
 }
