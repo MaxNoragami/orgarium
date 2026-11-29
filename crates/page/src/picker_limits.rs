@@ -19,11 +19,13 @@ pub(crate) fn limits(t: &Timestamp, end: bool) -> Limits {
         true if back => d.checked_sub_days(Days::new(1)),
         true => d.checked_add_days(Days::new(1)),
     };
+    // An added end date is a later day; a same-day end is an end time.
+    let first = |s: NaiveDate| match last {
+        Some(_) => day(s, with_end_date(t, Some(s)), false),
+        None => s.checked_add_days(Days::new(1)),
+    };
     let days = if end {
-        (
-            start.and_then(|s| day(s, with_end_date(t, Some(s)), false)),
-            None,
-        )
+        (start.and_then(first), None)
     } else {
         (None, last.and_then(|e| day(e, with_date(t, e), true)))
     };

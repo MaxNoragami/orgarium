@@ -32,6 +32,11 @@ pub(crate) fn subscribe<V: PickerHost>(
             } else {
                 with_time(&p.stamp, Some(*t))
             };
+            // While the dates are reversed, no new time is taken.
+            let stamp = match ends_early(&stamp) && stamp != p.base {
+                true => p.stamp.clone(),
+                false => stamp,
+            };
             page.set_stamp(stamp, cx);
             if matches!(event, ClockEvent::Done(_)) {
                 page.apply_current(window, cx);

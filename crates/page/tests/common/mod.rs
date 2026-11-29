@@ -1,5 +1,6 @@
 //! A page in a test window, with the platform's real text shaping.
 #![allow(dead_code)]
+pub mod pick;
 use gpui::{Entity, Focusable, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use note_page::PageView;
 
