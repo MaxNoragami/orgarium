@@ -4,8 +4,8 @@ use super::layout::TextLayout;
 use crate::picker_view::PickerOverlay;
 use crate::*;
 use gpui::{
-    Bounds, ClipboardItem, Context, FocusHandle, Focusable, IntoElement, Pixels, Point, Render,
-    Window, div, prelude::*, px,
+    Bounds, ClipboardItem, Context, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Point, Render, Styled, Window, div, px,
 };
 use org_text::{Dir, Reveal, Selection, TextEditor, Unit};
 
