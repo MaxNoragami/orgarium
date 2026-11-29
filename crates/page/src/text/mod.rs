@@ -3,6 +3,7 @@
 mod element;
 mod input;
 mod layout;
+mod markers;
 mod menu;
 mod picker;
 mod reuse;

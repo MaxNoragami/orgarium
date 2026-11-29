@@ -275,7 +275,9 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
             if (v.menu.is_some() || !e.modifiers.shift) && v.menu_press(e.position, window, cx) {
                 return;
             }
-            if !e.modifiers.shift && v.date_press(e.position, window, cx) {
+            if !e.modifiers.shift
+                && (v.date_press(e.position, window, cx) || v.marker_press(e.position, cx))
+            {
                 return;
             }
             v.mouse_down(e.position, e.modifiers.shift, cx);

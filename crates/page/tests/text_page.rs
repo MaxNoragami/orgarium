@@ -36,7 +36,7 @@ fn a_click_on_any_row_lands_in_it() {
     let (view, cx) = open_text(&mut cx, NOTE);
     let rows = view.read_with(cx, |v, _| v.rows().len());
     for n in 0..rows {
-        for x in [px(-24.), px(230.), px(600.)] {
+        for x in [px(-32.), px(230.), px(600.)] {
             let p = view.read_with(cx, |v, _| v.row_point(n, x)).expect("row");
             cx.simulate_click(p, Modifiers::none());
             cx.run_until_parked();

@@ -5,6 +5,9 @@ offsets in it; every change replaces text and the blocks are read again.
 
 - **Widgets are one thing**: the caret never rests inside a chip or a date
   pill; arrows step over it, Backspace takes it whole.
+- **Controls edit Org in place.** State and priority chips open a menu;
+  date pills open the picker, and planning stays below the heading.
+  Tag chips open their source for editing; a checkbox changes its mark.
 - **Mouse selection reveals Org across the selected source range.**
   As you drag back, elements outside the range hide immediately. Plain
   clicks keep a reveal on the same Org line unless they open another element.
