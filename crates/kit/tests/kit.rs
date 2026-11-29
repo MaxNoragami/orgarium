@@ -171,3 +171,27 @@ fn the_clock_reads_digits_and_steps(cx: &mut TestAppContext) {
         assert_eq!(c.mode(), Mode::Minute, "a digit above 2 is a whole hour");
     });
 }
+
+#[gpui::test]
+fn enter_confirms_only_a_time_inside_the_limits(cx: &mut TestAppContext) {
+    let hm = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+    let clock = cx.new(|cx| ClockState::new(hm(9, 0), cx));
+    let done = std::rc::Rc::new(std::cell::Cell::new(None));
+    let seen = done.clone();
+    cx.update(|cx| {
+        cx.subscribe(&clock, move |_, e: &ui_kit::clock::ClockEvent, _| {
+            if let ui_kit::clock::ClockEvent::Done(t) = e {
+                seen.set(Some(*t));
+            }
+        })
+        .detach()
+    });
+    clock.update(cx, |c, cx| {
+        c.suggest(hm(0, 30), cx);
+        c.set_limits(Some(hm(23, 30)), None);
+        c.confirm(cx);
+        c.confirm(cx);
+        assert_eq!(c.time(), hm(23, 30), "the suggestion moves inside");
+    });
+    assert_eq!(done.get(), Some(hm(23, 30)));
+}

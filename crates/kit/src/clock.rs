@@ -107,15 +107,20 @@ impl ClockState {
         lo.is_none_or(|lo| last >= lo) && hi.is_none_or(|hi| first <= hi)
     }
 
-    fn set(&mut self, hour: u32, minute: u32, cx: &mut Context<Self>) {
-        let mut t = NaiveTime::from_hms_opt(hour % 24, minute % 60, 0).unwrap_or_default();
-        // Outside the limits: the nearest time inside them.
+    /// The nearest time to `t` inside the limits.
+    fn within(&self, mut t: NaiveTime) -> NaiveTime {
         if let Some(lo) = self.limits.0 {
             t = t.max(lo);
         }
         if let Some(hi) = self.limits.1 {
             t = t.min(hi);
         }
+        t
+    }
+
+    fn set(&mut self, hour: u32, minute: u32, cx: &mut Context<Self>) {
+        let t = NaiveTime::from_hms_opt(hour % 24, minute % 60, 0).unwrap_or_default();
+        let t = self.within(t);
         let (hour, minute) = (t.hour(), t.minute());
         (self.hour, self.minute) = (hour, minute);
         self.chosen = true;
@@ -144,7 +149,13 @@ impl ClockState {
     pub fn confirm(&mut self, cx: &mut Context<Self>) {
         match self.mode {
             Mode::Hour => self.set_mode(Mode::Minute, cx),
-            Mode::Minute => cx.emit(ClockEvent::Done(self.time())),
+            Mode::Minute => {
+                let t = self.within(self.time());
+                if t != self.time() || !self.chosen {
+                    self.set(t.hour(), t.minute(), cx);
+                }
+                cx.emit(ClockEvent::Done(t));
+            }
         }
     }
 
