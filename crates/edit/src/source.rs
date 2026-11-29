@@ -22,28 +22,13 @@ impl Editor {
         let BlockKind::Heading(h) = &self.doc.blocks[i].kind else {
             return false;
         };
-        let mut prefix = "*".repeat(h.level);
-        prefix.push(' ');
-        if let Some(k) = &h.keyword {
-            prefix.push_str(k);
-            prefix.push(' ');
-        }
-        if let Some(p) = h.priority {
-            prefix.push_str(&format!("[#{p}] "));
-        }
+        let (prefix, suffix) = heading_ends(h, self.doc.blocks[i].source.as_deref());
         let mut line = Rich::plain(prefix.clone());
         rich::append(&mut line, h.title.clone());
-        if !h.tags.is_empty() {
-            let gap = if h.tags_gap.is_empty() {
-                " "
-            } else {
-                h.tags_gap.as_str()
-            };
-            rich::append(
-                &mut line,
-                Rich::plain(format!("{gap}:{}:", h.tags.join(":"))),
-            );
-        }
+        rich::append(&mut line, Rich::plain(suffix));
+        let mut original = self.doc.blocks[i].clone();
+        original.trailing.clear();
+        self.opened = Some((line.clone(), original));
         let block = &mut self.doc.blocks[i];
         block.kind = BlockKind::Paragraph(Paragraph {
             indent: String::new(),
@@ -113,6 +98,10 @@ impl Editor {
         if self.raw == Some(i) {
             self.raw_block = false;
         }
+        let opened = match self.raw == Some(i) {
+            true => self.opened.take(),
+            false => None,
+        };
         if self.raw == Some(i) {
             self.raw = None;
         }
@@ -123,6 +112,12 @@ impl Editor {
             return;
         };
         let before = p.text.text.len();
+        if let Some((line, original)) = opened
+            && line == p.text
+        {
+            self.put_back(i, before, original);
+            return;
+        }
         let mut one = block.clone();
         one.trailing.clear();
         one.forget_source();
@@ -152,6 +147,11 @@ impl Editor {
             self.separate(i);
             return;
         }
+        self.put_back(i, before, read);
+    }
+
+    /// Block `i`, open as `before` bytes of Org text, becomes `read`; the caret keeps its word.
+    fn put_back(&mut self, i: usize, before: usize, read: Block) {
         let after = crate::text(&read).map_or(0, |t| t.text.len());
         let trailing = std::mem::take(&mut self.doc.blocks[i].trailing);
         self.doc.blocks[i] = Block { trailing, ..read };
@@ -282,4 +282,34 @@ fn split_tags(text: &str) -> Option<(&str, &str)> {
     let ok = |c: char| c.is_alphanumeric() || "_@#%:".contains(c);
     (!tags.is_empty() && tags.chars().all(ok) && !tags.contains("::"))
         .then_some((&text[..start], tags))
+}
+
+/// The Org text before and after heading `h`'s title: as written in `source`, or else in Org's layout.
+fn heading_ends(h: &org_model::Heading, source: Option<&str>) -> (String, String) {
+    if let Some(line) = source.map(|s| s.trim_end_matches('\n')) {
+        let parts = org_syntax::heading_parts(line, h.level, |w| h.keyword.as_deref() == Some(w));
+        return (
+            line[..parts.title.start].to_owned(),
+            line[parts.title.end..].to_owned(),
+        );
+    }
+    let mut prefix = format!("{} ", "*".repeat(h.level));
+    if let Some(k) = &h.keyword {
+        prefix.push_str(&format!("{k} "));
+    }
+    if let Some(p) = h.priority {
+        prefix.push_str(&format!("[#{p}] "));
+    }
+    let suffix = match h.tags.is_empty() {
+        true => String::new(),
+        false => {
+            let gap = if h.tags_gap.is_empty() {
+                " "
+            } else {
+                h.tags_gap.as_str()
+            };
+            format!("{gap}:{}:", h.tags.join(":"))
+        }
+    };
+    (prefix, suffix)
 }
