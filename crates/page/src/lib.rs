@@ -1,32 +1,19 @@
 //! The note page: one continuous editing surface for a document.
-pub mod check;
 pub mod chips;
 mod dates;
-pub mod display;
-mod element;
-mod input;
-mod inspect;
-pub mod layout;
-mod links;
 mod markers;
 mod menu;
-mod motion;
 mod picker;
 mod picker_ends;
 mod picker_events;
 mod picker_limits;
 mod picker_view;
-pub mod play;
-mod prefix;
-mod shape;
 mod stamp;
 pub mod style;
 #[deny(clippy::too_many_lines)]
 pub mod text;
-mod view;
 
-pub use links::NoteRef;
-pub use view::PageView;
+pub use text::NoteRef;
 
 pub enum PageEvent {
     /// The note changed; carries the source revision.
@@ -60,8 +47,6 @@ actions!(
         DocEnd,
         SelectDocStart,
         SelectDocEnd,
-        PageUp,
-        PageDown,
         Backspace,
         Delete,
         DeleteWordBack,
@@ -78,10 +63,6 @@ actions!(
         Underline,
         Code,
         Strike,
-        Paragraph,
-        Heading1,
-        Heading2,
-        Heading3,
         Copy,
         Cut,
         Paste,
@@ -89,14 +70,6 @@ actions!(
         EditLink,
         RemoveLink,
         OpenLink,
-        CycleTodo,
-        CycleTodoBack,
-        CyclePriority,
-        EditTags,
-        Schedule,
-        Deadline,
-        InsertDate,
-        ToggleCheckbox,
     ]
 );
 
@@ -168,8 +141,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{m}-end"), DocEnd, ctx),
         KeyBinding::new(&format!("{m}-shift-home"), SelectDocStart, ctx),
         KeyBinding::new(&format!("{m}-shift-end"), SelectDocEnd, ctx),
-        KeyBinding::new("pageup", PageUp, ctx),
-        KeyBinding::new("pagedown", PageDown, ctx),
         KeyBinding::new("backspace", Backspace, ctx),
         KeyBinding::new("shift-backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
@@ -188,10 +159,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{m}-u"), Underline, ctx),
         KeyBinding::new(&format!("{m}-e"), Code, ctx),
         KeyBinding::new(&format!("{m}-shift-x"), Strike, ctx),
-        KeyBinding::new(&format!("{m}-0"), Paragraph, ctx),
-        KeyBinding::new(&format!("{m}-1"), Heading1, ctx),
-        KeyBinding::new(&format!("{m}-2"), Heading2, ctx),
-        KeyBinding::new(&format!("{m}-3"), Heading3, ctx),
         KeyBinding::new(&format!("{m}-c"), Copy, ctx),
         KeyBinding::new(&format!("{m}-x"), Cut, ctx),
         KeyBinding::new(&format!("{m}-v"), Paste, ctx),
@@ -201,13 +168,5 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{m}-shift-k"), RemoveLink, ctx),
         KeyBinding::new(&format!("{m}-enter"), OpenLink, ctx),
         KeyBinding::new("escape", Cancel, Some("DatePicker")),
-        KeyBinding::new("alt-t", CycleTodo, ctx),
-        KeyBinding::new("alt-shift-t", CycleTodoBack, ctx),
-        KeyBinding::new("alt-p", CyclePriority, ctx),
-        KeyBinding::new("alt-q", EditTags, ctx),
-        KeyBinding::new("alt-s", Schedule, ctx),
-        KeyBinding::new("alt-d", Deadline, ctx),
-        KeyBinding::new("alt-.", InsertDate, ctx),
-        KeyBinding::new("alt-x", ToggleCheckbox, ctx),
     ]);
 }

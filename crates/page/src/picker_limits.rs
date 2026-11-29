@@ -65,12 +65,7 @@ mod tests {
     use super::*;
 
     fn at(s: &str) -> Timestamp {
-        let doc = org_syntax::parse(&format!("{s}\n"));
-        let r = org_edit::text(&doc.blocks[0]).unwrap().clone();
-        match r.atoms.into_iter().next().unwrap().kind {
-            org_model::AtomKind::Timestamp(t) => t,
-            _ => panic!("not a timestamp"),
-        }
+        org_syntax::parse_timestamp(s).expect("a timestamp").0
     }
 
     fn hm(h: u32, m: u32) -> Option<NaiveTime> {

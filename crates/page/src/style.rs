@@ -1,10 +1,6 @@
 //! Typography and colors, and text runs for a block's display text.
-use crate::display::Display;
-use gpui::{
-    Font, FontStyle, FontWeight, Hsla, Pixels, StrikethroughStyle, TextRun, UnderlineStyle, font,
-    hsla, px, rgb,
-};
-use org_model::{BlockKind, MarkKind, Rich};
+use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, hsla, px, rgb};
+use org_model::BlockKind;
 
 /// Prose face, bundled; the user's Emacs variable-pitch choice.
 pub const SERIF: &str = "ETbb";
@@ -198,90 +194,16 @@ pub fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
     }
 }
 
-/// Text runs covering `display.text`, from the block style, marks and atoms.
-pub fn runs(rich: &Rich, display: &Display, style: &BlockStyle) -> Vec<TextRun> {
-    let len = display.text.len();
-    // Boundaries where any style may change, in display offsets.
-    let mut cuts: Vec<usize> = vec![0, len];
-    for m in &rich.marks {
-        let r = display.range_to_display(m.range.clone());
-        cuts.extend([r.start, r.end]);
-    }
-    for ins in &display.inserts {
-        cuts.extend([ins.range.start, ins.range.end]);
-    }
-    cuts.retain(|c| *c <= len);
-    cuts.sort_unstable();
-    cuts.dedup();
-    let mut runs = Vec::new();
-    for w in cuts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        if a == b {
-            continue;
-        }
-        let marks: Vec<&MarkKind> = rich
-            .marks
-            .iter()
-            .filter(|m| {
-                let r = display.range_to_display(m.range.clone());
-                r.start <= a && b <= r.end
-            })
-            .map(|m| &m.kind)
-            .collect();
-        let atom = display.atoms().find(|(_, r)| r.start <= a && b <= r.end);
-        let inactive = atom.is_some_and(|(m, _)| {
-            let n = rich.text[..m].matches(org_model::ATOM).count();
-            matches!(rich.atoms.get(n).map(|x| &x.kind), Some(org_model::AtomKind::Timestamp(t)) if !t.active)
-        });
-        let atom = atom.is_some();
-        if display.ghosts().any(|r| r.start <= a && b <= r.end) {
-            runs.push(TextRun {
-                len: b - a,
-                font: face(style.family, style.weight, false),
-                color: muted(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            });
-            continue;
-        }
-        let has = |k: &MarkKind| marks.contains(&k);
-        let bold = has(&MarkKind::Bold);
-        let code = has(&MarkKind::Code) || has(&MarkKind::Verbatim);
-        let link = marks
-            .iter()
-            .any(|k| matches!(k, MarkKind::Link(_) | MarkKind::Url));
-        let weight = if bold { FontWeight::BOLD } else { style.weight };
-        let family = if code { MONO } else { style.family };
-        let mut color = style.color;
-        if link || atom {
-            color = if inactive { muted() } else { accent() };
-        }
-        runs.push(TextRun {
-            len: b - a,
-            font: face(family, weight, has(&MarkKind::Italic)),
-            color,
-            background_color: (code || atom).then(chip),
-            underline: (has(&MarkKind::Underline) || link).then(|| UnderlineStyle {
-                thickness: px(1.),
-                color: Some(if link { faint() } else { color }),
-                wavy: false,
-            }),
-            strikethrough: has(&MarkKind::Strike).then(|| StrikethroughStyle {
-                thickness: px(1.),
-                color: Some(color),
-            }),
-        });
-    }
-    if runs.is_empty() {
-        runs.push(TextRun {
-            len: 0,
-            font: face(style.family, style.weight, false),
-            color: style.color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        });
-    }
-    runs
+/// The card a popover sits on.
+pub(crate) fn card() -> gpui::Div {
+    use gpui::Styled;
+    gpui::div()
+        .bg(paper())
+        .border_1()
+        .border_color(edge())
+        .rounded(gpui::px(8.))
+        .shadow_md()
+        .font_family(SANS)
+        .text_size(gpui::px(13.))
+        .text_color(ink())
 }

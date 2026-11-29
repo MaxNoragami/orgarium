@@ -14,10 +14,12 @@ mod markers;
 mod measure;
 mod menu;
 mod mouse;
+mod notes;
 mod picker;
 mod reuse;
 mod rows;
 mod runs;
 mod view;
 
+pub use notes::NoteRef;
 pub use view::TextPage;

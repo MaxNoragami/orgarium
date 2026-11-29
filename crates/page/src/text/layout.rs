@@ -2,11 +2,23 @@
 pub use super::block::Block;
 use super::block::{Pass, Place, glyph, shape};
 use super::breaker::Caches;
-use crate::layout::{PAD_TOP, QUOTE_INDENT, QuoteSpan};
 use crate::style;
 use gpui::{Pixels, Window, px};
 use org_model::BlockKind;
 use org_text::{Deco, DecoKind, Indent, Note, Reveal};
+
+/// Indent per level of quote nesting.
+pub const QUOTE_INDENT: f32 = 22.;
+
+pub const PAD_TOP: f32 = 40.;
+
+/// The vertical extent of a quote, for its bar.
+pub struct QuoteSpan {
+    pub top: Pixels,
+    pub bottom: Pixels,
+    /// Left edge, relative to the text column.
+    pub x: Pixels,
+}
 
 /// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
@@ -113,7 +125,6 @@ impl TextLayout {
                     top,
                     bottom: y,
                     x: px(QUOTE_INDENT * open.len() as f32),
-                    callout: false,
                 });
             }
             let place = Place {

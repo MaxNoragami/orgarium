@@ -1,24 +1,13 @@
 //! The date picker driven by mouse: tabs, calendar, clock face, repeat.
 mod common;
+use common::app;
 use common::pick::*;
-use common::{app, open};
 use gpui::{Modifiers, MouseButton, point, px};
-
-/// Dates the writer would spell differently from how they are written.
-const ODD: [&str; 6] = [
-    "Trip <2026-11-25 Wed>--<2026-11-20 Fri> here\n",
-    "Trip <2026-11-20 Fri>--<2026-11-25 Wed +1w> here\n",
-    "Gym <2026-11-20 Fri 10:00 .+2d/3d> here\n",
-    "Due <2026-11-20 Fri --2d> here\n",
-    "Due <2026-11-20 Mon -3d> here\n",
-    "Call <2026-11-20  Fri   9:00> here\n",
-];
 
 #[test]
 fn picking_a_day_keeps_the_picker_open_until_done() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat>\n");
-    cx.simulate_keystrokes("alt-d");
+    let (view, cx) = open_on(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat>\n");
     click(cx, "day-2026-11-30");
     assert!(picking(&view, cx), "a day alone does not close the picker");
     assert_eq!(org(&view, cx), "* Report\nDEADLINE: <2026-11-28 Sat>\n");
@@ -30,9 +19,8 @@ fn picking_a_day_keeps_the_picker_open_until_done() {
 #[test]
 fn dragging_the_dial_sets_the_time_and_leaves_the_text_alone() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat 10:00>\n");
+    let (view, cx) = open_on(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat 10:00>\n");
     let sel = view.read_with(cx, |v, _| v.editor.sel);
-    cx.simulate_keystrokes("alt-d");
     click(cx, "picker-time");
     let c = center(cx, "dial");
     let none = Modifiers::none();
@@ -64,8 +52,7 @@ fn dragging_the_dial_sets_the_time_and_leaves_the_text_alone() {
 #[test]
 fn the_repeat_tab_sets_a_repeater_and_a_reminder() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "* Gym\nSCHEDULED: <2026-11-28 Sat>\n");
-    cx.simulate_keystrokes("alt-s");
+    let (view, cx) = open_on(&mut cx, "* Gym\nSCHEDULED: <2026-11-28 Sat>\n");
     click(cx, "picker-repeat");
     click(cx, "repeat-Week");
     click(cx, "kind-From done");
@@ -80,8 +67,7 @@ fn the_repeat_tab_sets_a_repeater_and_a_reminder() {
 #[test]
 fn a_deadline_can_become_scheduled() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat>\n");
-    cx.simulate_keystrokes("alt-d");
+    let (view, cx) = open_on(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat>\n");
     click(cx, "kind");
     click(cx, "kind-scheduled");
     click(cx, "date-done");
@@ -91,14 +77,7 @@ fn a_deadline_can_become_scheduled() {
 #[test]
 fn an_event_gets_an_end_time_and_an_end_date() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "Party <2026-11-28 Sat 20:00> here\n");
-    cx.run_until_parked();
-    let p = view
-        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 7)))
-        .unwrap();
-    cx.simulate_click(p, Modifiers::none());
-    cx.run_until_parked();
-    assert!(picking(&view, cx), "the picker opens on the date");
+    let (view, cx) = open_on(&mut cx, "Party <2026-11-28 Sat 20:00> here\n");
     click(cx, "edit-end");
     click(cx, "day-2026-11-29");
     click(cx, "picker-time");
@@ -112,126 +91,56 @@ fn an_event_gets_an_end_time_and_an_end_date() {
 }
 
 #[test]
-fn the_picker_opens_under_its_date_chip() {
+fn the_picker_opens_under_its_date_pill() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "* Report :work:\nDEADLINE: <2026-11-28 Sat>\n");
-    cx.run_until_parked();
-    let chip = view
-        .read_with(cx, |v, _| {
-            let n = v.chip_kinds(0).iter().position(|k| k == "planning")?;
-            v.chip_point(0, n)
-        })
-        .expect("the deadline chip is on the heading's line");
-    cx.simulate_click(chip, Modifiers::none());
-    cx.run_until_parked();
+    let note = "* Report :work:\nDEADLINE: <2026-11-28 Sat>\n";
+    let (view, cx) = open_on(&mut cx, note);
+    let pill = pill(&view, cx, note);
     let card = bounds(cx, "picker").expect("picker open");
-    assert!(card.top() > chip.y, "below the chip: {card:?} {chip:?}");
+    assert!(card.top() > pill.y, "below the pill: {card:?} {pill:?}");
     assert!(
-        card.top() - chip.y < px(30.),
-        "right below it: {card:?} {chip:?}"
+        card.top() - pill.y < px(30.),
+        "right below it: {card:?} {pill:?}"
     );
-    let right = card.right();
-    assert!(right <= px(900.), "inside the window: {card:?}");
+    assert!(card.right() <= px(900.), "inside the window: {card:?}");
 }
 
 #[test]
 fn a_click_outside_closes_popovers_and_changes_nothing() {
+    let note = "* TODO Report\nDEADLINE: <2026-11-28 Sat>\n\nText here\n";
     let mut cx = app();
-    let (view, cx) = open(
-        &mut cx,
-        "* TODO Report\nDEADLINE: <2026-11-28 Sat>\n\nText here\n",
-    );
-    cx.simulate_keystrokes("alt-d");
+    let (view, cx) = open_on(&mut cx, note);
     click(cx, "day-2026-11-30");
     let sel = view.read_with(cx, |v, _| v.editor.sel);
     cx.simulate_click(point(px(850.), px(760.)), Modifiers::none());
     cx.run_until_parked();
     assert!(!picking(&view, cx), "the picker closed");
-    assert_eq!(
-        org(&view, cx),
-        "* TODO Report\nDEADLINE: <2026-11-28 Sat>\n\nText here\n"
-    );
+    assert_eq!(org(&view, cx), note);
     assert_eq!(
         view.read_with(cx, |v, _| v.editor.sel),
         sel,
         "the press only closed it"
     );
-    // The state menu too.
+    // The state menu too, with the caret off the heading so its chips show.
+    view.update(cx, |v, cx| v.set_caret(note.len(), cx));
     let p = view
         .read_with(cx, |v, _| v.chip_point(0, 0))
         .expect("todo chip");
     cx.simulate_click(p, Modifiers::none());
-    assert_eq!(view.read_with(cx, |v, _| v.popover()), "menu");
+    assert!(bounds(cx, "menu-TODO").is_some(), "the state menu opens");
     cx.simulate_click(point(px(850.), px(760.)), Modifiers::none());
-    assert_eq!(view.read_with(cx, |v, _| v.popover()), "none");
-    assert_eq!(
-        org(&view, cx),
-        "* TODO Report\nDEADLINE: <2026-11-28 Sat>\n\nText here\n"
-    );
-}
-
-#[test]
-fn escape_takes_back_a_date_alt_dot_just_put_in() {
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, "Meet \n");
-    cx.simulate_keystrokes("end alt-.");
-    assert!(picking(&view, cx));
-    cx.simulate_keystrokes("escape");
-    assert_eq!(org(&view, cx), "Meet \n");
-    cx.simulate_keystrokes("alt-. enter");
-    assert!(org(&view, cx).starts_with("Meet <"), "Enter keeps it");
+    assert!(bounds(cx, "menu-TODO").is_none(), "and closes");
+    assert_eq!(org(&view, cx), note);
 }
 
 #[test]
 fn the_picker_warns_of_odd_times_in_one_line() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat 00:00>\n");
-    cx.simulate_keystrokes("alt-d");
+    let (view, cx) = open_on(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat 00:00>\n");
     let warning = view.read_with(cx, |v, _| v.picker_warning());
     assert_eq!(warning, Some("Due at 00:00, the start of the day"));
-    click(cx, "date-done");
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "Call <2026-11-28 Sat 11:30-01:00> here\n");
-    cx.run_until_parked();
-    let p = view
-        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
-        .unwrap();
-    cx.simulate_click(p, Modifiers::none());
-    cx.run_until_parked();
+    let (view, cx) = open_on(&mut cx, "Call <2026-11-28 Sat 11:30-01:00> here\n");
     let warning = view.read_with(cx, |v, _| v.picker_warning());
     assert_eq!(warning, Some("Ends before it starts"));
-}
-
-#[test]
-fn a_picker_closed_without_a_change_leaves_the_text_byte_for_byte() {
-    for org_text in ODD {
-        for close in ["escape", "outside", "date-done", "enter"] {
-            let mut cx = app();
-            let (view, cx) = open_on(&mut cx, org_text);
-            match close {
-                "escape" | "enter" => cx.simulate_keystrokes(close),
-                "outside" => cx.simulate_click(point(px(850.), px(700.)), Modifiers::none()),
-                name => click(cx, Box::leak(name.to_owned().into_boxed_str())),
-            }
-            cx.run_until_parked();
-            assert!(!picking(&view, cx), "{close} closes the picker");
-            assert_eq!(org(&view, cx), org_text, "closed by {close}");
-        }
-    }
-}
-
-#[test]
-fn a_new_planning_date_is_written_even_as_suggested() {
-    for close in ["date-done", "enter"] {
-        let mut cx = app();
-        let (view, cx) = open(&mut cx, "* Report\n");
-        cx.simulate_keystrokes("alt-d");
-        assert!(picking(&view, cx));
-        match close {
-            "enter" => cx.simulate_keystrokes("enter"),
-            name => click(cx, Box::leak(name.to_owned().into_boxed_str())),
-        }
-        let text = org(&view, cx);
-        assert!(text.starts_with("* Report\nDEADLINE: <"), "{close}: {text}");
-    }
 }

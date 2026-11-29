@@ -1,8 +1,9 @@
 //! A block shaped from its shown text: lines wrapped to the column, chips beside a heading, its gutter marker, and the caret's metrics.
 use super::breaker::{self, Caches, Wrap};
+use super::gutter::{Gutter, optical_middle};
+use super::layout::QUOTE_INDENT;
 use super::line::Line;
 use crate::chips::{self, Chip, ChipKind};
-use crate::layout::{Gutter, QUOTE_INDENT};
 use crate::style::{self, BlockStyle};
 use gpui::{Hsla, Pixels, SharedString, Window, point, px};
 use org_model::BlockKind;
@@ -91,7 +92,7 @@ pub(super) fn shape(
     let heading = matches!(block.kind, BlockKind::Heading(_));
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading, today));
     let style = block_style(&block.kind, place);
-    let middle = crate::shape::optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
+    let middle = optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
     let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, window);
     let left = left_chips_end.unwrap_or(style.indent);
     let runs = super::runs::runs(&shown, &style);

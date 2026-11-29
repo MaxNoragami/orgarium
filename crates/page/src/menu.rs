@@ -1,9 +1,9 @@
 //! State and priority choices shared by both pages.
 use crate::chips::{self, ChipKind};
-use crate::{Cancel, Down, Enter, PageView, Up, style};
+use crate::{Cancel, Down, Enter, Up, style};
 use gpui::{
     AnyElement, Context, FocusHandle, Hsla, InteractiveElement, ParentElement, Pixels, Point,
-    Window, div, point, px,
+    Window, div,
 };
 use org_model::{BlockKind, Document};
 
@@ -134,67 +134,6 @@ pub(crate) trait MenuHost: Sized + 'static {
 fn move_in_menu<V: MenuHost>(view: &mut V, by: isize, cx: &mut Context<V>) {
     if let Some(m) = view.menu().as_mut() {
         m.at = (m.at as isize + by).rem_euclid(m.choices.len() as isize) as usize;
-        cx.notify();
-    }
-}
-
-impl PageView {
-    pub(crate) fn open_menu(
-        &mut self,
-        block: usize,
-        kind: MenuKind,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(h) = self.editor.heading_of(block) else {
-            return;
-        };
-        self.menu = Menu::new(&self.editor.doc, h, kind, window, cx);
-        cx.notify();
-    }
-
-    pub(crate) fn menu_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let m = self.menu.as_ref()?;
-        let b = self.layout.block(m.block)?;
-        let below = match b
-            .chips
-            .iter()
-            .find(|c| MenuKind::from_chip(&c.kind) == Some(m.kind))
-        {
-            Some(c) => point(c.bounds.left(), c.bounds.bottom() + px(4.)),
-            None => point(b.style.indent, b.style.line_height + px(4.)),
-        };
-        Some(m.overlay(self.to_window(below + point(px(0.), b.top)), cx))
-    }
-}
-
-impl MenuHost for PageView {
-    fn menu(&mut self) -> &mut Option<Menu> {
-        &mut self.menu
-    }
-
-    fn choose(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = self.menu.take() else { return };
-        let value = menu.value(n);
-        match menu.kind {
-            MenuKind::Todo => {
-                let now = chrono::Local::now().naive_local();
-                self.edit(cx, |e| {
-                    e.set_todo(menu.block, value.map(str::to_owned), now)
-                });
-            }
-            MenuKind::Priority => {
-                self.edit(cx, |e| {
-                    e.set_priority(menu.block, value.and_then(|v| v.chars().next()))
-                });
-            }
-        }
-        window.focus(&self.focus, cx);
-    }
-
-    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu = None;
-        window.focus(&self.focus, cx);
         cx.notify();
     }
 }

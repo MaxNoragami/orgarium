@@ -22,13 +22,25 @@ pub fn label(w: &Widget, in_heading: bool, today: chrono::NaiveDate) -> String {
             };
             format!(" {name} {} ", crate::dates::label(t, today))
         }
-        Widget::Object(kind) => match kind {
-            AtomKind::Timestamp(t) => crate::dates::label(t, today),
-            other => crate::display::label(&org_model::Atom {
-                kind: other.clone(),
-                source: None,
-            }),
-        },
+        Widget::Object(kind) => object_label(kind, today),
+    }
+}
+
+/// What an inline object drawn as one piece says: an entity's character, a link's target, math's TeX.
+fn object_label(kind: &AtomKind, today: chrono::NaiveDate) -> String {
+    match kind {
+        AtomKind::Entity(name) => org_syntax::entity(name)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("\\{name}")),
+        AtomKind::Link(target) => target
+            .strip_prefix("id:")
+            .or_else(|| target.strip_prefix("file:"))
+            .unwrap_or(target)
+            .to_owned(),
+        AtomKind::Math { tex, .. } => tex.trim().to_owned(),
+        AtomKind::FootnoteRef(inner) => inner.trim_start_matches("fn:").to_owned(),
+        AtomKind::Cookie(inner) => inner.clone(),
+        AtomKind::Timestamp(t) => crate::dates::label(t, today),
     }
 }
 

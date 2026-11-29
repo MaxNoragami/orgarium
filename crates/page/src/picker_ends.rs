@@ -81,7 +81,7 @@ fn kinds(target: PickTarget) -> &'static [Kind] {
 fn current_kind(p: &Picker) -> Option<usize> {
     kinds(p.target).iter().position(|k| match (k.to, p.target) {
         (To::Planning(want), PickTarget::Planning { kind, .. }) => want == kind,
-        (To::Active(a), PickTarget::Atom { .. } | PickTarget::Source { .. }) => a == p.stamp.active,
+        (To::Active(a), PickTarget::Source { .. }) => a == p.stamp.active,
         _ => false,
     })
 }

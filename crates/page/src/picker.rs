@@ -2,12 +2,8 @@
 //! face) and repeat and reminder options. Every control edits one stamp;
 //! Done or Enter writes it. Typed dates belong in the text itself.
 use crate::stamp::*;
-use crate::view::PageView;
 use chrono::{NaiveDate, NaiveTime};
-use gpui::{
-    AppContext, Context, Entity, FocusHandle, Pixels, Point, Subscription, Window, point, px,
-};
-use org_edit::Pos;
+use gpui::{AppContext, Context, Entity, FocusHandle, Pixels, Point, Subscription, Window, px};
 use org_model::{PlanningKind, Timestamp};
 use ui_kit::calendar::{CalendarState, Date};
 use ui_kit::clock::ClockState;
@@ -17,8 +13,6 @@ use ui_kit::clock::ClockState;
 pub enum PickTarget {
     /// A stamp of a heading's planning line; set or added on apply.
     Planning { heading: usize, kind: PlanningKind },
-    /// A timestamp in text, at a model offset.
-    Atom { block: usize, at: usize },
     /// A timestamp's byte offsets on the source-first page.
     Source { start: usize, end: usize },
 }
@@ -38,15 +32,10 @@ pub struct Picker {
     pub origin: PickTarget,
     /// Editing the end of a range rather than its start.
     pub end: bool,
-    /// The date was put in by Alt+. just now: closing without Done takes
-    /// it out again.
-    pub fresh: bool,
     /// The stamp as edited so far.
     pub stamp: Timestamp,
     /// The stamp as it was when the picker opened.
     pub base: Timestamp,
-    /// The stamp was in the file; a new one is written even unchanged.
-    pub existed: bool,
     pub step: Step,
     pub(crate) calendar: Entity<CalendarState>,
     pub(crate) clock: Entity<ClockState>,
@@ -63,7 +52,7 @@ impl Picker {
     /// Would writing `stamp` leave the date as it was? Then the text stays
     /// exactly as written.
     pub fn unchanged(&self, stamp: &Option<Timestamp>) -> bool {
-        self.existed && self.target == self.origin && stamp.as_ref() == Some(&self.base)
+        self.target == self.origin && stamp.as_ref() == Some(&self.base)
     }
 
     /// What looks wrong with the stamp, in a few words.
@@ -136,111 +125,6 @@ impl Picker {
     }
 }
 
-impl PageView {
-    /// Open the picker on item `item` of the planning line at `block`.
-    pub(crate) fn pick_date(
-        &mut self,
-        block: usize,
-        item: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(heading) = self.editor.heading_of(block) else {
-            return;
-        };
-        let Some(it) = self
-            .editor
-            .planning(heading)
-            .and_then(|p| p.items.get(item))
-        else {
-            return;
-        };
-        let (kind, base) = (it.kind, it.stamp.clone());
-        self.open_picker(PickTarget::Planning { heading, kind }, base, window, cx);
-    }
-
-    /// Alt+S / Alt+D: on a heading, schedule it or give it a deadline;
-    /// in text, insert a date at the caret.
-    pub(crate) fn pick_planning(
-        &mut self,
-        kind: PlanningKind,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        // On a heading's own line, its planning; in the text below it, a
-        // date right where the caret is.
-        let here = self.editor.sel.head.block;
-        let on_heading = matches!(
-            self.editor.doc.blocks.get(here).map(|b| &b.kind),
-            Some(org_model::BlockKind::Heading(_))
-        );
-        if !on_heading {
-            return self.insert_date(window, cx);
-        }
-        let Some(heading) = self.editor.heading_of(here) else {
-            return;
-        };
-        let existing = self
-            .editor
-            .planning(heading)
-            .and_then(|p| p.items.iter().find(|it| it.kind == kind))
-            .map(|it| it.stamp.clone());
-        let existed = existing.is_some();
-        let base = existing.unwrap_or_else(|| new_stamp(kind != PlanningKind::Closed));
-        self.open_picker(PickTarget::Planning { heading, kind }, base, window, cx);
-        if let Some(p) = self.picker.as_mut() {
-            p.existed = existed;
-        }
-    }
-
-    /// Alt+.: insert today's date at the caret and open the picker on it.
-    pub(crate) fn insert_date(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let before = self.editor.version;
-        let at = self.editor.insert_timestamp(new_stamp(true));
-        self.changed(before, false, cx);
-        let target = PickTarget::Atom {
-            block: at.block,
-            at: at.offset,
-        };
-        self.open_picker(target, new_stamp(true), window, cx);
-        if let Some(p) = self.picker.as_mut() {
-            p.fresh = true;
-        }
-    }
-
-    /// Close the picker without writing: Escape or a press outside. A
-    /// date it put in just now goes again.
-    pub(crate) fn cancel_picker(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(p) = self.picker.take() else {
-            return false;
-        };
-        if let (true, PickTarget::Atom { block, at }) = (p.fresh, p.target) {
-            let before = self.editor.version;
-            self.editor.remove_atom(block, at);
-            self.changed(before, false, cx);
-        }
-        true
-    }
-
-    /// Open the picker on the timestamp in text at `at`.
-    pub(crate) fn pick_atom(&mut self, pos: Pos, window: &mut Window, cx: &mut Context<Self>) {
-        let r = self.editor.rich(pos.block);
-        let found = r
-            .atom_offsets()
-            .zip(&r.atoms)
-            .find(|(o, _)| *o == pos.offset);
-        let Some((_, atom)) = found else { return };
-        let org_model::AtomKind::Timestamp(t) = &atom.kind else {
-            return;
-        };
-        let target = PickTarget::Atom {
-            block: pos.block,
-            at: pos.offset,
-        };
-        self.open_picker(target, t.clone(), window, cx);
-    }
-}
-
 pub(crate) trait PickerHost: Sized + 'static {
     fn picker(&self) -> &Option<Picker>;
     fn picker_mut(&mut self) -> &mut Option<Picker>;
@@ -277,10 +161,8 @@ pub(crate) trait PickerHost: Sized + 'static {
             target,
             origin: target,
             end: false,
-            fresh: false,
             stamp: base.clone(),
             base,
-            existed: true,
             step: Step::Date,
             focus: cx.focus_handle(),
             calendar,
@@ -380,81 +262,5 @@ pub(crate) trait PickerHost: Sized + 'static {
             Step::Repeat => p.focus.clone(),
         };
         window.focus(&focus, cx);
-    }
-}
-
-impl PickerHost for PageView {
-    fn picker(&self) -> &Option<Picker> {
-        &self.picker
-    }
-    fn picker_mut(&mut self) -> &mut Option<Picker> {
-        &mut self.picker
-    }
-    fn picker_anchor(&self) -> Option<Point<Pixels>> {
-        let p = self.picker.as_ref()?;
-        let PickTarget::Planning { heading, kind } = p.origin else {
-            let PickTarget::Atom { block, at } = p.target else {
-                return None;
-            };
-            let (caret, h) = self.layout.caret(Pos::new(block, at))?;
-            return Some(self.to_window(caret + point(px(-6.), h + px(4.))));
-        };
-        let item = self
-            .editor
-            .planning(heading)
-            .and_then(|pl| pl.items.iter().position(|it| it.kind == kind));
-        let chip = item.and_then(|n| {
-            [heading, heading + 1].into_iter().find_map(|i| {
-                let b = self.layout.block(i)?;
-                let c = b
-                    .chips
-                    .iter()
-                    .find(|c| c.kind == crate::chips::ChipKind::Planning(n))?;
-                Some(point(c.bounds.left(), c.bounds.bottom() + b.top + px(4.)))
-            })
-        });
-        if let Some(at) = chip {
-            return Some(self.to_window(at));
-        }
-        let end = Pos::new(heading, self.editor.len(heading));
-        let (caret, h) = self.layout.caret(end)?;
-        Some(self.to_window(caret + point(px(-6.), h + px(4.))))
-    }
-    fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.cancel_picker(cx);
-        window.focus(&self.focus, cx);
-        cx.notify();
-    }
-    /// Write the picked stamp (or remove it) and close the picker.
-    fn apply_date(
-        &mut self,
-        stamp: Option<Timestamp>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(p) = self.picker.take() else { return };
-        if p.unchanged(&stamp) {
-            window.focus(&self.focus, cx);
-            return cx.notify();
-        }
-        let before = self.editor.version;
-        if let (PickTarget::Planning { heading, kind }, PickTarget::Planning { kind: now, .. }) =
-            (p.origin, p.target)
-            && kind != now
-        {
-            self.editor.set_planning(heading, kind, None);
-        }
-        match (p.target, stamp) {
-            (PickTarget::Planning { heading, kind }, stamp) => {
-                self.editor.set_planning(heading, kind, stamp)
-            }
-            (PickTarget::Atom { block, at }, Some(stamp)) => {
-                self.editor.set_timestamp(block, at, stamp)
-            }
-            (PickTarget::Atom { block, at }, None) => self.editor.remove_atom(block, at),
-            (PickTarget::Source { .. }, _) => return,
-        }
-        window.focus(&self.focus, cx);
-        self.changed(before, false, cx);
     }
 }

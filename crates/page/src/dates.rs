@@ -56,49 +56,6 @@ pub fn repeat(r: &Repeater) -> String {
     format!("↻ {every}{from}")
 }
 
-/// A label in two parts, as org-modern splits a timestamp: the day (or
-/// days), and the time with any repeat and reminder.
-pub fn parts(t: &Timestamp, today: NaiveDate) -> (String, String) {
-    let time = |m: &Moment| {
-        m.time.map_or_else(String::new, |t| {
-            let mut s = t.format("%H:%M").to_string();
-            if let Some(u) = m.until {
-                s.push_str(&u.format("–%H:%M").to_string());
-            }
-            s
-        })
-    };
-    let (head, mut tail) = match &t.when {
-        When::At(m) => (day(m.date, today), time(m)),
-        When::Range(a, b) if a.date == b.date => {
-            let mut s = time(a);
-            if let Some(end) = b.time {
-                s.push_str(&end.format("–%H:%M").to_string());
-            }
-            (day(a.date, today), s)
-        }
-        When::Range(a, b) => (
-            format!("{} → {}", moment(a, today), moment(b, today)),
-            String::new(),
-        ),
-        When::Diary(sexp) => (format!("↻ {}", sexp.trim()), String::new()),
-    };
-    let mut add = |s: String| {
-        if !tail.is_empty() {
-            tail.push(' ');
-        }
-        tail.push_str(&s);
-    };
-    if let Some(r) = &t.repeater {
-        add(repeat(r));
-    }
-    if let Some(w) = &t.warning {
-        // Short, in Org's own terms: shown two days before is `-2d`.
-        add(format!("−{}{}", w.value, w.unit.as_char()));
-    }
-    (head, tail)
-}
-
 /// A compact, readable label, e.g. `Thu 29 May 23:00 ↻ weekly`.
 pub fn label(t: &Timestamp, today: NaiveDate) -> String {
     let mut s = match &t.when {

@@ -3,20 +3,6 @@
 use chrono::{NaiveDate, NaiveTime};
 use org_model::{Moment, Timestamp, When};
 
-/// Today, without a time: active for agenda dates, inactive for logs.
-pub fn new_stamp(active: bool) -> Timestamp {
-    Timestamp {
-        active,
-        when: When::At(Moment {
-            date: crate::picker::today(),
-            time: None,
-            until: None,
-        }),
-        repeater: None,
-        warning: None,
-    }
-}
-
 pub fn date_of(t: &Timestamp) -> Option<NaiveDate> {
     match &t.when {
         When::At(m) | When::Range(m, _) => Some(m.date),
@@ -141,12 +127,7 @@ mod tests {
     use super::*;
 
     fn at(s: &str) -> Timestamp {
-        let doc = org_syntax::parse(&format!("{s}\n"));
-        let r = org_edit::text(&doc.blocks[0]).unwrap().clone();
-        match r.atoms.into_iter().next().unwrap().kind {
-            org_model::AtomKind::Timestamp(t) => t,
-            _ => panic!("not a timestamp"),
-        }
+        org_syntax::parse_timestamp(s).expect("a timestamp").0
     }
 
     fn org(t: &Timestamp) -> String {

@@ -1,6 +1,7 @@
 //! Complete, edit and follow links in the source page.
+use super::notes::matches;
 use super::view::TextPage;
-use crate::links::{card, matches};
+use crate::style::card;
 use crate::{
     Cancel, Down, EditLink, Enter, Indent, LineBreak, NoteRef, OpenLink, Outdent, PageEvent,
     RemoveLink, Up, style,

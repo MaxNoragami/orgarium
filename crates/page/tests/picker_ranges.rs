@@ -1,20 +1,14 @@
 //! Date ranges in the picker: the start and the end move on their own,
 //! each within the other, by click, keys and Enter.
 mod common;
+use common::app;
 use common::pick::*;
-use common::{app, open};
 use gpui::Modifiers;
 
 #[test]
 fn start_and_end_move_on_their_own_within_each_other() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
-    cx.run_until_parked();
-    let p = view
-        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
-        .unwrap();
-    cx.simulate_click(p, Modifiers::none());
-    cx.run_until_parked();
+    let (view, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
     // A new start: the end stays.
     click(cx, "day-2026-11-22");
     assert_eq!(
@@ -35,7 +29,7 @@ fn start_and_end_move_on_their_own_within_each_other() {
     click(cx, "day-2026-11-28");
     click(cx, "date-done");
     assert_eq!(
-        view.read_with(cx, |v, _| v.editor.org()),
+        org(&view, cx),
         "Trip <2026-11-22 Sun>--<2026-11-28 Sat> here\n"
     );
 }
@@ -43,13 +37,7 @@ fn start_and_end_move_on_their_own_within_each_other() {
 #[test]
 fn after_an_end_is_picked_the_start_stays_before_it() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, "Trip <2026-11-20 Fri> here\n");
-    cx.run_until_parked();
-    let p = view
-        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
-        .unwrap();
-    cx.simulate_click(p, Modifiers::none());
-    cx.run_until_parked();
+    let (view, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
     click(cx, "edit-end");
     let preview = center(cx, "day-2026-11-26");
     cx.simulate_mouse_move(preview, None, Modifiers::none());
@@ -72,12 +60,7 @@ fn no_key_or_click_moves_a_start_past_its_end() {
     let meet = "Meet <2026-12-01 Tue 10:00>--<2026-12-01 Tue 11:30> here\n";
     for keys in ["end enter", "pagedown enter", "right enter", "down enter"] {
         let mut cx = app();
-        let (view, cx) = open(&mut cx, meet);
-        let p = view
-            .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
-            .unwrap();
-        cx.simulate_click(p, Modifiers::none());
-        cx.run_until_parked();
+        let (view, cx) = open_on(&mut cx, meet);
         cx.simulate_keystrokes(keys);
         cx.run_until_parked();
         if bounds(cx, "day-2026-12-03").is_some() {

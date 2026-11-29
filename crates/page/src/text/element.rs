@@ -1,7 +1,6 @@
 //! Drawing the page from its layout, and the mouse.
 use super::layout::TextLayout;
 use super::view::TextPage;
-use crate::element::column;
 use crate::menu::MenuHost;
 use crate::picker::PickerHost;
 use crate::style;
@@ -15,6 +14,16 @@ use std::ops::Range;
 
 pub struct TextElement {
     view: Entity<TextPage>,
+}
+
+/// The widest the text column grows.
+const COLUMN: f32 = 700.;
+
+/// Text column width and left offset for a viewport width.
+fn column(width: Pixels) -> (Pixels, Pixels) {
+    let pad = px(48.);
+    let w = (width - pad * 2.).min(px(COLUMN)).max(px(120.));
+    (w, ((width - w) / 2.).max(px(0.)))
 }
 
 impl TextElement {

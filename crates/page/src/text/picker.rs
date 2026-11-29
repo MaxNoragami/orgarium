@@ -59,6 +59,20 @@ impl TextPage {
     }
 }
 
+impl TextPage {
+    /// The date the open picker would write, as Org (for tests and tools).
+    pub fn picking(&self) -> Option<String> {
+        self.picker
+            .as_ref()
+            .map(|p| org_syntax::write_timestamp(&p.stamp))
+    }
+
+    /// The open picker's warning line, if it shows one (for tests and tools).
+    pub fn picker_warning(&self) -> Option<&'static str> {
+        self.picker.as_ref()?.warning()
+    }
+}
+
 impl PickerHost for TextPage {
     fn picker(&self) -> &Option<Picker> {
         &self.picker
