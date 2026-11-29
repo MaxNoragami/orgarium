@@ -106,8 +106,12 @@ impl Rich {
         }
     }
 
+    /// Write atoms from their structure, except entities, whose spelling (`\alpha{}`) is part of them.
     pub fn forget_sources(&mut self) {
-        self.atoms.iter_mut().for_each(|a| a.source = None);
+        self.atoms
+            .iter_mut()
+            .filter(|a| !matches!(a.kind, AtomKind::Entity(_)))
+            .for_each(|a| a.source = None);
     }
 
     /// Byte offsets of atom placeholders, in order.

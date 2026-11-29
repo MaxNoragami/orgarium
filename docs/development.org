@@ -13,7 +13,7 @@ These steps are for Ubuntu 24.04. They also work under WSL on Windows 11.
    	libzstd-dev clang mesa-vulkan-drivers
    #+end_src
 
-3. To run the Emacs oracle tests, install Emacs with a recent Org, and set ~ORG_LISP~ to Org's ~lisp/~ directory. Without Emacs, those tests skip.
+3. To run the Emacs oracle tests, install Emacs with a recent Org, and set ~ORG_LISP~ to Org's ~lisp/~ directory. Without Emacs, those tests print SKIPPED and pass. When Emacs runs and its script fails, they fail and show what Emacs printed. The expectations in ~crates/org/tests/oracle.rs~ are taken from Org 9.6 with Emacs 29.3.
 
 With Nix, ~shell.nix~ gives the same toolchain, and ~make env~ saves its environment so tools run without a new shell each time.
 
@@ -38,6 +38,14 @@ With ~--features dev-playback~, the app also takes ~--play SCRIPT NOTE~ and ~--w
 - ~make check~ runs formatting, clippy, all tests, and the file length limit.
 - ~make corpus~ writes and revises real notes through the page. Point ~NOTES_CORPUS~ at one or more folders of Org files, separated by colons. The tests read the notes at run time and never copy them. Each test fails until its note comes back exactly.
 - ~FUZZ_SEEDS~ sets how many seeds the fuzzer runs. The default is 4.
+- The fuzz tests feed seeded random Org text and mutated repository Org files to the parser in ~crates/org/tests/fuzz~, to ~Note~ and ~TextEditor~ in ~crates/text/tests/fuzz.rs~, and to the text page in ~crates/page/tests/text_fuzz.rs~.
+- ~FUZZ_CASES~ sets the cases per test, and ~FUZZ_SEED~ picks other inputs.
+- The parser fuzz tests shrink a failing input by cutting pieces from it while it still fails, so the input they print is short but not always the shortest. With ~FUZZ_ALL~ set, they list every distinct failure instead of stopping at the first. The ~Note~ and page tests stop at the first failure.
+- For a long run, use a release build:
+
+  #+begin_src sh
+  FUZZ_CASES=1000000 cargo test --release -p org-syntax --test fuzz
+  #+end_src
 
 * Look at the page
 
@@ -57,3 +65,5 @@ To look at one note by hand, run ~cargo run -p note-page --example text_page -- 
 - [[file:./ui-rules.org][UI rules]] lists the tests behind each rule.
 - Playbooks in ~crates/play~ and ~crates/page/tests/playbooks~ write notes through real key and mouse events, scripted or with a seeded typist that makes and fixes typos.
 - The Emacs oracle tests in ~crates/org/tests~ compare our parsing and table alignment with Org's.
+- The fuzz tests check that parsing never panics and that writing gives back the input byte for byte. They also check that text written from the parsed structure reads the same, that a ~Note~ after random edits matches a note read fresh from its text, and that the page lays out every block.
+- ~crates/org/tests/oracle.rs~ holds small inputs with what Emacs reads in them. It checks our parser against those lines always, and checks the lines against Emacs when Emacs is installed.

@@ -4,7 +4,7 @@
 //! two passes: split marks into well-nested pieces, then emit delimiters,
 //! moving edge whitespace outside and inserting a zero-width space wherever
 //! Org would otherwise not recognize a delimiter (e.g. inside a word).
-use crate::inline::{POST, PRE, is_ws};
+use crate::inline::{is_ws, needs_separator, needs_separator_after};
 use org_model::{ATOM, Atom, AtomKind, MarkKind, MathDelim, Rich};
 use std::ops::Range;
 
@@ -62,23 +62,42 @@ fn pieces(r: &Rich) -> Vec<Piece<'_>> {
             next.next();
         }
     }
-    // Whitespace at the edge of emphasis moves outside the delimiters.
-    for piece in &mut out {
-        if piece.kind.delimiter().is_none() {
+    let key = |p: &Piece| (p.range.start, std::cmp::Reverse(p.range.end), p.order);
+    out.sort_by_key(key);
+    trim_edges(r, &mut out);
+    out.retain(|p| !p.range.is_empty());
+    out.sort_by_key(key);
+    out
+}
+
+/// Whitespace at the edge of emphasis moves outside its delimiters, unless a link written inside it stands between.
+fn trim_edges(r: &Rich, pieces: &mut [Piece]) {
+    let link = |p: &Piece| matches!(p.kind, MarkKind::Link(_));
+    for i in 0..pieces.len() {
+        let p = pieces[i].range.clone();
+        if pieces[i].kind.delimiter().is_none() {
             continue;
         }
-        let body = &r.text[piece.range.clone()];
-        let lead = body.len() - body.trim_start_matches(is_ws).len();
-        let trail = body.len() - body.trim_end_matches(is_ws).len();
-        piece.range = if lead == body.len() {
-            piece.range.start..piece.range.start
+        let inner = &pieces[i + 1..];
+        let opens_link = inner.iter().any(|q| link(q) && q.range.start == p.start);
+        let closes_link = inner
+            .iter()
+            .any(|q| link(q) && q.range.end == p.end && q.range.start >= p.start);
+        let body = &r.text[p.clone()];
+        let lead = match opens_link {
+            true => 0,
+            false => body.len() - body.trim_start_matches(is_ws).len(),
+        };
+        let trail = match closes_link {
+            true => 0,
+            false => body.len() - body.trim_end_matches(is_ws).len(),
+        };
+        pieces[i].range = if lead == body.len() {
+            p.start..p.start
         } else {
-            piece.range.start + lead..piece.range.end - trail
+            p.start + lead..p.end - trail
         };
     }
-    out.retain(|p| !p.range.is_empty());
-    out.sort_by_key(|p| (p.range.start, std::cmp::Reverse(p.range.end), p.order));
-    out
 }
 
 pub fn atom(a: &Atom) -> String {
@@ -95,9 +114,26 @@ pub fn atom(a: &Atom) -> String {
             MathDelim::Bracket => format!("\\[{tex}\\]"),
             MathDelim::Command => tex.clone(),
         },
-        AtomKind::Entity(name) => format!("\\{name}"),
+        AtomKind::Entity(name) if name.starts_with('_') => format!("\\{name}"),
+        AtomKind::Entity(name) => format!("\\{name}{{}}"),
         AtomKind::FootnoteRef(inner) | AtomKind::Cookie(inner) => format!("[{inner}]"),
     }
+}
+
+/// Is `written` an entity that a following letter or `{}` would change, as `\alpha`?
+fn ends_open(a: &Atom, written: &str) -> bool {
+    matches!(&a.kind, AtomKind::Entity(name) if !name.starts_with('_')) && !written.ends_with("{}")
+}
+
+/// `s` with `{}` after each open entity ending at `ends` that a letter or `{}` follows.
+fn close_entities(mut s: String, ends: &[usize]) -> String {
+    for &end in ends.iter().rev() {
+        let after = &s[end..];
+        if after.starts_with(char::is_alphabetic) || after.starts_with("{}") {
+            s.insert_str(end, "{}");
+        }
+    }
+    s
 }
 
 #[derive(PartialEq)]
@@ -115,14 +151,12 @@ struct Out {
 impl Out {
     /// Emit `first` as the next visible character, separating it from a
     /// preceding emphasis close if Org would not see the close otherwise.
-    fn before(&mut self, first: Option<char>) {
-        if self.last == Last::ClosedEmphasis
-            && let Some(c) = first
-            && !is_ws(c)
-            && !POST.contains(c)
-        {
+    fn before(&mut self, first: Option<char>) -> bool {
+        let separate = self.last == Last::ClosedEmphasis && first.is_some_and(needs_separator);
+        if separate {
             self.s.push(ZWSP);
         }
+        separate
     }
 
     fn open(&mut self, kind: &MarkKind) {
@@ -134,11 +168,12 @@ impl Out {
             MarkKind::Url => return,
             k => {
                 let d = k.delimiter().unwrap_or('*');
-                self.before(Some(d));
+                let separated = self.before(Some(d));
                 let prev = self.s.chars().next_back();
-                let free =
-                    self.last == Last::Opened || prev.is_none_or(|p| is_ws(p) || PRE.contains(p));
-                if !free {
+                if !separated
+                    && self.last != Last::Opened
+                    && prev.is_some_and(needs_separator_after)
+                {
                     self.s.push(ZWSP);
                 }
                 self.s.push(d);
@@ -177,6 +212,7 @@ pub fn rich(r: &Rich) -> String {
     let mut stack: Vec<usize> = Vec::new();
     let mut next = 0;
     let mut atoms = r.atoms.iter();
+    let mut open_entities = Vec::new();
     let mut offsets: Vec<usize> = r.text.char_indices().map(|(i, _)| i).collect();
     offsets.push(r.text.len());
     for &p in &offsets {
@@ -195,12 +231,16 @@ pub fn rich(r: &Rich) -> String {
         match r.text[p..].chars().next() {
             Some(ATOM) => {
                 if let Some(a) = atoms.next() {
-                    out.text(&atom(a));
+                    let written = atom(a);
+                    out.text(&written);
+                    if ends_open(a, &written) {
+                        open_entities.push(out.s.len());
+                    }
                 }
             }
             Some(c) => out.text(c.encode_utf8(&mut [0; 4])),
             None => {}
         }
     }
-    out.s
+    close_entities(out.s, &open_entities)
 }

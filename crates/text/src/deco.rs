@@ -245,31 +245,28 @@ fn revealed(range: Range<usize>, w: Widget, reveal: Range<usize>) -> Deco {
     }
 }
 
+/// Where the parts of heading `h` are in its `line`, as the parser found them.
+pub(crate) fn parts(line: &str, h: &org_model::Heading) -> org_syntax::HeadingParts {
+    org_syntax::heading_parts(line, h.level, |w| h.keyword.as_deref() == Some(w))
+}
+
 /// `** TODO [#A] Title :a:b:`: stars hidden until the caret is in them, state, priority and tags as chips, the title as text.
 fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
     let line_end = text.find('\n').unwrap_or(text.len());
     let line = &text[..line_end];
-    let stars = h.level;
-    let mut i = stars + usize::from(line[stars..].starts_with(' '));
-    let stars_end = i;
+    let p = parts(line, h);
+    let i = p.title.start;
     let mut chips = Vec::new();
-    let mut gaps = Vec::new();
-    if let Some(k) = &h.keyword
-        && line[i..].starts_with(k.as_str())
-    {
-        let end = i + k.len();
-        chips.push((i..end, Widget::Todo(k.clone())));
-        i = end + usize::from(line[end..].starts_with(' '));
-        gaps.push(end..i);
+    if let (Some(r), Some(k)) = (&p.keyword, &h.keyword) {
+        chips.push((r.clone(), Widget::Todo(k.clone())));
     }
-    if let Some(p) = h.priority
-        && line[i..].starts_with("[#")
-    {
-        let end = i + 4;
-        chips.push((i..end, Widget::Priority(p)));
-        i = end + usize::from(line[end..].starts_with(' '));
-        gaps.push(end..i);
+    if let (Some(r), Some(c)) = (&p.priority, h.priority) {
+        chips.push((r.clone(), Widget::Priority(c)));
     }
+    let stars_end = chips.first().map_or(i, |(r, _)| r.start);
+    let ends = chips.iter().map(|(r, _)| r.end);
+    let starts = chips.iter().skip(1).map(|(r, _)| r.start).chain([i]);
+    let gaps: Vec<_> = ends.zip(starts).map(|(a, b)| a..b).collect();
     let prefix = at..at + i;
     let bullet = Widget::Bullet(Bullet::Heading(h.level));
     out.push(revealed(at..at + stars_end, bullet, prefix.clone()));
@@ -279,29 +276,23 @@ fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
     for g in gaps.into_iter().filter(|g| !g.is_empty()) {
         out.push(conceal(at + g.start..at + g.end, prefix.clone(), None));
     }
-    let mut title_end = line.len() - h.tail.len();
-    if !h.tags.is_empty() {
-        let tags = format!(":{}:", h.tags.join(":"));
-        if let Some(start) = line[..title_end].rfind(&tags) {
-            let mut t = start + 1;
-            let last = h.tags.len() - 1;
-            let all = at + start..at + start + tags.len();
-            for (n, tag) in h.tags.iter().enumerate() {
-                let end = t + tag.len() + usize::from(n == last);
-                out.push(revealed(
-                    at + t - 1..at + end,
-                    Widget::Tag(tag.clone()),
-                    all.clone(),
-                ));
-                t += tag.len() + 1;
-            }
-            title_end = start.saturating_sub(h.tags_gap.len()).max(i);
-        }
+    if let Some(tags) = &p.tags {
+        tag_chips(at + tags.start, &h.tags, out);
     }
-    out.push(style(at + i..at + title_end, Face::Heading(h.level)));
-    let title = &line[i..title_end];
-    for sp in org_syntax::spans::spans(title) {
+    out.push(style(at + i..at + p.title.end, Face::Heading(h.level)));
+    for sp in org_syntax::spans::spans(&line[p.title.clone()]) {
         span(sp, at + i, out);
+    }
+}
+
+/// `:a:b:` at `start`: each tag a chip with its leading colon, the last with both.
+fn tag_chips(start: usize, tags: &[String], out: &mut Vec<Deco>) {
+    let all = start..start + 2 + tags.iter().map(|t| t.len() + 1).sum::<usize>() - 1;
+    let mut t = start + 1;
+    for (n, tag) in tags.iter().enumerate() {
+        let end = t + tag.len() + usize::from(n == tags.len() - 1);
+        out.push(revealed(t - 1..end, Widget::Tag(tag.clone()), all.clone()));
+        t += tag.len() + 1;
     }
 }
 

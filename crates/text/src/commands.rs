@@ -1,10 +1,8 @@
-//! Commands as text edits: a heading's state, priority and tags, its planning line, a date anywhere, a checkbox, emphasis, list indent. Each changes the least text it can, so the rest stays as written.
+//! Commands as text edits: a heading's planning line, a date anywhere, a checkbox, emphasis, list indent.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
 use crate::{Bullet, DecoKind, Widget};
-use org_model::{
-    Block, BlockKind, Document, Moment, Planning, PlanningItem, PlanningKind, Timestamp, When,
-};
+use org_model::{Block, BlockKind, Document, Planning, PlanningItem, PlanningKind, Timestamp};
 use std::ops::Range;
 
 impl TextEditor {
@@ -29,120 +27,9 @@ impl TextEditor {
             .collect()
     }
 
-    /// Where a heading's title starts: after its stars, state and priority.
-    fn title_start(&self, h: usize) -> usize {
-        let (_, lines) = self.note.block(h).expect("heading");
-        let line = &self.text()[lines.clone()];
-        let stars = line.bytes().take_while(|b| *b == b'*').count();
-        let mut at = lines.start + stars + usize::from(line[stars..].starts_with(' '));
-        for (r, w) in self.widgets(h) {
-            if matches!(w, Widget::Todo(_) | Widget::Priority(_)) && r.start == at {
-                at = r.end + usize::from(self.text()[r.end..].starts_with(' '));
-            }
-        }
-        at
-    }
-
-    /// Give heading `h` the state `keyword`, or none. Becoming done adds `CLOSED:` with `now`; leaving done removes it, as Org does.
-    pub fn set_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
-        let Some(BlockKind::Heading(head)) = self.note.doc().blocks.get(h).map(|b| b.kind.clone())
-        else {
-            return;
-        };
-        let words = org_syntax::TodoKeywords::of(self.note.doc());
-        let was_done = head.keyword.as_deref().is_some_and(|k| words.is_done(k));
-        let now_done = keyword.is_some_and(|k| words.is_done(k));
-        let current = self
-            .widgets(h)
-            .into_iter()
-            .find(|(_, w)| matches!(w, Widget::Todo(_)));
-        let caret = self.sel;
-        match (current, keyword) {
-            (Some((r, _)), Some(k)) => self.edit(r, k),
-            (Some((r, _)), None) => {
-                let end = r.end + usize::from(self.text()[r.end..].starts_with(' '));
-                self.edit(r.start..end, "");
-            }
-            (None, Some(k)) => {
-                let (_, lines) = self.note.block(h).expect("heading");
-                let line = &self.text()[lines.clone()];
-                let stars = line.bytes().take_while(|b| *b == b'*').count();
-                let at = lines.start + stars + usize::from(line[stars..].starts_with(' '));
-                self.edit(at..at, &format!("{k} "));
-            }
-            (None, None) => {}
-        }
-        if now_done && !was_done {
-            let stamp = Timestamp {
-                active: false,
-                when: When::At(now),
-                repeater: None,
-                warning: None,
-            };
-            self.set_planning(h, PlanningKind::Closed, Some(stamp));
-        } else if was_done && !now_done {
-            self.set_planning(h, PlanningKind::Closed, None);
-        }
-        self.sel = caret;
-        self.keep_caret();
-    }
-
-    /// Give heading `h` the priority `p`, or none.
-    pub fn set_priority(&mut self, h: usize, p: Option<char>) {
-        let current = self
-            .widgets(h)
-            .into_iter()
-            .find(|(_, w)| matches!(w, Widget::Priority(_)));
-        match (current, p) {
-            (Some((r, _)), Some(p)) => self.edit(r, &format!("[#{p}]")),
-            (Some((r, _)), None) => {
-                let end = r.end + usize::from(self.text()[r.end..].starts_with(' '));
-                self.edit(r.start..end, "");
-            }
-            (None, Some(p)) => {
-                let at = self.title_start(h);
-                self.edit(at..at, &format!("[#{p}] "));
-            }
-            (None, None) => {}
-        }
-        self.keep_caret();
-    }
-
-    /// Give heading `h` exactly these tags.
-    pub fn set_tags(&mut self, h: usize, tags: &[String]) {
-        let current: Vec<Range<usize>> = self
-            .widgets(h)
-            .into_iter()
-            .filter(|(_, w)| matches!(w, Widget::Tag(_)))
-            .map(|(r, _)| r)
-            .collect();
-        let text = if tags.is_empty() {
-            String::new()
-        } else {
-            format!(":{}:", tags.join(":"))
-        };
-        match (current.first(), current.last()) {
-            (Some(a), Some(b)) => {
-                let mut start = a.start;
-                if text.is_empty() {
-                    while start > 0 && self.text()[..start].ends_with([' ', '\t']) {
-                        start -= 1;
-                    }
-                }
-                self.edit(start..b.end, &text);
-            }
-            _ if !text.is_empty() => {
-                let (_, lines) = self.note.block(h).expect("heading");
-                let line = &self.text()[lines.clone()];
-                let end = lines.start + line.trim_end().len();
-                self.edit(end..end, &format!(" {text}"));
-            }
-            _ => {}
-        }
-        self.keep_caret();
-    }
-
-    /// Set, add or remove one item of heading `h`'s planning line. The line is under the headline, as in Org; it is made or dropped as needed.
+    /// Set, add or remove one item of heading `h`'s planning line. The
+    /// line is under the headline, as in Org; it is made or dropped as
+    /// needed.
     pub fn set_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
         let next = h + 1;
         let existing = match self.note.doc().blocks.get(next).map(|b| &b.kind) {
@@ -220,7 +107,8 @@ impl TextEditor {
         self.keep_caret();
     }
 
-    /// Emphasis on the selection: delimiters around it, or taken away if it is already exactly that. With no selection, a pair to type in.
+    /// Emphasis on the selection: delimiters around it, or taken away if
+    /// it is already exactly that. With no selection, a pair to type in.
     pub fn toggle_mark(&mut self, delimiter: char) {
         let r = self.sel.range();
         let text = self.text();
@@ -293,7 +181,8 @@ impl TextEditor {
         true
     }
 
-    /// One text edit as its own undo step, the caret left where it was (callers place it).
+    /// One text edit as its own undo step, the caret left where it was
+    /// (callers place it).
     pub(crate) fn edit(&mut self, range: Range<usize>, with: &str) {
         let sel = self.sel;
         self.replace_text(range.clone(), with, Group::Other);
@@ -312,7 +201,7 @@ impl TextEditor {
     }
 
     /// The caret back off any widget it now sits inside.
-    fn keep_caret(&mut self) {
+    pub(crate) fn keep_caret(&mut self) {
         let s = self.sel;
         self.set_selection(s);
     }
@@ -331,6 +220,7 @@ fn write_one(kind: BlockKind) -> String {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+    use org_model::Moment;
 
     fn now() -> Moment {
         Moment {

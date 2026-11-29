@@ -1,0 +1,102 @@
+//! Heading lines, read as `org-element-headline-parser` reads them.
+use org_model::Heading;
+use std::ops::Range;
+
+/// Where the parts of a heading line are, as byte offsets into the line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeadingParts {
+    pub keyword: Option<Range<usize>>,
+    /// `[#A]`, with its brackets.
+    pub priority: Option<Range<usize>>,
+    /// The title without the spaces around it.
+    pub title: Range<usize>,
+    /// `:a:b:`, with its colons.
+    pub tags: Option<Range<usize>>,
+    /// Where the trailing whitespace starts.
+    pub tail: usize,
+}
+
+/// The parts of `line`, a heading of `level` stars without its newline.
+pub fn heading_parts(line: &str, level: usize, is_keyword: impl Fn(&str) -> bool) -> HeadingParts {
+    let blank = |at: usize| line.len() - line[at..].trim_start_matches([' ', '\t']).len();
+    let mut i = blank(level);
+    let mut keyword = None;
+    if let Some(space) = line[i..].find(' ')
+        && is_keyword(&line[i..i + space])
+    {
+        keyword = Some(i..i + space);
+        i = blank(i + space);
+    }
+    let mut priority = None;
+    if let Some(p) = line[i..].strip_prefix("[#")
+        && let Some(c) = p.chars().next()
+        && p[c.len_utf8()..].starts_with(']')
+    {
+        let end = i + 3 + c.len_utf8();
+        priority = Some(i..end);
+        i = blank(end);
+    }
+    let tail = i + line[i..].trim_end_matches([' ', '\t', '\r']).len();
+    let body = &line[i..tail];
+    let space = body.rfind([' ', '\t']);
+    let token_start = space.map_or(i, |k| i + k + 1);
+    // Without a keyword or priority, the space after the stars comes before tags.
+    let spaced = space.is_some() || (keyword.is_none() && priority.is_none());
+    let tags = (spaced && is_tags(&line[token_start..tail])).then_some(token_start..tail);
+    let title_end = match &tags {
+        Some(t) => i + line[i..t.start].trim_end_matches([' ', '\t']).len(),
+        None => tail,
+    };
+    HeadingParts {
+        keyword,
+        priority,
+        title: i..title_end,
+        tags,
+        tail,
+    }
+}
+
+fn is_tags(token: &str) -> bool {
+    token.len() > 2
+        && token.starts_with(':')
+        && token.ends_with(':')
+        && token[1..token.len() - 1]
+            .split(':')
+            .all(|t| !t.is_empty() && t.chars().all(|c| c.is_alphanumeric() || "_@#%".contains(c)))
+}
+
+/// A heading of `level` stars whose line is not read yet.
+pub fn unread(level: usize) -> Heading {
+    Heading {
+        level,
+        keyword: None,
+        priority: None,
+        title: org_model::Rich::default(),
+        tags: Vec::new(),
+        tags_gap: String::new(),
+        tail: String::new(),
+    }
+}
+
+/// The heading on `line`, with `level` stars.
+pub fn heading(line: &str, level: usize, todo: &[String]) -> Heading {
+    let parts = heading_parts(line, level, |w| todo.iter().any(|k| k == w));
+    let tags = parts.tags.clone().map_or_else(Vec::new, |t| {
+        line[t.start + 1..t.end - 1]
+            .split(':')
+            .map(String::from)
+            .collect()
+    });
+    let gap_end = parts.tags.as_ref().map_or(parts.title.end, |t| t.start);
+    Heading {
+        level,
+        keyword: parts.keyword.map(|k| line[k].to_owned()),
+        priority: parts
+            .priority
+            .and_then(|p| line[p.start + 2..].chars().next()),
+        title: crate::inline::parse(&line[parts.title.clone()]),
+        tags,
+        tags_gap: line[parts.title.end..gap_end].to_owned(),
+        tail: line[parts.tail..].to_owned(),
+    }
+}

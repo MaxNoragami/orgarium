@@ -137,6 +137,8 @@ pub struct Editor {
     raw_block: bool,
     /// … and Enter in it starts a new line (a table, a drawer).
     raw_lines: bool,
+    /// The heading line as opened and the heading it came from, put back if the line is left unchanged.
+    opened: Option<(Rich, Block)>,
 }
 
 impl Editor {
@@ -159,6 +161,7 @@ impl Editor {
             raw: None,
             raw_block: false,
             raw_lines: false,
+            opened: None,
         }
     }
 

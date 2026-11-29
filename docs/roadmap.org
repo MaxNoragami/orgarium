@@ -6,20 +6,18 @@ The editor is moving to the architecture in [[file:./architecture.org][About the
 
 - The new core is ~org-text~ (~crates/text~), with the page that draws it in ~crates/page/src/text~ (~TextPage~). Menus, the date picker, checkboxes, and tags work on it. It parses again only the blocks an edit touches.
 - The old block editor is ~org-edit~ (~crates/edit~), with its page ~PageView~ in the rest of ~crates/page/src~. The app still opens notes in ~PageView~. Both pages share the menu and the date picker until the switch.
-- The parser in ~crates/org~ is lossless on the test corpus and matches Emacs on elements and inline objects.
+- The parser in ~crates/org~ is lossless on the test corpus and on random input, and matches Emacs on elements and inline objects.
 
 * Next steps
 
-1. Make the parser robust. Feed it random input and check that parsing never panics and always round-trips.
-2. Fix the page at the causes the visual audit found. List markers become one decoration, positions at a soft wrap know their row, and every font ships with the app. Add ~make look~, which renders sample notes to images for review.
-3. Tidy the tests as [[file:./testing.org][About the tests]] describes. Run every check over every input source, compare with Emacs on all of them, report skips, and stop naming real notes. List the ~org-edit~ and ~PageView~ tests whose behavior must move to ~TextPage~.
-4. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
-5. Rebuild the date picker as one state with one function that applies actions, as [[file:./architecture.org][About the architecture]] describes, with a property test over random actions. Then add picking a range by dragging, and restyle the controls.
-6. Build the settings block, aligned heading tags, and collapsed property drawers as decorations.
-7. Close the known gaps below.
-8. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
-9. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-10. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+1. Tidy the tests as [[file:./testing.org][About the tests]] describes. Run every check over every input source, compare with Emacs on all of them, report skips, and stop naming real notes. List the ~org-edit~ and ~PageView~ tests whose behavior must move to ~TextPage~.
+2. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
+3. Rebuild the date picker as one state with one function that applies actions, as [[file:./architecture.org][About the architecture]] describes, with a property test over random actions. Then add picking a range by dragging, and restyle the controls.
+4. Build the settings block, aligned heading tags, and collapsed property drawers as decorations.
+5. Close the known gaps below.
+6. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
+7. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+8. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
 
 * Plans for the restyle
 
@@ -63,7 +61,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Property drawers, tables, and LaTeX environments get their own editors. They open as editable Org text today.
 - [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does.
 - [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
-- [ ] The parser survives random input.
+- [x] The parser survives random input.
 - [x] The parser parses again only what an edit touches, and typing in a 5,000-line note meets the typing-latency test.
 - [ ] ~make corpus~ covers more notes, and then every note in the corpus.
 - [ ] Inline code is set at the body size, so IBM Plex Mono looks larger than the ETbb around it. GPUI shapes a line at one size, so a smaller code size needs runs of their own size or a mono face drawn smaller.

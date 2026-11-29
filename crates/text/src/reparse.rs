@@ -1,7 +1,7 @@
 //! Reading again only the blocks an edit touches, by the rules in `docs/architecture.org`.
 use crate::Note;
 use org_model::{Block, BlockKind};
-use org_syntax::{Above, Context};
+use org_syntax::Above;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -44,12 +44,7 @@ impl Note {
     /// Replace `range` with `with` and read again the blocks it touches.
     pub(crate) fn reread(&mut self, range: Range<usize>, with: &str) {
         let lines = whole_lines(&self.text, &range);
-        let words = Context::words(&self.text[lines.clone()]);
         self.text.replace_range(range.clone(), with);
-        let new_end = lines.end + with.len() - range.len();
-        if Context::words(&self.text[lines.start..new_end]) != words {
-            return self.read();
-        }
         let first = self.restart(lines.start);
         let from = first.map_or(0, |r| self.lines[r].start);
         let first = first.unwrap_or(0);
@@ -76,6 +71,11 @@ impl Note {
             },
         );
         let last = met.unwrap_or(self.lines.len());
+        if org_syntax::todo_declarations(&doc.blocks[first..last])
+            != org_syntax::todo_declarations(&part.blocks)
+        {
+            return self.read();
+        }
         self.splice(
             first..last,
             part,

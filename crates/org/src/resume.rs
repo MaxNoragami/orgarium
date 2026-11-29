@@ -1,24 +1,7 @@
 //! Reading blocks again from a point in the text, after an edit.
-use crate::lines::{blank, keyword, split_indent};
+use crate::lines::{blank, split_indent};
 use crate::parse::{Context, blocks_until};
 use org_model::{Block, BlockKind, Document, LiteralKind};
-
-impl Context {
-    /// The keywords the `#+TODO:` style lines of `src` add, in order.
-    pub fn words(src: &str) -> Vec<String> {
-        let mut todo: Vec<String> = Vec::new();
-        for line in src.lines() {
-            let Some((key, _, value)) = keyword(line.trim_start()) else {
-                continue;
-            };
-            if ["todo", "seq_todo", "typ_todo"].contains(&key.to_ascii_lowercase().as_str()) {
-                let words = value.split_whitespace().filter(|w| *w != "|");
-                todo.extend(words.map(|w| w.split('(').next().unwrap_or(w).to_owned()));
-            }
-        }
-        todo
-    }
-}
 
 /// Can the block opened on `line` run past a heading on the next line?
 pub fn opens_past_heading(line: &str) -> bool {
@@ -114,7 +97,7 @@ mod tests {
     #[test]
     fn read_from_the_start_or_a_heading_as_the_whole_text_reads() {
         let whole = crate::parse(NOTE);
-        let cx = Context::scan(NOTE);
+        let cx = Context::of(&crate::parse(NOTE));
         let all = parse_from(NOTE, &cx, 0, &[], |_, _| false);
         assert_eq!(all.leading.as_deref(), Some(whole.leading.as_str()));
         assert_eq!(all.blocks, whole.blocks);
@@ -155,7 +138,7 @@ mod tests {
 
     #[test]
     fn reading_stops_where_asked() {
-        let cx = Context::scan(NOTE);
+        let cx = Context::of(&crate::parse(NOTE));
         let b = NOTE.find("* B").unwrap();
         let part = parse_from(NOTE, &cx, 0, &[], |at, _| at == b);
         assert_eq!(part.end, b);
