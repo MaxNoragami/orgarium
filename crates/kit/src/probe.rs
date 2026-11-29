@@ -1,4 +1,4 @@
-//! Named controls and where they were drawn, for playbooks and checks:
+//! Named controls and where they were drawn, for tests and checks:
 //! a person finds a button by its name; so can a script, and a check can
 //! tell whether it is inside the window and big enough to hit.
 use gpui::{App, Bounds, Global, IntoElement, Pixels, SharedString, Styled, canvas};

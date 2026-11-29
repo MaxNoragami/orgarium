@@ -16,10 +16,8 @@ unicode-linebreak = "0.1"
 libc = "0.2"
 org-model = { path = "crates/doc" }
 org-syntax = { path = "crates/org" }
-org-edit = { path = "crates/edit" }
 note-page = { path = "crates/page" }
 notebook = { path = "crates/notes" }
-playbook = { path = "crates/play" }
 ui-kit = { path = "crates/kit" }
 org-text = { path = "crates/text" }
 testkit = { path = "crates/testkit" }

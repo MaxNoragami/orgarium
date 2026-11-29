@@ -53,7 +53,7 @@ impl Styled for Button {
 }
 
 impl Button {
-    /// A button named `id` (for playbooks and checks) showing `text`.
+    /// A button named `id` (for tests and checks) showing `text`.
     pub fn new(
         id: impl Into<SharedString>,
         text: impl Into<SharedString>,

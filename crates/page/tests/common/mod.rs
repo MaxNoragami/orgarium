@@ -1,7 +1,9 @@
 //! A page in a test window, with the platform's real text shaping.
 #![allow(dead_code)]
 pub mod pick;
-use gpui::{Entity, Focusable, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use gpui::{
+    Bounds, Entity, Focusable, Pixels, TestAppContext, TestDispatcher, VisualTestContext, px, size,
+};
 
 pub fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
@@ -19,4 +21,46 @@ pub fn open_text<'a>(
     vcx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
     vcx.run_until_parked();
     (view, vcx)
+}
+
+/// What breaks the controls rule in the last frame: a control outside the window, under 24 px, or covering another beside it.
+pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.run_until_parked();
+    let window = cx.update(|window, _| window.viewport_size());
+    let drawn = cx.update(|_, cx| {
+        let c = cx.try_global::<ui_kit::Controls>();
+        let all = c.map(|c| c.drawn.clone()).unwrap_or_default();
+        let over = c.map(|c| c.over.clone()).unwrap_or_default();
+        (all, over)
+    });
+    let (all, over) = drawn;
+    let near = px(0.5);
+    let inside = |x: &Bounds<Pixels>, y: &Bounds<Pixels>| {
+        x.left() >= y.left() - near
+            && x.top() >= y.top() - near
+            && x.right() <= y.right() + near
+            && x.bottom() <= y.bottom() + near
+    };
+    let screen = Bounds::new(gpui::point(px(0.), px(0.)), window);
+    let mut out = Vec::new();
+    for (name, r) in &all {
+        if !inside(r, &screen) {
+            out.push(format!("control {name} outside the window: {r:?}"));
+        }
+        if r.size.width < px(23.5) || r.size.height < px(23.5) {
+            out.push(format!("control {name} too small to hit: {:?}", r.size));
+        }
+    }
+    let all: Vec<_> = all.iter().collect();
+    for (n, (a, ra)) in all.iter().enumerate() {
+        for (b, rb) in &all[n + 1..] {
+            let overlap = ra.intersect(rb);
+            let real = overlap.size.width > px(1.) && overlap.size.height > px(1.);
+            let apart = over.contains(*a) != over.contains(*b);
+            if real && !apart && !inside(ra, rb) && !inside(rb, ra) {
+                out.push(format!("controls {a} and {b} cover each other"));
+            }
+        }
+    }
+    out
 }

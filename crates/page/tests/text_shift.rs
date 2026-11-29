@@ -59,6 +59,8 @@ fn open_each_popover(at: usize) {
         cx.run_until_parked();
         let shown = cx.update(|_, cx| ui_kit::Controls::get(cx, control));
         assert!(shown.is_some(), "{name} opens with the caret at {at}");
+        let problems = common::control_problems(cx);
+        assert!(problems.is_empty(), "{name}: {problems:#?}");
         assert_eq!(boxes(&view, cx), before, "{name} with the caret at {at}");
         assert_eq!(view.read_with(cx, |v, _| v.rows()), rows, "{name}");
         cx.simulate_keystrokes("escape");

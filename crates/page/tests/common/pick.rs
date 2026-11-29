@@ -22,7 +22,10 @@ pub fn bounds(cx: &mut VisualTestContext, name: &str) -> Option<gpui::Bounds<gpu
     cx.update(|_, cx| ui_kit::Controls::get(cx, name))
 }
 
+/// Click the control named `name`, after checking the controls rule on what is drawn.
 pub fn click(cx: &mut VisualTestContext, name: &'static str) {
+    let problems = super::control_problems(cx);
+    assert!(problems.is_empty(), "before {name}: {problems:#?}");
     let p = center(cx, name);
     cx.simulate_click(p, Modifiers::none());
     cx.run_until_parked();

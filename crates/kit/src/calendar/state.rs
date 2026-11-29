@@ -121,7 +121,7 @@ impl CalendarState {
         }
     }
 
-    /// Use `today` instead of the clock (for tests and playbooks).
+    /// Use `today` instead of the clock (for tests).
     pub fn with_today(mut self, today: NaiveDate) -> Self {
         self.today = today;
         if self.date.start().is_none() {
