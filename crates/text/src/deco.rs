@@ -1,7 +1,7 @@
 //! Decorations: what the page draws over the note's text. Every one says
 //! which range of text it covers and how the caret treats it; the page
 //! has no other rules for any kind of block.
-use crate::Note;
+use crate::{Indent, Note};
 use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
 use org_syntax::spans::{Span, SpanKind};
 use std::collections::BTreeSet;
@@ -36,6 +36,8 @@ pub enum DecoKind {
     /// Drawn left of the text that follows it when shown, so showing or
     /// hiding it moves nothing after it.
     Hang,
+    /// Over a whole block: where it sits among the lists above it.
+    Indent(Indent),
 }
 
 impl DecoKind {
@@ -69,6 +71,8 @@ pub enum Widget {
     Planning(PlanningKind, Timestamp),
     /// A heading's stars or a list item's marker, drawn in the margin.
     Bullet(Bullet),
+    /// A setting's key, drawn as a label in the settings' key column.
+    Key(String),
     /// A link without a description, a footnote reference, an entity,
     /// math, a statistics cookie: drawn from their text.
     Object(AtomKind),
@@ -78,7 +82,7 @@ pub enum Widget {
 pub enum Bullet {
     /// A heading's stars, by level.
     Heading(usize),
-    /// A list item's `-`, `+` or `*`, by how deep the item is indented.
+    /// A list item's `-`, `+` or `*`, by how many items hold it.
     Item(usize),
     /// An ordered item's counter as written, such as `1.` or `3)`.
     Number(String),
@@ -110,7 +114,11 @@ impl Note {
         };
         let text = &self.text()[lines.clone()];
         let at = lines.start;
-        let mut out = Vec::new();
+        let indent = self.indent(i);
+        let mut out = vec![Deco {
+            range: lines.clone(),
+            kind: DecoKind::Indent(indent),
+        }];
         match &block.kind {
             BlockKind::Heading(h) => heading(text, at, h, &mut out),
             BlockKind::Paragraph(_) => {
@@ -118,7 +126,7 @@ impl Note {
                 indents(text, at, 0..usize::MAX, usize::MAX, &mut out);
             }
             BlockKind::Footnote(_) => inline(text, at, &mut out),
-            BlockKind::ListItem(item) => list_item(text, at, item, &mut out),
+            BlockKind::ListItem(item) => list_item(text, at, item, indent, &mut out),
             BlockKind::Title(t) => {
                 let key = t.indent.len() + 2 + t.key.len() + 1 + t.gap.len();
                 out.push(conceal(at..at + key, at..at + text.len(), None));
@@ -128,7 +136,8 @@ impl Note {
             }
             BlockKind::Keyword(k) => {
                 let key = k.indent.len() + 2 + k.key.len() + 1 + k.gap.len();
-                out.push(conceal(at..at + key, at..at + key, None));
+                let name = Widget::Key(k.key.to_lowercase());
+                out.push(revealed(at..at + key, name, at..at + key));
                 out.push(hang(at..at + key));
                 out.push(style(at..at + key, Face::Muted));
             }
@@ -179,12 +188,18 @@ fn hang(range: Range<usize>) -> Deco {
 
 /// A list item: its indent and marker one bullet, shown as text while
 /// the caret is on it, then its text, then its continuation lines.
-fn list_item(text: &str, at: usize, item: &org_model::ListItem, out: &mut Vec<Deco>) {
+fn list_item(
+    text: &str,
+    at: usize,
+    item: &org_model::ListItem,
+    indent: Indent,
+    out: &mut Vec<Deco>,
+) {
     let end = item.indent.len() + item.marker.len();
     let bullet = match item.checkbox() {
         Some(c) => Bullet::Check(c),
         None if item.ordered() => Bullet::Number(item.bullet().to_owned()),
-        None => Bullet::Item(item.indent.len() / 2),
+        None => Bullet::Item(indent.items.saturating_sub(1)),
     };
     let marker = at..at + end;
     out.push(revealed(
@@ -365,6 +380,7 @@ mod tests {
     fn shown(note: &Note, i: usize) -> Vec<(String, &'static str)> {
         note.decorations(i)
             .into_iter()
+            .filter(|d| !matches!(d.kind, DecoKind::Indent(_)))
             .map(|d| {
                 let t = note.text()[d.range.clone()].to_owned();
                 let k = match d.kind {
@@ -372,6 +388,7 @@ mod tests {
                     DecoKind::Conceal { .. } => "conceal",
                     DecoKind::Widget { .. } => "widget",
                     DecoKind::Hang => "hang",
+                    DecoKind::Indent(_) => "indent",
                 };
                 (t, k)
             })
@@ -385,7 +402,7 @@ mod tests {
         assert_eq!(
             shown(&note, 0),
             [
-                ("#+author: ".into(), "conceal"),
+                ("#+author: ".into(), "widget"),
                 ("#+author: ".into(), "hang"),
                 ("#+author: ".into(), "style")
             ]

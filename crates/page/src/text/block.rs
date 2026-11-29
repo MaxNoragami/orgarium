@@ -99,7 +99,7 @@ pub(super) fn shape(
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading, today));
     let style = block_style(&block.kind, place);
     let middle = crate::shape::optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
-    let (mut chips, left_chips_end) = side_chips(&shown, heading, &style, middle, window);
+    let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, window);
     let left = left_chips_end.unwrap_or(style.indent);
     let runs = super::runs::runs(&shown, &style);
     let wrap = (width - left - px(8.)).max(px(40.));
@@ -112,18 +112,6 @@ pub(super) fn shape(
         window,
     );
     place_tags(&mut chips, &lines, left, width, &style);
-    if let BlockKind::Keyword(k) = &block.kind
-        && matches!(shown.pieces.first(), Some(Piece::Hidden { .. }))
-    {
-        let y = middle - px(chips::HEIGHT) / 2.;
-        let key = Chip::new(
-            window,
-            k.key.to_lowercase(),
-            ChipKind::Label,
-            chips::setting(),
-        );
-        chips.push(key.at(px(-chips::text_pad()), y));
-    }
     let height = if lines.is_empty() {
         style.line_height
     } else {
@@ -231,21 +219,17 @@ fn hidden_columns(text: &str, shown: &Shown, d: usize) -> usize {
             _ => None,
         })
         .filter(|s| s.chars().all(|c| c == ' ' || c == '\t'))
-        .map(style::columns)
+        .map(org_text::columns)
         .sum()
 }
 
-/// A heading's state and priority before its title, its tags after it.
+/// A heading's state and priority before its title and its tags after it; a setting's key in the key column.
 fn side_chips(
     shown: &Shown,
-    heading: bool,
     style: &BlockStyle,
     middle: Pixels,
     window: &Window,
 ) -> (Vec<Chip>, Option<Pixels>) {
-    if !heading {
-        return (Vec::new(), None);
-    }
     let y = middle - px(chips::HEIGHT) / 2.;
     let mut x = style.indent;
     let mut out = Vec::new();
@@ -261,6 +245,11 @@ fn side_chips(
                 tags.push((t.clone(), source.clone()));
                 continue;
             }
+            Widget::Key(k) => {
+                let key = Chip::new(window, k.clone(), ChipKind::Label, chips::setting());
+                out.push(key.at(px(-chips::text_pad()), y).of(source.clone()));
+                continue;
+            }
             _ => continue,
         };
         let colors = super::runs::colors(widget);
@@ -270,7 +259,7 @@ fn side_chips(
         x += chip.width() + px(chips::GAP);
         out.push(chip);
     }
-    let end = (!out.is_empty()).then_some(x + px(2.));
+    let end = (x > style.indent).then_some(x + px(2.));
     for (n, (t, source)) in tags.into_iter().enumerate() {
         let chip = Chip::new(window, t, ChipKind::Tags(n), chips::neutral());
         out.push(chip.at(px(0.), y).of(source));

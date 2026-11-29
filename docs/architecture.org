@@ -25,14 +25,14 @@ Fix such a bug by removing one of the two mechanisms. Making them agree in one m
 A decoration covers a range of the text and says what the page shows there, how the caret treats it, and what a click does.
 
 - *Style.* The range is drawn in a face, such as bold, a heading size, or code.
-- *Conceal.* The range is hidden while the caret is outside its element and shown as text when the caret is in it or beside it. Emphasis delimiters, heading stars, a setting's ~#+key:~, a code block's ~#+begin_src~ line, and link targets are concealed.
-- *Inline widget.* The range is drawn as one chip or pill: a state, a priority, a tag, a date, a planning item, a checkbox, or math. The caret steps over it as one unit. A click opens its control. A heading's prefix and tags are inline widgets that open as text while the caret is on them.
+- *Conceal.* The range is hidden while the caret is outside its element and shown as text when the caret is in it or beside it. Emphasis delimiters, the title's ~#+title:~, a code block's ~#+begin_src~ line, and link targets are concealed.
+- *Inline widget.* The range is drawn as one chip or pill: a state, a priority, a tag, a date, a planning item, a checkbox, or math. The caret steps over it as one unit. A click opens its control. A heading's stars, prefix, and tags, a list item's marker, and a setting's key are inline widgets that open as text while the caret is on them. A setting's key is drawn as a label in the settings' key column.
 - *Hang.* The range is drawn left of the text after it while it shows, so showing or hiding it moves nothing. A list item's marker, a setting's ~#+key:~, and a line's indentation hang.
 - *Block widget.* A whole block is drawn as a component, such as a table grid, a figure, or a query result. The arrow keys stop on it as one unit. Inside it, its own keys apply, and its edits rewrite its text.
 
 Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
 
-Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. The page places a block indented under a list item under the item's text.
+Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. ~Note::indent~ computes it from the blocks above, and the page places the block from it alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
 
 * Positions at a soft wrap
 

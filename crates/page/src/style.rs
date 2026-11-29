@@ -85,13 +85,6 @@ pub const BODY: f32 = 17.;
 /// Width of the key column of settings.
 pub const SETTING_KEYS: f32 = 104.;
 
-/// Columns `indent` takes, with tabs to every eighth column.
-pub(crate) fn columns(indent: &str) -> usize {
-    indent
-        .chars()
-        .fold(0, |w, c| if c == '\t' { (w / 8 + 1) * 8 } else { w + 1 })
-}
-
 pub fn block_style(kind: &BlockKind) -> BlockStyle {
     let body = BlockStyle {
         size: px(BODY),
@@ -112,11 +105,11 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
             ..body
         },
         BlockKind::ListItem(item) => BlockStyle {
-            indent: px(columns(&item.indent) as f32 * 9. + 26.),
+            indent: px(org_text::columns(&item.indent) as f32 * 9. + 26.),
             ..body
         },
         BlockKind::Paragraph(p) => BlockStyle {
-            indent: px(columns(&p.indent) as f32 * 9.),
+            indent: px(org_text::columns(&p.indent) as f32 * 9.),
             above: px(2.),
             ..body
         },

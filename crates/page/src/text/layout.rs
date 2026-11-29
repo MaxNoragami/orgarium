@@ -8,7 +8,7 @@ use crate::layout::{PAD_TOP, QUOTE_INDENT, QuoteSpan};
 use crate::style;
 use gpui::{Pixels, Window, px};
 use org_model::BlockKind;
-use org_text::{Note, Reveal};
+use org_text::{Indent, Note, Reveal};
 
 /// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
@@ -47,37 +47,16 @@ pub enum Row {
 /// How far a list item's text sits right of its parent's.
 const ITEM_INDENT: f32 = 26.;
 
-/// The list items open above a block: each one's indent in columns and
-/// the x its text starts at.
-#[derive(Default)]
-struct Items(Vec<(usize, Pixels)>);
-
-impl Items {
-    /// Where a block on `lines` starts its text: an item right of
-    /// its parent item's text, another indented block under the item it
-    /// belongs to; `None` for a block that belongs to no item.
-    fn place(&mut self, kind: &BlockKind, lines: &str) -> Option<Pixels> {
-        let item = matches!(kind, BlockKind::ListItem(_));
-        let cols = style::columns(indentation(lines));
-        while self.0.last().is_some_and(|&(c, _)| c >= cols) {
-            self.0.pop();
-        }
-        let parent = self.0.last().map(|&(_, x)| x);
-        if item {
-            let x = parent.unwrap_or(px(0.)) + px(ITEM_INDENT);
-            self.0.push((cols, x));
-            Some(x)
-        } else if cols > 0 {
-            Some(parent.unwrap_or(px(cols as f32 * 9.)))
-        } else {
-            None
-        }
+/// Where a block's text starts, from where it sits among the lists: under the innermost item that holds it, or by its own indentation outside any list.
+fn indent_x(indent: Indent) -> Option<Pixels> {
+    match indent {
+        Indent {
+            items: 0,
+            columns: 0,
+        } => None,
+        Indent { items: 0, columns } => Some(px(columns as f32 * 9.)),
+        Indent { items, .. } => Some(px(ITEM_INDENT * items as f32)),
     }
-}
-
-/// The spaces and tabs a line starts with.
-fn indentation(line: &str) -> &str {
-    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
 }
 
 /// Blank lines from `from` up to `to` (exclusive), each an offset.
@@ -120,7 +99,6 @@ impl TextLayout {
         let mut y = px(PAD_TOP);
         let mut prev_end = 0;
         let mut open: Vec<Pixels> = Vec::new();
-        let mut items = Items::default();
         let paragraph = style::block_style(&BlockKind::Paragraph(Default::default()));
         let gap = paragraph.line_height;
         let body = glyph(&paragraph, gap, window);
@@ -138,7 +116,7 @@ impl TextLayout {
             }
             let place = Place {
                 depth: open.len(),
-                indent: items.place(&block.kind, &text[source.clone()]),
+                indent: indent_x(note.indent(i)),
             };
             let mut b = candidates
                 .next()

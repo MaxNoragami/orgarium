@@ -15,7 +15,7 @@ pub fn label(w: &Widget, in_heading: bool, today: chrono::NaiveDate) -> String {
         Widget::Todo(k) => k.clone(),
         Widget::Priority(p) => p.to_string(),
         Widget::Tag(t) => t.clone(),
-        Widget::Bullet(_) => String::new(),
+        Widget::Bullet(_) | Widget::Key(_) => String::new(),
         Widget::Date(t) => format!(" {} ", crate::dates::label(t, today)),
         Widget::Planning(kind, t) => {
             let name = match kind {

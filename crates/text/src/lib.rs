@@ -3,12 +3,14 @@
 mod commands;
 mod deco;
 mod edit;
+mod indent;
 mod reparse;
 mod select;
 mod shown;
 mod undo;
 pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
+pub use indent::{Indent, columns};
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};
 pub use shown::{Piece, Shown};
