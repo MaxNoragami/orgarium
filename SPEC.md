@@ -226,14 +226,15 @@ Bugs we have not fixed yet; each is a failing check or test until it is. Tick th
 - [ ] Markdown-style emphasis typed (`**Bold**`) reads as Org reads it, with no hidden separator added (lab1 in `make corpus`).
 - [ ] Tables render their cells (links, emphasis) and are edited as a grid (worldview in `make corpus`).
 - [ ] Dynamic blocks such as dir-view render as the list they hold (oop in `make corpus`).
-- [ ] Chips are selectable and copyable like text (Text, scenario 16).
+- [x] Chips are selectable and copyable like text (Text, scenario 16): the text core selects and copies source; covered by `text_rules.rs`.
 - [ ] The `@` menu: date here, deadline, scheduled, table with a size grid, quote, code, link.
-- [ ] Dates in text drawn as two-part pills like heading dates.
+- [ ] Dates in text drawn as two-part pills like heading dates (today single pastel pills).
 - [x] Settings lines (`#+author:`, `#+startup:`, `#+filetags:` …) are editable where they show, as Org text read back on leaving; today the ⚙ fold opens them read-only.
 - [ ] Property drawers, tables and LaTeX environments get their own editors (today they open as their Org text, which is editable).
 - [ ] Repeating tasks: DONE moves the date by its repeat, back to TODO, logged to `:LOGBOOK:` with `LAST_REPEAT`, as Org does (checked against Emacs).
 - [ ] Links to headings create `:ID:` properties and `id:` links, as org-roam does.
-- [ ] The text core (Architecture): caret and editing on text, the page drawn from decorations, kit controls, UI rule checks, then the switch.
+- [ ] The text core (Architecture): caret and editing on text and the page drawn from decorations are done; kit controls, selection mechanics, then the switch remain (`docs/roadmap.md`).
+- [ ] Parser: incremental reparse, a random-input round-trip test, a typing-latency test (scenario 14).
 - [ ] More of the corpus in `make corpus`, then all of it.
 
 ## Later
