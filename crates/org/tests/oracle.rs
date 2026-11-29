@@ -44,6 +44,22 @@ const CASES: &[(&str, &str, &str)] = &[
         "HEADLINE\tA\t-\tx\t\nHEADLINE\t-\t-\tTODO y\t\n",
     ),
     (
+        "todo lines in dynamic blocks and drawers declare",
+        "#+begin: clocktable\n#+TODO: A | B\n#+end:\n:LOGBOOK:\n#+TODO: C D\n:END:\n\
+         #+begin: x\n:drawer:\n#+TODO: E F\n:end:\n#+end:\n* A x\n* C y\n* E z\n",
+        "HEADLINE\tA\t-\tx\t\nHEADLINE\tC\t-\ty\t\nHEADLINE\tE\t-\tz\t\n",
+    ),
+    (
+        "a todo line in a source block in a drawer declares nothing",
+        ":drawer:\n#+begin_src org\n#+TODO: A | B\n#+end_src\n:end:\n* A x\n",
+        "HEADLINE\t-\t-\tA x\t\n",
+    ),
+    (
+        "a todo line makes a property drawer a plain drawer that declares",
+        "* h\n:PROPERTIES:\n#+TODO: A | B\n:END:\n* A x\n",
+        "HEADLINE\t-\t-\th\t\nHEADLINE\tA\t-\tx\t\n",
+    ),
+    (
         "an empty todo line declares no states",
         "#+TODO:\n* TODO x\n",
         "HEADLINE\t-\t-\tTODO x\t\n",

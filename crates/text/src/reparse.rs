@@ -34,15 +34,6 @@ fn whole_lines(text: &str, range: &Range<usize>) -> Range<usize> {
     start..end
 }
 
-/// The `#+TODO:` style keywords among `blocks`, in order.
-fn declarations(blocks: &[Block]) -> Vec<&BlockKind> {
-    blocks
-        .iter()
-        .filter(|b| org_syntax::is_todo_declaration(b))
-        .map(|b| &b.kind)
-        .collect()
-}
-
 /// Where an old block starts a top-level block, walking forward.
 struct Cursor {
     next: usize,
@@ -80,7 +71,9 @@ impl Note {
             },
         );
         let last = met.unwrap_or(self.lines.len());
-        if declarations(&doc.blocks[first..last]) != declarations(&part.blocks) {
+        if org_syntax::todo_declarations(&doc.blocks[first..last])
+            != org_syntax::todo_declarations(&part.blocks)
+        {
             return self.read();
         }
         self.splice(

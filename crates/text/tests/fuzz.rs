@@ -202,3 +202,39 @@ fn a_todo_line_leaving_or_entering_a_source_block_reaches_headings() {
     assert_eq!(first(&note), Some(None));
     assert_eq!(mismatch(&note), None);
 }
+
+/// The keyword of every heading in `note`.
+fn keywords(note: &Note) -> Vec<Option<String>> {
+    note.doc()
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::Heading(h) => Some(h.keyword.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn closing_a_dynamic_block_around_a_todo_line_reads_as_a_fresh_note() {
+    let src = "* A before\n#+begin: x\n#+begin_src org\n#+TODO: A | B\n#+end_src\n#+end:\n* A x\n";
+    let mut note = Note::new(src);
+    assert_eq!(
+        keywords(&note),
+        [None, None],
+        "inside a source block it declares nothing"
+    );
+    let end_src = src.find("#+end_src\n").unwrap();
+    note.replace(end_src..end_src + 10, "");
+    assert_eq!(mismatch(&note), None);
+    let begin_src = note.text().find("#+begin_src org\n").unwrap();
+    note.replace(begin_src..begin_src + 16, "");
+    assert_eq!(keywords(&note), [Some("A".into()), Some("A".into())]);
+    assert_eq!(mismatch(&note), None);
+    let end = note.text().find("#+end:\n").unwrap();
+    note.replace(end..end + 7, "");
+    assert_eq!(mismatch(&note), None);
+    note.replace(end..end, "#+end:\n");
+    assert_eq!(keywords(&note), [Some("A".into()), Some("A".into())]);
+    assert_eq!(mismatch(&note), None);
+}

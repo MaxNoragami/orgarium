@@ -19,7 +19,7 @@ pub use heading::{HeadingParts, heading_parts};
 use org_model::{Document, Rich, Timestamp};
 pub use parse::Context;
 pub use resume::{Above, Partial, opens_past_heading, parse_from};
-pub use todo::{TodoKeywords, is_todo_declaration, todo_line, todo_name};
+pub use todo::{TodoKeywords, todo_declarations, todo_line, todo_name};
 
 /// Lowest priority given by `#+PRIORITIES: A C B`, or C by default.
 pub fn lowest_priority(doc: &Document) -> char {

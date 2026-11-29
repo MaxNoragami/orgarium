@@ -79,7 +79,7 @@ The test is a CPU regression budget, not a latency measurement. It fails when th
 1. It drops the part of the edit that leaves the text alone at either end. Undo replaces the whole text, so this makes undo a small edit too.
 2. It starts at the last heading above the edited line. When an opener (see below) sits on the line right above that heading, it starts at the block that holds the opener, whether or not the opener has a closing line. Without a heading above, it starts at the top of the note.
 3. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
-4. It parses the whole note instead when the blocks it read again hold other ~#+TODO:~ style keywords than the blocks they replace. Those keywords give the states that every heading reads with. A ~#+TODO:~ line inside a source or example block is not a keyword, as in Emacs, so editing it changes no heading.
+4. It parses the whole note instead when the blocks it read again hold other ~#+TODO:~ style keywords than the blocks they replace, counting those inside dynamic blocks and drawers. ~org_syntax::todo_declarations~ collects them, for this check and for a full parse alike. Those keywords give the states that every heading reads with. A ~#+TODO:~ line inside a source or example block is not a keyword, as in Emacs, so editing it changes no heading.
 
 This gives the same blocks because of how far the parser looks:
 

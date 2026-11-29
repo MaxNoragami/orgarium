@@ -1,5 +1,5 @@
 //! TODO states, declared by `#+TODO:` style keywords as `org-set-regexps-and-options` reads them.
-use org_model::{Block, BlockKind, Document};
+use org_model::{Block, BlockKind, Document, DrawerBody, Keyword, LiteralKind};
 
 /// `word` without a trailing `(…)` key and logging suffix, as `WAIT` from `WAIT(w@/!)`.
 pub fn todo_name(word: &str) -> &str {
@@ -33,10 +33,46 @@ pub fn todo_line(value: &str) -> (Vec<String>, Vec<String>) {
     (open, done)
 }
 
-/// Is `b` a `#+TODO:`, `#+SEQ_TODO:` or `#+TYP_TODO:` keyword?
-pub fn is_todo_declaration(b: &Block) -> bool {
-    matches!(&b.kind, BlockKind::Keyword(k)
-        if ["todo", "seq_todo", "typ_todo"].iter().any(|t| k.key.eq_ignore_ascii_case(t)))
+/// The `#+TODO:`, `#+SEQ_TODO:` and `#+TYP_TODO:` keywords among `blocks` and inside their dynamic blocks and drawers, in order.
+pub fn todo_declarations(blocks: &[Block]) -> Vec<Keyword> {
+    let mut out = Vec::new();
+    for b in blocks {
+        match &b.kind {
+            BlockKind::Keyword(k) if declares(k) => out.push(k.clone()),
+            BlockKind::Literal(l) if l.kind == LiteralKind::Dynamic => {
+                let body = l.text.split_once('\n').map_or("", |(_, rest)| rest);
+                let body = body.trim_end_matches('\n');
+                inside(&body[..body.rfind('\n').map_or(0, |n| n + 1)], &mut out);
+            }
+            BlockKind::Drawer(d) => {
+                if let DrawerBody::Lines(lines) = &d.body {
+                    inside(lines, &mut out);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn declares(k: &Keyword) -> bool {
+    ["todo", "seq_todo", "typ_todo"]
+        .iter()
+        .any(|t| k.key.eq_ignore_ascii_case(t))
+}
+
+/// The declarations in `text`, the body of a dynamic block or a drawer, read as the blocks it holds.
+fn inside(text: &str, out: &mut Vec<Keyword>) {
+    if !text.to_ascii_lowercase().contains("todo:") {
+        return;
+    }
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let cx = crate::parse::Context {
+        todo: Vec::new(),
+        top_level: false,
+    };
+    let doc = crate::parse::blocks(&lines, &cx);
+    out.extend(todo_declarations(&doc.blocks));
 }
 
 /// TODO states: open ones, then done ones.
@@ -57,20 +93,17 @@ impl TodoKeywords {
 
     /// The states the declarations among `blocks` give, or `None` without any; an empty one gives none.
     pub fn declared(blocks: &[Block]) -> Option<Self> {
-        let mut out: Option<Self> = None;
-        for b in blocks.iter().filter(|b| is_todo_declaration(b)) {
-            let BlockKind::Keyword(k) = &b.kind else {
-                continue;
-            };
-            let (open, done) = todo_line(&k.value.text);
-            let all = out.get_or_insert(Self {
-                open: Vec::new(),
-                done: Vec::new(),
-            });
-            all.open.extend(open);
-            all.done.extend(done);
+        let declarations = todo_declarations(blocks);
+        if declarations.is_empty() {
+            return None;
         }
-        out
+        let (mut open, mut done) = (Vec::new(), Vec::new());
+        for k in declarations {
+            let (o, d) = todo_line(&k.value.text);
+            open.extend(o);
+            done.extend(d);
+        }
+        Some(Self { open, done })
     }
 
     /// Every state, open ones first.
