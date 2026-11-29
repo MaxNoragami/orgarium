@@ -31,13 +31,11 @@ impl TextPage {
         to_utf16(t, r.start)..to_utf16(t, r.end)
     }
 
-    /// Replace `range`, the composition or the selection with `text`; returns where it starts.
+    /// Replace `range`, the composition or the selection with `text`, ending the composition; returns where it starts.
     fn put(&mut self, range: Option<Range<usize>>, text: &str, cx: &mut Context<Self>) -> usize {
         self.before_edit(cx);
-        if let Some(r) = range
-            .map(|r| self.from16(&r))
-            .or_else(|| self.marked.clone())
-        {
+        let marked = self.marked.take();
+        if let Some(r) = range.map(|r| self.from16(&r)).or(marked) {
             self.editor.set_selection(Selection {
                 anchor: r.start,
                 head: r.end,
@@ -87,8 +85,10 @@ impl EntityInputHandler for TextPage {
         self.marked.as_ref().map(|r| self.to16(r))
     }
 
-    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.marked = None;
+        self.update_links();
+        cx.notify();
     }
 
     fn replace_text_in_range(
@@ -99,7 +99,6 @@ impl EntityInputHandler for TextPage {
         cx: &mut Context<Self>,
     ) {
         self.put(range, text, cx);
-        self.marked = None;
     }
 
     fn replace_and_mark_text_in_range(
@@ -118,6 +117,7 @@ impl EntityInputHandler for TextPage {
                 head: start + from_utf16(text, sel.end),
             });
         }
+        self.update_links();
         cx.notify();
     }
 

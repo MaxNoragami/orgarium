@@ -42,8 +42,14 @@ impl TextPage {
         cx.notify();
     }
 
+    /// Whether `[[` completion is offered (for tests and tools).
+    pub fn is_completing(&self) -> bool {
+        self.links.completion.is_some()
+    }
+
+    /// Offer completion for the `[[` query at the caret, but not while a composition is open.
     pub(crate) fn update_links(&mut self) {
-        let query = self.editor.link_query();
+        let query = self.editor.link_query().filter(|_| self.marked.is_none());
         if query.as_ref().map(|r| r.start) != self.links.dismissed {
             self.links.dismissed = None;
         }
@@ -65,7 +71,19 @@ impl TextPage {
             });
     }
 
+    /// The completion list and where it shows, if it shows: keys go to it only then.
+    fn shown_completion(&self) -> Option<(&Completion, Point<Pixels>)> {
+        let c = self.links.completion.as_ref()?;
+        if self.picker.is_some() || self.menu.is_some() || self.links.field.is_some() {
+            return None;
+        }
+        Some((c, self.link_anchor(c.start)?))
+    }
+
     pub(crate) fn completion_move(&mut self, down: bool, cx: &mut Context<Self>) -> bool {
+        if self.shown_completion().is_none() {
+            return false;
+        }
         let Some(c) = self
             .links
             .completion
@@ -80,15 +98,18 @@ impl TextPage {
         true
     }
 
+    /// Replace the `[[` query at the caret, as it is now, with a link to the chosen note.
     pub(crate) fn completion_accept(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(c) = &self.links.completion else {
+        let Some((c, _)) = self.shown_completion() else {
             return false;
         };
         let Some(&i) = c.choices.get(c.selected) else {
             return false;
         };
+        let Some(range) = self.editor.link_query().filter(|r| r.start == c.start) else {
+            return false;
+        };
         let note = self.links.notes[i].clone();
-        let range = c.start..self.editor.sel.head;
         self.edit(cx, |e| e.insert_link(range, &note.target, &note.title));
         true
     }
@@ -174,7 +195,7 @@ impl TextPage {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if let Some(field) = &self.links.field {
-            let at = self.link_anchor(self.editor.sel.range().start)?;
+            let at = self.field_anchor();
             let field = card()
                 .key_context("LinkEdit")
                 .on_action(cx.listener(|v, _: &Cancel, w, cx| v.cancel_link(w, cx)))
@@ -192,8 +213,8 @@ impl TextPage {
         if !self.focus.is_focused(window) || self.picker.is_some() || self.menu.is_some() {
             return None;
         }
-        if let Some(c) = &self.links.completion {
-            let at = self.link_anchor(c.start)?;
+        if self.links.completion.is_some() {
+            let (c, at) = self.shown_completion()?;
             return Some(overlay(at, self.completion_list(c, cx), "completion"));
         }
         if !self.editor.sel.is_empty()
@@ -239,6 +260,19 @@ impl TextPage {
         Some(overlay(at, bar, "link-bar"))
     }
 
+    /// Under the selection's start, kept inside the page so the field shows while it has the keys.
+    fn field_anchor(&self) -> Point<Pixels> {
+        let at = self.editor.sel.range().start;
+        let (p, h) = self.layout.caret(at).unwrap_or_default();
+        let anchor = self.to_window(p + point(px(0.), h));
+        let y = anchor.y.clamp(
+            self.bounds.top(),
+            self.bounds.bottom().max(self.bounds.top()),
+        );
+        point(anchor.x, y)
+    }
+
+    /// Under offset `at`, while that is in view.
     fn link_anchor(&self, at: usize) -> Option<Point<Pixels>> {
         let (p, h) = self.layout.caret(at)?;
         let anchor = self.to_window(p + point(px(0.), h));

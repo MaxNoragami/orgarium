@@ -1,6 +1,6 @@
 mod common;
 use common::{app, open_text};
-use gpui::{Modifiers, px};
+use gpui::{EntityInputHandler, Modifiers, px};
 use note_page::{NoteRef, PageEvent};
 use org_text::Selection;
 use std::{cell::RefCell, rc::Rc};
@@ -128,5 +128,97 @@ fn no_link_completion_in_code() {
     assert_eq!(
         view.read_with(cx, |v, _| v.text().to_owned()),
         "#+begin_src text\n[[  \n#+end_src\n"
+    );
+}
+
+#[test]
+fn no_completion_while_composing_and_the_query_as_committed_after() {
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, "\n");
+    view.update(cx, |v, cx| {
+        let cave = NoteRef {
+            title: "Cave".into(),
+            target: "id:cave".into(),
+            detail: "".into(),
+        };
+        v.set_notes(vec![cave], cx);
+    });
+    let compose = |text: &'static str, cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.replace_and_mark_text_in_range(None, text, Some(0..0), window, cx)
+            })
+        });
+    };
+    let completing =
+        |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.is_completing());
+    compose("ab[[c", cx);
+    assert!(!completing(cx), "no completion over a composition");
+    cx.simulate_keystrokes("tab");
+    assert!(!view.read_with(cx, |v, _| v.text().contains("[[id:")));
+    view.update(cx, |v, cx| v.set_caret(v.text().len() - 1, cx));
+    compose("[[c", cx);
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.replace_text_in_range(None, "[[ca", window, cx)
+        })
+    });
+    assert!(completing(cx), "the committed query completes");
+    cx.simulate_keystrokes("enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert!(text.ends_with("[[id:cave][Cave]]\n"), "{text:?}");
+}
+
+/// Scroll the page under the pointer by `dy`.
+fn scroll(cx: &mut gpui::VisualTestContext, dy: f32) {
+    let middle = gpui::point(px(450.), px(400.));
+    cx.simulate_mouse_move(middle, None, Modifiers::none());
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: middle,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
+#[test]
+fn the_link_field_stays_in_view_while_it_has_the_keys() {
+    let mut cx = app();
+    let source = format!("Here\n{}", "Line\n\n".repeat(200));
+    let (view, cx) = open_text(&mut cx, &source);
+    view.update(cx, |v, cx| v.set_caret(2, cx));
+    cx.simulate_keystrokes("ctrl-k");
+    scroll(cx, -3000.);
+    let field = cx.update(|_, cx| ui_kit::Controls::get(cx, "link-field"));
+    let window = cx.update(|window, _| window.bounds());
+    let field = field.expect("the field is drawn");
+    assert!(field.top() >= px(0.) && field.bottom() <= window.size.height);
+    cx.simulate_input("id:x");
+    cx.simulate_keystrokes("enter");
+    assert!(view.read_with(cx, |v, _| v.text().starts_with("He[[id:x]]re")));
+}
+
+#[test]
+fn completion_keys_wait_while_the_list_is_scrolled_away() {
+    let mut cx = app();
+    let source = format!("\n{}", "Line\n\n".repeat(200));
+    let (view, cx) = open_text(&mut cx, &source);
+    view.update(cx, |v, cx| {
+        let cave = NoteRef {
+            title: "Cave".into(),
+            target: "id:cave".into(),
+            detail: "".into(),
+        };
+        v.set_notes(vec![cave], cx);
+        v.set_caret(0, cx);
+    });
+    cx.simulate_input("[[ca");
+    scroll(cx, -3000.);
+    cx.simulate_keystrokes("enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert!(
+        text.starts_with("[[ca\n"),
+        "Enter breaks the line: {:?}",
+        &text[..12]
     );
 }

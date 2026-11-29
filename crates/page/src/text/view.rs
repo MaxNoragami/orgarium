@@ -248,6 +248,7 @@ pub(crate) type Painted = Vec<(SharedString, gpui::Hsla, gpui::Hsla)>;
 
 impl Render for TextPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        ui_kit::Controls::clear(cx);
         let el = div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
