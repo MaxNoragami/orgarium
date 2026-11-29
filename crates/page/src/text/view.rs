@@ -1,6 +1,7 @@
 //! The page on the text core: the note's text, its caret and selection,
 //! and the keys and commands that edit it.
 use super::layout::TextLayout;
+use crate::picker_view::PickerOverlay;
 use crate::*;
 use gpui::{
     Bounds, ClipboardItem, Context, FocusHandle, Focusable, IntoElement, Pixels, Point, Render,
@@ -18,6 +19,8 @@ pub struct TextPage {
     pub(crate) goal_x: Option<Pixels>,
     pub(crate) mouse_selection: Option<MouseSelection>,
     pub(crate) menu: Option<crate::menu::Menu>,
+    pub(crate) picker: Option<crate::picker::Picker>,
+    pub(crate) picker_anchor: Point<Pixels>,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
 }
@@ -45,6 +48,8 @@ impl TextPage {
             goal_x: None,
             mouse_selection: None,
             menu: None,
+            picker: None,
+            picker_anchor: Point::default(),
             marked: None,
             follow: true,
         }
@@ -181,6 +186,7 @@ impl Render for TextPage {
         let el = Self::edits(el, cx);
         el.child(super::element::TextElement::new(cx.entity()))
             .children(self.menu_overlay(cx))
+            .children(self.picker_overlay(cx))
     }
 }
 

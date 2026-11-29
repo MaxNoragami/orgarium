@@ -1,16 +1,15 @@
 //! The picker's card: typed field, date and time tabs, the calendar or the
 //! clock, repeat and reminder choices, and Remove / Done.
-use crate::picker::{Step, today};
+use crate::picker::{PickerHost, Step, today};
+use crate::picker_ends::PickerEnds;
 use crate::stamp::*;
-use crate::view::PageView;
 use crate::{Cancel, style};
 use chrono::Datelike;
 use gpui::{
     AnyElement, ClickEvent, Context, Div, InteractiveElement, IntoElement, ParentElement, Role,
     SharedString, Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div,
-    point, prelude::FluentBuilder, px,
+    prelude::FluentBuilder, px,
 };
-use org_edit::Pos;
 use org_model::{RepeatKind, Repeater, Timestamp, Unit, Warning};
 use ui_kit::{Palette, calendar::Calendar, clock::Clock};
 
@@ -125,7 +124,7 @@ fn short_repeat(r: &Repeater) -> String {
     }
 }
 
-impl PageView {
+pub(crate) trait PickerOverlay: PickerHost {
     /// Change the stamp with `f` from a control in the card.
     fn tweak(
         &self,
@@ -133,7 +132,7 @@ impl PageView {
         cx: &mut Context<Self>,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
         cx.listener(move |v, _: &ClickEvent, _, cx| {
-            let Some(p) = v.picker.as_ref() else { return };
+            let Some(p) = v.picker().as_ref() else { return };
             let mut stamp = p.stamp.clone();
             f(&mut stamp);
             v.set_stamp(stamp, cx);
@@ -141,7 +140,7 @@ impl PageView {
     }
 
     fn tabs(&self, cx: &mut Context<Self>) -> Div {
-        let Some(p) = self.picker.as_ref() else {
+        let Some(p) = self.picker().as_ref() else {
             return div();
         };
         let this_year = today().year();
@@ -206,7 +205,7 @@ impl PageView {
     }
 
     fn options(&self, cx: &mut Context<Self>) -> Div {
-        let Some(p) = self.picker.as_ref() else {
+        let Some(p) = self.picker().as_ref() else {
             return div();
         };
         let rep = p.stamp.repeater;
@@ -321,9 +320,9 @@ impl PageView {
                 })
                 .child(label)
         };
-        let step = self.picker.as_ref().map(|p| p.step);
+        let step = self.picker().as_ref().map(|p| p.step);
         let done = cx.listener(|v, _, window, cx| {
-            let stamp = v.picker.as_ref().map(|p| p.stamp.clone());
+            let stamp = v.picker().as_ref().map(|p| p.stamp.clone());
             v.apply_date(stamp, window, cx);
         });
         div()
@@ -340,7 +339,7 @@ impl PageView {
                     .when(step == Some(Step::Time), |d| {
                         d.child(button("no-time", "All day", false).on_click(cx.listener(
                             |v, _, window, cx| {
-                                let stamp = v.picker.as_ref().map(|p| with_time(&p.stamp, None));
+                                let stamp = v.picker().as_ref().map(|p| with_time(&p.stamp, None));
                                 v.apply_date(stamp, window, cx);
                             },
                         )))
@@ -349,44 +348,8 @@ impl PageView {
             )
     }
 
-    /// Under the date being edited: its chip, or the date in the text. A
-    /// new planning date opens under the end of its heading's title.
-    fn picker_anchor(&self) -> Option<gpui::Point<gpui::Pixels>> {
-        use crate::picker::PickTarget;
-        let p = self.picker.as_ref()?;
-        let PickTarget::Planning { heading, kind } = p.origin else {
-            let PickTarget::Atom { block, at } = p.target else {
-                return None;
-            };
-            let (caret, h) = self.layout.caret(Pos::new(block, at))?;
-            return Some(self.to_window(caret + point(px(-6.), h + px(4.))));
-        };
-        let item = self
-            .editor
-            .planning(heading)
-            .and_then(|pl| pl.items.iter().position(|it| it.kind == kind));
-        let chip = item.and_then(|n| {
-            [heading, heading + 1].into_iter().find_map(|i| {
-                let b = self.layout.block(i)?;
-                let c = b
-                    .chips
-                    .iter()
-                    .find(|c| c.kind == crate::chips::ChipKind::Planning(n))?;
-                Some(point(c.bounds.left(), c.bounds.bottom() + b.top + px(4.)))
-            })
-        });
-        match chip {
-            Some(at) => Some(self.to_window(at)),
-            None => {
-                let end = Pos::new(heading, self.editor.len(heading));
-                let (caret, h) = self.layout.caret(end)?;
-                Some(self.to_window(caret + point(px(-6.), h + px(4.))))
-            }
-        }
-    }
-
-    pub(crate) fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let p = self.picker.as_ref()?;
+    fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = self.picker().as_ref()?;
         let at = self.picker_anchor()?;
         let body = match p.step {
             Step::Date => {
@@ -402,14 +365,10 @@ impl PageView {
             .key_context("DatePicker")
             .role(Role::Dialog)
             .aria_label(label)
-            .on_action(cx.listener(|v, _: &Cancel, window, cx| {
-                v.cancel_picker(cx);
-                window.focus(&v.focus, cx);
-                cx.notify();
-            }))
+            .on_action(cx.listener(|v, _: &Cancel, window, cx| v.dismiss_picker(window, cx)))
             .track_focus(&p.focus)
             .on_action(cx.listener(|v, _: &crate::Enter, window, cx| {
-                let stamp = v.picker.as_ref().map(|p| p.stamp.clone());
+                let stamp = v.picker().as_ref().map(|p| p.stamp.clone());
                 v.apply_date(stamp, window, cx);
             }))
             .on_action(|_: &crate::Up, _, _| {})
@@ -460,3 +419,5 @@ impl PageView {
         )
     }
 }
+
+impl<V: PickerHost> PickerOverlay for V {}

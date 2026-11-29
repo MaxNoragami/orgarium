@@ -3,10 +3,9 @@
 //! The type is a dropdown in the card's header, each choice saying what it
 //! means. An end is an action inside the Date and Time tabs: `+ Add end`,
 //! then the end itself, which you click to change or × to drop.
-use crate::picker::{PickTarget, Step};
+use crate::picker::{PickTarget, Picker, PickerHost, Step};
 use crate::stamp::*;
 use crate::style;
-use crate::view::PageView;
 use chrono::Datelike;
 use gpui::{
     Context, Div, InteractiveElement, ParentElement, Role, SharedString, Stateful,
@@ -97,27 +96,26 @@ fn row(name: &'static str) -> Div {
     )
 }
 
-impl PageView {
-    fn kinds(&self) -> &'static [Kind] {
-        match self.picker.as_ref().map(|p| p.target) {
-            Some(PickTarget::Planning { .. }) => &HEADING_KINDS,
-            _ => &TEXT_KINDS,
-        }
+fn kinds(target: PickTarget) -> &'static [Kind] {
+    match target {
+        PickTarget::Planning { .. } => &HEADING_KINDS,
+        _ => &TEXT_KINDS,
     }
+}
 
-    fn current_kind(&self) -> Option<&'static Kind> {
-        let p = self.picker.as_ref()?;
-        self.kinds().iter().find(|k| match (k.to, p.target) {
-            (To::Planning(want), PickTarget::Planning { kind, .. }) => want == kind,
-            (To::Active(a), PickTarget::Atom { .. }) => a == p.stamp.active,
-            _ => false,
-        })
-    }
+fn current_kind(p: &Picker) -> Option<&'static Kind> {
+    kinds(p.target).iter().find(|k| match (k.to, p.target) {
+        (To::Planning(want), PickTarget::Planning { kind, .. }) => want == kind,
+        (To::Active(a), PickTarget::Atom { .. } | PickTarget::Source { .. }) => a == p.stamp.active,
+        _ => false,
+    })
+}
 
+pub(crate) trait PickerEnds: PickerHost {
     /// The header: the type as a dropdown, with what it means.
-    pub(crate) fn kind_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.picker.as_ref()?;
-        let current = self.current_kind()?;
+    fn kind_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.picker().as_ref()?;
+        let current = current_kind(p)?;
         let open = p.kind_open;
         let button = div()
             .id("kind")
@@ -135,7 +133,7 @@ impl PageView {
             .when(open, |d| d.bg(style::chip()))
             .child(format!("{} ▾", current.name))
             .on_click(cx.listener(|v, _, _, cx| {
-                if let Some(p) = v.picker.as_mut() {
+                if let Some(p) = v.picker_mut().as_mut() {
                     p.kind_open = !p.kind_open;
                     cx.notify();
                 }
@@ -155,7 +153,7 @@ impl PageView {
                 .p(px(3.))
                 .rounded(px(8.))
                 .bg(style::chip())
-                .children(self.kinds().iter().map(|k| {
+                .children(kinds(p.target).iter().map(|k| {
                     let to = k.to;
                     let on = std::ptr::eq(k, current);
                     div()
@@ -186,14 +184,14 @@ impl PageView {
                             match to {
                                 To::Planning(kind) => v.set_kind(kind, cx),
                                 To::Active(active) => {
-                                    if let Some(p) = v.picker.as_ref() {
+                                    if let Some(p) = v.picker().as_ref() {
                                         let mut stamp = p.stamp.clone();
                                         stamp.active = active;
                                         v.set_stamp(stamp, cx);
                                     }
                                 }
                             }
-                            if let Some(p) = v.picker.as_mut() {
+                            if let Some(p) = v.picker_mut().as_mut() {
                                 p.kind_open = false;
                             }
                             cx.notify();
@@ -206,8 +204,8 @@ impl PageView {
     /// Under the calendar or over the clock: the start and the end, the
     /// end an action until it is set. A heading's planning date is one
     /// day, so it has no end date; any date can have an end time.
-    pub(crate) fn ends_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.picker.as_ref()?;
+    fn ends_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.picker().as_ref()?;
         let year = crate::picker::today().year();
         let day = |d: chrono::NaiveDate| {
             let f = if d.year() == year {
@@ -219,7 +217,7 @@ impl PageView {
         };
         let time = |t: chrono::NaiveTime| t.format("%H:%M").to_string();
         let (start, end, add) = match p.step {
-            Step::Date if matches!(p.target, PickTarget::Atom { .. }) => (
+            Step::Date if !matches!(p.target, PickTarget::Planning { .. }) => (
                 date_of(&p.stamp).map(day),
                 end_date(&p.stamp).map(day),
                 "+ Add end date",
@@ -296,3 +294,5 @@ impl PageView {
         )
     }
 }
+
+impl<V: PickerHost> PickerEnds for V {}

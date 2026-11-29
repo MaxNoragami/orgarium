@@ -1,5 +1,6 @@
 //! Page state and commands.
 use crate::layout::{Bias, PageLayout};
+use crate::picker_view::PickerOverlay;
 use crate::*;
 use gpui::{
     Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, IntoElement, Pixels,

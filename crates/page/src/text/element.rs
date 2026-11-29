@@ -2,6 +2,7 @@
 use super::layout::{Row, TextLayout};
 use super::view::TextPage;
 use crate::element::column;
+use crate::picker::PickerHost;
 use crate::style;
 use gpui::{
     App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId, ElementInputHandler,
@@ -234,7 +235,7 @@ fn paint(
 }
 
 /// A widget's pastel: its shown range, a little taller than its text.
-fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bounds<Pixels>> {
+pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bounds<Pixels>> {
     let pos = |d: usize| {
         let k = b.lines.iter().rposition(|l| l.start <= d).unwrap_or(0);
         let l = &b.lines.get(k)?;
@@ -267,9 +268,17 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
         }
         v.update(cx, |v, cx| {
             window.focus(&v.focus, cx);
-            if (e.modifiers.shift && v.menu.is_none()) || !v.menu_press(e.position, window, cx) {
-                v.mouse_down(e.position, e.modifiers.shift, cx);
+            if v.picker.is_some() {
+                v.dismiss_picker(window, cx);
+                return;
             }
+            if (v.menu.is_some() || !e.modifiers.shift) && v.menu_press(e.position, window, cx) {
+                return;
+            }
+            if !e.modifiers.shift && v.date_press(e.position, window, cx) {
+                return;
+            }
+            v.mouse_down(e.position, e.modifiers.shift, cx);
         });
     });
     let v = view.clone();

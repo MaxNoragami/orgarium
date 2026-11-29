@@ -4,6 +4,7 @@ mod element;
 mod input;
 mod layout;
 mod menu;
+mod picker;
 mod reuse;
 mod runs;
 mod view;

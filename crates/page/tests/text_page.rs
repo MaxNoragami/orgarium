@@ -95,6 +95,34 @@ fn the_priority_menu_respects_the_notes_priority_range() {
 }
 
 #[test]
+fn date_pills_write_back_to_their_org_ranges() {
+    for (org, prefix) in [
+        (
+            "* Plan\nDEADLINE: <2026-11-28 Sat>\nBody\n",
+            "* Plan\nDEADLINE: ",
+        ),
+        ("Meet <2026-11-28 Sat> here.\n", "Meet "),
+    ] {
+        let mut cx = app();
+        let (view, cx) = open_text(&mut cx, org);
+        let (p, rows) = view.read_with(cx, |v, _| {
+            let at = v.point_of(prefix.len()).unwrap();
+            (gpui::point(at.x + px(8.), at.y), v.rows())
+        });
+        cx.simulate_click(p, Modifiers::none());
+        assert_eq!(view.read_with(cx, |v, _| v.rows()), rows);
+        cx.simulate_keystrokes("right escape");
+        assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), org);
+        cx.simulate_click(p, Modifiers::none());
+        cx.simulate_keystrokes("right enter");
+        assert_eq!(
+            view.read_with(cx, |v, _| v.text().to_owned()),
+            org.replace("2026-11-28 Sat", "2026-11-29 Sun")
+        );
+    }
+}
+
+#[test]
 fn repeated_presses_keep_a_revealed_source_fence_open() {
     let mut cx = app();
     let org = "Intro\n\n#+begin_src python\nx = 1\n#+end_src\n";

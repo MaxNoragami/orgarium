@@ -4,7 +4,9 @@
 use crate::stamp::*;
 use crate::view::PageView;
 use chrono::{NaiveDate, NaiveTime};
-use gpui::{AppContext, Context, Entity, FocusHandle, Subscription, Window};
+use gpui::{
+    AppContext, Context, Entity, FocusHandle, Pixels, Point, Subscription, Window, point, px,
+};
 use org_edit::Pos;
 use org_model::{Moment, PlanningKind, Timestamp, When};
 use ui_kit::calendar::{CalendarEvent, CalendarState, Date};
@@ -17,6 +19,8 @@ pub enum PickTarget {
     Planning { heading: usize, kind: PlanningKind },
     /// A timestamp in text, at a model offset.
     Atom { block: usize, at: usize },
+    /// A timestamp's byte offsets on the source-first page.
+    Source { start: usize, end: usize },
 }
 
 /// Which tab of the picker shows: the calendar, the clock, or repeat
@@ -206,6 +210,14 @@ impl PageView {
         };
         self.open_picker(target, t.clone(), window, cx);
     }
+}
+
+pub(crate) trait PickerHost: Sized + 'static {
+    fn picker(&self) -> &Option<Picker>;
+    fn picker_mut(&mut self) -> &mut Option<Picker>;
+    fn picker_anchor(&self) -> Option<Point<Pixels>>;
+    fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>);
+    fn apply_date(&mut self, stamp: Option<Timestamp>, window: &mut Window, cx: &mut Context<Self>);
 
     fn open_picker(
         &mut self,
@@ -229,50 +241,10 @@ impl PageView {
             }
             c
         });
-        let subs = vec![
-            cx.subscribe_in(&calendar, window, |page, _, event, window, cx| {
-                let (CalendarEvent::Selected(date) | CalendarEvent::Confirmed(date)) = event;
-                let (Some(p), Some(day)) = (page.picker.as_ref(), date.start()) else {
-                    return;
-                };
-                // A click stays on the calendar: the time is a tab away,
-                // and a date alone is often all a note needs. Enter is done.
-                let stamp = match end_date(&p.stamp).or(date_of(&p.stamp)) {
-                    Some(start) if p.end && day > date_of(&p.stamp).unwrap_or(start) => {
-                        with_end_date(&p.stamp, Some(day))
-                    }
-                    _ => with_date(&p.stamp, day),
-                };
-                page.set_stamp(stamp.clone(), cx);
-                // The last day picked: back to the start.
-                if let Some(p) = page.picker.as_mut() {
-                    p.end = false;
-                }
-                if matches!(event, CalendarEvent::Confirmed(_)) {
-                    page.apply_date(Some(stamp), window, cx);
-                }
-            }),
-            cx.subscribe_in(&clock, window, |page, _, event, window, cx| {
-                let Some(p) = page.picker.as_ref() else {
-                    return;
-                };
-                let (ClockEvent::Changed(t) | ClockEvent::Done(t)) = event;
-                let stamp = if p.end {
-                    with_end_time(&p.stamp, Some(*t))
-                } else {
-                    with_time(&p.stamp, Some(*t))
-                };
-                page.set_stamp(stamp.clone(), cx);
-                if matches!(event, ClockEvent::Done(_)) {
-                    page.apply_date(Some(stamp), window, cx);
-                }
-            }),
-        ];
-        // The calendar takes the keyboard after the event that opened us:
-        // a click would otherwise hand focus back to the page.
+        let subs = subscribe(&calendar, &clock, window, cx);
         let focus = calendar.read(cx).focus_handle.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        self.picker = Some(Picker {
+        *self.picker_mut() = Some(Picker {
             target,
             origin: target,
             end: false,
@@ -289,8 +261,8 @@ impl PageView {
     }
 
     /// Edit the stamp and show it in the calendar and the clock.
-    pub(crate) fn set_stamp(&mut self, stamp: Timestamp, cx: &mut Context<Self>) {
-        let Some(p) = self.picker.as_mut() else {
+    fn set_stamp(&mut self, stamp: Timestamp, cx: &mut Context<Self>) {
+        let Some(p) = self.picker_mut().as_mut() else {
             return;
         };
         p.stamp = stamp;
@@ -298,13 +270,11 @@ impl PageView {
         cx.notify();
     }
 
-    /// Edit the start or the end: of the dates on the date tab, of the
-    /// times on the time tab. Nothing is set until a value is picked.
-    pub(crate) fn edit_end(&mut self, end: bool, cx: &mut Context<Self>) {
-        let Some(p) = self.picker.as_mut() else {
+    /// Edit the start or end of the date or time range.
+    fn edit_end(&mut self, end: bool, cx: &mut Context<Self>) {
+        let Some(p) = self.picker_mut().as_mut() else {
             return;
         };
-        // An end time needs a start time first.
         if end && p.step == Step::Time && time_of(&p.stamp).is_none() {
             return;
         }
@@ -314,8 +284,8 @@ impl PageView {
     }
 
     /// Drop the end of the range on the current tab.
-    pub(crate) fn clear_end(&mut self, cx: &mut Context<Self>) {
-        let Some(p) = self.picker.as_mut() else {
+    fn clear_end(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.picker_mut().as_mut() else {
             return;
         };
         p.stamp = match p.step {
@@ -327,29 +297,23 @@ impl PageView {
         cx.notify();
     }
 
-    /// A deadline becomes scheduled, or the other way round.
-    pub(crate) fn set_kind(&mut self, to: PlanningKind, cx: &mut Context<Self>) {
+    /// Change the kind of planning item.
+    fn set_kind(&mut self, to: PlanningKind, cx: &mut Context<Self>) {
         if let Some(Picker {
             target: PickTarget::Planning { kind, .. },
             stamp,
             ..
-        }) = self.picker.as_mut()
+        }) = self.picker_mut().as_mut()
         {
             *kind = to;
-            // CLOSED records when it was done: an inactive date.
             stamp.active = to != PlanningKind::Closed;
             cx.notify();
         }
     }
 
     /// Tab and Shift+Tab: the next or previous tab of the picker.
-    pub(crate) fn cycle_step(
-        &mut self,
-        forward: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(p) = self.picker.as_ref() else {
+    fn cycle_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.picker().as_ref() else {
             return;
         };
         const ORDER: [Step; 3] = [Step::Date, Step::Time, Step::Repeat];
@@ -359,8 +323,8 @@ impl PageView {
     }
 
     /// Show a tab of the picker and give it the keyboard.
-    pub(crate) fn show_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(p) = self.picker.as_mut() else {
+    fn show_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.picker_mut().as_mut() else {
             return;
         };
         p.step = step;
@@ -374,10 +338,9 @@ impl PageView {
         cx.notify();
     }
 
-    /// Give the keyboard to the tab's control, after a click elsewhere in
-    /// the card took it.
-    pub(crate) fn focus_step(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(p) = self.picker.as_ref() else {
+    /// Give the keyboard to the tab's control.
+    fn focus_step(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.picker().as_ref() else {
             return;
         };
         let focus = match p.step {
@@ -387,9 +350,96 @@ impl PageView {
         };
         window.focus(&focus, cx);
     }
+}
 
+fn subscribe<V: PickerHost>(
+    calendar: &Entity<CalendarState>,
+    clock: &Entity<ClockState>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> Vec<Subscription> {
+    vec![
+        cx.subscribe_in(calendar, window, |page, _, event, window, cx| {
+            let (CalendarEvent::Selected(date) | CalendarEvent::Confirmed(date)) = event;
+            let (Some(p), Some(day)) = (page.picker().as_ref(), date.start()) else {
+                return;
+            };
+            let stamp = match end_date(&p.stamp).or(date_of(&p.stamp)) {
+                Some(start) if p.end && day > date_of(&p.stamp).unwrap_or(start) => {
+                    with_end_date(&p.stamp, Some(day))
+                }
+                _ => with_date(&p.stamp, day),
+            };
+            page.set_stamp(stamp.clone(), cx);
+            if let Some(p) = page.picker_mut().as_mut() {
+                p.end = false;
+            }
+            if matches!(event, CalendarEvent::Confirmed(_)) {
+                page.apply_date(Some(stamp), window, cx);
+            }
+        }),
+        cx.subscribe_in(clock, window, |page, _, event, window, cx| {
+            let Some(p) = page.picker().as_ref() else {
+                return;
+            };
+            let (ClockEvent::Changed(t) | ClockEvent::Done(t)) = event;
+            let stamp = if p.end {
+                with_end_time(&p.stamp, Some(*t))
+            } else {
+                with_time(&p.stamp, Some(*t))
+            };
+            page.set_stamp(stamp.clone(), cx);
+            if matches!(event, ClockEvent::Done(_)) {
+                page.apply_date(Some(stamp), window, cx);
+            }
+        }),
+    ]
+}
+
+impl PickerHost for PageView {
+    fn picker(&self) -> &Option<Picker> {
+        &self.picker
+    }
+    fn picker_mut(&mut self) -> &mut Option<Picker> {
+        &mut self.picker
+    }
+    fn picker_anchor(&self) -> Option<Point<Pixels>> {
+        let p = self.picker.as_ref()?;
+        let PickTarget::Planning { heading, kind } = p.origin else {
+            let PickTarget::Atom { block, at } = p.target else {
+                return None;
+            };
+            let (caret, h) = self.layout.caret(Pos::new(block, at))?;
+            return Some(self.to_window(caret + point(px(-6.), h + px(4.))));
+        };
+        let item = self
+            .editor
+            .planning(heading)
+            .and_then(|pl| pl.items.iter().position(|it| it.kind == kind));
+        let chip = item.and_then(|n| {
+            [heading, heading + 1].into_iter().find_map(|i| {
+                let b = self.layout.block(i)?;
+                let c = b
+                    .chips
+                    .iter()
+                    .find(|c| c.kind == crate::chips::ChipKind::Planning(n))?;
+                Some(point(c.bounds.left(), c.bounds.bottom() + b.top + px(4.)))
+            })
+        });
+        if let Some(at) = chip {
+            return Some(self.to_window(at));
+        }
+        let end = Pos::new(heading, self.editor.len(heading));
+        let (caret, h) = self.layout.caret(end)?;
+        Some(self.to_window(caret + point(px(-6.), h + px(4.))))
+    }
+    fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_picker(cx);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
     /// Write the picked stamp (or remove it) and close the picker.
-    pub(crate) fn apply_date(
+    fn apply_date(
         &mut self,
         stamp: Option<Timestamp>,
         window: &mut Window,
@@ -411,6 +461,7 @@ impl PageView {
                 self.editor.set_timestamp(block, at, stamp)
             }
             (PickTarget::Atom { block, at }, None) => self.editor.remove_atom(block, at),
+            (PickTarget::Source { .. }, _) => return,
         }
         window.focus(&self.focus, cx);
         self.changed(before, false, cx);
