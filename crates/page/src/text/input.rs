@@ -1,5 +1,6 @@
 //! Typing and IME. The platform sees the whole note as one text; offsets
 //! it uses are UTF-16.
+use super::rows::Spot;
 use super::view::TextPage;
 use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, px, size};
 use org_text::Selection;
@@ -130,8 +131,16 @@ impl EntityInputHandler for TextPage {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let r = self.from16(&range);
-        let (a, h) = self.layout.caret(r.start)?;
-        let (b, _) = self.layout.caret(r.end)?;
+        let head = self.head();
+        let side = |at: usize, end: bool| {
+            if at == head.at {
+                head
+            } else {
+                Spot { at, end }
+            }
+        };
+        let (a, h) = self.layout.caret_at(side(r.start, false))?;
+        let (b, _) = self.layout.caret_at(side(r.end, !r.is_empty()))?;
         let width = if b.y == a.y {
             (b.x - a.x).max(px(1.))
         } else {
@@ -146,7 +155,7 @@ impl EntityInputHandler for TextPage {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let at = self.layout.hit(self.to_page(p));
+        let at = self.layout.hit_spot(self.to_page(p)).at;
         Some(to_utf16(self.text(), at))
     }
 }

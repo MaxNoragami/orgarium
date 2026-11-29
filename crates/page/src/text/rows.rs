@@ -29,7 +29,7 @@ pub struct RowEnds {
 }
 
 impl TextLayout {
-    /// Caret position and height for text offset `at`.
+    /// Caret position and height for text offset `at`, on the row it starts.
     pub fn caret(&self, at: usize) -> Option<(Point<Pixels>, Pixels)> {
         self.caret_at(Spot::at(at))
     }
@@ -85,10 +85,6 @@ impl TextLayout {
     pub fn hit_spot(&self, p: Point<Pixels>) -> Spot {
         self.nearest_row(p.y)
             .map_or(Spot::default(), |n| self.spot_in_row(self.rows()[n].2, p.x))
-    }
-
-    pub fn hit(&self, p: Point<Pixels>) -> usize {
-        self.hit_spot(p).at
     }
 
     /// The text under a point: a character, or a widget whole.

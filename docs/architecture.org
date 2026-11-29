@@ -38,7 +38,7 @@ Indentation is layout, not text. The leading spaces and tabs of a paragraph's li
 
 A soft wrap splits one line of text into rows. The offset at a wrap is both the end of the upper row and the start of the lower row. A position is therefore an offset and a side: the row before the wrap or the row after it.
 
-The caret, the arrow keys, and the selection all use the side. The selection is drawn row by row, each row from its own range of text.
+The caret, the arrow keys, the selection, a click or right click, scrolling to the caret, and the bounds the page gives an input method all use the side. A range starts on the side of the row after a wrap and ends on the side of the row before it. ~crates/page/tests/text_side.rs~ checks these. The selection is drawn row by row, each row from its own range of text.
 
 * Controls with rules
 

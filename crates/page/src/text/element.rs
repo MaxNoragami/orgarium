@@ -83,7 +83,7 @@ impl Element for TextElement {
             v.layout.update(&v.editor.note, reveal, width, window);
             let max = (v.layout.height - bounds.size.height).max(px(0.));
             if v.follow
-                && let Some((p, h)) = v.layout.caret(v.editor.sel.head)
+                && let Some((p, h)) = v.layout.caret_at(v.head())
             {
                 let margin = px(48.).min(bounds.size.height / 4.);
                 if p.y - margin < v.scroll {
