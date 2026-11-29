@@ -79,7 +79,16 @@ pub(super) fn shape(
     let left = left_chips_end.unwrap_or(style.indent);
     let runs = super::runs::runs(&shown, &style);
     let wrap = (width - left - px(8.)).max(px(40.));
-    let (lines, top) = shape_lines(&shown, &runs, &style, wrap, window);
+    let (mut lines, mut top) = shape_lines(&shown, &runs, &style, wrap, window);
+    let key = key_width(&block.kind, &source, &shown, &lines, &style);
+    if key > px(0.)
+        && lines
+            .iter()
+            .any(|l| !l.wrapped.wrap_boundaries().is_empty())
+    {
+        (lines, top) = shape_lines(&shown, &runs, &style, wrap + key, window);
+    }
+    let left = left - key;
     let mut chips = chips;
     place_tags(&mut chips, &lines, left, width, &style);
     if let BlockKind::Keyword(k) = &block.kind
@@ -126,6 +135,28 @@ pub(super) fn shape(
         chips,
         gutter,
     }
+}
+
+/// How far a setting's or title's revealed `#+key:` reaches before its
+/// value: drawn left of it, the value stays where it is without the key.
+fn key_width(
+    kind: &BlockKind,
+    source: &Range<usize>,
+    shown: &Shown,
+    lines: &[Line],
+    style: &BlockStyle,
+) -> Pixels {
+    let key = match kind {
+        BlockKind::Keyword(k) => k.indent.len() + 2 + k.key.len() + 1 + k.gap.len(),
+        BlockKind::Title(t) => t.indent.len() + 2 + t.key.len() + 1 + t.gap.len(),
+        _ => return px(0.),
+    };
+    let d = shown.to_shown(source.start + key);
+    lines
+        .first()
+        .filter(|l| d > 0 && d <= l.wrapped.len())
+        .and_then(|l| l.wrapped.position_for_index(d, style.line_height))
+        .map_or(px(0.), |p| p.x)
 }
 
 /// The shown text shaped into lines wrapped at `wrap`; their total height.

@@ -11,5 +11,9 @@ The page draws decorations computed from the text (`crates/text/src/deco.rs`):
 - **Block widget**: a whole block drawn as a component (table, figure,
   query result); its edits write its text.
 
+A setting's or the title's `#+key:` opens to the left of its value, in
+the settings' key column (or the margin, for the title), so the value
+stays exactly where it was drawn while the caret is away.
+
 A new kind of block is a new decoration; caret, click and selection rules
 stay the same for all.

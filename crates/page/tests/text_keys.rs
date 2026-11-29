@@ -1,6 +1,6 @@
 //! Keys on the text page as drawn: Home and End on wrapped rows, the
 //! column kept across Up and Down, the caret's blink, undo steps that
-//! follow words and pauses.
+//! follow words and pauses, and settings whose key opens in place.
 mod common;
 use common::{app, open_text};
 use gpui::px;
@@ -109,4 +109,28 @@ fn undo_takes_back_a_word_or_a_burst_of_typing_at_a_time() {
     assert_eq!(text(cx), "hi there", "Backspaces in a row are one step");
     cx.simulate_keystrokes("left left ctrl-z");
     assert_eq!(text(cx), "hi ", "a caret move keeps the steps apart");
+}
+
+#[test]
+fn opening_a_setting_or_the_title_shifts_no_value() {
+    let org = "#+title: Trip\n#+author: me\n\nBody\n";
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, org);
+    for (key, value) in [("#+title: ", "Trip"), ("#+author: ", "me")] {
+        let line = org.find(key).unwrap();
+        let at = line + key.len();
+        let x_at = |cx: &mut gpui::VisualTestContext, caret| {
+            view.update(cx, |v, cx| {
+                v.editor.set_selection(Selection::caret(caret));
+                cx.notify();
+            });
+            cx.run_until_parked();
+            view.read_with(cx, |v, _| (v.shown_at(line), v.point_of(at).unwrap().x))
+        };
+        let (away, x_away) = x_at(cx, org.len());
+        let (open, x_open) = x_at(cx, at);
+        assert_eq!(away, value);
+        assert_eq!(open, format!("{key}{value}"), "the key shows as text");
+        assert_eq!(x_open, x_away, "{key} opens without moving {value}");
+    }
 }
