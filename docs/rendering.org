@@ -11,6 +11,13 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 ~crates/page/tests/text_shift.rs~ checks these.
 
+* Rows break where a line may break
+
+- The page breaks a line into rows itself, at the line-break opportunities of Unicode's line breaking rules. In code, a row breaks only after a space, so a path such as ~path/to/note.org~ or a setting such as ~#+filetags~ stays whole. A word longer than a row breaks at the last character that fits.
+- Each row has its own range of text. The caret, clicks, Home, End, and the selection use that range, so the offset at a soft wrap belongs to the row the caret's side names. [[file:./architecture.org][About the architecture]] explains the side.
+
+~crates/page/tests/text_wrap.rs~ checks these.
+
 * Colors
 
 - Text has at least 4.5:1 contrast with what it sits on: paper, a chip, code, or the selection. A control edge that is the only boundary has at least 3:1. ~crates/page/tests/contrast.rs~ checks both.

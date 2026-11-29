@@ -3597,6 +3597,8 @@ dependencies = [
  "org-text",
  "playbook",
  "ui-kit",
+ "unicode-linebreak",
+ "unicode-segmentation",
 ]
 
 [[package]]

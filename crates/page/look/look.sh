@@ -36,15 +36,18 @@ offset() {
 # Wait until two frames a second apart match, or 20 s pass; keep the last.
 capture() {
 	local png=$1 prev="" sum
+	rm -f "$png"
 	sleep 2
 	for _ in $(seq 20); do
-		ffmpeg -nostdin -loglevel error -y -f x11grab -draw_mouse 0 -video_size "${WIDTH}x${HEIGHT}" \
-			-i ":$DISPLAY_NUM" -frames:v 1 "$png"
-		sum=$(md5sum <"$png")
-		[ "$sum" = "$prev" ] && return
-		prev=$sum
+		if ffmpeg -nostdin -loglevel error -y -f x11grab -draw_mouse 0 \
+			-video_size "${WIDTH}x${HEIGHT}" -i ":$DISPLAY_NUM" -frames:v 1 "$png"; then
+			sum=$(md5sum <"$png")
+			[ "$sum" = "$prev" ] && return
+			prev=$sum
+		fi
 		sleep 1
 	done
+	[ -f "$png" ] || { echo "look: no frame for $png" >&2; exit 1; }
 }
 
 start_display

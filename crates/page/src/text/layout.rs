@@ -38,7 +38,7 @@ pub enum Row {
     Text {
         block: usize,
         line: usize,
-        y: Pixels,
+        row: usize,
     },
     Gap(usize),
 }
@@ -147,18 +147,14 @@ impl TextLayout {
         for (k, b) in self.blocks.iter().enumerate() {
             for (n, line) in b.lines.iter().enumerate() {
                 let h = b.style.line_height;
-                let count = line.wrapped.wrap_boundaries().len() + 1;
-                for r in 0..count {
+                for r in 0..line.rows.len() {
                     let top = b.top + line.top + h * r as f32;
-                    rows.push((
-                        top,
-                        h,
-                        Row::Text {
-                            block: k,
-                            line: n,
-                            y: top - b.top,
-                        },
-                    ));
+                    let row = Row::Text {
+                        block: k,
+                        line: n,
+                        row: r,
+                    };
+                    rows.push((top, h, row));
                 }
             }
         }

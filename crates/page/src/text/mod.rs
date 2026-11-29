@@ -7,6 +7,7 @@ mod context;
 mod element;
 mod input;
 mod layout;
+mod line;
 mod markers;
 mod menu;
 mod mouse;

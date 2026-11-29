@@ -128,6 +128,17 @@ fn run(shown: &Shown, base: &BlockStyle, a: usize, b: usize) -> TextRun {
     }
 }
 
+/// Whether the character that ends at shown offset `d` is code.
+pub fn code_at(shown: &Shown, d: usize) -> bool {
+    shown.faces.iter().any(|(r, f)| {
+        let code = matches!(
+            f,
+            Face::Code | Face::Mark(MarkKind::Code | MarkKind::Verbatim)
+        );
+        code && r.start < d && d <= r.end
+    })
+}
+
 /// The shown ranges drawn on a pastel, with its color.
 pub fn pills(shown: &Shown) -> Vec<(std::ops::Range<usize>, Hsla)> {
     shown

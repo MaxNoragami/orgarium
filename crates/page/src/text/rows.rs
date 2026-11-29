@@ -3,8 +3,7 @@
 //! under a point, and the ends of the row the caret is on.
 use super::layout::{Block, Row, TextLayout};
 use crate::chips::ChipKind;
-use crate::layout::row_starts;
-use gpui::{Pixels, Point, point, px};
+use gpui::{Bounds, Pixels, Point, point, px, size};
 use org_text::{Piece, Widget};
 use std::ops::Range;
 
@@ -44,23 +43,11 @@ impl TextLayout {
             .iter()
             .find(|b| b.source.start <= s.at && s.at <= b.source.end && !b.lines.is_empty())?;
         let d = b.shown.to_shown(s.at);
-        let k = b.lines.iter().rposition(|l| l.start <= d).unwrap_or(0);
-        let line = &b.lines[k];
-        let local = (d - line.start).min(line.wrapped.len());
-        let starts = row_starts(&line.wrapped);
-        if !s.end
-            && let Some(r) = starts.iter().position(|&x| x == local && x > 0)
-        {
-            let y = b.style.line_height * r as f32;
-            return Some((point(b.left, b.top + line.top + y + b.glyph.0), b.glyph.1));
-        }
-        let p = line
-            .wrapped
-            .position_for_index(local, b.style.line_height)?;
-        Some((
-            point(b.left + p.x, b.top + line.top + p.y + b.glyph.0),
-            b.glyph.1,
-        ))
+        let line = &b.lines[b.lines.iter().rposition(|l| l.start <= d).unwrap_or(0)];
+        let local = (d - line.start).min(line.len);
+        let r = line.row_of(local, s.end);
+        let y = line.top + b.style.line_height * r as f32 + b.glyph.0;
+        Some((point(b.left + line.x(r, local), b.top + y), b.glyph.1))
     }
 
     /// The row nearest to `y`: the one it is in, or the closer of the
@@ -78,41 +65,19 @@ impl TextLayout {
         }
     }
 
-    /// Which wrapped row of its line a text row is, and where each starts.
-    fn wrapped(&self, block: usize, line: usize, y: Pixels) -> (usize, Vec<usize>) {
-        let b = &self.blocks[block];
-        let l = &b.lines[line];
-        let r = ((y - l.top) / b.style.line_height).round() as usize;
-        (r, row_starts(&l.wrapped))
-    }
-
     /// The offset in `row` nearest to `x`; at a soft wrap, the row's end.
     pub fn spot_in_row(&self, row: Row, x: Pixels) -> Spot {
-        let (block, line, y) = match row {
+        let (block, line, r) = match row {
             Row::Gap(k) => return Spot::at(self.gaps[k].source),
-            Row::Text { block, line, y } => (block, line, y),
+            Row::Text { block, line, row } => (block, line, row),
         };
         let b = &self.blocks[block];
         let l = &b.lines[line];
-        // The middle of the row: its top edge is also the row above's.
-        let local = point(x - b.left, y - l.top + b.style.line_height / 2.);
-        let i = match l
-            .wrapped
-            .closest_index_for_position(local, b.style.line_height)
-        {
-            Ok(i) | Err(i) => i,
-        };
-        let (r, starts) = self.wrapped(block, line, y);
-        let end = starts.get(r + 1) == Some(&i) && i > starts[r];
+        let i = l.closest(r, x - b.left);
         Spot {
             at: b.shown.to_source(l.start + i),
-            end,
+            end: l.wraps_after(r) && i == l.rows[r].range.end,
         }
-    }
-
-    /// The text offset in `row` nearest to `x`.
-    pub fn offset_in_row(&self, row: Row, x: Pixels) -> usize {
-        self.spot_in_row(row, x).at
     }
 
     /// Where a point in the page lands: the nearest row, at the offset
@@ -131,23 +96,23 @@ impl TextLayout {
         if let Some(r) = self.blocks.iter().find_map(|b| chip_source(b, p)) {
             return Some(r);
         }
-        let Row::Text { block, line, y } = self.rows()[self.nearest_row(p.y)?].2 else {
+        let Row::Text { block, line, row } = self.rows()[self.nearest_row(p.y)?].2 else {
             return None;
         };
         let b = &self.blocks[block];
         let l = &b.lines[line];
-        let local = point(p.x - b.left, y - l.top + b.style.line_height / 2.);
+        let x = p.x - b.left;
         let text = &b.shown.text;
-        let d = match l.wrapped.index_for_position(local, b.style.line_height) {
-            Ok(i) => l.start + i,
-            Err(i) if local.x > px(0.) => {
-                let (r, starts) = self.wrapped(block, line, y);
-                let i = l.start + i;
-                let row_start = l.start + starts[r];
-                text[row_start..i].char_indices().next_back()?.0 + row_start
+        let span = &l.rows[row];
+        let i = match l.index_at(row, x) {
+            Some(i) => i,
+            None if x > span.x => {
+                let row_text = &text[l.start + span.range.start..l.start + span.range.end];
+                span.range.start + row_text.char_indices().next_back()?.0
             }
-            Err(i) => l.start + i,
+            None => span.range.start,
         };
+        let d = l.start + i;
         let len = text[d..].chars().next().map_or(0, char::len_utf8);
         b.shown.pieces.iter().find_map(|piece| {
             let shown = piece.shown();
@@ -189,16 +154,68 @@ impl TextLayout {
             start: None,
             end: None,
         };
-        let Some(Row::Text { block, line, y }) = self.row_of(s).map(|n| self.rows()[n].2) else {
+        let Some(Row::Text { block, line, row }) = self.row_of(s).map(|n| self.rows()[n].2) else {
             return none;
         };
         let b = &self.blocks[block];
         let l = &b.lines[line];
-        let (r, starts) = self.wrapped(block, line, y);
+        let range = &l.rows[row].range;
         RowEnds {
-            start: (r > 0).then(|| b.shown.to_source(l.start + starts[r])),
-            end: starts.get(r + 1).map(|&e| b.shown.to_source(l.start + e)),
+            start: (row > 0).then(|| b.shown.to_source(l.start + range.start)),
+            end: l
+                .wraps_after(row)
+                .then(|| b.shown.to_source(l.start + range.end)),
         }
+    }
+
+    /// Rectangles covering text range `r`, row by row, each from the
+    /// row's own range; a line's end shows a sliver for its newline.
+    pub fn selection(&self, r: Range<usize>, visible: &Range<Pixels>) -> Vec<Bounds<Pixels>> {
+        if r.is_empty() {
+            return Vec::new();
+        }
+        let rows = self.rows();
+        let first = rows.partition_point(|(top, h, _)| *top + *h < visible.start);
+        let visible = rows[first..].iter().take_while(|row| row.0 <= visible.end);
+        visible
+            .filter_map(|&(top, h, row)| match row {
+                Row::Gap(k) => {
+                    let at = self.gaps[k].source;
+                    (r.start <= at && at < r.end)
+                        .then(|| Bounds::new(point(px(0.), top), size(px(6.), h)))
+                }
+                Row::Text { block, line, row } => {
+                    let (a, z) = self.selected_in_row(block, line, row, &r)?;
+                    Some(Bounds::from_corners(point(a, top), point(z, top + h)))
+                }
+            })
+            .collect()
+    }
+
+    /// The left and right of what `r` takes in a text row, if anything.
+    fn selected_in_row(
+        &self,
+        block: usize,
+        line: usize,
+        row: usize,
+        r: &Range<usize>,
+    ) -> Option<(Pixels, Pixels)> {
+        let b = &self.blocks[block];
+        let l = &b.lines[line];
+        let span = l.rows[row].range.clone();
+        let start = b.shown.to_source(l.start + span.start);
+        let end = b.shown.to_source(l.start + span.end);
+        let (s, e) = (r.start.max(start), r.end.min(end));
+        let newline = !l.wraps_after(row) && r.start <= end && end < r.end;
+        if s > e || (s == e && !newline) {
+            return None;
+        }
+        let x = |o: usize| {
+            let local = b.shown.to_shown(o).saturating_sub(l.start);
+            b.left + l.x(row, local)
+        };
+        let right = if newline { x(e) + px(6.) } else { x(e) };
+        Some((x(s), right.max(x(s))))
     }
 }
 

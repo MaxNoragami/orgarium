@@ -1,10 +1,11 @@
 //! A block shaped from its shown text: lines wrapped to the column,
 //! chips beside a heading, its gutter marker, and the caret's metrics.
+use super::line::{self, Line, Wrap};
 use crate::chips::{self, Chip, ChipKind};
-use crate::layout::{Gutter, Line, QUOTE_INDENT};
+use crate::layout::{Gutter, QUOTE_INDENT};
 use crate::markers::Marker;
 use crate::style::{self, BlockStyle};
-use gpui::{Hsla, Pixels, SharedString, Window, point, px};
+use gpui::{Hsla, Pixels, Window, point, px};
 use org_model::BlockKind;
 use org_text::{Note, Reveal, Shown, Widget};
 use std::ops::Range;
@@ -80,12 +81,8 @@ pub(super) fn shape(
     let runs = super::runs::runs(&shown, &style);
     let wrap = (width - left - px(8.)).max(px(40.));
     let (mut lines, mut top) = shape_lines(&shown, &runs, &style, wrap, window);
-    let key = key_width(&block.kind, &source, &shown, &lines, &style);
-    if key > px(0.)
-        && lines
-            .iter()
-            .any(|l| !l.wrapped.wrap_boundaries().is_empty())
-    {
+    let key = key_width(&block.kind, &source, &shown, &lines);
+    if key > px(0.) && lines.iter().any(|l| l.rows.len() > 1) {
         (lines, top) = shape_lines(&shown, &runs, &style, wrap + key, window);
     }
     let left = left - key;
@@ -135,13 +132,7 @@ pub(super) fn shape(
 
 /// How far a setting's or title's revealed `#+key:` reaches before its
 /// value: drawn left of it, the value stays where it is without the key.
-fn key_width(
-    kind: &BlockKind,
-    source: &Range<usize>,
-    shown: &Shown,
-    lines: &[Line],
-    style: &BlockStyle,
-) -> Pixels {
+fn key_width(kind: &BlockKind, source: &Range<usize>, shown: &Shown, lines: &[Line]) -> Pixels {
     let key = match kind {
         BlockKind::Keyword(k) => k.indent.len() + 2 + k.key.len() + 1 + k.gap.len(),
         BlockKind::Title(t) => t.indent.len() + 2 + t.key.len() + 1 + t.gap.len(),
@@ -150,12 +141,12 @@ fn key_width(
     let d = shown.to_shown(source.start + key);
     lines
         .first()
-        .filter(|l| d > 0 && d <= l.wrapped.len())
-        .and_then(|l| l.wrapped.position_for_index(d, style.line_height))
-        .map_or(px(0.), |p| p.x)
+        .filter(|l| d > 0 && d <= l.len)
+        .map_or(px(0.), |l| l.x(l.row_of(d, true), d))
 }
 
-/// The shown text shaped into lines wrapped at `wrap`; their total height.
+/// The shown text shaped into lines broken into rows at `wrap`; their
+/// total height.
 fn shape_lines(
     shown: &Shown,
     runs: &[gpui::TextRun],
@@ -163,36 +154,17 @@ fn shape_lines(
     wrap: Pixels,
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
-    let mut lines = Vec::new();
-    let mut top = px(0.);
-    if !shown.text.is_empty() {
-        let shaped = window
-            .text_system()
-            .shape_text(
-                SharedString::from(shown.text.clone()),
-                style.size,
-                runs,
-                Some(wrap),
-                None,
-            )
-            .unwrap_or_default();
-        let mut start = 0;
-        for wrapped in shaped {
-            let h = wrapped
-                .size(style.line_height)
-                .height
-                .max(style.line_height);
-            let len = wrapped.len();
-            lines.push(Line {
-                wrapped,
-                start,
-                top,
-            });
-            start += len + 1;
-            top += h;
-        }
+    if shown.text.is_empty() {
+        return (Vec::new(), px(0.));
     }
-    (lines, top)
+    let code = |d: usize| super::runs::code_at(shown, d);
+    let wrap = Wrap {
+        width: wrap,
+        size: style.size,
+        line_height: style.line_height,
+        code: &code,
+    };
+    line::shape(&shown.text, runs, &wrap, window)
 }
 
 /// A heading's state and priority before its title, its tags after it.
@@ -242,11 +214,9 @@ fn side_chips(
 fn place_tags(chips: &mut [Chip], lines: &[Line], left: Pixels, width: Pixels, style: &BlockStyle) {
     let (mut x, mut y) = match lines.last() {
         Some(l) => {
-            let end = l
-                .wrapped
-                .position_for_index(l.wrapped.len(), style.line_height)
-                .unwrap_or_default();
-            (left + end.x + px(10.), l.top + end.y)
+            let r = l.rows.len() - 1;
+            let row_top = l.top + style.line_height * r as f32;
+            (left + l.x(r, l.len) + px(10.), row_top)
         }
         None => (left, px(0.)),
     };

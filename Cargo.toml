@@ -10,6 +10,7 @@ edition = "2024"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 unicode-width = "0.2"
 unicode-segmentation = "1"
+unicode-linebreak = "0.1"
 org-model = { path = "crates/doc" }
 org-syntax = { path = "crates/org" }
 org-edit = { path = "crates/edit" }

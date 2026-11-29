@@ -13,6 +13,8 @@ org-text.workspace = true
 playbook.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
+unicode-linebreak.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
