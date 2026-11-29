@@ -1,8 +1,9 @@
 //! Window shell: client-side frame, draggable header, autosave.
 use gpui::{
-    Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, HitboxBehavior, IntoElement,
-    MouseButton, Pixels, Point, ResizeEdge, Size, Subscription, Task, Window, actions, canvas, div,
-    point, prelude::*, px,
+    AppContext, Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, HitboxBehavior,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Render, ResizeEdge,
+    Size, Styled, Subscription, Task, Window, actions, canvas, div, point, prelude::FluentBuilder,
+    px,
 };
 use note_page::{NoteRef, PageEvent, PageView, style};
 use notebook::{Destination, Index};
@@ -184,19 +185,12 @@ impl Shell {
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let control = |id: &'static str, glyph: &'static str| {
-            div()
-                .id(id)
-                .w(px(36.))
+        let control = |id: &'static str, glyph: &'static str, name: &'static str| {
+            ui_kit::Button::new(id, glyph, style::palette())
+                .label(name)
+                .min_w(px(36.))
                 .h(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.))
                 .text_color(style::muted())
-                .hover(|s| s.bg(style::chip()).text_color(style::ink()))
-                .cursor(CursorStyle::PointingHand)
-                .child(glyph)
         };
         div()
             .id("header")
@@ -236,15 +230,19 @@ impl Shell {
                     .gap_1()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
-                        control("minimize", "–").on_click(|_, window, _| window.minimize_window()),
+                        control("minimize", "–", "Minimize")
+                            .on_click(|_, window, _| window.minimize_window()),
                     )
-                    .child(control("maximize", "□").on_click(|_, window, _| window.zoom_window()))
                     .child(
-                        control("close", "×").on_click(cx.listener(|shell, _, window, cx| {
+                        control("maximize", "□", "Maximize")
+                            .on_click(|_, window, _| window.zoom_window()),
+                    )
+                    .child(control("close", "×", "Close").on_click(cx.listener(
+                        |shell, _, window, cx| {
                             shell.save(cx);
                             window.remove_window();
-                        })),
-                    ),
+                        },
+                    ))),
             )
     }
 }
