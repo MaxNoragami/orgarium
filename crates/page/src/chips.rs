@@ -31,6 +31,8 @@ pub struct Chip {
     pub bounds: Bounds<Pixels>,
     pub fg: Hsla,
     pub bg: Hsla,
+    /// The Org text it stands for, in the note.
+    pub source: Option<std::ops::Range<usize>>,
 }
 
 pub const HEIGHT: f32 = 21.;
@@ -53,7 +55,21 @@ impl Chip {
             bounds: Bounds::new(point(px(0.), px(0.)), size(w, px(HEIGHT))),
             fg,
             bg,
+            source: None,
         }
+    }
+
+    /// The chip stands for `source` in the note.
+    pub fn of(mut self, source: std::ops::Range<usize>) -> Self {
+        self.source = Some(source);
+        self
+    }
+
+    /// Does the selection `sel` take in some of what the chip stands for?
+    pub fn selected(&self, sel: &std::ops::Range<usize>) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|s| sel.start < s.end && s.start < sel.end)
     }
 
     /// Add the inverted second part, unless `text` is empty.

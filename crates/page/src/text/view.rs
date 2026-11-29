@@ -80,6 +80,15 @@ impl TextPage {
         self.blink.visible()
     }
 
+    /// The chips drawn as selected, by label and whether so (for tests and tools).
+    pub fn chips_selected(&self) -> Vec<(String, bool)> {
+        let sel = self.editor.sel.range();
+        let chips = self.layout.blocks.iter().flat_map(|b| &b.chips);
+        chips
+            .map(|c| (c.label.text.to_string(), c.selected(&sel)))
+            .collect()
+    }
+
     /// The caret as it stands, with its row affinity.
     pub(crate) fn head(&self) -> Spot {
         Spot {

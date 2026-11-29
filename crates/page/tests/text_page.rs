@@ -369,3 +369,17 @@ fn backspace_through_trailing_blank_lines() {
         assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), "");
     }
 }
+
+#[test]
+fn a_selection_over_a_heading_shows_its_chips_selected() {
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, NOTE);
+    let chips = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.chips_selected());
+    assert!(chips(cx).iter().all(|(_, on)| !on), "nothing selected yet");
+    cx.simulate_keystrokes("ctrl-a");
+    cx.run_until_parked();
+    let all = chips(cx);
+    for label in ["TODO", "A", "travel", "outdoor"] {
+        assert!(all.contains(&(label.into(), true)), "{label} in {all:?}");
+    }
+}

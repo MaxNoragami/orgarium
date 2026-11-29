@@ -171,14 +171,22 @@ fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (origin, visible, rects, caret, layout) = view.update(cx, |v, _| {
+    let (origin, visible, rects, caret, sel, layout) = view.update(cx, |v, _| {
         let origin = v.to_window(point(px(0.), px(0.)));
         let visible = v.scroll - px(40.)..v.scroll + bounds.size.height + px(40.);
         let rects = selection(&v.layout, v.editor.sel.range(), &visible);
         let caret = (focused && v.editor.sel.is_empty() && v.blink.visible())
             .then(|| v.layout.caret_at(v.head()))
             .flatten();
-        (origin, visible, rects, caret, std::mem::take(&mut v.layout))
+        let sel = v.editor.sel.range();
+        (
+            origin,
+            visible,
+            rects,
+            caret,
+            sel,
+            std::mem::take(&mut v.layout),
+        )
     });
     for q in &layout.quotes {
         let bar = Bounds::from_corners(
@@ -223,7 +231,11 @@ fn paint(
             );
         }
         for chip in &b.chips {
-            chip.paint(chip.bounds + origin + point(px(0.), b.top), window, cx);
+            let at = chip.bounds + origin + point(px(0.), b.top);
+            chip.paint(at, window, cx);
+            if chip.selected(&sel) {
+                window.paint_quad(fill(at, style::selection()).corner_radii(px(5.)));
+            }
         }
     }
     if let Some((p, h)) = caret {
