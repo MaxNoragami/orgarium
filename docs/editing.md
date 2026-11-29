@@ -12,6 +12,12 @@ offsets in it; every change replaces text and the blocks are read again.
   As you drag back, elements outside the range hide immediately. Plain
   clicks keep a reveal on the same Org line unless they open another element.
   Reflow alone never moves a selection endpoint under a stationary pointer.
+- **Ranges are picked like a booking**: while the end is picked, the
+  band runs from the start to the day under the mouse or cursor; days
+  the end can't take stay disabled.
+- **The picker warns, it doesn't refuse**: an end before its start
+  (`11:30-01:00`) or a deadline at 00:00 (the start of that day, so a day
+  earlier than it may read) shows one quiet line; the text stays as written.
 - **Markers are one thing**: Backspace at the start of a list item's text
   takes its marker; at the start of a heading's title one star, and the last
   star with its space.

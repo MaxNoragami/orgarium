@@ -7,9 +7,9 @@ use super::state::{CalendarState, CalendarView, Nav};
 use crate::{CONTEXT, Palette};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
-    Action, App, Div, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, px,
+    Action, App, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    Window, div, hsla, prelude::FluentBuilder, px, relative,
 };
 
 const MONTHS: [&str; 12] = [
@@ -50,17 +50,7 @@ impl Calendar {
 
 /// A pressable item with an accessible name.
 fn item(id: impl Into<ElementId>, label: impl Into<SharedString>, p: &Palette) -> Stateful<Div> {
-    picked(id, label, false, p)
-}
-
-/// An item, filled with the accent when `active`.
-fn picked(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    active: bool,
-    p: &Palette,
-) -> Stateful<Div> {
-    let (hover, accent, on_accent) = (p.hover, p.accent, p.on_accent);
+    let hover = p.hover;
     div()
         .id(id.into())
         .role(Role::Button)
@@ -73,13 +63,7 @@ fn picked(
         .border_2()
         .border_color(gpui::transparent_black())
         .cursor_pointer()
-        .map(move |d| {
-            if active {
-                d.bg(accent).text_color(on_accent)
-            } else {
-                d.hover(move |d| d.bg(hover))
-            }
-        })
+        .hover(move |d| d.bg(hover))
 }
 
 /// Ring the keyboard cursor while the calendar has focus.
@@ -173,40 +157,12 @@ impl Calendar {
                 .text_color(p.muted)
                 .child(WEEKDAYS[i])
         }));
-        let (date, today, cursor, month) = (s.date(), s.today(), s.cursor(), s.month());
         let rows = s.weeks().into_iter().map(|week| {
-            div()
-                .flex()
-                .gap(px(2.))
-                .children(week.map(|day: NaiveDate| {
-                    let state = self.state.clone();
-                    let span = s.span();
-                    let ends = span.is_some_and(|(a, b)| day == a || day == b);
-                    let between = span.is_some_and(|(a, b)| a < day && day < b);
-                    let active = date.is_active(&day);
-                    let label = day.format("%A %-d %B %Y").to_string();
-                    let id = ("calendar-day", day.num_days_from_ce() as usize);
-                    let allowed = s.allows(day);
-                    let d = picked(id, label, active, &p)
-                        .child(crate::probe(format!("day-{day}")))
-                        .flex_1()
-                        .when(day.month() != month && !active, |d| d.text_color(p.faint))
-                        .when(date.is_in_range(&day) || between, |d| d.bg(p.range))
-                        .when(ends && !active, |d| d.border_color(p.accent))
-                        .when(day == today && !active, |d| {
-                            d.text_color(p.accent).font_weight(gpui::FontWeight::BOLD)
-                        })
-                        .when(!allowed, |d| d.opacity(0.35).cursor_default())
-                        .child(day.day().to_string())
-                        .on_click(move |_, _, cx| {
-                            state.update(cx, |s, cx| {
-                                if s.allows(day) {
-                                    s.activate_date(day, cx);
-                                }
-                            })
-                        });
-                    cursor_ring(d, focused && day == cursor, &p)
-                }))
+            div().flex().children(
+                week.into_iter()
+                    .enumerate()
+                    .map(|(col, day)| self.day(s, day, col, focused)),
+            )
         });
         div()
             .flex()
@@ -214,6 +170,97 @@ impl Calendar {
             .gap(px(2.))
             .child(names)
             .children(rows)
+    }
+
+    /// One day: a circle, filled at the ends of the band, over the band.
+    fn day(&self, s: &CalendarState, day: NaiveDate, col: usize, focused: bool) -> Stateful<Div> {
+        let p = self.palette;
+        let band = s.band();
+        let end = match band {
+            Some((a, b)) => day == a || day == b,
+            None => s.date().is_active(&day),
+        };
+        let (left, right) = halves(band, day, col);
+        let allowed = s.allows(day);
+        let (tint, deep) = pastel(p.accent);
+        let strip = (left || right).then(|| {
+            div()
+                .absolute()
+                .top(px(1.))
+                .bottom(px(1.))
+                .map(|d| {
+                    if left {
+                        d.left_0()
+                    } else {
+                        d.left(relative(0.5))
+                    }
+                })
+                .map(|d| {
+                    if right {
+                        d.right_0()
+                    } else {
+                        d.right(relative(0.5))
+                    }
+                })
+                .bg(p.range)
+                .when(left && col == 0, |d| d.rounded_l(px(15.)))
+                .when(right && col == 6, |d| d.rounded_r(px(15.)))
+        });
+        let circle = div()
+            .size(px(30.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .map(|d| match (end, allowed && s.hovered() == Some(day)) {
+                (true, _) => d
+                    .bg(tint)
+                    .text_color(deep)
+                    .font_weight(FontWeight::SEMIBOLD),
+                (false, true) => d.bg(p.hover),
+                _ => d,
+            })
+            .when(day.month() != s.month() && !end, |d| d.text_color(p.faint))
+            .when(day == s.today() && !end, |d| {
+                d.text_color(p.accent).font_weight(FontWeight::BOLD)
+            })
+            .when(!allowed && !end, |d| d.opacity(0.35))
+            .when(focused && day == s.cursor(), |d| {
+                d.border_color(p.ink.opacity(0.55))
+            })
+            .child(day.day().to_string());
+        let (hover, click) = (self.state.clone(), self.state.clone());
+        div()
+            .id(("calendar-day", day.num_days_from_ce() as usize))
+            .role(Role::Button)
+            .aria_label(day.format("%A %-d %B %Y").to_string())
+            .aria_selected(end)
+            .child(crate::probe(format!("day-{day}")))
+            .relative()
+            .flex_1()
+            .h(px(32.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(allowed, |d| d.cursor_pointer())
+            .children(strip)
+            .child(circle)
+            .on_hover(move |on, _, cx| {
+                hover.update(cx, |s, cx| {
+                    if s.hover(day, *on) {
+                        cx.notify();
+                    }
+                })
+            })
+            .on_click(move |_, _, cx| {
+                click.update(cx, |s, cx| {
+                    if s.allows(day) {
+                        s.activate_date(day, cx);
+                    }
+                })
+            })
     }
 
     fn months(&self, focused: bool, cx: &App) -> Div {
@@ -267,6 +314,23 @@ impl Calendar {
                 cursor_ring(d, focused && y == current, &p)
             }))
     }
+}
+
+/// Which halves of `day`, in column `col`, the band covers: toward an
+/// end it stops at the circle, and at a week's edge it ends rounded.
+pub fn halves(band: Option<(NaiveDate, NaiveDate)>, day: NaiveDate, col: usize) -> (bool, bool) {
+    match band {
+        Some((a, b)) if a < b && a <= day && day <= b => (
+            day > a && !(day == b && col == 0),
+            day < b && !(day == a && col == 6),
+        ),
+        _ => (false, false),
+    }
+}
+
+/// A soft tint of `c`, and a deep shade of it for text on the tint.
+fn pastel(c: Hsla) -> (Hsla, Hsla) {
+    (hsla(c.h, 0.6, 0.86, 1.), hsla(c.h, 0.55, 0.28, 1.))
 }
 
 impl RenderOnce for Calendar {

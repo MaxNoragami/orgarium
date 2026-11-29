@@ -3,6 +3,20 @@
 use chrono::{NaiveDate, NaiveTime};
 use org_model::{Moment, Timestamp, When};
 
+/// Today, without a time: active for agenda dates, inactive for logs.
+pub fn new_stamp(active: bool) -> Timestamp {
+    Timestamp {
+        active,
+        when: When::At(Moment {
+            date: crate::picker::today(),
+            time: None,
+            until: None,
+        }),
+        repeater: None,
+        warning: None,
+    }
+}
+
 pub fn date_of(t: &Timestamp) -> Option<NaiveDate> {
     match &t.when {
         When::At(m) | When::Range(m, _) => Some(m.date),
@@ -95,6 +109,33 @@ pub fn with_end_time(t: &Timestamp, time: Option<NaiveTime>) -> Timestamp {
     t
 }
 
+/// Does `t` end before it starts, like `11:30-01:00`?
+pub fn ends_early(t: &Timestamp) -> bool {
+    match &t.when {
+        When::At(m) => m.time.zip(m.until).is_some_and(|(a, b)| b < a),
+        When::Range(a, b) => {
+            b.date < a.date || (b.date == a.date && a.time.zip(b.time).is_some_and(|(x, y)| y < x))
+        }
+        When::Diary(_) => false,
+    }
+}
+
+/// Is `t` at 00:00, the very start of its day?
+pub fn at_midnight(t: &Timestamp) -> bool {
+    time_of(t) == Some(NaiveTime::MIN)
+}
+
+/// A short line on what looks wrong with `t`, a deadline if `deadline`.
+pub fn warning(t: &Timestamp, deadline: bool) -> Option<&'static str> {
+    if ends_early(t) {
+        Some("Ends before it starts")
+    } else if deadline && at_midnight(t) {
+        Some("Due at 00:00, the start of the day")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +151,35 @@ mod tests {
 
     fn org(t: &Timestamp) -> String {
         org_syntax::write_timestamp(t)
+    }
+
+    #[test]
+    fn warns_of_an_end_before_the_start() {
+        assert!(ends_early(&at("<2026-11-28 Sat 11:30-01:00>")));
+        assert!(!ends_early(&at("<2026-11-28 Sat 10:00-11:30>")));
+        assert!(!ends_early(&at("<2026-11-28 Sat 10:00-10:00>")));
+        assert!(!ends_early(&at("<2026-11-28 Sat>")));
+        assert!(ends_early(&at("<2026-11-28 Sat>--<2026-11-26 Thu>")));
+        assert!(ends_early(&at(
+            "<2026-11-28 Sat 12:00>--<2026-11-28 Sat 09:00>"
+        )));
+        assert!(!ends_early(&at(
+            "<2026-11-28 Sat 12:00>--<2026-11-29 Sun 09:00>"
+        )));
+        assert_eq!(
+            warning(&at("<2026-11-28 Sat 11:30-01:00>"), false),
+            Some("Ends before it starts")
+        );
+    }
+
+    #[test]
+    fn warns_of_a_deadline_at_midnight() {
+        let t = at("<2026-11-28 Sat 00:00>");
+        assert!(at_midnight(&t));
+        assert!(warning(&t, true).is_some());
+        assert_eq!(warning(&t, false), None, "only a deadline");
+        assert_eq!(warning(&at("<2026-11-28 Sat>"), true), None);
+        assert_eq!(warning(&at("<2026-11-28 Sat 00:01>"), true), None);
     }
 
     #[test]

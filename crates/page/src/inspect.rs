@@ -84,6 +84,11 @@ impl PageView {
         self.picker.is_some()
     }
 
+    /// The open picker's warning line, if it shows one.
+    pub fn picker_warning(&self) -> Option<&'static str> {
+        self.picker.as_ref()?.warning()
+    }
+
     /// Text of block `i` as laid out on screen (for tests and tools).
     pub fn shown_text(&self, i: usize) -> String {
         self.layout

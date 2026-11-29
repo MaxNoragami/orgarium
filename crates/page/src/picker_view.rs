@@ -407,6 +407,7 @@ pub(crate) trait PickerOverlay: PickerHost {
                     .child(body)
                     .when(p.step == Step::Date, |d| d.children(self.ends_row(cx))),
             )
+            .children(p.warning_line())
             .child(self.footer(cx));
         Some(
             deferred(
