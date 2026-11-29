@@ -5,6 +5,10 @@ offsets in it; every change replaces text and the blocks are read again.
 
 - **Widgets are one thing**: the caret never rests inside a chip or a date
   pill; arrows step over it, Backspace takes it whole.
+- **Mouse selection reveals Org across the selected source range.**
+  As you drag back, elements outside the range hide immediately. Plain
+  clicks keep a reveal on the same Org line unless they open another element.
+  Reflow alone never moves a selection endpoint under a stationary pointer.
 - **Markers are one thing**: Backspace at the start of a list item's text
   takes its marker; at the start of a heading's title one star, and the last
   star with its space.

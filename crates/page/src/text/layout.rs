@@ -7,7 +7,7 @@ use crate::markers::Marker;
 use crate::style::{self, BlockStyle};
 use gpui::{Hsla, Pixels, Point, SharedString, Window, point, px};
 use org_model::BlockKind;
-use org_text::{Note, Shown, Widget};
+use org_text::{Note, Reveal, Shown, Widget};
 use std::ops::Range;
 
 pub struct Block {
@@ -43,6 +43,7 @@ pub struct TextLayout {
     pub quotes: Vec<QuoteSpan>,
     pub height: Pixels,
     pub width: Pixels,
+    pub revealed: Reveal,
 }
 
 /// A row as drawn: in a block's line, or a blank line.
@@ -78,9 +79,10 @@ fn blank_lines(text: &str, from: usize, to: usize) -> Vec<usize> {
 }
 
 impl TextLayout {
-    pub fn compute(note: &Note, caret: Option<usize>, width: Pixels, window: &Window) -> Self {
+    pub fn compute(note: &Note, reveal: &Reveal, width: Pixels, window: &Window) -> Self {
         let mut out = TextLayout {
             width,
+            revealed: reveal.clone(),
             ..Default::default()
         };
         let text = note.text();
@@ -110,8 +112,7 @@ impl TextLayout {
                     callout: false,
                 });
             }
-            let near = caret.filter(|c| source.start <= *c && *c <= source.end);
-            let mut b = shape(note, i, source.clone(), near, open.len(), width, window);
+            let mut b = shape(note, i, source.clone(), reveal, open.len(), width, window);
             y += b.style.above;
             b.top = y;
             if let BlockKind::Begin(_) = block.kind {
@@ -277,19 +278,19 @@ fn block_style(kind: &BlockKind, depth: usize) -> BlockStyle {
     s
 }
 
-/// Shape block `i` with the caret at `caret` (if it is in the block).
+/// Shape block `i` with the given source ranges revealed.
 fn shape(
     note: &Note,
     i: usize,
     source: Range<usize>,
-    caret: Option<usize>,
+    reveal: &Reveal,
     depth: usize,
     width: Pixels,
     window: &Window,
 ) -> Block {
     let block = &note.doc().blocks[i];
     let heading = matches!(block.kind, BlockKind::Heading(_));
-    let shown = note.shown(i, caret, &|w| super::runs::label(w, heading));
+    let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading));
     let mut style = block_style(&block.kind, depth);
     let middle = crate::shape::optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
     let (chips, left_chips_end) = side_chips(&shown, heading, &style, middle, window);

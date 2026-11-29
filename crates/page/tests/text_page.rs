@@ -2,7 +2,7 @@
 //! the arrows and by a click, every element entered.
 mod common;
 use common::{app, open_text};
-use gpui::{Modifiers, px};
+use gpui::{Modifiers, MouseButton, px};
 use org_text::Selection;
 
 const NOTE: &str = "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack the boat :travel:outdoor:\nDEADLINE: <2026-12-04 Fri 09:00>\nMeet at the *boathouse* on <2026-11-28 Sat>, and read the long paragraph that wraps over more than one row of the column when it is laid out.\n\n- [ ] paddles\n- rope\n\n#+begin_quote\nNot all who wander are lost.\n#+end_quote\n\n#+begin_src python\nprint(\"hi\")\n#+end_src\n";
@@ -59,6 +59,151 @@ fn left_from_a_title_enters_its_state_and_priority() {
     cx.simulate_keystrokes("end");
     let shown = view.read_with(cx, |v, _| v.shown_at(0));
     assert_eq!(shown, "Pack", "away from the prefix, chips again");
+}
+
+#[test]
+fn repeated_presses_keep_a_revealed_source_fence_open() {
+    let mut cx = app();
+    let org = "Intro\n\n#+begin_src python\nx = 1\n#+end_src\n";
+    let (view, cx) = open_text(&mut cx, org);
+    let fence = org.find("#+begin").unwrap();
+    let shown = |v: &note_page::text::TextPage| v.shown_at(fence);
+    assert_eq!(view.read_with(cx, |v, _| shown(v)), "python\nx = 1");
+    let label = view.read_with(cx, |v, _| v.point_of(fence).unwrap());
+    cx.simulate_click(label, Modifiers::none());
+    let open = "#+begin_src python\nx = 1";
+    assert_eq!(view.read_with(cx, |v, _| shown(v)), open);
+
+    let inside = org.find("src").unwrap() + 1;
+    let p = view.read_with(cx, |v, _| v.point_of(inside).unwrap());
+    for _ in 0..3 {
+        cx.simulate_mouse_down(p, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |v, _| shown(v)), open, "mouse down");
+        assert_eq!(
+            view.read_with(cx, |v, _| v.editor.sel),
+            Selection::caret(inside)
+        );
+        cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |v, _| shown(v)), open, "mouse up");
+    }
+    cx.simulate_keystrokes("ctrl-end");
+    assert_eq!(view.read_with(cx, |v, _| shown(v)), "python\nx = 1");
+}
+
+#[test]
+fn clicks_keep_source_revealed_on_the_same_org_line() {
+    let org = "Start *bold* plain /italic/ end.\nNext line.\n";
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, org);
+    for (word, shown) in [
+        ("bold", "Start *bold* plain italic end.\nNext line."),
+        ("plain", "Start *bold* plain italic end.\nNext line."),
+        ("italic", "Start bold plain /italic/ end.\nNext line."),
+        ("end", "Start bold plain /italic/ end.\nNext line."),
+        ("Next", "Start bold plain italic end.\nNext line."),
+    ] {
+        let at = org.find(word).unwrap() + 1;
+        let p = view.read_with(cx, |v, _| v.point_of(at).unwrap());
+        cx.simulate_click(p, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |v, _| v.editor.sel),
+            Selection::caret(at),
+            "clicking {word}"
+        );
+        assert_eq!(
+            view.read_with(cx, |v, _| v.shown_at(0)),
+            shown,
+            "clicking {word}"
+        );
+    }
+}
+
+#[test]
+fn dragging_selects_the_whole_title_as_it_reveals() {
+    let org = "#+title: A whole title\n\nBody\n";
+    let start = org.find("A whole").unwrap();
+    let end = org.find('\n').unwrap();
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, org);
+    cx.simulate_keystrokes("ctrl-end");
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), "A whole title");
+    let from = view.read_with(cx, |v, _| v.point_of(start).unwrap());
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), &org[..end]);
+    let to = view.read_with(cx, |v, _| v.point_of(end).unwrap());
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    assert_eq!(view.read_with(cx, |v, _| v.editor.sel.range()), start..end);
+    cx.simulate_input("A better name");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_at(0)),
+        "#+title: A better name"
+    );
+    cx.simulate_keystrokes("ctrl-z");
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), &org[..end]);
+}
+
+#[test]
+fn dragging_reveals_the_current_range_not_the_pointer_path() {
+    let org = "Start *bold* and /italic/.\n\n#+begin_src python\nx = 1\n#+end_src\n";
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, org);
+    let anchor = 1;
+    let fence = org.find("#+begin").unwrap();
+    let from = view.read_with(cx, |v, _| v.point_of(anchor).unwrap());
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    let bold = org.find("bold").unwrap() + 1;
+    let body = org.find("x = 1").unwrap() + 1;
+    for (head, shown, code) in [
+        (
+            body,
+            "Start *bold* and /italic/.",
+            "#+begin_src python\nx = 1",
+        ),
+        (bold, "Start *bold* and italic.", "python\nx = 1"),
+        (anchor, "Start bold and italic.", "python\nx = 1"),
+        (bold, "Start *bold* and italic.", "python\nx = 1"),
+    ] {
+        let p = view.read_with(cx, |v, _| v.point_of(head).unwrap());
+        cx.simulate_mouse_move(p, MouseButton::Left, none);
+        cx.run_until_parked();
+        cx.simulate_mouse_move(p, MouseButton::Left, none);
+        assert_eq!(
+            view.read_with(cx, |v, _| v.editor.sel),
+            Selection { anchor, head }
+        );
+        assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), shown);
+        assert_eq!(view.read_with(cx, |v, _| v.shown_at(fence)), code);
+    }
+    let to = view.read_with(cx, |v, _| v.point_of(bold).unwrap());
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_at(0)),
+        "Start *bold* and italic."
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_at(fence)),
+        "python\nx = 1"
+    );
+    cx.simulate_keystrokes("ctrl-a");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel.range()),
+        0..org.len()
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_at(0)),
+        "Start bold and italic."
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_at(fence)),
+        "python\nx = 1"
+    );
 }
 
 #[test]

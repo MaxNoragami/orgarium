@@ -4,7 +4,11 @@
 use crate::Note;
 use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
 use org_syntax::spans::{Span, SpanKind};
+use std::collections::BTreeSet;
 use std::ops::Range;
+
+/// Inclusive source ranges whose underlying Org is shown.
+pub type Reveal = BTreeSet<(usize, usize)>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Deco {
@@ -31,6 +35,20 @@ pub enum DecoKind {
     },
 }
 
+impl DecoKind {
+    pub(crate) fn reveal_range(&self) -> Option<(usize, usize)> {
+        let range = match self {
+            Self::Conceal { element, .. } => element,
+            Self::Widget {
+                reveal: Some(range),
+                ..
+            } => range,
+            _ => return None,
+        };
+        Some((range.start, range.end))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Face {
     Mark(MarkKind),
@@ -53,6 +71,22 @@ pub enum Widget {
 }
 
 impl Note {
+    pub fn reveal_at(&self, at: usize) -> Reveal {
+        self.reveal_in(at..at)
+    }
+
+    /// Reveal every element touching the selection, including its endpoints.
+    pub fn reveal_in(&self, range: Range<usize>) -> Reveal {
+        let first = self.block_at(range.start).unwrap_or(0);
+        self.block_at(range.end)
+            .into_iter()
+            .flat_map(|last| first..=last)
+            .flat_map(|i| self.decorations(i))
+            .filter_map(|d| d.kind.reveal_range())
+            .filter(|&(start, end)| start <= range.end && range.start <= end)
+            .collect()
+    }
+
     /// Decorations of block `i`, in text order.
     pub fn decorations(&self, i: usize) -> Vec<Deco> {
         let Some((block, lines)) = self.block(i) else {

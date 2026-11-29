@@ -9,7 +9,6 @@ use gpui::{
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollWheelEvent,
     Style, TextAlign, Window, fill, point, px, relative, size,
 };
-use org_text::Selection;
 use std::ops::Range;
 
 pub struct TextElement {
@@ -69,8 +68,14 @@ impl Element for TextElement {
     ) -> Prepaint {
         let (width, left) = column(bounds.size.width);
         let v = self.view.read(cx);
-        let caret = (!v.dragging).then_some(v.editor.sel.head);
-        let layout = TextLayout::compute(&v.editor.note, caret, width, window);
+        let caret_reveal;
+        let reveal = if let Some(mouse) = &v.mouse_selection {
+            &mouse.reveal
+        } else {
+            caret_reveal = v.editor.note.reveal_at(v.editor.sel.head);
+            &caret_reveal
+        };
+        let layout = TextLayout::compute(&v.editor.note, reveal, width, window);
         self.view.update(cx, |v, _| {
             let max = (layout.height - bounds.size.height).max(px(0.));
             if v.follow
@@ -259,17 +264,7 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
         }
         v.update(cx, |v, cx| {
             window.focus(&v.focus, cx);
-            let at = v.layout.hit(v.to_page(e.position));
-            let sel = match (e.click_count, e.modifiers.shift) {
-                (_, true) => Selection {
-                    anchor: v.editor.sel.anchor,
-                    head: at,
-                },
-                _ => Selection::caret(at),
-            };
-            v.editor.set_selection(sel);
-            v.dragging = true;
-            v.changed(false, cx);
+            v.mouse_down(e.position, e.modifiers.shift, cx);
         });
     });
     let v = view.clone();
@@ -277,23 +272,14 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
         if phase != DispatchPhase::Bubble || !e.dragging() {
             return;
         }
-        v.update(cx, |v, cx| {
-            if v.dragging {
-                let at = v.layout.hit(v.to_page(e.position));
-                let anchor = v.editor.sel.anchor;
-                v.editor.set_selection(Selection { anchor, head: at });
-                cx.notify();
-            }
-        });
+        v.update(cx, |v, cx| v.mouse_drag(e.position, cx));
     });
     let v = view.clone();
-    window.on_mouse_event(move |_: &MouseUpEvent, _, _, cx| {
-        v.update(cx, |v, cx| {
-            if v.dragging {
-                v.dragging = false;
-                cx.notify();
-            }
-        });
+    window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+        if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
+            return;
+        }
+        v.update(cx, |v, _| v.mouse_up());
     });
     let v = view.clone();
     window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {

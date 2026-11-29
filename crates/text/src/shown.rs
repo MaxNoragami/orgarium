@@ -1,7 +1,7 @@
 //! What a block shows: its text with concealed parts hidden (or labelled)
 //! and widgets as their labels, and the mapping between text offsets and
 //! shown offsets. Independent of any UI toolkit.
-use crate::{DecoKind, Face, Note, Widget};
+use crate::{DecoKind, Face, Note, Reveal, Widget};
 use std::ops::Range;
 
 /// A run of what is shown, and the text it stands for.
@@ -88,30 +88,19 @@ impl Shown {
 }
 
 impl Note {
-    /// What block `i` shows with the caret at `caret`; `label` names
-    /// widgets.
-    pub fn shown(
-        &self,
-        i: usize,
-        caret: Option<usize>,
-        label: &dyn Fn(&Widget) -> String,
-    ) -> Shown {
+    /// What block `i` shows with `reveal` opened; `label` names widgets.
+    pub fn shown(&self, i: usize, reveal: &Reveal, label: &dyn Fn(&Widget) -> String) -> Shown {
         let Some((_, lines)) = self.block(i) else {
             return Shown::default();
         };
         let text = self.text();
         let decos = self.decorations(i);
-        let near = |e: &Range<usize>| caret.is_some_and(|c| e.start <= c && c <= e.end);
         // Ranges replaced: concealed (when the caret is away) and widgets.
         let mut cuts: Vec<(Range<usize>, Option<Widget>, Option<String>)> = decos
             .iter()
+            .filter(|d| !d.kind.reveal_range().is_some_and(|r| reveal.contains(&r)))
             .filter_map(|d| match &d.kind {
-                DecoKind::Conceal { element, label } if !near(element) => {
-                    Some((d.range.clone(), None, label.clone()))
-                }
-                DecoKind::Widget {
-                    reveal: Some(e), ..
-                } if near(e) => None,
+                DecoKind::Conceal { label, .. } => Some((d.range.clone(), None, label.clone())),
                 DecoKind::Widget { widget, .. } => {
                     Some((d.range.clone(), Some(widget.clone()), None))
                 }
@@ -187,9 +176,9 @@ mod tests {
     #[test]
     fn concealed_text_shows_only_near_the_caret() {
         let note = Note::new("Some *bold* text\n");
-        let away = note.shown(0, None, &label);
+        let away = note.shown(0, &Reveal::new(), &label);
         assert_eq!(away.text, "Some bold text");
-        let near = note.shown(0, Some(6), &label);
+        let near = note.shown(0, &note.reveal_at(6), &label);
         assert_eq!(near.text, "Some *bold* text");
         assert_eq!(
             away.to_shown(6),
@@ -204,9 +193,9 @@ mod tests {
     #[test]
     fn widgets_show_their_labels_and_map_to_their_ends() {
         let note = Note::new("* TODO Plan :a:\nMeet <2026-11-28 Sat> now\n");
-        let h = note.shown(0, None, &label);
+        let h = note.shown(0, &Reveal::new(), &label);
         assert_eq!(h.text, "TODOPlan a", "the space after a chip goes with it");
-        let p = note.shown(1, None, &label);
+        let p = note.shown(1, &Reveal::new(), &label);
         assert_eq!(p.text, "Meet Sat 28 now");
         let date = note.text().find('<').unwrap();
         let end = note.text().find('>').unwrap() + 1;

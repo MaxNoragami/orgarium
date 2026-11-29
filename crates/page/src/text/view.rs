@@ -3,10 +3,10 @@
 use super::layout::TextLayout;
 use crate::*;
 use gpui::{
-    Bounds, ClipboardItem, Context, FocusHandle, Focusable, IntoElement, Pixels, Render, Window,
-    div, prelude::*, px,
+    Bounds, ClipboardItem, Context, FocusHandle, Focusable, IntoElement, Pixels, Point, Render,
+    Window, div, prelude::*, px,
 };
-use org_text::{Dir, Selection, TextEditor, Unit};
+use org_text::{Dir, Reveal, Selection, TextEditor, Unit};
 
 pub struct TextPage {
     pub editor: TextEditor,
@@ -16,9 +16,14 @@ pub struct TextPage {
     pub(crate) column: Pixels,
     pub(crate) scroll: Pixels,
     pub(crate) goal_x: Option<Pixels>,
-    pub(crate) dragging: bool,
+    pub(crate) mouse_selection: Option<MouseSelection>,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
+}
+
+pub(crate) struct MouseSelection {
+    pub reveal: Reveal,
+    pub last: Option<Point<Pixels>>,
 }
 
 impl Focusable for TextPage {
@@ -37,7 +42,7 @@ impl TextPage {
             column: px(0.),
             scroll: px(0.),
             goal_x: None,
-            dragging: false,
+            mouse_selection: None,
             marked: None,
             follow: true,
         }
@@ -47,13 +52,66 @@ impl TextPage {
         self.editor.text()
     }
 
-    /// After any change: keep the caret in view and redraw.
+    /// After a key or edit: reveal at the caret again, keep it in view and redraw.
     pub(crate) fn changed(&mut self, keep_goal: bool, cx: &mut Context<Self>) {
+        self.mouse_selection = None;
         if !keep_goal {
             self.goal_x = None;
         }
         self.follow = true;
         cx.notify();
+    }
+
+    pub(crate) fn mouse_down(&mut self, p: Point<Pixels>, extend: bool, cx: &mut Context<Self>) {
+        let at = self.layout.hit(self.to_page(p));
+        let old = self.editor.sel;
+        self.editor.set_selection(Selection {
+            anchor: if extend { old.anchor } else { at },
+            head: at,
+        });
+        let head = self.editor.sel.head;
+        let mut reveal = self.editor.note.reveal_in(self.editor.sel.range());
+        let between = old.head.min(head)..old.head.max(head);
+        if !extend
+            && old.is_empty()
+            && reveal.is_subset(&self.layout.revealed)
+            && self.text().get(between).is_some_and(|s| !s.contains('\n'))
+        {
+            reveal.extend(&self.layout.revealed);
+        }
+        self.mouse_selection = Some(MouseSelection {
+            reveal,
+            last: Some(p),
+        });
+        self.goal_x = None;
+        self.follow = false;
+        cx.notify();
+    }
+
+    pub(crate) fn mouse_drag(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
+        let page_point = self.to_page(p);
+        let Some(mouse) = self.mouse_selection.as_mut() else {
+            return;
+        };
+        if mouse.last.is_none() || mouse.last == Some(p) {
+            return;
+        }
+        mouse.last = Some(p);
+        let old = self.editor.sel;
+        self.editor.set_selection(Selection {
+            anchor: old.anchor,
+            head: self.layout.hit(page_point),
+        });
+        if self.editor.sel != old {
+            mouse.reveal = self.editor.note.reveal_in(self.editor.sel.range());
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn mouse_up(&mut self) {
+        if let Some(mouse) = self.mouse_selection.as_mut() {
+            mouse.last = None;
+        }
     }
 
     fn vertical(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
