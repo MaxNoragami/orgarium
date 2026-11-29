@@ -25,6 +25,7 @@ impl Render for Tip {
             .text_color(p.paper)
             .font_family(p.font)
             .text_size(px(12.))
+            .child(crate::probe("tooltip"))
             .child(self.text.clone())
     }
 }

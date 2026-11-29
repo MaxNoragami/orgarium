@@ -10,6 +10,7 @@ Tests check each rule. A broken rule is a failing test.
 | Opening a popover, a menu, or a picker moves no block. Moving the caret changes only the blocks it leaves and enters. | ~crates/page/tests/text_shift.rs~ |
 | Text has at least 4.5:1 contrast with its background. A control edge that is the only boundary has at least 3:1. | ~crates/page/tests/contrast.rs~ |
 | Controls have a name, sit inside the window, are at least 24 px, and do not cover each other. | ~crates/page/src/check.rs~, run by every playbook |
+| A control's tooltip hides while its dropdown or popover is open. | ~crates/kit/tests/controls.rs~ |
 | Page and app code build no clickable element of their own. Controls come from ~ui-kit~. | ~crates/page/tests/controls.rs~ |
 
 These rules have no test yet:
