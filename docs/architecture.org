@@ -49,4 +49,47 @@ A property test runs random sequences of actions and checks every rule after eve
 
 * Speed
 
-A full parse of a 5,000-line note takes about 7 ms in a release build. The text core parses the whole note after every edit, which is too slow for typing in long notes. The fix is to parse again only the blocks an edit touches, and the page already reuses the layout of unchanged blocks. The [[file:./roadmap.org][roadmap]] tracks it.
+~crates/page/tests/text_speed.rs~ holds typing in a 5,000-line note to a headless CPU budget of one frame (16 ms) in ~make check~. The test types 40 letters at the start, the middle, and the end of a synthetic note of headings, paragraphs, lists, code, tables, quotes, dates, and links. Each key goes through the page as typing does: the text is edited, laid out, and painted again.
+
+The test runs in GPUI's headless test window. Text is shaped by the real platform text system, but no GPU renderer draws the frame and nothing is presented to a screen. The numbers below leave out that part of a real frame. ~make check~ does not measure the real latency of a frame on a display.
+
+Wall-clock times per key on an idle machine:
+
+| Build   | Parse          | Median           | 90th percentile |
+|---------+----------------+------------------+-----------------|
+| debug   | whole note     | 25 to 27 ms      | 28 to 34 ms     |
+| debug   | touched blocks | 3.8 to 4.9 ms    | 4.1 to 6.6 ms   |
+| release | whole note     | 2.8 to 3.1 ms    | 3.2 to 4.6 ms   |
+| release | touched blocks | 0.49 to 0.73 ms  | 0.59 to 1.1 ms  |
+
+Each range runs over the three places in the note. The 90th percentile is the nearest-rank one.
+
+** What the latency test checks
+
+The test is a CPU regression budget, not a latency measurement. It fails when the mean CPU work per key passes 16 ms at any of the three places. It reads the test thread's ~CLOCK_THREAD_CPUTIME_ID~ clock once before and once after the 40 keys, so the mean also counts the test's check after each key that the page drew it. The thread's time covers the page's work, because GPUI's test dispatcher runs its tasks on the calling thread and text shaping on Linux is synchronous.
+
+- Wall-clock time measures the scheduler as much as the page. ~make check~ runs clippy and other test binaries beside this test. With 8 busy loops on 8 cores, the wall-clock 90th percentile rose to 19 to 26 ms, while the CPU time stayed at 6 to 7 ms a key. The test prints the wall-clock median and 90th percentile as diagnostics only.
+- When the clock is missing or does not move, the test holds the wall-clock median to 16 ms instead.
+- A debug build meets the budget, so both builds use the same 16 ms. Parsing the whole note on every key costs 24 to 29 ms a key in a debug build, and the test fails on it.
+
+** How an edit is read again
+
+~Note::replace~ parses again only the blocks an edit touches, and gives the same blocks as a full parse.
+
+1. It drops the part of the edit that leaves the text alone at either end. Undo replaces the whole text, so this makes undo a small edit too.
+2. It parses the whole note when the edit changes the words of a ~#+TODO:~ style line, because those words change how every heading reads.
+3. Otherwise it starts at the last heading above the edited line. When an opener (see below) sits on the line right above that heading, it starts at the block that holds the opener, whether or not the opener has a closing line. Without a heading above, it starts at the top of the note.
+4. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
+
+This gives the same blocks because of how far the parser looks:
+
+- Every lookahead stops at a heading line, but a ~#+begin_~ or ~#+begin:~ line looks for its closing line from the next line, and the parser never stops on the first line it checks. These openers are source, example, export, comment, verse, quote, center, special, and dynamic blocks. Such an opener right above a heading reads past it. It does that even when it has no closing line yet, because an edit below the heading can add one. ~org_syntax::opens_past_heading~ names these lines, and a test in ~crates/org/src/resume.rs~ checks it against the parser.
+- Drawers, property drawers, LaTeX environments, list items, footnotes, paragraphs, and tables stop at a heading on the next line.
+- So a block that does not start on an opener right above a heading reads nothing below that heading, and an edit below the heading cannot change it.
+- A block reads only the two blocks above it and whether every block so far is a comment, which decides where property drawers count.
+
+~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. Some edits put an opener right above a heading and then its closing line a few lines below. When the parser starts to look further, that test fails.
+
+** What the page does per key
+
+Each block has an id that it keeps while edits leave it alone. The page keeps a block's layout while its id stays the same, and shapes only the blocks that were parsed again with a change. It still walks every block and rebuilds the row list on each key, which takes about 2.5 ms of a debug keystroke on 5,000 lines. Painting takes about 1 ms. These grow with the note and are the next costs to cut.

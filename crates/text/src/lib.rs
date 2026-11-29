@@ -3,6 +3,7 @@
 mod commands;
 mod deco;
 mod edit;
+mod reparse;
 mod select;
 mod shown;
 mod undo;
@@ -24,6 +25,14 @@ pub struct Note {
     /// Where each block's lines are in the text, without the newline
     /// that ends its last line.
     lines: Vec<Range<usize>>,
+    /// Each block's id, kept while edits leave the block alone.
+    ids: Vec<u64>,
+    cx: org_syntax::Context,
+}
+
+/// A new block id, never given before.
+fn next_id() -> u64 {
+    NEXT_REVISION.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Note {
@@ -33,6 +42,8 @@ impl Note {
             doc: Arc::default(),
             revision: 0,
             lines: Vec::new(),
+            ids: Vec::new(),
+            cx: org_syntax::Context::scan(""),
         };
         note.read();
         note
@@ -52,9 +63,9 @@ impl Note {
         &self.doc
     }
 
-    /// Keep the parsed blocks for comparison across edits without copying them.
-    pub fn doc_snapshot(&self) -> Arc<Document> {
-        self.doc.clone()
+    /// Each block's id: a block keeps its id while edits leave it alone.
+    pub fn ids(&self) -> &[u64] {
+        &self.ids
     }
 
     pub fn len(&self) -> usize {
@@ -86,31 +97,43 @@ impl Note {
         n.checked_sub(1)
     }
 
-    /// Replace `range` of the text with `with`, and read the blocks again.
+    /// Replace `range` of the text with `with`, and read again the blocks it touches.
     pub fn replace(&mut self, range: Range<usize>, with: &str) {
-        self.text.replace_range(range, with);
-        self.read();
+        let (range, with) = reparse::trim(&self.text, range, with);
+        self.revision = next_id();
+        self.reread(range, with);
     }
 
     fn read(&mut self) {
-        self.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
-        self.doc = Arc::new(org_syntax::parse(&self.text));
+        self.revision = next_id();
+        let old = std::mem::replace(&mut self.doc, Arc::new(org_syntax::parse(&self.text)));
+        self.cx = org_syntax::Context::scan(&self.text);
         self.lines.clear();
-        let mut at = self.doc.leading.len();
-        for b in &self.doc.blocks {
-            let own = match &b.source {
-                Some(s) => s.len(),
-                None => single(b).len(),
-            };
-            let end = (at + own).min(self.text.len());
-            let lines_end = if self.text[..end].ends_with('\n') {
-                end - 1
-            } else {
-                end
-            };
-            self.lines.push(at..lines_end);
-            at = end + b.trailing.len();
-        }
+        block_lines(
+            &self.text,
+            &self.doc.blocks,
+            self.doc.leading.len(),
+            &mut self.lines,
+        );
+        self.ids = reparse::same_ids(&old.blocks, &self.doc.blocks, &self.ids);
+    }
+}
+
+/// Where each of `blocks` has its lines in `text`, the first starting at `at`.
+fn block_lines(text: &str, blocks: &[Block], mut at: usize, out: &mut Vec<Range<usize>>) {
+    for b in blocks {
+        let own = match &b.source {
+            Some(s) => s.len(),
+            None => single(b).len(),
+        };
+        let end = (at + own).min(text.len());
+        let lines_end = if text[..end].ends_with('\n') {
+            end - 1
+        } else {
+            end
+        };
+        out.push(at..lines_end);
+        at = end + b.trailing.len();
     }
 }
 

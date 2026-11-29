@@ -1,0 +1,167 @@
+//! Reading again only the blocks an edit touches, by the rules in `docs/architecture.org`.
+use crate::Note;
+use org_model::{Block, BlockKind};
+use org_syntax::{Above, Context};
+use std::ops::Range;
+use std::sync::Arc;
+
+/// The edit with the text it leaves alone at either end taken off.
+pub(crate) fn trim<'a>(text: &str, range: Range<usize>, with: &'a str) -> (Range<usize>, &'a str) {
+    let old = &text[range.clone()];
+    let mut p = old
+        .bytes()
+        .zip(with.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !old.is_char_boundary(p) || !with.is_char_boundary(p) {
+        p -= 1;
+    }
+    let (old, with) = (&old[p..], &with[p..]);
+    let ends = old.bytes().rev().zip(with.bytes().rev());
+    let mut q = ends.take_while(|(a, b)| a == b).count();
+    while !old.is_char_boundary(old.len() - q) || !with.is_char_boundary(with.len() - q) {
+        q -= 1;
+    }
+    (range.start + p..range.end - q, &with[..with.len() - q])
+}
+
+/// The whole lines of `text` that `range` touches.
+fn whole_lines(text: &str, range: &Range<usize>) -> Range<usize> {
+    let start = text[..range.start].rfind('\n').map_or(0, |n| n + 1);
+    let end = text[range.end..]
+        .find('\n')
+        .map_or(text.len(), |n| range.end + n + 1);
+    start..end
+}
+
+/// Where an old block starts a top-level block, walking forward.
+struct Cursor {
+    next: usize,
+    depth: usize,
+}
+
+impl Note {
+    /// Replace `range` with `with` and read again the blocks it touches.
+    pub(crate) fn reread(&mut self, range: Range<usize>, with: &str) {
+        let lines = whole_lines(&self.text, &range);
+        let words = Context::words(&self.text[lines.clone()]);
+        self.text.replace_range(range.clone(), with);
+        let new_end = lines.end + with.len() - range.len();
+        if Context::words(&self.text[lines.start..new_end]) != words {
+            return self.read();
+        }
+        let first = self.restart(lines.start);
+        let from = first.map_or(0, |r| self.lines[r].start);
+        let first = first.unwrap_or(0);
+        let edit_end = range.start + with.len();
+        let shift = |at: usize| at + range.len() - with.len();
+        let doc = &self.doc;
+        let mut cursor = Cursor {
+            next: first,
+            depth: 0,
+        };
+        let mut met = None;
+        let part = org_syntax::parse_from(
+            &self.text,
+            &self.cx,
+            from,
+            &doc.blocks[..first],
+            |at, above| {
+                if at < edit_end {
+                    return false;
+                }
+                let j = cursor.find(&doc.blocks, &self.lines, shift(at));
+                met = j.filter(|&j| Above::of(&doc.blocks[..j]) == above);
+                met.is_some()
+            },
+        );
+        let last = met.unwrap_or(self.lines.len());
+        self.splice(
+            first..last,
+            part,
+            with.len() as isize - range.len() as isize,
+        );
+    }
+
+    /// The first block to read again for an edit to `line`: see "Speed" in `docs/architecture.org`.
+    fn restart(&self, line: usize) -> Option<usize> {
+        let blocks = &self.doc.blocks;
+        let above = self.lines.partition_point(|r| r.start < line);
+        let k = (0..above)
+            .rev()
+            .find(|&k| matches!(blocks[k].kind, BlockKind::Heading(_)))?;
+        let heading = self.lines[k].start;
+        let Some(end) = heading.checked_sub(1) else {
+            return Some(k);
+        };
+        let start = self.text[..end].rfind('\n').map_or(0, |n| n + 1);
+        if org_syntax::opens_past_heading(&self.text[start..end]) {
+            return self.block_at(start);
+        }
+        Some(k)
+    }
+
+    /// Put the blocks read again in place of `old`, and move the rest by `delta`.
+    fn splice(&mut self, old: Range<usize>, part: org_syntax::Partial, delta: isize) {
+        let doc = Arc::make_mut(&mut self.doc);
+        let at = match part.leading {
+            Some(leading) => {
+                doc.leading = leading;
+                doc.leading.len()
+            }
+            None => self.lines[old.start].start,
+        };
+        doc.final_newline = part.final_newline;
+        let ids = same_ids(
+            &doc.blocks[old.clone()],
+            &part.blocks,
+            &self.ids[old.clone()],
+        );
+        let n = part.blocks.len();
+        doc.blocks.splice(old.clone(), part.blocks);
+        let mut ranges = Vec::with_capacity(n);
+        crate::block_lines(
+            &self.text,
+            &doc.blocks[old.start..old.start + n],
+            at,
+            &mut ranges,
+        );
+        for r in &mut self.lines[old.end..] {
+            *r = r.start.wrapping_add_signed(delta)..r.end.wrapping_add_signed(delta);
+        }
+        self.lines.splice(old.clone(), ranges);
+        self.ids.splice(old, ids);
+    }
+}
+
+impl Cursor {
+    /// The old block at `at` if it starts a top-level block there.
+    fn find(&mut self, blocks: &[Block], lines: &[Range<usize>], at: usize) -> Option<usize> {
+        while self.next < lines.len() && lines[self.next].start < at {
+            match blocks[self.next].kind {
+                BlockKind::Begin(_) => self.depth += 1,
+                BlockKind::End(_) => self.depth = self.depth.saturating_sub(1),
+                _ => {}
+            }
+            self.next += 1;
+        }
+        let j = self.next;
+        (j < lines.len() && lines[j].start == at && self.depth == 0).then_some(j)
+    }
+}
+
+/// Ids for `new` blocks, keeping the old id of each block equal from either end.
+pub(crate) fn same_ids(old: &[Block], new: &[Block], ids: &[u64]) -> Vec<u64> {
+    let same = |a: &Block, b: &Block| a.source == b.source && a.kind == b.kind;
+    let front = old.iter().zip(new).take_while(|(a, b)| same(a, b)).count();
+    let back = old[front..]
+        .iter()
+        .rev()
+        .zip(new[front..].iter().rev())
+        .take_while(|(a, b)| same(a, b))
+        .count();
+    let mut out = ids[..front].to_vec();
+    out.extend((front..new.len() - back).map(|_| crate::next_id()));
+    out.extend_from_slice(&ids[ids.len() - back..]);
+    out
+}

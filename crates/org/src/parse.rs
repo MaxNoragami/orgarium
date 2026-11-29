@@ -16,16 +16,7 @@ struct Place {
 impl Context {
     /// TODO keywords: `TODO`/`DONE` plus any `#+TODO:` style lines.
     pub fn scan(src: &str) -> Self {
-        let mut todo: Vec<String> = Vec::new();
-        for line in src.lines() {
-            let Some((key, _, value)) = keyword(line.trim_start()) else {
-                continue;
-            };
-            if ["todo", "seq_todo", "typ_todo"].contains(&key.to_ascii_lowercase().as_str()) {
-                let words = value.split_whitespace().filter(|w| *w != "|");
-                todo.extend(words.map(|w| w.split('(').next().unwrap_or(w).to_owned()));
-            }
-        }
+        let mut todo = Self::words(src);
         if todo.is_empty() {
             todo = vec!["TODO".into(), "DONE".into()];
         }
@@ -46,7 +37,22 @@ pub fn blocks(lines: &[&str], cx: &Context) -> Document {
         doc.leading.push_str(lines[i]);
         i += 1;
     }
+    blocks_until(lines, i, cx, &mut doc, &mut |_, _| false);
+    doc
+}
+
+/// Blocks from line `i` on, after those in `doc`, until `stop` holds where one starts; returns that line.
+pub fn blocks_until(
+    lines: &[&str],
+    mut i: usize,
+    cx: &Context,
+    doc: &mut Document,
+    stop: &mut dyn FnMut(usize, &[Block]) -> bool,
+) -> usize {
     while i < lines.len() {
+        if stop(i, &doc.blocks) {
+            break;
+        }
         if let Some(end) = container_end(lines, i) {
             // Quote, center and special blocks become fences around
             // ordinary blocks, so their content is edited in place.
@@ -105,7 +111,7 @@ pub fn blocks(lines: &[&str], cx: &Context) -> Document {
             trailing,
         });
     }
-    doc
+    i
 }
 
 const VERBATIM: [&str; 5] = ["src", "example", "export", "comment", "verse"];
