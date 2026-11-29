@@ -6,9 +6,8 @@ use super::block::{glyph, shape};
 use crate::layout::{PAD_TOP, QUOTE_INDENT, QuoteSpan};
 use crate::style;
 use gpui::{Pixels, Window, px};
-use org_model::{BlockKind, Document};
+use org_model::BlockKind;
 use org_text::{Note, Reveal};
-use std::sync::Arc;
 
 /// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
@@ -27,7 +26,7 @@ pub struct TextLayout {
     pub width: Pixels,
     pub revealed: Reveal,
     revision: u64,
-    doc: Arc<Document>,
+    ids: Vec<u64>,
     today: chrono::NaiveDate,
     rows: Vec<(Pixels, Pixels, Row)>,
 }
@@ -66,8 +65,8 @@ impl TextLayout {
         }
         let mut candidates = super::reuse::candidates(
             std::mem::take(&mut self.blocks),
-            if same_style { &self.doc.blocks } else { &[] },
-            &note.doc().blocks,
+            if same_style { &self.ids } else { &[] },
+            note.ids(),
             same_style && same_source,
         );
         self.gaps.clear();
@@ -132,7 +131,8 @@ impl TextLayout {
         self.width = width;
         self.today = today;
         self.revision = note.revision();
-        self.doc = note.doc_snapshot();
+        self.ids.clear();
+        self.ids.extend_from_slice(note.ids());
         self.revealed.clone_from(reveal);
         self.rows = self.build_rows();
     }
