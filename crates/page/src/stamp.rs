@@ -88,9 +88,7 @@ pub fn with_end_date(t: &Timestamp, day: Option<NaiveDate>) -> Timestamp {
                 until: None,
             },
         ),
-        (When::Range(a, b), Some(day)) if day >= a.date => {
-            When::Range(a, Moment { date: day, ..b })
-        }
+        (When::Range(a, b), Some(day)) => When::Range(a, Moment { date: day, ..b }),
         (When::Range(a, b), _) => When::At(Moment {
             until: b.time.filter(|e| a.time.is_some_and(|s| *e >= s)),
             ..a

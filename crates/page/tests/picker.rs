@@ -320,8 +320,10 @@ fn no_key_or_click_moves_a_start_past_its_end() {
 }
 
 /// Open the picker on the first date in a one-line note.
-fn open_on(org: &str) -> (Entity<PageView>, &'static mut VisualTestContext) {
-    let cx = Box::leak(Box::new(app()));
+fn open_on<'a>(
+    cx: &'a mut gpui::TestAppContext,
+    org: &str,
+) -> (Entity<PageView>, &'a mut VisualTestContext) {
     let (view, cx) = open(cx, org);
     let at = org.find('<').unwrap() + 1;
     let p = view
@@ -335,7 +337,8 @@ fn open_on(org: &str) -> (Entity<PageView>, &'static mut VisualTestContext) {
 
 #[test]
 fn enter_on_a_new_end_day_leaves_the_start() {
-    let (view, cx) = open_on("Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
     click(cx, "edit-end");
     cx.simulate_keystrokes("right enter");
     assert_eq!(
@@ -346,7 +349,11 @@ fn enter_on_a_new_end_day_leaves_the_start() {
 
 #[test]
 fn the_end_can_take_the_start_day_when_the_times_allow() {
-    let (view, cx) = open_on("Trip <2026-11-20 Fri 10:00>--<2026-11-25 Wed 11:30> here\n");
+    let mut cx = app();
+    let (view, cx) = open_on(
+        &mut cx,
+        "Trip <2026-11-20 Fri 10:00>--<2026-11-25 Wed 11:30> here\n",
+    );
     click(cx, "edit-end");
     click(cx, "day-2026-11-20");
     click(cx, "date-done");
@@ -358,12 +365,14 @@ fn the_end_can_take_the_start_day_when_the_times_allow() {
 
 #[test]
 fn enter_on_the_clock_never_writes_an_end_before_the_start() {
-    let (view, cx) = open_on("Late <2026-11-20 Fri 23:30> here\n");
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, "Late <2026-11-20 Fri 23:30> here\n");
     click(cx, "picker-time");
     click(cx, "edit-end");
     cx.simulate_keystrokes("enter enter");
     assert_eq!(org(&view, cx), "Late <2026-11-20 Fri 23:30-23:30> here\n");
-    let (view, cx) = open_on("Meet <2026-12-01 Tue 10:00-11:30> here\n");
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, "Meet <2026-12-01 Tue 10:00-11:30> here\n");
     click(cx, "picker-time");
     click(cx, "edit-end");
     cx.simulate_keystrokes("enter enter");
@@ -384,7 +393,8 @@ const ODD: [&str; 6] = [
 fn a_picker_closed_without_a_change_leaves_the_text_byte_for_byte() {
     for org_text in ODD {
         for close in ["escape", "outside", "date-done", "enter"] {
-            let (view, cx) = open_on(org_text);
+            let mut cx = app();
+            let (view, cx) = open_on(&mut cx, org_text);
             match close {
                 "escape" | "enter" => cx.simulate_keystrokes(close),
                 "outside" => cx.simulate_click(point(px(850.), px(700.)), Modifiers::none()),
@@ -394,5 +404,78 @@ fn a_picker_closed_without_a_change_leaves_the_text_byte_for_byte() {
             assert!(!picking(&view, cx), "{close} closes the picker");
             assert_eq!(org(&view, cx), org_text, "closed by {close}");
         }
+    }
+}
+
+#[test]
+fn enter_after_a_clicked_end_keeps_the_range() {
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
+    click(cx, "edit-end");
+    click(cx, "day-2026-11-27");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(
+        org(&view, cx),
+        "Trip <2026-11-20 Fri>--<2026-11-27 Fri> here\n"
+    );
+}
+
+#[test]
+fn enter_on_a_reversed_end_keeps_it_and_moves_nothing() {
+    let reversed = "Trip <2026-12-04 Fri>--<2026-12-01 Tue> here\n";
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, reversed);
+    click(cx, "edit-end");
+    cx.simulate_keystrokes("enter");
+    assert!(!picking(&view, cx));
+    assert_eq!(org(&view, cx), reversed);
+}
+
+#[test]
+fn a_reversed_range_takes_only_its_own_days_or_valid_ones() {
+    let reversed = "Trip <2026-12-04 Fri>--<2026-12-01 Tue> here\n";
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, reversed);
+    click(cx, "day-2026-12-03");
+    let now = view.read_with(cx, |v, _| v.picking()).unwrap();
+    assert_eq!(
+        now, "<2026-12-04 Fri>--<2026-12-01 Tue>",
+        "no new reversed start"
+    );
+    click(cx, "day-2026-12-04");
+    let now = view.read_with(cx, |v, _| v.picking()).unwrap();
+    assert_eq!(
+        now, "<2026-12-04 Fri>--<2026-12-01 Tue>",
+        "its own start is kept"
+    );
+    click(cx, "day-2026-11-30");
+    click(cx, "edit-end");
+    click(cx, "day-2026-12-02");
+    click(cx, "day-2026-12-04");
+    let now = view.read_with(cx, |v, _| v.picking()).unwrap();
+    assert_eq!(
+        now, "<2026-11-30 Mon>--<2026-12-02 Wed>",
+        "with a new end, the old start is past it"
+    );
+    click(cx, "date-done");
+    assert_eq!(
+        org(&view, cx),
+        "Trip <2026-11-30 Mon>--<2026-12-02 Wed> here\n"
+    );
+}
+
+#[test]
+fn a_new_planning_date_is_written_even_as_suggested() {
+    for close in ["date-done", "enter"] {
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, "* Report\n");
+        cx.simulate_keystrokes("alt-d");
+        assert!(picking(&view, cx));
+        match close {
+            "enter" => cx.simulate_keystrokes("enter"),
+            name => click(cx, Box::leak(name.to_owned().into_boxed_str())),
+        }
+        let text = org(&view, cx);
+        assert!(text.starts_with("* Report\nDEADLINE: <"), "{close}: {text}");
     }
 }

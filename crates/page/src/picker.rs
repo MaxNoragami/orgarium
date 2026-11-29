@@ -45,6 +45,8 @@ pub struct Picker {
     pub stamp: Timestamp,
     /// The stamp as it was when the picker opened.
     pub base: Timestamp,
+    /// The stamp was in the file; a new one is written even unchanged.
+    pub existed: bool,
     pub step: Step,
     pub(crate) calendar: Entity<CalendarState>,
     pub(crate) clock: Entity<ClockState>,
@@ -61,7 +63,7 @@ impl Picker {
     /// Would writing `stamp` leave the date as it was? Then the text stays
     /// exactly as written.
     pub fn unchanged(&self, stamp: &Option<Timestamp>) -> bool {
-        self.target == self.origin && stamp.as_ref() == Some(&self.base)
+        self.existed && self.target == self.origin && stamp.as_ref() == Some(&self.base)
     }
 
     /// What looks wrong with the stamp, in a few words.
@@ -119,10 +121,14 @@ impl Picker {
         let t = &self.stamp;
         let start = date_of(t);
         let l = crate::picker_limits::limits(t, self.end);
-        self.clock
-            .update(cx, |c, _| c.set_limits(l.times.0, l.times.1));
+        let (day, time) = crate::picker_limits::keeps(t, &self.base, self.end);
+        self.clock.update(cx, |c, _| {
+            c.set_limits(l.times.0, l.times.1);
+            c.also_allow(time);
+        });
         self.calendar.update(cx, |c, cx| {
             c.set_limits(l.days.0, l.days.1);
+            c.also_allow(day);
             c.set_span(start.zip(end_date(t)));
             c.set_anchor(start.filter(|_| self.end));
             cx.notify();
@@ -179,8 +185,12 @@ impl PageView {
             .planning(heading)
             .and_then(|p| p.items.iter().find(|it| it.kind == kind))
             .map(|it| it.stamp.clone());
+        let existed = existing.is_some();
         let base = existing.unwrap_or_else(|| new_stamp(kind != PlanningKind::Closed));
         self.open_picker(PickTarget::Planning { heading, kind }, base, window, cx);
+        if let Some(p) = self.picker.as_mut() {
+            p.existed = existed;
+        }
     }
 
     /// Alt+.: insert today's date at the caret and open the picker on it.
@@ -270,6 +280,7 @@ pub(crate) trait PickerHost: Sized + 'static {
             fresh: false,
             stamp: base.clone(),
             base,
+            existed: true,
             step: Step::Date,
             focus: cx.focus_handle(),
             calendar,

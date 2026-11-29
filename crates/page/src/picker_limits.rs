@@ -4,7 +4,7 @@ use crate::stamp::*;
 use chrono::{Days, NaiveDate, NaiveTime};
 use org_model::Timestamp;
 
-/// The days and the times the end being edited may take.
+/// The days and the times the end being edited may take, inclusive.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Limits {
     pub days: (Option<NaiveDate>, Option<NaiveDate>),
@@ -33,23 +33,29 @@ pub(crate) fn limits(t: &Timestamp, end: bool) -> Limits {
         (false, _, Some(until)) if same_day => (None, Some(until)),
         _ => (None, None),
     };
-    let (day_now, time_now) = match end {
-        true => (last.or(start), end_time(t)),
-        false => (start, time_of(t)),
-    };
-    Limits {
-        days: keep(days, day_now),
-        times: keep(times, time_now),
-    }
+    Limits { days, times }
 }
 
-/// Widen `(lo, hi)` to take in `now`: a stamp that already ends before it
-/// starts keeps its own values pickable, so it can be confirmed as written.
-fn keep<T: Ord + Copy>((lo, hi): (Option<T>, Option<T>), now: Option<T>) -> (Option<T>, Option<T>) {
-    match now {
-        Some(now) => (lo.map(|lo| now.min(lo)), hi.map(|hi| now.max(hi))),
-        None => (lo, hi),
-    }
+/// The original day and time of the end being edited, if picking them
+/// gives back the original stamp: the one way to keep an end before its start.
+pub(crate) fn keeps(
+    t: &Timestamp,
+    base: &Timestamp,
+    end: bool,
+) -> (Option<NaiveDate>, Option<NaiveTime>) {
+    let (day, time) = match end {
+        true => (end_date(base), end_time(base)),
+        false => (date_of(base), time_of(base)),
+    };
+    let day = day.filter(|d| match end {
+        true => with_end_date(t, Some(*d)) == *base,
+        false => with_date(t, *d) == *base,
+    });
+    let time = time.filter(|h| match end {
+        true => with_end_time(t, Some(*h)) == *base,
+        false => with_time(t, Some(*h)) == *base,
+    });
+    (day, time)
 }
 
 #[cfg(test)]
@@ -109,12 +115,16 @@ mod tests {
     }
 
     #[test]
-    fn a_stamp_that_ends_early_keeps_its_own_values_pickable() {
+    fn a_stamp_that_ends_early_keeps_only_its_own_values() {
         let t = at("<2026-12-04 Fri>--<2026-12-01 Tue>");
-        assert_eq!(limits(&t, false).days, (None, ymd(4)));
-        assert_eq!(limits(&t, true).days, (ymd(1), None));
+        assert_eq!(limits(&t, false).days, (None, ymd(1)));
+        assert_eq!(keeps(&t, &t, false), (ymd(4), None));
+        assert_eq!(keeps(&t, &t, true), (ymd(1), None));
+        let moved = with_end_date(&t, ymd(2));
+        assert_eq!(keeps(&moved, &t, false), (None, None), "not with a new end");
         let t = at("<2026-12-01 Tue 11:30-10:00>");
-        assert_eq!(limits(&t, false).times, (None, hm(11, 30)));
-        assert_eq!(limits(&t, true).times, (hm(10, 0), None));
+        assert_eq!(limits(&t, false).times, (None, hm(10, 0)));
+        assert_eq!(keeps(&t, &t, false).1, hm(11, 30));
+        assert_eq!(keeps(&t, &t, true).1, hm(10, 0));
     }
 }

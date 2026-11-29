@@ -26,7 +26,9 @@ The app reads, shows, and edits every Org timestamp kind:
 - Tabs show a calendar, a clock face for the time, and repeat and reminder options.
 - An end date and an end time are explicit actions. The start and the end move independently. Changing one never moves the other.
 - An edit can't put the end before the start. The start goes no later than the end, and the end no earlier than the start. Both bounds are inclusive. On the end's day, the start goes no later than the end's time. The end can take the start's day when the times allow it. Days and times beyond the other end are disabled for clicks, keys, and Enter.
-- A date that already ends before its start opens with a warning. Its own days and times stay pickable, so Done or Enter keeps it as written.
+- A date that already ends before its start opens with a warning. Its original start and end stay pickable while the other end is unchanged, so Done or Enter keeps it as written. Any other value meets the bounds.
 - Closing the picker without a change leaves the text exactly as written, whether by Escape, a click outside, Done, or Enter.
+- A new date, such as a deadline Alt+D adds, is written on Done or Enter even when it stays as suggested.
+- Each Enter or click in the calendar edits one end: the end while you edit it, otherwise the start. After a click picks the end, the keyboard cursor returns to the start.
 - The picker warns about an end before its start and a deadline at 00:00.
 - Alt+S and Alt+D on a heading open its scheduled date or deadline. In text, Alt+S, Alt+D, and Alt+. insert a date at the caret.

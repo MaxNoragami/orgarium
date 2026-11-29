@@ -13,13 +13,14 @@ pub(crate) fn subscribe<V: PickerHost>(
     cx: &mut Context<V>,
 ) -> Vec<Subscription> {
     vec![
-        cx.subscribe_in(calendar, window, |page, _, event, window, cx| match event {
-            CalendarEvent::Selected(date) => {
-                if let Some(day) = date.start() {
-                    page.pick_day(day, cx);
-                }
+        cx.subscribe_in(calendar, window, |page, _, event, window, cx| {
+            let (CalendarEvent::Selected(date) | CalendarEvent::Confirmed(date)) = event;
+            if let Some(day) = date.start() {
+                page.pick_day(day, cx);
             }
-            CalendarEvent::Confirmed(_) => page.apply_current(window, cx),
+            if matches!(event, CalendarEvent::Confirmed(_)) {
+                page.apply_current(window, cx);
+            }
         }),
         cx.subscribe_in(clock, window, |page, _, event, window, cx| {
             let Some(p) = page.picker().as_ref() else {
@@ -40,22 +41,18 @@ pub(crate) fn subscribe<V: PickerHost>(
 }
 
 pub(crate) trait PickerEvents: PickerHost {
-    /// A day picked: the start, or the end while it is edited; the next
-    /// day picked is the start again.
+    /// A day picked: the end while it is edited, else the start. The next
+    /// day picked is the start, and the calendar's cursor goes to it.
     fn pick_day(&mut self, day: chrono::NaiveDate, cx: &mut Context<Self>) {
-        let Some(p) = self.picker().as_ref() else {
+        let Some(p) = self.picker_mut().as_mut() else {
             return;
         };
-        let start = date_of(&p.stamp);
-        let stamp = match start {
-            Some(start) if p.end && day >= start => with_end_date(&p.stamp, Some(day)),
-            _ => with_date(&p.stamp, day),
+        let stamp = match p.end {
+            true => with_end_date(&p.stamp, Some(day)),
+            false => with_date(&p.stamp, day),
         };
+        p.end = false;
         self.set_stamp(stamp, cx);
-        if let Some(p) = self.picker_mut().as_mut() {
-            p.end = false;
-            p.bounds(cx);
-        }
     }
 
     /// Write the stamp as edited so far and close the picker.

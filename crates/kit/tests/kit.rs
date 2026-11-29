@@ -195,3 +195,30 @@ fn enter_confirms_only_a_time_inside_the_limits(cx: &mut TestAppContext) {
     });
     assert_eq!(done.get(), Some(hm(23, 30)));
 }
+
+#[gpui::test]
+fn enter_picks_and_confirms_in_one_event(cx: &mut TestAppContext) {
+    use ui_kit::calendar::CalendarEvent;
+    let cal = cx.new(|cx| {
+        let mut c = CalendarState::new(cx).with_today(d(2026, 11, 26));
+        c.set_date(d(2026, 11, 30));
+        c
+    });
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    cx.update(|cx| {
+        cx.subscribe(&cal, move |_, e: &CalendarEvent, _| {
+            log.borrow_mut().push(match e {
+                CalendarEvent::Selected(d) => ("selected", d.start()),
+                CalendarEvent::Confirmed(d) => ("confirmed", d.start()),
+            })
+        })
+        .detach()
+    });
+    cal.update(cx, |c, cx| {
+        c.nav(Nav::Right, cx);
+        c.nav(Nav::Pick, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(*seen.borrow(), [("confirmed", Some(d(2026, 12, 1)))]);
+}
