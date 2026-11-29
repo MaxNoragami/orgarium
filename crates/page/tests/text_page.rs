@@ -207,6 +207,75 @@ fn dragging_reveals_the_current_range_not_the_pointer_path() {
 }
 
 #[test]
+fn editing_before_a_block_keeps_its_source_hit_testing() {
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, "First\n\nLater *bold* text.\n");
+    let prefix = "Éxtra\n\n";
+    view.update(cx, |v, cx| {
+        v.editor.type_text(prefix);
+        cx.notify();
+    });
+    for (keys, shift) in [
+        (None, prefix.len()),
+        (Some("ctrl-z"), 0),
+        (Some("ctrl-y"), prefix.len()),
+    ] {
+        if let Some(keys) = keys {
+            cx.simulate_keystrokes(keys);
+        }
+        cx.run_until_parked();
+        let at = "First\n\nLater *b".len() + shift;
+        let p = view.read_with(cx, |v, _| v.point_of(at).unwrap());
+        cx.simulate_click(p, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |v, _| v.editor.sel),
+            Selection::caret(at)
+        );
+        assert_eq!(
+            view.read_with(cx, |v, _| v.shown_at(at)),
+            "Later *bold* text.",
+            "after {keys:?}"
+        );
+    }
+}
+
+#[test]
+fn editing_todo_keywords_reshapes_a_heading_with_unchanged_source() {
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, "#+TODO: NEXT | DONE\n\n* NEXT Fix it\n");
+    let shown = |v: &note_page::text::TextPage| v.shown_at(v.text().find("* NEXT").unwrap());
+    assert_eq!(view.read_with(cx, |v, _| shown(v)), "Fix it");
+    view.update(cx, |v, _| {
+        let start = v.text().find("NEXT").unwrap();
+        v.editor.set_selection(Selection {
+            anchor: start,
+            head: start + 4,
+        });
+    });
+    cx.simulate_input("WAIT");
+    assert_eq!(view.read_with(cx, |v, _| shown(v)), "NEXT Fix it");
+}
+
+#[test]
+fn removing_a_quote_repositions_its_unchanged_body() {
+    let quote = "#+begin_quote\nBody\n#+end_quote\n";
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, quote);
+    let before = view.read_with(cx, |v, _| v.point_of(quote.find("Body").unwrap()).unwrap());
+    let opener = "#+begin_quote\n";
+    view.update(cx, |v, _| {
+        v.editor.set_selection(Selection {
+            anchor: 0,
+            head: opener.len(),
+        });
+    });
+    cx.simulate_keystrokes("backspace");
+    let after = view.read_with(cx, |v, _| v.point_of(0).unwrap());
+    assert!(after.x < before.x, "the body is no longer indented");
+}
+
+#[test]
 fn a_blank_line_has_the_body_line_box() {
     let mut cx = app();
     let (view, cx) = open_text(&mut cx, "First\n\nSecond\n");

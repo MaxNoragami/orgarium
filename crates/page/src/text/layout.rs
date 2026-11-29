@@ -6,9 +6,10 @@ use crate::layout::{Gutter, Line, PAD_TOP, QUOTE_INDENT, QuoteSpan};
 use crate::markers::Marker;
 use crate::style::{self, BlockStyle};
 use gpui::{Hsla, Pixels, Point, SharedString, Window, point, px};
-use org_model::BlockKind;
+use org_model::{BlockKind, Document};
 use org_text::{Note, Reveal, Shown, Widget};
 use std::ops::Range;
+use std::sync::Arc;
 
 pub struct Block {
     pub source: Range<usize>,
@@ -23,6 +24,7 @@ pub struct Block {
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
     pub boxed: bool,
+    pub depth: usize,
     /// The caret's offset from a row's top and its height: the font's
     /// ascent and descent, centred as the text is.
     pub glyph: (Pixels, Pixels),
@@ -44,6 +46,10 @@ pub struct TextLayout {
     pub height: Pixels,
     pub width: Pixels,
     pub revealed: Reveal,
+    revision: u64,
+    doc: Arc<Document>,
+    today: chrono::NaiveDate,
+    rows: Vec<(Pixels, Pixels, Row)>,
 }
 
 /// A row as drawn: in a block's line, or a blank line.
@@ -68,23 +74,34 @@ fn planning_style() -> BlockStyle {
 }
 
 /// Blank lines from `from` up to `to` (exclusive), each an offset.
-fn blank_lines(text: &str, from: usize, to: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut at = from;
-    while at < to {
-        out.push(at);
-        at = text[at..to].find('\n').map_or(to, |n| at + n + 1);
-    }
-    out
+fn blank_lines(text: &str, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
+    text[from..to].split_inclusive('\n').scan(from, |at, s| {
+        let start = *at;
+        *at += s.len();
+        Some(start)
+    })
 }
 
 impl TextLayout {
-    pub fn compute(note: &Note, reveal: &Reveal, width: Pixels, window: &Window) -> Self {
-        let mut out = TextLayout {
-            width,
-            revealed: reveal.clone(),
-            ..Default::default()
-        };
+    pub fn matches_source(&self, note: &Note) -> bool {
+        self.revision == note.revision()
+    }
+
+    pub fn update(&mut self, note: &Note, reveal: &Reveal, width: Pixels, window: &Window) {
+        let today = chrono::Local::now().date_naive();
+        let same_style = self.width == width && self.today == today;
+        let same_source = self.matches_source(note);
+        if same_style && same_source && self.revealed == *reveal {
+            return;
+        }
+        let mut candidates = super::reuse::candidates(
+            std::mem::take(&mut self.blocks),
+            if same_style { &self.doc.blocks } else { &[] },
+            &note.doc().blocks,
+            same_style && same_source,
+        );
+        self.gaps.clear();
+        self.quotes.clear();
         let text = note.text();
         let mut y = px(PAD_TOP);
         let mut prev_end = 0;
@@ -94,7 +111,7 @@ impl TextLayout {
         let body = glyph(&paragraph, gap, window);
         for (i, block, source) in note.blocks() {
             for at in blank_lines(text, prev_end, source.start) {
-                out.gaps.push(Gap {
+                self.gaps.push(Gap {
                     source: at,
                     top: y,
                     height: gap,
@@ -105,14 +122,19 @@ impl TextLayout {
             if let BlockKind::End(_) = block.kind
                 && let Some(top) = open.pop()
             {
-                out.quotes.push(QuoteSpan {
+                self.quotes.push(QuoteSpan {
                     top,
                     bottom: y,
                     x: px(QUOTE_INDENT * open.len() as f32),
                     callout: false,
                 });
             }
-            let mut b = shape(note, i, source.clone(), reveal, open.len(), width, window);
+            let depth = open.len();
+            let mut b = candidates
+                .next()
+                .flatten()
+                .and_then(|b| b.reuse(&source, depth, &self.revealed, reveal))
+                .unwrap_or_else(|| shape(note, i, reveal, depth, width, today, window));
             y += b.style.above;
             b.top = y;
             if let BlockKind::Begin(_) = block.kind {
@@ -123,10 +145,12 @@ impl TextLayout {
                 y += px(12.);
             }
             prev_end = (source.end + 1).min(text.len());
-            out.blocks.push(b);
+            self.blocks.push(b);
         }
-        for at in blank_lines(text, prev_end, text.len()) {
-            out.gaps.push(Gap {
+        // A blank row for each trailing line and one to write on at EOF.
+        let eof = (text.is_empty() || text.ends_with('\n')).then_some(text.len());
+        for at in blank_lines(text, prev_end, text.len()).chain(eof) {
+            self.gaps.push(Gap {
                 source: at,
                 top: y,
                 height: gap,
@@ -134,28 +158,26 @@ impl TextLayout {
             });
             y += gap;
         }
-        // A line to write on at the end.
-        if text.is_empty() || text.ends_with('\n') {
-            let height = style::block_style(&BlockKind::Paragraph(Default::default())).line_height;
-            out.gaps.push(Gap {
-                source: text.len(),
-                top: y,
-                height,
-                glyph: glyph(&paragraph, height, window),
-            });
-            y += height;
-        }
-        out.height = y + px(160.);
-        out
+        self.height = y + px(160.);
+        self.width = width;
+        self.today = today;
+        self.revision = note.revision();
+        self.doc = note.doc_snapshot();
+        self.revealed.clone_from(reveal);
+        self.rows = self.build_rows();
     }
 
     /// Rows top to bottom.
-    pub fn rows(&self) -> Vec<(Pixels, Pixels, Row)> {
+    pub fn rows(&self) -> &[(Pixels, Pixels, Row)] {
+        &self.rows
+    }
+
+    fn build_rows(&self) -> Vec<(Pixels, Pixels, Row)> {
         let mut rows: Vec<(Pixels, Pixels, Row)> = Vec::new();
         for (k, b) in self.blocks.iter().enumerate() {
             for (n, line) in b.lines.iter().enumerate() {
                 let h = b.style.line_height;
-                let count = crate::layout::row_starts(&line.wrapped).len();
+                let count = line.wrapped.wrap_boundaries().len() + 1;
                 for r in 0..count {
                     let top = b.top + line.top + h * r as f32;
                     rows.push((
@@ -229,11 +251,8 @@ impl TextLayout {
     /// The text offset at a point in the page.
     pub fn hit(&self, p: Point<Pixels>) -> usize {
         let rows = self.rows();
-        let row = rows
-            .iter()
-            .find(|(top, h, _)| p.y < *top + *h)
-            .or(rows.last())
-            .map(|r| r.2);
+        let i = rows.partition_point(|(top, h, _)| *top + *h <= p.y);
+        let row = rows.get(i).or(rows.last()).map(|r| r.2);
         row.map_or(0, |r| self.offset_in_row(r, p.x))
     }
 
@@ -282,15 +301,15 @@ fn block_style(kind: &BlockKind, depth: usize) -> BlockStyle {
 fn shape(
     note: &Note,
     i: usize,
-    source: Range<usize>,
     reveal: &Reveal,
     depth: usize,
     width: Pixels,
+    today: chrono::NaiveDate,
     window: &Window,
 ) -> Block {
-    let block = &note.doc().blocks[i];
+    let (block, source) = note.block(i).expect("block to shape");
     let heading = matches!(block.kind, BlockKind::Heading(_));
-    let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading));
+    let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading, today));
     let mut style = block_style(&block.kind, depth);
     let middle = crate::shape::optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
     let (chips, left_chips_end) = side_chips(&shown, heading, &style, middle, window);
@@ -335,6 +354,7 @@ fn shape(
         height,
         left,
         boxed: matches!(block.kind, BlockKind::Verbatim(_)),
+        depth,
         glyph,
         style,
         shown,

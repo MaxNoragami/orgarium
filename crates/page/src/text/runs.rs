@@ -8,8 +8,7 @@ use org_text::{Face, Piece, Shown, Widget};
 
 /// What a widget says on the page. Heading chips (state, priority, tags)
 /// are drawn beside the title, so they say nothing in the text.
-pub fn label(w: &Widget, in_heading: bool) -> String {
-    let today = chrono::Local::now().date_naive();
+pub fn label(w: &Widget, in_heading: bool, today: chrono::NaiveDate) -> String {
     match w {
         Widget::Todo(_) | Widget::Priority(_) | Widget::Tag(_) if in_heading => String::new(),
         Widget::Todo(k) => k.clone(),

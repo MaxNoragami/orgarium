@@ -4,15 +4,20 @@ mod commands;
 mod deco;
 mod edit;
 mod shown;
-pub use deco::{Deco, DecoKind, Face, Widget};
+pub use deco::{Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 use org_model::{Block, Document};
 pub use shown::{Piece, Shown};
 use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
 
 pub struct Note {
     text: String,
-    doc: Document,
+    doc: Arc<Document>,
+    revision: u64,
     /// Where each block's lines are in the text, without the newline
     /// that ends its last line.
     lines: Vec<Range<usize>>,
@@ -22,7 +27,8 @@ impl Note {
     pub fn new(text: impl Into<String>) -> Self {
         let mut note = Note {
             text: text.into(),
-            doc: Document::default(),
+            doc: Arc::default(),
+            revision: 0,
             lines: Vec::new(),
         };
         note.read();
@@ -33,9 +39,19 @@ impl Note {
         &self.text
     }
 
+    /// Changes whenever the source is replaced, including undo/redo.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// The blocks as read from the text.
     pub fn doc(&self) -> &Document {
         &self.doc
+    }
+
+    /// Keep the parsed blocks for comparison across edits without copying them.
+    pub fn doc_snapshot(&self) -> Arc<Document> {
+        self.doc.clone()
     }
 
     pub fn len(&self) -> usize {
@@ -74,7 +90,8 @@ impl Note {
     }
 
     fn read(&mut self) {
-        self.doc = org_syntax::parse(&self.text);
+        self.revision = NEXT_REVISION.fetch_add(1, Ordering::Relaxed);
+        self.doc = Arc::new(org_syntax::parse(&self.text));
         self.lines.clear();
         let mut at = self.doc.leading.len();
         for b in &self.doc.blocks {

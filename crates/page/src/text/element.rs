@@ -67,19 +67,21 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Prepaint {
         let (width, left) = column(bounds.size.width);
-        let v = self.view.read(cx);
-        let caret_reveal;
-        let reveal = if let Some(mouse) = &v.mouse_selection {
-            &mouse.reveal
-        } else {
-            caret_reveal = v.editor.note.reveal_at(v.editor.sel.head);
-            &caret_reveal
-        };
-        let layout = TextLayout::compute(&v.editor.note, reveal, width, window);
         self.view.update(cx, |v, _| {
-            let max = (layout.height - bounds.size.height).max(px(0.));
+            if !v.layout.matches_source(&v.editor.note) {
+                v.mouse_selection = None;
+            }
+            let caret_reveal;
+            let reveal = if let Some(mouse) = &v.mouse_selection {
+                &mouse.reveal
+            } else {
+                caret_reveal = v.editor.note.reveal_at(v.editor.sel.head);
+                &caret_reveal
+            };
+            v.layout.update(&v.editor.note, reveal, width, window);
+            let max = (v.layout.height - bounds.size.height).max(px(0.));
             if v.follow
-                && let Some((p, h)) = layout.caret(v.editor.sel.head)
+                && let Some((p, h)) = v.layout.caret(v.editor.sel.head)
             {
                 let margin = px(48.).min(bounds.size.height / 4.);
                 if p.y - margin < v.scroll {
@@ -90,7 +92,6 @@ impl Element for TextElement {
             }
             v.follow = false;
             v.scroll = v.scroll.clamp(px(0.), max);
-            v.layout = layout;
             v.bounds = bounds;
             v.column = left;
         });
@@ -126,12 +127,14 @@ impl Element for TextElement {
 }
 
 /// Rectangles covering text range `r`, row by row.
-pub fn selection(layout: &TextLayout, r: Range<usize>) -> Vec<Bounds<Pixels>> {
+fn selection(layout: &TextLayout, r: Range<usize>, visible: &Range<Pixels>) -> Vec<Bounds<Pixels>> {
     if r.is_empty() {
         return Vec::new();
     }
     let mut out = Vec::new();
-    for (top, h, row) in layout.rows() {
+    let rows = layout.rows();
+    let first = rows.partition_point(|(top, h, _)| *top + *h < visible.start);
+    for &(top, h, row) in rows[first..].iter().take_while(|r| r.0 <= visible.end) {
         let (a, b) = match row {
             Row::Gap(k) => {
                 let at = layout.gaps[k].source;
@@ -169,7 +172,7 @@ fn paint(
     let (origin, visible, rects, caret, layout) = view.update(cx, |v, _| {
         let origin = v.to_window(point(px(0.), px(0.)));
         let visible = v.scroll - px(40.)..v.scroll + bounds.size.height + px(40.);
-        let rects = selection(&v.layout, v.editor.sel.range());
+        let rects = selection(&v.layout, v.editor.sel.range(), &visible);
         let caret = (focused && v.editor.sel.is_empty())
             .then(|| v.layout.caret(v.editor.sel.head))
             .flatten();
@@ -298,11 +301,7 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
 impl TextPage {
     /// Rows as drawn: top and height in the page (for tests and tools).
     pub fn rows(&self) -> Vec<(Pixels, Pixels)> {
-        self.layout
-            .rows()
-            .into_iter()
-            .map(|(t, h, _)| (t, h))
-            .collect()
+        self.layout.rows().iter().map(|&(t, h, _)| (t, h)).collect()
     }
 
     /// The row the caret is in, by index into [`Self::rows`].

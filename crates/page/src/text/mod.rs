@@ -3,6 +3,7 @@
 mod element;
 mod input;
 mod layout;
+mod reuse;
 mod runs;
 mod view;
 

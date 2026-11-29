@@ -1,0 +1,75 @@
+//! Reuse the unchanged prefix and suffix of the previous layout after an edit.
+use super::layout::Block;
+use org_model::Block as OrgBlock;
+use org_text::{Piece, Reveal};
+use std::ops::Range;
+
+pub fn candidates(
+    blocks: Vec<Block>,
+    old: &[OrgBlock],
+    new: &[OrgBlock],
+    same_source: bool,
+) -> impl Iterator<Item = Option<Block>> + use<> {
+    let same = |(a, b): (&OrgBlock, &OrgBlock)| {
+        a.source.is_some() && a.source == b.source && a.kind == b.kind
+    };
+    let prefix = if same_source {
+        new.len()
+    } else {
+        old.iter().zip(new).take_while(|&pair| same(pair)).count()
+    };
+    let suffix = old[prefix..]
+        .iter()
+        .rev()
+        .zip(new[prefix..].iter().rev())
+        .take_while(|&pair| same(pair))
+        .count();
+    let tail = new.len() - suffix;
+    let skip = old.len() - prefix - suffix;
+    let mut blocks = blocks.into_iter();
+    (0..new.len()).map(move |i| {
+        if i < prefix || i > tail {
+            blocks.next()
+        } else if i == tail {
+            blocks.nth(skip)
+        } else {
+            None
+        }
+    })
+}
+
+fn local_reveal(reveal: &Reveal, source: Range<usize>) -> impl Iterator<Item = (usize, usize)> {
+    reveal
+        .range((source.start, 0)..=(source.end, usize::MAX))
+        .map(move |&(a, b)| (a - source.start, b - source.start))
+}
+
+impl Block {
+    pub fn reuse(
+        mut self,
+        source: &Range<usize>,
+        depth: usize,
+        old: &Reveal,
+        new: &Reveal,
+    ) -> Option<Self> {
+        if self.depth != depth
+            || self.source.len() != source.len()
+            || !local_reveal(old, self.source.clone()).eq(local_reveal(new, source.clone()))
+        {
+            return None;
+        }
+        if self.source.start != source.start {
+            for piece in &mut self.shown.pieces {
+                let range = match piece {
+                    Piece::Text { source, .. }
+                    | Piece::Hidden { source, .. }
+                    | Piece::Widget { source, .. } => source,
+                };
+                range.start = source.start + (range.start - self.source.start);
+                range.end = source.start + (range.end - self.source.start);
+            }
+            self.source = source.clone();
+        }
+        Some(self)
+    }
+}
