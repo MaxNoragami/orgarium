@@ -10,13 +10,12 @@ The editor is moving to the architecture in [[file:./architecture.org][About the
 
 * Next steps
 
-1. Finish the text page. Add ~ui-kit~ controls (button, segmented control, dropdown popover, tooltip), rebuild the date picker on them, and add a test that fails when page code builds its own clickable element.
-2. Make the parser fast and robust. Parse again only the blocks an edit touches. Add a test that feeds random input and checks that parsing never panics and always round-trips. Add a typing-latency test on a 5,000-line note to ~make check~ (acceptance scenario 14). Evaluate orgize 0.10 as a replacement.
-3. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
-4. Close the known gaps below.
-5. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
-6. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-7. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+1. Make the parser fast and robust. Parse again only the blocks an edit touches. Add a test that feeds random input and checks that parsing never panics and always round-trips. Add a typing-latency test on a 5,000-line note to ~make check~ (acceptance scenario 14). Evaluate orgize 0.10 as a replacement.
+2. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
+3. Close the known gaps below.
+4. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
+5. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+6. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
 
 * Open decisions
 

@@ -16,3 +16,19 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 - Text has at least 4.5:1 contrast with what it sits on: paper, a chip, code, or the selection. A control edge that is the only boundary has at least 3:1. ~crates/page/tests/contrast.rs~ checks both.
 - A chosen item keeps its pastel tint. When contrast is too low, the text on the tint gets darker, and the tint stays.
 - ~faint~ is for decoration and disabled items only, never for text.
+
+* Controls come from the kit
+
+Every control is a ~ui-kit~ component in ~crates/kit~: ~Button~ (quiet or primary), ~Segmented~ (radio choices or tabs between views), ~Dropdown~ (a button that opens its choices as a popover under it), ~menu::popover~ with ~menu::choice~ and ~menu::command~ rows, ~tooltip::tip~, the calendar, and the clock.
+
+- Each control has a ~probe~ name, a role, and an accessible label. It is at least 24 px, takes Tab, Enter, and Space, and shows hover, press, and a focus ring.
+- A chosen item shows a soft pastel tint, either ~chosen~ from the palette or the item's own chip tint.
+- A label is one or two words. What the control does goes in its tooltip (~about~), which is also its accessible description.
+- The type dropdown closes on a press outside its list. A press on its own button toggles it instead, so the press does not close it and the click reopen it.
+
+~crates/page/tests/controls.rs~ fails when code in ~crates/page/src~ or ~crates/app/src~ makes an element clickable on its own. It looks for ~StatefulInteractiveElement~, ~prelude::*~, ~cursor_pointer~, ~on_mouse_down~, ~on_mouse_up~, ~on_mouse_down_out~, and ~on_mouse_event~.
+
+Three exceptions are allowed:
+
+- ~crates/page/src/element.rs~ and ~crates/page/src/text/element.rs~ may use ~on_mouse_event~. They are the text surface. A press there lands on a text offset or a widget's range, so no kit component applies.
+- ~crates/app/src/shell.rs~ may use ~on_mouse_down~. The window frame and header drag and resize the window, and the window buttons stop that press from starting a drag.

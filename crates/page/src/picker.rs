@@ -38,8 +38,6 @@ pub struct Picker {
     pub origin: PickTarget,
     /// Editing the end of a range rather than its start.
     pub end: bool,
-    /// The type dropdown is open.
-    pub kind_open: bool,
     /// The date was put in by Alt+. just now: closing without Done takes
     /// it out again.
     pub fresh: bool,
@@ -275,7 +273,6 @@ pub(crate) trait PickerHost: Sized + 'static {
             target,
             origin: target,
             end: false,
-            kind_open: false,
             fresh: false,
             stamp: base,
             step: Step::Date,

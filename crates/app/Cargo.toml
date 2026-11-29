@@ -15,6 +15,7 @@ notebook.workspace = true
 org-syntax.workspace = true
 playbook = { workspace = true, optional = true }
 note-page.workspace = true
+ui-kit.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 

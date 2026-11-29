@@ -3,8 +3,8 @@ use crate::layout::{Bias, PageLayout};
 use crate::picker_view::PickerOverlay;
 use crate::*;
 use gpui::{
-    Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, IntoElement, Pixels,
-    Point, Render, Window, div, point, prelude::*, px,
+    Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Point, Render, Styled, Window, div, point, px,
 };
 use org_edit::{Dir, Editor, Pos, Selection, Unit};
 use org_model::{Document, MarkKind};

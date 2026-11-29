@@ -3,12 +3,13 @@ use crate::view::PageView;
 use crate::{PageEvent, style};
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, anchored,
-    deferred, div, point, prelude::FluentBuilder, px,
+    SharedString, Styled, Subscription, Window, anchored, deferred, div, point,
+    prelude::FluentBuilder, px,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
 use org_edit::LinkKind;
 use org_model::{ATOM, MarkKind};
+use ui_kit::Button;
 
 /// A note the page can link to.
 #[derive(Clone, Debug)]
@@ -78,22 +79,6 @@ pub fn matches(notes: &[NoteRef], query: &str) -> Vec<usize> {
             .then_with(|| notes[a.1].title.cmp(&notes[b.1].title))
     });
     found.into_iter().take(8).map(|(_, i)| i).collect()
-}
-
-struct Tip(SharedString);
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px_2()
-            .py_1()
-            .rounded(px(6.))
-            .bg(style::ink())
-            .text_color(style::paper())
-            .font_family(style::SANS)
-            .text_size(px(12.))
-            .child(self.0.clone())
-    }
 }
 
 fn card() -> gpui::Div {
@@ -318,34 +303,23 @@ impl PageView {
             let at = below(org_edit::Pos::new(c.block, c.start))?;
             let rows = c.items.iter().enumerate().map(|(n, &i)| {
                 let note = &self.notes[i];
-                div()
-                    .id(("note", i))
-                    .px_3()
-                    .py_1p5()
-                    .flex()
-                    .justify_between()
-                    .gap_4()
-                    .rounded(px(5.))
-                    .when(n == c.selected, |d| d.bg(style::chip()))
-                    .hover(|d| d.bg(style::chip()))
-                    .cursor_pointer()
+                Button::new(format!("note-{i}"), note.title.clone(), style::palette())
+                    .role(gpui::Role::ListBoxOption)
+                    .focusable(false)
+                    .detail(note.detail.clone())
+                    .pointed(n == c.selected)
                     .on_click(cx.listener(move |v, _, _, cx| {
                         if let Some(c) = v.completion.as_mut() {
                             c.selected = n;
                         }
                         v.completion_accept(cx);
                     }))
-                    .child(div().child(note.title.clone()))
-                    .child(
-                        div()
-                            .text_color(style::muted())
-                            .text_size(px(12.))
-                            .child(note.detail.clone()),
-                    )
             });
             let list = card()
                 .w(px(420.))
                 .p_1()
+                .flex()
+                .flex_col()
                 .children(rows)
                 .when(c.items.is_empty(), |d| {
                     d.child(div().px_3().py_1p5().text_color(style::muted()).child("—"))
@@ -370,20 +344,10 @@ impl PageView {
             .iter()
             .find(|n| n.target == link.target)
             .map_or_else(|| link.target.clone().into(), |n| n.title.clone());
-        let button = |id: &'static str, glyph: &'static str, tip: &'static str| {
-            div()
-                .id(id)
-                .w(px(28.))
-                .h(px(26.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(5.))
-                .text_color(style::muted())
-                .hover(|d| d.bg(style::chip()).text_color(style::ink()))
-                .cursor_pointer()
-                .tooltip(move |_, cx| cx.new(|_| Tip(tip.into())).into())
-                .child(glyph)
+        let button = |id: &'static str, glyph: &'static str, name: &'static str, keys: &str| {
+            Button::new(id, glyph, style::palette())
+                .label(name)
+                .about(format!("{name}  {keys}"))
         };
         let bar = card()
             .flex()
@@ -401,16 +365,16 @@ impl PageView {
                     .child(shown),
             )
             .child(
-                button("link-open", "↗", "Open link  Ctrl+Enter")
+                button("link-open", "↗", "Open link", "Ctrl+Enter")
                     .on_click(cx.listener(|v, _, _, cx| v.open_link(cx))),
             )
             .child(
-                button("link-edit", "✎", "Edit link  Ctrl+K")
+                button("link-edit", "✎", "Edit link", "Ctrl+K")
                     .on_click(cx.listener(|v, _, window, cx| v.edit_link(window, cx))),
             )
             .when(link.kind != LinkKind::Url, |d| {
                 d.child(
-                    button("link-remove", "⊘", "Remove link  Ctrl+Shift+K")
+                    button("link-remove", "⊘", "Remove link", "Ctrl+Shift+K")
                         .on_click(cx.listener(|v, _, _, cx| v.remove_link(cx))),
                 )
             });

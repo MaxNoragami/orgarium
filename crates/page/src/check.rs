@@ -210,12 +210,13 @@ impl PageView {
                 if !inside {
                     out.push(format!("control {name} outside the window: {r:?}"));
                 }
-                if r.size.width < px(16.) || r.size.height < px(16.) {
+                if r.size.width < px(23.5) || r.size.height < px(23.5) {
                     out.push(format!("control {name} too small to hit: {:?}", r.size));
                 }
             }
             // Controls side by side must not cover each other (one inside
-            // another, like a button in its card, is fine).
+            // another, like a button in its card, is fine, and so is an
+            // open popover over the controls under it).
             let all: Vec<_> = controls.drawn.iter().collect();
             for (n, (a, ra)) in all.iter().enumerate() {
                 for (b, rb) in &all[n + 1..] {
@@ -227,7 +228,8 @@ impl PageView {
                     };
                     let overlap = ra.intersect(rb);
                     let real = overlap.size.width > px(1.) && overlap.size.height > px(1.);
-                    if real && !inside(ra, rb) && !inside(rb, ra) {
+                    let apart = controls.over.contains(*a) != controls.over.contains(*b);
+                    if real && !apart && !inside(ra, rb) && !inside(rb, ra) {
                         out.push(format!("controls {a} and {b} cover each other"));
                     }
                 }

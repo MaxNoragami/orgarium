@@ -1,0 +1,42 @@
+//! Tooltips: a short note shown on hover, where explanations go.
+use crate::Palette;
+use gpui::{
+    AnyView, App, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render,
+    Role, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+};
+
+/// The note a tooltip shows.
+pub struct Tip {
+    text: SharedString,
+    palette: Palette,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette;
+        div()
+            .id("tooltip")
+            .role(Role::Tooltip)
+            .max_w(px(260.))
+            .px_2()
+            .py_1()
+            .rounded(px(6.))
+            .bg(p.ink)
+            .text_color(p.paper)
+            .font_family(p.font)
+            .text_size(px(12.))
+            .child(self.text.clone())
+    }
+}
+
+/// A tooltip builder for `text`, for an element's `.tooltip(…)`.
+pub fn tip(
+    text: impl Into<SharedString>,
+    palette: Palette,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| {
+        let text = text.clone();
+        cx.new(|_| Tip { text, palette }).into()
+    }
+}

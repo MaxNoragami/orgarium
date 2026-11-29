@@ -3,8 +3,7 @@
 use super::view::TextPage;
 use crate::{Cancel, Down, Enter, Up, style};
 use gpui::{
-    AnyElement, Context, FocusHandle, InteractiveElement, ParentElement, Pixels, Point,
-    StatefulInteractiveElement, Window, div,
+    AnyElement, Context, FocusHandle, InteractiveElement, ParentElement, Pixels, Point, Window, div,
 };
 use org_text::Selection;
 
@@ -108,27 +107,18 @@ impl TextPage {
                     v.run_command(n, w, cx);
                 }
             }));
-        let colors = (style::ink(), style::muted(), style::chip());
         for (n, label) in COMMANDS.into_iter().enumerate() {
             let on = m.enabled[n];
-            let row = ui_kit::menu::command(label.into(), on, m.pointed == Some(n), colors);
-            list = list.child(if on {
-                row.on_click(cx.listener(move |v, _, w, cx| v.run_command(n, w, cx)))
-            } else {
-                row
-            });
+            let row =
+                ui_kit::menu::command(label.into(), on, m.pointed == Some(n), style::palette());
+            list =
+                list.child(row.on_click(cx.listener(move |v, _, w, cx| v.run_command(n, w, cx))));
         }
-        let colors = ui_kit::menu::Colors {
-            paper: style::paper(),
-            ink: style::ink(),
-            edge: style::faint(),
-            font: style::SANS,
-        };
         Some(ui_kit::menu::popover(
             list,
             self.to_window(m.at),
             "Edit",
-            colors,
+            style::palette(),
         ))
     }
 }

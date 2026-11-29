@@ -44,6 +44,23 @@ pub fn code_bg() -> Hsla {
     rgb(0xf3f0ea).into()
 }
 
+/// Colors and face for kit controls.
+pub fn palette() -> ui_kit::Palette {
+    ui_kit::Palette {
+        ink: ink(),
+        muted: muted(),
+        faint: faint(),
+        accent: accent(),
+        paper: paper(),
+        edge: edge(),
+        on_accent: paper(),
+        hover: chip(),
+        range: accent().opacity(0.12),
+        chosen: crate::chips::chosen(),
+        font: SANS,
+    }
+}
+
 pub fn selection() -> Hsla {
     hsla(0.08, 0.7, 0.55, 0.22)
 }

@@ -184,6 +184,7 @@ dependencies = [
  "org-model",
  "org-syntax",
  "playbook",
+ "ui-kit",
 ]
 
 [[package]]
@@ -6180,6 +6181,7 @@ name = "ui-kit"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "gpui-base",
  "gpui-pre",
 ]
 
