@@ -4,10 +4,10 @@
 //! `IN` holds the documents separated by NUL bytes. The script fails unless
 //! `(org-version)` is `ORG`, and writes to `OUT` Org's version and then one
 //! section per document, all separated by NUL bytes.
+use std::borrow::Cow;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The Org release the app matches, as `docs/org-parity.org` explains.
 pub const ORG: &str = "9.8.13";
@@ -16,6 +16,7 @@ pub const ORG: &str = "9.8.13";
 #[derive(Clone)]
 pub struct Emacs {
     org_lisp: String,
+    private: bool,
 }
 
 /// Held while Emacs runs, so one test binary runs at most two Emacs processes.
@@ -29,7 +30,10 @@ impl Emacs {
             return Err(format!("Org {ORG} not found: set ORG_LISP"));
         }
         match Command::new("emacs").arg("--version").output() {
-            Ok(out) if out.status.success() => Ok(Emacs { org_lisp }),
+            Ok(out) if out.status.success() => Ok(Emacs {
+                org_lisp,
+                private: false,
+            }),
             Ok(out) => panic!(
                 "emacs --version failed ({}): {}",
                 out.status,
@@ -40,6 +44,12 @@ impl Emacs {
             }
             Err(e) => panic!("could not start Emacs: {e}"),
         }
+    }
+
+    /// Hide subprocess diagnostics that could contain private note text.
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = private;
+        self
     }
 
     /// Org's version, and what `script` prints for each of `docs`, in order.
@@ -64,15 +74,12 @@ impl Emacs {
     }
 
     fn run_one(&self, script: &Path, docs: &[&str]) -> (String, Vec<String>) {
-        static RUN: AtomicUsize = AtomicUsize::new(0);
         assert!(
             docs.iter().all(|d| !d.contains('\0')),
             "a NUL byte would split a document"
         );
-        let n = RUN.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("testkit-emacs-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let (input, output) = (dir.join("in"), dir.join("out"));
+        let dir = input_dir().expect("create private Emacs input directory");
+        let (input, output) = (dir.path().join("in"), dir.path().join("out"));
         std::fs::write(&input, docs.join("\0")).expect("write documents");
         let run = Command::new("emacs")
             .args(["-Q", "--batch", "-l"])
@@ -83,10 +90,9 @@ impl Emacs {
             .arg(ORG)
             .output()
             .expect("emacs runs");
-        let stderr = String::from_utf8_lossy(&run.stderr);
+        let stderr = diagnostics(&run.stderr, self.private);
         let stderr = &stderr[stderr.floor_char_boundary(stderr.len().saturating_sub(3000))..];
         let text = std::fs::read_to_string(&output);
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(
             run.status.success(),
             "{} failed ({}):\n{stderr}",
@@ -104,5 +110,50 @@ impl Emacs {
             script.display()
         );
         (version, sections)
+    }
+}
+
+fn diagnostics(stderr: &[u8], private: bool) -> Cow<'_, str> {
+    if private {
+        Cow::Borrowed("private corpus diagnostics omitted")
+    } else {
+        String::from_utf8_lossy(stderr)
+    }
+}
+
+fn input_dir() -> std::io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("folio-org-check-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder.tempdir()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_emacs_errors_do_not_print_subprocess_output() {
+        let output = b"error containing private note data";
+        assert_eq!(
+            diagnostics(output, true),
+            "private corpus diagnostics omitted"
+        );
+        assert_eq!(diagnostics(output, false).as_bytes(), output);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn emacs_input_directory_is_private_and_removed_on_drop() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = input_dir().unwrap();
+        let path = dir.path().to_owned();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+        drop(dir);
+        assert!(!path.exists());
     }
 }

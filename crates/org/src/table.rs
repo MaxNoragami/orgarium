@@ -3,7 +3,7 @@ use org_model::{Rich, Row, Table};
 use unicode_width::UnicodeWidthStr;
 
 pub fn parse_row(line: &str) -> Row {
-    let line = line.trim();
+    let line = row_content(line);
     let body = line.strip_prefix('|').unwrap_or(line);
     if body.starts_with('-') {
         return Row::Rule;
@@ -11,14 +11,24 @@ pub fn parse_row(line: &str) -> Row {
     let body = body.strip_suffix('|').unwrap_or(body);
     Row::Cells(
         body.split('|')
-            .map(|cell| crate::inline::parse(cell.trim()))
+            .map(|cell| crate::inline::parse(cell.trim_matches([' ', '\t'])))
             .collect(),
     )
 }
 
+fn row_content(line: &str) -> &str {
+    line.strip_suffix("\r\n")
+        .or_else(|| line.strip_suffix('\n'))
+        .unwrap_or(line)
+        .trim_matches([' ', '\t'])
+}
+
 /// Count the columns in a separator row made entirely of dashes and plus signs.
 pub fn separator_columns(line: &str) -> Option<usize> {
-    let mut parts = line.trim().strip_prefix('|')?.strip_suffix('|')?.split('+');
+    let mut parts = row_content(line)
+        .strip_prefix('|')?
+        .strip_suffix('|')?
+        .split('+');
     let columns = parts.clone().count();
     parts
         .all(|part| !part.is_empty() && part.bytes().all(|byte| byte == b'-'))
@@ -190,6 +200,18 @@ mod tests {
         assert_eq!(
             parse_row("|| value |"),
             Row::Cells(vec![Rich::plain(""), Rich::plain("value")])
+        );
+    }
+
+    #[test]
+    fn table_rows_preserve_nonpadding_cell_characters() {
+        assert_eq!(
+            parse_row("| \u{a0}x\u{a0} | y\rz |\r\n"),
+            Row::Cells(vec![Rich::plain("\u{a0}x\u{a0}"), Rich::plain("y\rz")])
+        );
+        assert_eq!(
+            parse_row("| x\u{a0}"),
+            Row::Cells(vec![Rich::plain("x\u{a0}")])
         );
     }
 

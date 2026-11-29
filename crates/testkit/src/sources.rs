@@ -27,12 +27,12 @@ pub fn root() -> PathBuf {
 
 /// The fixed examples in `crates/testkit/fixed`, in path order.
 pub fn fixed() -> Vec<Input> {
-    read_all(org_files(&root().join("crates/testkit/fixed")))
+    read_all(org_files(&root().join("crates/testkit/fixed"), false))
 }
 
 /// The repository's own Org files: `docs/` and the top-level ones, in path order.
 pub fn docs() -> Vec<Input> {
-    let mut paths = org_files(&root().join("docs"));
+    let mut paths = org_files(&root().join("docs"), false);
     paths.extend(files_in(&root(), "org"));
     paths.sort();
     read_all(paths)
@@ -42,7 +42,7 @@ pub fn docs() -> Vec<Input> {
 pub fn notes() -> Vec<Input> {
     let mut paths: Vec<_> = corpus_roots()
         .iter()
-        .flat_map(|dir| org_files(dir))
+        .flat_map(|dir| org_files(dir, true))
         .collect();
     paths.sort();
     paths.dedup();
@@ -71,12 +71,8 @@ pub fn corpus_roots() -> Vec<PathBuf> {
         .filter(|dir| !dir.as_os_str().is_empty())
         .collect();
     assert!(!roots.is_empty(), "NOTES_CORPUS contains no folders");
-    for dir in &roots {
-        assert!(
-            dir.is_dir(),
-            "NOTES_CORPUS names {}, which is not a folder",
-            dir.display()
-        );
+    for (i, dir) in roots.iter().enumerate() {
+        assert!(dir.is_dir(), "NOTES_CORPUS entry {} is not a folder", i + 1);
     }
     roots
 }
@@ -131,26 +127,34 @@ fn read(path: &Path) -> String {
 }
 
 /// Org files under `dir`, in path order. Hidden folders and `node_modules` are left out.
-fn org_files(dir: &Path) -> Vec<PathBuf> {
+fn org_files(dir: &Path, private: bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    walk(dir, "org", &mut out);
+    walk(dir, private, &mut out);
     out.sort();
     out
 }
 
-fn walk(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+fn walk(dir: &Path, private: bool, out: &mut Vec<PathBuf>) {
+    let location = if private {
+        "a private corpus folder".into()
+    } else {
+        dir.to_string_lossy()
+    };
+    let entries =
+        std::fs::read_dir(dir).unwrap_or_else(|e| panic!("could not read {location}: {e}"));
     for entry in entries {
-        let path = entry
-            .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
-            .path();
+        let entry = entry.unwrap_or_else(|e| panic!("could not list {location}: {e}"));
+        let path = entry.path();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if name.starts_with('.') || name == "node_modules" {
             continue;
         }
-        if path.is_dir() {
-            walk(&path, ext, out);
-        } else if path.extension().is_some_and(|e| e == ext) {
+        let kind = entry
+            .file_type()
+            .unwrap_or_else(|e| panic!("could not inspect a file in {location}: {e}"));
+        if kind.is_dir() {
+            walk(&path, private, out);
+        } else if kind.is_file() && path.extension().is_some_and(|e| e == "org") {
             out.push(path);
         }
     }

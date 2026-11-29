@@ -345,10 +345,10 @@ fn table(lines: &[&str], i: usize, indent: &str) -> (BlockKind, usize) {
         .collect::<Vec<_>>();
     let table_rows: Vec<_> = lines[i..i + rows]
         .iter()
-        .map(|l| crate::table::parse_row(content(l)))
+        .map(|l| crate::table::parse_row(l))
         .collect();
     let rule_columns = if table_rows.iter().all(|row| matches!(row, Row::Rule)) {
-        crate::table::separator_columns(content(lines[i])).unwrap_or(1)
+        crate::table::separator_columns(lines[i]).unwrap_or(1)
     } else {
         1
     };

@@ -92,9 +92,13 @@ pub struct AlignedAsEmacs(pub Emacs);
 
 impl Check for AlignedAsEmacs {
     fn failures(&mut self, docs: &[&str]) -> Vec<Option<String>> {
-        let tables: Vec<Vec<(String, String)>> =
-            docs.iter().map(|d| tables(&d.replace('\r', ""))).collect();
-        let sources: Vec<&str> = tables.iter().flatten().map(|(s, _)| s.as_str()).collect();
+        let tables: Vec<Vec<(String, String)>> = docs.iter().map(|d| tables(d)).collect();
+        let emacs_input: Vec<String> = tables
+            .iter()
+            .flatten()
+            .map(|(source, _)| source.replace("\r\n", "\n"))
+            .collect();
+        let sources: Vec<&str> = emacs_input.iter().map(String::as_str).collect();
         let (_, mut theirs) = self.0.run(&script("align.el"), &sources);
         theirs.reverse();
         tables
@@ -128,7 +132,9 @@ fn same_alignment(source: &str, ours: &str, emacs: &str) -> bool {
     if ours == emacs {
         return true;
     }
-    let unusual_width = source.contains(['\t', '\u{200b}', '\u{feff}']);
+    let unusual_width = source
+        .lines()
+        .any(|line| line.contains(['\t', '\r', '\u{200b}', '\u{feff}']));
     let has_cells = source.lines().any(|line| {
         let line = line.trim();
         line.starts_with('|') && line != "|" && !line.starts_with("|-")
@@ -209,5 +215,20 @@ mod tests {
         assert!(same_alignment(source, "| a  | b |\n", "| a | b |\n"));
         assert!(!same_alignment(source, "| a |\n", "| a | b |\n"));
         assert!(!same_alignment("|---+---|\n", "|---|\n", "|---+---|\n"));
+    }
+
+    #[test]
+    fn carriage_return_width_can_differ_but_the_cell_must_keep_it() {
+        let source = "| x | a\rb |\n";
+        let emacs = "| x | a\rb  |\n";
+        assert!(same_alignment(source, "| x | a\rb |\n", emacs));
+        assert!(!same_alignment(source, "| x | ab |\n", emacs));
+    }
+
+    #[test]
+    fn alignment_removes_only_one_line_ending() {
+        let source = "| x\r\r\n";
+        let aligned = tables(source);
+        assert_eq!(aligned, [(source.into(), "| x\r |\n".into())]);
     }
 }

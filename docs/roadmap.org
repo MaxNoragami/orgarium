@@ -66,6 +66,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Markdown-style emphasis typed as ~*Bold*~ reads as Org reads it, with no hidden separator added.
 - [ ] Tables draw their cells, with links and emphasis, and edit as a grid.
 - [ ] Radio targets do not turn occurrences of their text into links.
+- [ ] A plain URL inside emphasis in a link label has no separate link span.
 - [ ] Table alignment differs from Org for bare rows, malformed separators, and some invisible characters or tabs.
 - [ ] Dynamic blocks draw as the list they hold.
 - [ ] The ~@~ menu inserts a date, a deadline, a scheduled date, a table chosen with a size grid, a quote, code, or a link.

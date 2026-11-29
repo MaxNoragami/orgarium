@@ -29,7 +29,6 @@ pub const EXCEPTIONS: &[(&str, Rewrite)] = &[
         "a paragraph line that looks like an unclosed element",
         paragraph_split,
     ),
-    ("statistics cookies in table cells", cookie_in_table),
 ];
 
 /// `doc` with every exception applied, for both readers, until none changes it.
@@ -211,31 +210,6 @@ fn paragraph_split(b: &Block, before: Option<&Block>, source: &str) -> Option<St
     });
     let paragraph = matches!(b.kind, BlockKind::Paragraph(_) | BlockKind::Keyword(_));
     (follows && paragraph).then(|| format!("\n{source}"))
-}
-
-/// We read statistics cookies in table cells; Org reads no cookie there.
-fn cookie_in_table(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
-    let BlockKind::Table(_) = &b.kind else {
-        return None;
-    };
-    let mut out = String::new();
-    let mut rest = source;
-    let mut changed = false;
-    while let Some(at) = rest.find('[') {
-        let end = rest[at..].find(']').map(|e| at + e);
-        let inner = end.map_or("", |e| &rest[at + 1..e]);
-        let cookie = !inner.is_empty()
-            && inner
-                .chars()
-                .all(|c| c.is_ascii_digit() || c == '/' || c == '%')
-            && (inner.contains('/') || inner.ends_with('%'));
-        out.push_str(&rest[..at]);
-        out.push(if cookie { '(' } else { '[' });
-        changed |= cookie;
-        rest = &rest[at + 1..];
-    }
-    out.push_str(rest);
-    changed.then_some(out)
 }
 
 /// Org reads `[[a][]]]` as a link described by `]`; we read text, as the description ends at the first `]]`.

@@ -108,6 +108,11 @@ const CASES: &[(&str, &str, &str)] = &[
         "[[k][<2026-11-30> [fn:2] [50%] *<2026-11-30>*]]\n",
         "link\t[[k][<2026-11-30> [fn:2] [50%] *<2026-11-30>*]]\nstatistics-cookie\t[50%]\nbold\t*<2026-11-30>*\ntimestamp\t<2026-11-30>\n",
     ),
+    (
+        "a standalone table cookie is ignored but its neighboring link remains",
+        "| [[a][50%]] | [25%] |\n",
+        "table\nlink\t[[a][50%]]\n",
+    ),
 ];
 
 #[test]

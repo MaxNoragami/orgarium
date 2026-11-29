@@ -7,3 +7,4 @@ description = "Test inputs, seeded randomness, shrinking and skip reports, share
 publish = false
 
 [dependencies]
+tempfile = "3"

@@ -25,16 +25,16 @@ fn parser_checks(what: &str, inputs: impl IntoIterator<Item = Input>) {
 }
 
 /// The same elements and objects as `org-element`, and tables as `org-table-align` aligns them; SKIPPED without Emacs.
-fn emacs_checks(what: &str, inputs: &[Input]) {
+fn emacs_checks(what: &str, inputs: &[Input], private: bool) {
     emacs_check(
         &format!("{what}: same as org-element"),
         inputs.to_vec(),
-        SameAsEmacs,
+        |emacs| SameAsEmacs(emacs.private(private)),
     );
     emacs_check(
         &format!("{what}: tables as org-table-align"),
         inputs.to_vec(),
-        AlignedAsEmacs,
+        |emacs| AlignedAsEmacs(emacs.private(private)),
     );
 }
 
@@ -71,7 +71,7 @@ fn random_documents_pass_the_parser_checks() {
 
 #[test]
 fn fixed_examples_and_docs_read_as_emacs_reads_them() {
-    emacs_checks("fixed examples and docs", &fixed_and_docs());
+    emacs_checks("fixed examples and docs", &fixed_and_docs(), false);
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn corpus_notes_pass_the_parser_checks() {
 #[test]
 #[ignore = "real notes; make corpus"]
 fn corpus_notes_read_as_emacs_reads_them() {
-    emacs_checks("real notes", &testkit::notes());
+    emacs_checks("real notes", &testkit::notes(), true);
 }
 
 /// Random lines and inline strings, and short documents when `documents`.

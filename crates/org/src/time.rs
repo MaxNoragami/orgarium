@@ -39,8 +39,8 @@ fn single(s: &str) -> Option<(Timestamp, usize, bool)> {
     }
     let inner = &s[1..end];
     if active && let Some(sexp) = inner.strip_prefix("%%") {
-        let closed = sexp[1.min(sexp.len())..].chars().skip(1).any(|c| c == ')');
-        if !sexp.starts_with('(') || !closed {
+        let body = sexp.strip_prefix('(')?;
+        if !body.chars().skip(1).any(|c| c == ')') {
             return None;
         }
         let stamp = Timestamp {
@@ -226,6 +226,12 @@ pub fn write(t: &Timestamp) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_diary_expression_without_an_opener_is_text() {
+        assert!(parse("<%%é>").is_none());
+        assert!(parse("<%%字)>").is_none());
+    }
 
     fn round(s: &str) {
         let (t, len) = parse(s).unwrap_or_else(|| panic!("no timestamp in {s}"));

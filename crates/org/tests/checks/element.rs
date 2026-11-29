@@ -194,7 +194,11 @@ fn table_row(line: &str, out: &mut Vec<String>) {
         cells.pop();
     }
     for cell in cells {
-        objects_in(cell, 0..cell.len(), false, out);
+        let spans: Vec<_> = org_syntax::spans::spans(cell)
+            .into_iter()
+            .filter(|span| !matches!(span.kind, SpanKind::Atom(AtomKind::Cookie(_))))
+            .collect();
+        objects(cell, &spans, 0..cell.len(), false, out);
     }
 }
 
