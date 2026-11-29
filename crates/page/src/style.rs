@@ -8,7 +8,9 @@ use org_model::{BlockKind, MarkKind, Rich};
 
 /// Prose face, bundled; the user's Emacs variable-pitch choice.
 pub const SERIF: &str = "ETbb";
-pub const MONO: &str = "Fantasque Sans Mono";
+/// Code face, bundled.
+pub const MONO: &str = "IBM Plex Mono";
+/// Label face, bundled.
 pub const SANS: &str = "Noto Sans";
 
 pub fn ink() -> Hsla {

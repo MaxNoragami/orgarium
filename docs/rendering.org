@@ -26,7 +26,8 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 * Fonts and icons are bundled
 
-- Every font the app names ships in the repository with its license. Text is set in ETbb, labels in Noto Sans, and code in a monospace font. The app never falls back to a system font for a face it names, so the page looks the same on every machine.
+- Every font the app names ships in ~crates/page/fonts~ with its license. Text is set in ETbb, labels in Noto Sans, and code in IBM Plex Mono. The app never falls back to a system font for a face it names, so the page looks the same on every machine. ~crates/page/tests/fonts.rs~ checks that every family the page names ships at every weight it uses.
+- Each weight ships as a static face, because variable fonts render every weight as regular here. ETbb and IBM Plex Mono ship as published. Noto Sans comes from the variable font in Google Fonts, cut into its regular, medium, semibold, and bold instances and to the Latin, Greek, and Cyrillic letters, with ~fonttools~.
 - Icons are drawn as SVG and ship with their license. Buttons and menus never use text characters such as arrows or triangles as icons, because those depend on the font.
 
 * Controls come from the kit

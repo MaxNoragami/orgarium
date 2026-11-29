@@ -22,6 +22,7 @@ The editor is moving to the architecture in [[file:./architecture.org][About the
 - Caret height. The caret is as tall as the font's letters. The other choice is the full line height.
 - Clicks and reveals. A plain click keeps an open reveal on the same Org line. Confirm that it feels right in use.
 - Triple-click selects the paragraph, and a fourth click the block. Confirm that it feels right in use.
+- Code face. IBM Plex Mono, chosen over JetBrains Mono, whose ligatures change how the source looks, and Fira Mono, which has no italics. ~make look~ renders ~crates/page/look/code.org~ to compare.
 - The edit menu opens on mouse-down, the usual Linux behavior. GPUI Kit opens it on mouse-up.
 
 * Known gaps
