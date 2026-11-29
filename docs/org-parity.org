@@ -13,6 +13,8 @@ The app matches Org exactly where it touches the file, and designs everything el
 
 The app matches one pinned Org release, the latest stable one when the pin is set. The Emacs tests load it through ~ORG_LISP~, and [[file:./development.org][Set up a development machine]] names the release. The Org that ships with a distribution's Emacs is often older and reads some syntax differently.
 
+Three sources say how Org reads text. Worg's [[https://orgmode.org/worg/org-syntax.html][Org Syntax]] gives the shape of each element. The pinned release's ~org-element.el~ gives the exact rules, such as which characters may border emphasis or where a list item ends. Read its parser function for a construct when the app and Emacs differ on it. The Emacs tests decide. The app and Org are both under the GPL, so a rule may follow Org's code closely.
+
 Moving the pin is a deliberate change. Run the Emacs tests against the new release, decide each difference by the rules below, and update the expected results in one commit.
 
 * When Org reads text oddly
