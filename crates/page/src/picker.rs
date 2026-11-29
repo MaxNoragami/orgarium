@@ -8,7 +8,7 @@ use gpui::{
     AppContext, Context, Entity, FocusHandle, Pixels, Point, Subscription, Window, point, px,
 };
 use org_edit::Pos;
-use org_model::{Moment, PlanningKind, Timestamp, When};
+use org_model::{PlanningKind, Timestamp};
 use ui_kit::calendar::{CalendarEvent, CalendarState, Date};
 use ui_kit::clock::{ClockEvent, ClockState};
 
@@ -58,6 +58,21 @@ pub fn today() -> NaiveDate {
 }
 
 impl Picker {
+    /// What looks wrong with the stamp, in a few words.
+    pub fn warning(&self) -> Option<&'static str> {
+        let deadline = PlanningKind::Deadline;
+        let due = matches!(self.target, PickTarget::Planning { kind, .. } if kind == deadline);
+        warning(&self.stamp, due)
+    }
+
+    /// The warning as one quiet line in the card.
+    pub(crate) fn warning_line(&self) -> Option<gpui::Div> {
+        use gpui::{ParentElement, Styled};
+        let color = crate::style::warn();
+        let line = gpui::div().text_size(px(12.)).text_color(color);
+        self.warning().map(|text| line.child(text))
+    }
+
     /// Show the stamp in the calendar and the clock: the start, or the
     /// end while editing it, with a date range as a span.
     fn sync(&self, cx: &mut gpui::App) {
@@ -68,6 +83,35 @@ impl Picker {
         } else {
             start
         };
+        self.bounds(cx);
+        self.calendar.update(cx, |c, cx| {
+            if let Some(day) = day
+                && c.date().start() != Some(day)
+            {
+                c.set_date(Date::Single(Some(day)));
+            }
+            cx.notify();
+        });
+        let time = if self.end { end_time(t) } else { time_of(t) };
+        // Unset, the clock suggests a time in grey: nine, or an hour
+        // after the start for an end.
+        let nine = NaiveTime::from_hms_opt(9, 0, 0).unwrap();
+        let suggestion = match (self.end, time_of(t)) {
+            (true, Some(start)) => start + chrono::TimeDelta::hours(1),
+            _ => nine,
+        };
+        self.clock.update(cx, |c, cx| match time {
+            Some(time) if c.time() != time || !c.is_chosen() => c.set_time(time, cx),
+            Some(_) => {}
+            None => c.suggest(suggestion, cx),
+        });
+    }
+
+    /// How far the start or end may go, the span, and the range's start
+    /// while its end is picked; the shown month stays.
+    fn bounds(&self, cx: &mut gpui::App) {
+        let t = &self.stamp;
+        let start = date_of(t);
         let span = start.zip(end_date(t));
         // Start and end move on their own; each may only go as far as the
         // other: the end after the start, the start before the end.
@@ -87,26 +131,9 @@ impl Picker {
         self.clock.update(cx, |c, _| c.set_limits(tlo, thi));
         self.calendar.update(cx, |c, cx| {
             c.set_limits(lo, hi);
-            if let Some(day) = day
-                && c.date().start() != Some(day)
-            {
-                c.set_date(Date::Single(Some(day)));
-            }
             c.set_span(span);
+            c.set_anchor(start.filter(|_| self.end));
             cx.notify();
-        });
-        let time = if self.end { end_time(t) } else { time_of(t) };
-        // Unset, the clock suggests a time in grey: nine, or an hour
-        // after the start for an end.
-        let nine = NaiveTime::from_hms_opt(9, 0, 0).unwrap();
-        let suggestion = match (self.end, time_of(t)) {
-            (true, Some(start)) => start + chrono::TimeDelta::hours(1),
-            _ => nine,
-        };
-        self.clock.update(cx, |c, cx| match time {
-            Some(time) if c.time() != time || !c.is_chosen() => c.set_time(time, cx),
-            Some(_) => {}
-            None => c.suggest(suggestion, cx),
         });
     }
 }
@@ -373,6 +400,7 @@ fn subscribe<V: PickerHost>(
             page.set_stamp(stamp.clone(), cx);
             if let Some(p) = page.picker_mut().as_mut() {
                 p.end = false;
+                p.bounds(cx);
             }
             if matches!(event, CalendarEvent::Confirmed(_)) {
                 page.apply_date(Some(stamp), window, cx);
@@ -465,19 +493,5 @@ impl PickerHost for PageView {
         }
         window.focus(&self.focus, cx);
         self.changed(before, false, cx);
-    }
-}
-
-/// Today, without a time: active for agenda dates, inactive for logs.
-fn new_stamp(active: bool) -> Timestamp {
-    Timestamp {
-        active,
-        when: When::At(Moment {
-            date: today(),
-            time: None,
-            until: None,
-        }),
-        repeater: None,
-        warning: None,
     }
 }

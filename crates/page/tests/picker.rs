@@ -232,3 +232,50 @@ fn start_and_end_move_on_their_own_within_each_other() {
         "Trip <2026-11-22 Sun>--<2026-11-28 Sat> here\n"
     );
 }
+
+#[test]
+fn after_an_end_is_picked_the_start_stays_before_it() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Trip <2026-11-20 Fri> here\n");
+    cx.run_until_parked();
+    let p = view
+        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
+        .unwrap();
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    click(cx, "edit-end");
+    let preview = center(cx, "day-2026-11-26");
+    cx.simulate_mouse_move(preview, None, Modifiers::none());
+    click(cx, "day-2026-11-24");
+    click(cx, "day-2026-11-27");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.picking()).unwrap(),
+        "<2026-11-20 Fri>--<2026-11-24 Tue>",
+        "the next click moves the start, and not past the end"
+    );
+    click(cx, "day-2026-11-21");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.picking()).unwrap(),
+        "<2026-11-21 Sat>--<2026-11-24 Tue>"
+    );
+}
+
+#[test]
+fn the_picker_warns_of_odd_times_in_one_line() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat 00:00>\n");
+    cx.simulate_keystrokes("alt-d");
+    let warning = view.read_with(cx, |v, _| v.picker_warning());
+    assert_eq!(warning, Some("Due at 00:00, the start of the day"));
+    click(cx, "date-done");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Call <2026-11-28 Sat 11:30-01:00> here\n");
+    cx.run_until_parked();
+    let p = view
+        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
+        .unwrap();
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    let warning = view.read_with(cx, |v, _| v.picker_warning());
+    assert_eq!(warning, Some("Ends before it starts"));
+}

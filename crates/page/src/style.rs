@@ -28,6 +28,10 @@ pub fn paper() -> Hsla {
 pub fn accent() -> Hsla {
     rgb(0x9b4a2c).into()
 }
+/// Quiet warnings: a dark amber that still reads on the paper.
+pub fn warn() -> Hsla {
+    rgb(0x8a590f).into()
+}
 pub fn chip() -> Hsla {
     rgb(0xefece6).into()
 }
