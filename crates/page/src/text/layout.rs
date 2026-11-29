@@ -79,15 +79,7 @@ impl TextLayout {
         let gap = paragraph.line_height;
         let body = glyph(&paragraph, gap, window);
         for (i, block, source) in note.blocks() {
-            for at in blank_lines(text, prev_end, source.start) {
-                self.gaps.push(Gap {
-                    source: at,
-                    top: y,
-                    height: gap,
-                    glyph: body,
-                });
-                y += gap;
-            }
+            y = self.push_gaps(blank_lines(text, prev_end, source.start), y, gap, body);
             if let BlockKind::End(_) = block.kind
                 && let Some(top) = open.pop()
             {
@@ -118,15 +110,12 @@ impl TextLayout {
         }
         // A blank row for each trailing line and one to write on at EOF.
         let eof = (text.is_empty() || text.ends_with('\n')).then_some(text.len());
-        for at in blank_lines(text, prev_end, text.len()).chain(eof) {
-            self.gaps.push(Gap {
-                source: at,
-                top: y,
-                height: gap,
-                glyph: body,
-            });
-            y += gap;
-        }
+        let y = self.push_gaps(
+            blank_lines(text, prev_end, text.len()).chain(eof),
+            y,
+            gap,
+            body,
+        );
         self.height = y + px(160.);
         self.width = width;
         self.today = today;
@@ -135,6 +124,26 @@ impl TextLayout {
         self.ids.extend_from_slice(note.ids());
         self.revealed.clone_from(reveal);
         self.rows = self.build_rows();
+    }
+
+    /// A gap row of `height` for each blank line at `lines`, from `y` down; returns the bottom.
+    fn push_gaps(
+        &mut self,
+        lines: impl Iterator<Item = usize>,
+        mut y: Pixels,
+        height: Pixels,
+        glyph: (Pixels, Pixels),
+    ) -> Pixels {
+        for source in lines {
+            self.gaps.push(Gap {
+                source,
+                top: y,
+                height,
+                glyph,
+            });
+            y += height;
+        }
+        y
     }
 
     /// Rows top to bottom.

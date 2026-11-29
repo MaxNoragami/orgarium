@@ -1,5 +1,4 @@
-//! Reading again only what an edit touches gives the same blocks as
-//! reading the whole note, over many random edits.
+//! Random edits read again in part give the same blocks as reading the whole note.
 use org_text::Note;
 use std::ops::Range;
 
