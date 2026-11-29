@@ -62,7 +62,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Property drawers, tables, and LaTeX environments get their own editors. They open as editable Org text today.
 - [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does.
 - [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
-- [ ] The parser survives random input.
+- [x] The parser survives random input.
 - [x] The parser parses again only what an edit touches, and typing in a 5,000-line note meets the typing-latency test.
 - [ ] ~make corpus~ covers more notes, and then every note in the corpus.
 - [x] A code block's opening line can be edited: language, header arguments, and block type. Deleting it turns the code back into text.
