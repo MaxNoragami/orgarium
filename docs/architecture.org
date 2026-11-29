@@ -72,6 +72,10 @@ The test is a CPU regression budget, not a latency measurement. It fails when th
 - When the clock is missing or does not move, the test holds the wall-clock median to 16 ms instead.
 - A debug build meets the budget, so both builds use the same 16 ms. Parsing the whole note on every key costs 24 to 29 ms a key in a debug build, and the test fails on it.
 
+** How a note is read
+
+Block structure does not depend on the TODO states, but every heading's state does. A full parse reads the blocks first and leaves heading lines unread. It then collects the ~#+TODO:~ style declarations with ~org_syntax::todo_declarations~ and reads each heading line once with the states they give. Reading an edit again already knows the states, so it reads heading lines as it meets them.
+
 ** How an edit is read again
 
 ~Note::replace~ parses again only the blocks an edit touches, and gives the same blocks as a full parse.

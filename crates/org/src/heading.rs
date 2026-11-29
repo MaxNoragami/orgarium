@@ -65,6 +65,19 @@ fn is_tags(token: &str) -> bool {
             .all(|t| !t.is_empty() && t.chars().all(|c| c.is_alphanumeric() || "_@#%".contains(c)))
 }
 
+/// A heading of `level` stars whose line is not read yet.
+pub fn unread(level: usize) -> Heading {
+    Heading {
+        level,
+        keyword: None,
+        priority: None,
+        title: org_model::Rich::default(),
+        tags: Vec::new(),
+        tags_gap: String::new(),
+        tail: String::new(),
+    }
+}
+
 /// The heading on `line`, with `level` stars.
 pub fn heading(line: &str, level: usize, todo: &[String]) -> Heading {
     let parts = heading_parts(line, level, |w| todo.iter().any(|k| k == w));

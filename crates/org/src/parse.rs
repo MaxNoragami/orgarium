@@ -3,7 +3,8 @@ use crate::lines::*;
 use org_model::*;
 
 pub struct Context {
-    pub todo: Vec<String>,
+    /// The TODO states headings read with, or `None` to leave heading lines to `interpret_headings`.
+    pub todo: Option<Vec<String>>,
     pub top_level: bool,
 }
 
@@ -17,17 +18,17 @@ impl Context {
     /// The context the declarations of `doc` give, as `TodoKeywords::of` reads them.
     pub fn of(doc: &Document) -> Self {
         Self {
-            todo: crate::TodoKeywords::of(doc).words(),
+            todo: Some(crate::TodoKeywords::of(doc).words()),
             top_level: true,
         }
     }
 }
 
-/// Read every heading of `doc` again with the TODO states of `cx`.
-pub fn rekey(doc: &mut Document, cx: &Context) {
+/// Read the line of every heading of `doc` with the TODO states `todo`.
+pub fn interpret_headings(doc: &mut Document, todo: &[String]) {
     for b in &mut doc.blocks {
         if let (BlockKind::Heading(h), Some(source)) = (&mut b.kind, &b.source) {
-            *h = crate::heading::heading(content(source), h.level, &cx.todo);
+            *h = crate::heading::heading(content(source), h.level, todo);
         }
     }
 }
@@ -156,7 +157,10 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
     let (indent, rest) = split_indent(line);
     if let Some(level) = heading(line) {
         return (
-            BlockKind::Heading(crate::heading::heading(line, level, &cx.todo)),
+            BlockKind::Heading(match &cx.todo {
+                Some(todo) => crate::heading::heading(line, level, todo),
+                None => crate::heading::unread(level),
+            }),
             1,
         );
     }

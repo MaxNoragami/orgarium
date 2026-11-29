@@ -68,7 +68,7 @@ fn inside(text: &str, out: &mut Vec<Keyword>) {
     }
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let cx = crate::parse::Context {
-        todo: Vec::new(),
+        todo: None,
         top_level: false,
     };
     let doc = crate::parse::blocks(&lines, &cx);

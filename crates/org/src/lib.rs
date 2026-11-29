@@ -42,12 +42,13 @@ pub fn parse(src: &str) -> Document {
         format!("{src}\n")
     };
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let plain = parse::Context::of(&Document::default());
-    let mut doc = parse::blocks(&lines, &plain);
-    let cx = parse::Context::of(&doc);
-    if cx.todo != plain.todo {
-        parse::rekey(&mut doc, &cx);
-    }
+    let unread = parse::Context {
+        todo: None,
+        top_level: true,
+    };
+    let mut doc = parse::blocks(&lines, &unread);
+    let todo = TodoKeywords::of(&doc).words();
+    parse::interpret_headings(&mut doc, &todo);
     doc.final_newline = final_newline;
     doc
 }
