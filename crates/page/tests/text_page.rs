@@ -389,7 +389,7 @@ fn tinted(
             ]
             .iter()
             .any(|(_, base)| bg == chips::selected_bg(*base));
-            (label, on)
+            (label.to_string(), on)
         })
         .collect()
 }
@@ -398,6 +398,12 @@ fn tinted(
 fn a_selection_paints_exactly_the_chips_it_takes_in() {
     let mut cx = app();
     let (view, cx) = open_text(&mut cx, NOTE);
+    let none = view.read_with(cx, |v, _| v.chips_painted().is_empty());
+    assert!(none, "nothing is recorded until asked");
+    view.update(cx, |v, cx| {
+        v.record_chips();
+        cx.notify();
+    });
     assert!(
         tinted(&view, cx).iter().all(|(_, on)| !on),
         "nothing selected yet"

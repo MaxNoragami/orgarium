@@ -138,6 +138,10 @@ fn chips_as_painted_meet_four_and_a_half_to_one_selected_or_not() {
     let note = "* TODO [#A] Pack :travel:\nDEADLINE: <2026-12-04 Fri>\n** DONE [#C] Go :x:\n";
     let mut cx = common::app();
     let (view, cx) = common::open_text(&mut cx, note);
+    view.update(cx, |v, cx| {
+        v.record_chips();
+        cx.notify();
+    });
     let mut fails = Vec::new();
     for keys in ["", "ctrl-a"] {
         if !keys.is_empty() {

@@ -192,7 +192,10 @@ fn paint(
     for r in rects {
         window.paint_quad(fill(r + origin, style::selection()));
     }
-    let mut painted = Vec::new();
+    let mut painted = view.update(cx, |v, _| v.painted_chips.take());
+    if let Some(p) = painted.as_mut() {
+        p.clear();
+    }
     for b in layout
         .blocks
         .iter()
@@ -219,7 +222,7 @@ fn paint(
             );
         }
         let top = origin + point(px(0.), b.top);
-        painted.extend(paint_chips(&b.chips, top, &sel, window, cx));
+        paint_chips(&b.chips, top, &sel, painted.as_mut(), window, cx);
     }
     if let Some((p, h)) = caret {
         window.paint_quad(fill(
@@ -251,20 +254,22 @@ fn paint_backdrops(layout: &TextLayout, origin: Point<Pixels>, window: &mut Wind
     }
 }
 
-/// Paint a block's chips at `top`, tinted where `sel` takes them in;
-/// returns each label with the colours drawn.
+/// Paint a block's chips at `top`, tinted where `sel` takes them in; with
+/// a `record`, add each label with the colours drawn.
 fn paint_chips(
     chips: &[crate::chips::Chip],
     top: Point<Pixels>,
     sel: &Range<usize>,
+    mut record: Option<&mut super::view::Painted>,
     window: &mut Window,
     cx: &mut App,
-) -> Vec<(String, gpui::Hsla, gpui::Hsla)> {
-    let paint = |c: &crate::chips::Chip, window: &mut Window, cx: &mut App| {
+) {
+    for c in chips {
         let (fg, bg) = c.paint(c.bounds + top, c.selected(sel), window, cx);
-        (c.label.text.to_string(), fg, bg)
-    };
-    chips.iter().map(|c| paint(c, window, cx)).collect()
+        if let Some(r) = record.as_mut() {
+            r.push((c.label.text.clone(), fg, bg));
+        }
+    }
 }
 
 /// A widget's pastel: its shown range, a little taller than its text.

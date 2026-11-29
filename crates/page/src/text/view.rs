@@ -10,7 +10,7 @@ use crate::picker_view::PickerOverlay;
 use crate::*;
 use gpui::{
     Bounds, ClipboardItem, Context, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Point, Render, Styled, Window, div, px,
+    ParentElement, Pixels, Point, Render, SharedString, Styled, Window, div, px,
 };
 use org_text::{Dir, Granularity, Selection, TextEditor, Unit};
 use std::time::{Duration, Instant};
@@ -29,8 +29,8 @@ pub struct TextPage {
     pub(crate) mouse_selection: Option<MouseSelection>,
     pub(crate) menu: Option<crate::menu::Menu>,
     pub(crate) picker: Option<crate::picker::Picker>,
-    /// The chips as the last frame painted them.
-    pub(crate) painted_chips: Vec<(String, gpui::Hsla, gpui::Hsla)>,
+    /// The chips as the last frame painted them, once asked to record.
+    pub(crate) painted_chips: Option<Painted>,
     pub(crate) picker_anchor: Point<Pixels>,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
@@ -63,7 +63,7 @@ impl TextPage {
             mouse_selection: None,
             menu: None,
             picker: None,
-            painted_chips: Vec::new(),
+            painted_chips: None,
             picker_anchor: Point::default(),
             marked: None,
             follow: true,
@@ -83,10 +83,15 @@ impl TextPage {
         self.blink.visible()
     }
 
-    /// The chips in the last frame: each label with its text and
-    /// background colours as painted (for tests and tools).
-    pub fn chips_painted(&self) -> &[(String, gpui::Hsla, gpui::Hsla)] {
-        &self.painted_chips
+    /// Record the chips each frame paints, for [`Self::chips_painted`].
+    pub fn record_chips(&mut self) {
+        self.painted_chips.get_or_insert_with(Vec::new);
+    }
+
+    /// The chips in the last frame since [`Self::record_chips`]: each label
+    /// with its text and background colours as painted (for tests and tools).
+    pub fn chips_painted(&self) -> &[(SharedString, gpui::Hsla, gpui::Hsla)] {
+        self.painted_chips.as_deref().unwrap_or_default()
     }
 
     /// Whether the date picker is open (for tests and tools).
@@ -218,6 +223,9 @@ impl TextPage {
         )
     }
 }
+
+/// Chips as painted: each label with its text and background colours.
+pub(crate) type Painted = Vec<(SharedString, gpui::Hsla, gpui::Hsla)>;
 
 impl Render for TextPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
