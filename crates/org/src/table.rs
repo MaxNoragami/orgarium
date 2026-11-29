@@ -1,5 +1,5 @@
 //! Org tables, aligned the way `org-table-align` does it.
-use org_model::{Rich, Row, Table};
+use org_model::{Cell, Rich, Row, Table};
 use unicode_width::UnicodeWidthStr;
 
 pub fn parse_row(line: &str) -> Row {
@@ -11,7 +11,13 @@ pub fn parse_row(line: &str) -> Row {
     let body = body.strip_suffix('|').unwrap_or(body);
     Row::Cells(
         body.split('|')
-            .map(|cell| crate::inline::parse(cell.trim_matches([' ', '\t'])))
+            .map(|cell| {
+                let source = cell.trim_matches([' ', '\t']);
+                Cell {
+                    source: source.to_owned(),
+                    text: crate::inline::parse(source),
+                }
+            })
             .collect(),
     )
 }
@@ -71,7 +77,7 @@ fn is_number(s: &str) -> bool {
 
 /// Visible width: link targets and hidden emphasis markers don't count,
 /// matching Emacs with `org-hide-emphasis-markers` and descriptive links.
-fn width(cell: &Rich, _written: &str) -> usize {
+fn width(cell: &Rich) -> usize {
     let mut atoms = cell.atoms.iter();
     cell.text
         .split(org_model::ATOM)
@@ -88,34 +94,25 @@ fn width(cell: &Rich, _written: &str) -> usize {
 }
 
 fn atom_width(a: &org_model::Atom) -> usize {
-    match (&a.kind, &a.source) {
-        (org_model::AtomKind::Link(target), _) => target.width(),
-        (_, Some(s)) => s.width(),
-        (kind, None) => crate::write::rich(&Rich {
-            text: org_model::ATOM.into(),
-            marks: vec![],
-            atoms: vec![org_model::Atom {
-                kind: kind.clone(),
-                source: None,
-            }],
-        })
-        .width(),
+    match &a.kind {
+        org_model::AtomKind::Link(target) => target.width(),
+        _ => a.source.width(),
     }
 }
 
 pub fn write(t: &Table, out: &mut String) {
-    let cells: Vec<Option<Vec<(String, &Rich)>>> = t
+    let cells: Vec<Option<&Vec<Cell>>> = t
         .rows
         .iter()
         .map(|r| match r {
             Row::Rule => None,
-            Row::Cells(c) => Some(c.iter().map(|x| (crate::write::rich(x), x)).collect()),
+            Row::Cells(c) => Some(c),
         })
         .collect();
     let columns = cells
         .iter()
         .flatten()
-        .map(Vec::len)
+        .map(|c| c.len())
         .max()
         .unwrap_or(t.rule_columns)
         .max(1);
@@ -124,10 +121,14 @@ pub fn write(t: &Table, out: &mut String) {
     for (col, w) in widths.iter_mut().enumerate() {
         let (mut numbers, mut non_empty, mut fixed) = (0, 0, None);
         for row in cells.iter().flatten() {
-            let Some((text, rich)) = row.get(col) else {
+            let Some(Cell {
+                source: text,
+                text: rich,
+            }) = row.get(col)
+            else {
                 continue;
             };
-            *w = (*w).max(width(rich, text));
+            *w = (*w).max(width(rich));
             if fixed.is_some() || text.is_empty() {
                 continue;
             }
@@ -160,7 +161,7 @@ pub fn write(t: &Table, out: &mut String) {
                 for col in 0..columns {
                     let (text, w) = row
                         .get(col)
-                        .map_or((String::new(), 0), |(t, r)| (t.clone(), width(r, t)));
+                        .map_or((String::new(), 0), |c| (c.source.clone(), width(&c.text)));
                     let pad = widths[col] - w;
                     let field = match align[col] {
                         'r' => format!(" {}{text} ", " ".repeat(pad)),
@@ -194,12 +195,20 @@ fn fixed_alignment(cell: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use org_model::BlockKind;
+
+    fn cell(s: &str) -> Cell {
+        Cell {
+            source: s.to_owned(),
+            text: Rich::plain(s),
+        }
+    }
 
     #[test]
     fn table_rows_keep_an_empty_first_cell() {
         assert_eq!(
             parse_row("|| value |"),
-            Row::Cells(vec![Rich::plain(""), Rich::plain("value")])
+            Row::Cells(vec![cell(""), cell("value")])
         );
     }
 
@@ -207,19 +216,18 @@ mod tests {
     fn table_rows_preserve_nonpadding_cell_characters() {
         assert_eq!(
             parse_row("| \u{a0}x\u{a0} | y\rz |\r\n"),
-            Row::Cells(vec![Rich::plain("\u{a0}x\u{a0}"), Rich::plain("y\rz")])
+            Row::Cells(vec![cell("\u{a0}x\u{a0}"), cell("y\rz")])
         );
-        assert_eq!(
-            parse_row("| x\u{a0}"),
-            Row::Cells(vec![Rich::plain("x\u{a0}")])
-        );
+        assert_eq!(parse_row("| x\u{a0}"), Row::Cells(vec![cell("x\u{a0}")]));
     }
 
     #[test]
     fn a_table_with_only_separators_keeps_its_columns() {
-        let mut doc = crate::parse("  |----+--+----|\n  |---|\n");
-        doc.forget_sources();
-        assert_eq!(crate::write(&doc), "  |---+---+---|\n  |---+---+---|\n");
+        let doc = crate::parse("  |----+--+----|\n  |---|\n");
+        let BlockKind::Table(t) = &doc.blocks[0].kind else {
+            panic!("a table")
+        };
+        assert_eq!(crate::align_table(t), "  |---+---+---|\n  |---+---+---|\n");
     }
 
     #[test]

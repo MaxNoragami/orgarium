@@ -27,8 +27,8 @@ impl Context {
 /// Read the line of every heading of `doc` with the TODO states `todo`.
 pub fn interpret_headings(doc: &mut Document, todo: &[String]) {
     for b in &mut doc.blocks {
-        if let (BlockKind::Heading(h), Some(source)) = (&mut b.kind, &b.source) {
-            *h = crate::heading::heading(content(source), h.level, todo);
+        if let BlockKind::Heading(h) = &mut b.kind {
+            *h = crate::heading::heading(content(&b.source), h.level, todo);
         }
     }
 }
@@ -69,7 +69,7 @@ pub fn blocks_until(
             let body = blocks(&lines[i + 1..end], &inner);
             doc.blocks.push(Block {
                 kind: BlockKind::Begin(Fence::new(content(lines[i]))),
-                source: Some(lines[i].to_owned()),
+                source: lines[i].to_owned(),
                 trailing: body.leading,
             });
             doc.blocks.extend(body.blocks);
@@ -81,7 +81,7 @@ pub fn blocks_until(
             }
             doc.blocks.push(Block {
                 kind: BlockKind::End(Fence::new(content(lines[end]))),
-                source: Some(lines[end].to_owned()),
+                source: lines[end].to_owned(),
                 trailing,
             });
             continue;
@@ -113,7 +113,7 @@ pub fn blocks_until(
         }
         doc.blocks.push(Block {
             kind,
-            source: Some(source),
+            source,
             trailing,
         });
     }

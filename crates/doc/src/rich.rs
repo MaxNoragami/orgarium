@@ -57,8 +57,8 @@ impl MarkKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Atom {
     pub kind: AtomKind,
-    /// Exact source. `None` once edited.
-    pub source: Option<String>,
+    /// Exact source.
+    pub source: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,18 +104,5 @@ impl Rich {
             text: text.into(),
             ..Self::default()
         }
-    }
-
-    /// Write atoms from their structure, except entities, whose spelling (`\alpha{}`) is part of them.
-    pub fn forget_sources(&mut self) {
-        self.atoms
-            .iter_mut()
-            .filter(|a| !matches!(a.kind, AtomKind::Entity(_)))
-            .for_each(|a| a.source = None);
-    }
-
-    /// Byte offsets of atom placeholders, in order.
-    pub fn atom_offsets(&self) -> impl Iterator<Item = usize> + '_ {
-        self.text.match_indices(ATOM).map(|(i, _)| i)
     }
 }

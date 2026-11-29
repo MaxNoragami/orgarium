@@ -159,7 +159,14 @@ pub struct Footnote {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
     Rule,
-    Cells(Vec<Rich>),
+    Cells(Vec<Cell>),
+}
+
+/// A table cell: its text as written, without the padding around it, and the inline objects read from it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cell {
+    pub source: String,
+    pub text: Rich,
 }
 
 #[derive(Clone, Debug, PartialEq)]

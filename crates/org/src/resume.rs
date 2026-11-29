@@ -124,7 +124,7 @@ mod tests {
             let doc = crate::parse(&format!("{open}\n* H\n{close}\n"));
             let first = &doc.blocks[0];
             assert!(!matches!(first.kind, BlockKind::Begin(_)), "{open}");
-            assert!(!first.source.as_deref().unwrap().contains("* H"), "{open}");
+            assert!(!first.source.contains("* H"), "{open}");
         }
     }
 

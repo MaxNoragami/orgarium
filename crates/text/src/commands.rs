@@ -2,7 +2,7 @@
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
 use crate::{Bullet, DecoKind, Widget};
-use org_model::{Block, BlockKind, Document, Planning, PlanningItem, PlanningKind, Timestamp};
+use org_model::{BlockKind, Planning, PlanningItem, PlanningKind, Timestamp};
 use std::ops::Range;
 
 impl TextEditor {
@@ -67,7 +67,7 @@ impl TextEditor {
         let line = if planning.items.is_empty() {
             None
         } else {
-            Some(write_one(BlockKind::Planning(planning)))
+            Some(org_syntax::write_planning(&planning))
         };
         match (existing, line) {
             (Some(_), Some(line)) => {
@@ -205,15 +205,6 @@ impl TextEditor {
         let s = self.sel;
         self.set_selection(s);
     }
-}
-
-fn write_one(kind: BlockKind) -> String {
-    org_syntax::write(&Document {
-        blocks: vec![Block::new(kind)],
-        ..Document::default()
-    })
-    .trim_end_matches('\n')
-    .to_owned()
 }
 
 #[cfg(test)]

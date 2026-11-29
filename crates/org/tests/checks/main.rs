@@ -6,7 +6,6 @@ mod oracle;
 mod parse;
 
 use emacs::{AlignedAsEmacs, SameAsEmacs};
-use org_model::BlockKind;
 use testkit::emacs::Emacs;
 use testkit::{Check, Each, Input, Rng, cases, random, run, skipped};
 
@@ -15,7 +14,7 @@ const RANDOM: usize = 6000;
 /// Random documents in `make check` for each Emacs check.
 const RANDOM_EMACS: usize = 600;
 
-/// Reading never panics, writing gives back the bytes, and the canonical form reads the same.
+/// Reading never panics and writing gives back the bytes.
 fn parser_checks(what: &str, inputs: impl IntoIterator<Item = Input>) {
     run(
         &format!("{what}: parser checks"),
@@ -123,39 +122,5 @@ fn random_inline_text_scans() {
         "inline text",
         inline_inputs(3, true),
         &mut Each(parse::inline_holds),
-    );
-}
-
-#[test]
-fn random_inline_text_with_edited_atoms_rewrites() {
-    run(
-        "inline text with edited atoms",
-        inline_inputs(5, false),
-        &mut Each(parse::inline_rewrites),
-    );
-}
-
-#[test]
-fn only_the_heading_a_keyword_captures_may_change() {
-    for s in [
-        "#+TODO: <2026-11-30\n* <2026-11-30> x\n",
-        "#+TODO: [#A]\n* [#A]x :t:\n",
-    ] {
-        assert_eq!(
-            parse::canonical_reads_the_same(org_syntax::parse(s)),
-            Ok(()),
-            "{s:?}"
-        );
-    }
-    let doc = parse::canonical(&org_syntax::parse(
-        "#+TODO: <2026-11-30\n* <2026-11-30> x\n",
-    ));
-    let mut again = parse::canonical(&org_syntax::parse(&org_syntax::write(&doc)));
-    if let BlockKind::Heading(h) = &mut again.blocks[1].kind {
-        h.tags = vec!["extra".into()];
-    }
-    assert!(
-        parse::difference(&doc, &again).is_err(),
-        "a change beyond the keyword is caught"
     );
 }

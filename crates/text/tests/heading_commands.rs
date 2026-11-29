@@ -20,9 +20,9 @@ fn after(text: &str, f: impl FnOnce(&mut TextEditor)) -> (String, Heading) {
     (e.text().to_owned(), h.clone())
 }
 
-/// A heading's state, priority, title and tags.
+/// A heading's state, priority, title text and tags.
 fn meta(h: &Heading) -> (Option<&str>, Option<char>, String, Vec<String>) {
-    let title = org_syntax::write_inline(&h.title);
+    let title = h.title.text.clone();
     (h.keyword.as_deref(), h.priority, title, h.tags.clone())
 }
 

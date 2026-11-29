@@ -132,11 +132,7 @@ impl Note {
 /// Where each of `blocks` has its lines in `text`, the first starting at `at`.
 fn block_lines(text: &str, blocks: &[Block], mut at: usize, out: &mut Vec<Range<usize>>) {
     for b in blocks {
-        let own = match &b.source {
-            Some(s) => s.len(),
-            None => single(b).len(),
-        };
-        let end = (at + own).min(text.len());
+        let end = (at + b.source.len()).min(text.len());
         let lines_end = if text[..end].ends_with('\n') {
             end - 1
         } else {
@@ -145,16 +141,6 @@ fn block_lines(text: &str, blocks: &[Block], mut at: usize, out: &mut Vec<Range<
         out.push(at..lines_end);
         at = end + b.trailing.len();
     }
-}
-
-fn single(b: &Block) -> String {
-    let mut b = b.clone();
-    b.trailing.clear();
-    org_syntax::write(&Document {
-        blocks: vec![b],
-        final_newline: true,
-        ..Document::default()
-    })
 }
 
 #[cfg(test)]

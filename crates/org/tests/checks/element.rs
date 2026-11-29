@@ -122,7 +122,7 @@ fn element(block: &Block) -> Option<&'static str> {
 
 /// Lines for one block: its element, then its objects.
 fn block(b: &Block, out: &mut Vec<String>) {
-    let src = b.source.as_deref().unwrap_or_default();
+    let src = b.source.as_str();
     match &b.kind {
         BlockKind::Heading(h) => {
             let line = src.split('\n').next().unwrap_or_default();

@@ -1,7 +1,6 @@
-//! Org mode reading and writing.
+//! Org mode reading, and the little writing edits need.
 //!
-//! `parse` followed by `write` reproduces the input byte for byte. Edited
-//! blocks are written in Org's canonical layout.
+//! `parse` followed by `write` reproduces the input byte for byte.
 mod entities;
 mod heading;
 mod inline;
@@ -13,11 +12,10 @@ mod table;
 mod time;
 mod todo;
 mod write;
-mod write_rich;
 
 pub use heading::{HeadingParts, heading_parts, priority_value};
 pub use lines::columns;
-use org_model::{Document, Rich, Timestamp};
+use org_model::{Document, Planning, Rich, Table, Timestamp};
 pub use parse::Context;
 pub use resume::{Above, Partial, parse_from};
 pub use table::separator_columns;
@@ -63,8 +61,16 @@ pub fn parse_inline(s: &str) -> Rich {
     inline::parse(s)
 }
 
-pub fn write_inline(r: &Rich) -> String {
-    write::rich(r)
+/// A planning line from its items, without its newline.
+pub fn write_planning(p: &Planning) -> String {
+    write::planning(p)
+}
+
+/// `t` aligned as `org-table-align` aligns it, cell text as written.
+pub fn align_table(t: &Table) -> String {
+    let mut out = String::new();
+    table::write(t, &mut out);
+    out
 }
 
 pub fn parse_timestamp(s: &str) -> Option<(Timestamp, usize)> {

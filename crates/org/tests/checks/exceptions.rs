@@ -51,7 +51,7 @@ fn round(doc: &str) -> String {
     let mut out = read.leading.clone();
     for (n, b) in read.blocks.iter().enumerate() {
         let before = n.checked_sub(1).map(|k| &read.blocks[k]);
-        let mut source = b.source.clone().unwrap_or_default();
+        let mut source = b.source.clone();
         for (_, rewrite) in EXCEPTIONS {
             if let Some(s) = rewrite(b, before, &source) {
                 source = s;

@@ -1,4 +1,4 @@
-//! What the parser reads in the sample note, and how it writes edited structures.
+//! What the parser reads in the sample note, and how it writes a planning line.
 use org_model::*;
 
 const SAMPLE: &str = include_str!("../../testkit/fixed/sample.org");
@@ -14,23 +14,9 @@ fn headings(doc: &Document) -> Vec<&Heading> {
 }
 
 #[test]
-fn sample_round_trips_exactly_and_canonically() {
+fn sample_round_trips_exactly() {
     let doc = org_syntax::parse(SAMPLE);
     assert_eq!(org_syntax::write(&doc), SAMPLE);
-    for block in &doc.blocks {
-        let mut b = block.clone();
-        b.forget_source();
-        let one = Document {
-            blocks: vec![b],
-            final_newline: true,
-            ..Document::default()
-        };
-        let written = org_syntax::write(&one);
-        assert_eq!(
-            &written,
-            &format!("{}{}", block.source.as_deref().unwrap(), block.trailing)
-        );
-    }
 }
 
 #[test]
@@ -133,73 +119,21 @@ fn timestamps_and_objects_parse() {
 }
 
 #[test]
-fn edited_marks_stay_well_nested() {
-    // Bold over "ab cd", italic over "cd ef": crossing after an edit.
-    let rich = Rich {
-        text: "ab cd ef".into(),
-        marks: vec![
-            Mark {
-                range: 0..5,
-                kind: MarkKind::Bold,
-            },
-            Mark {
-                range: 3..8,
-                kind: MarkKind::Italic,
-            },
-        ],
-        atoms: vec![],
-    };
-    let written = org_syntax::write_inline(&rich);
-    // Org can't nest crossing marks; split italic, keep the space outside.
-    assert_eq!(written, "*ab /cd/* /ef/");
-    let back = org_syntax::parse_inline(&written);
-    assert_eq!(back.text, "ab cd ef");
-    let kinds: Vec<_> = back
-        .marks
-        .iter()
-        .map(|m| (m.kind.clone(), m.range.clone()))
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            (MarkKind::Bold, 0..5),
-            (MarkKind::Italic, 3..5),
-            (MarkKind::Italic, 6..8)
-        ]
+fn a_planning_line_keeps_its_unchanged_items_and_writes_the_others() {
+    let doc = org_syntax::parse(
+        "* Task\nSCHEDULED: <2025-05-28  Wed> DEADLINE: <2025-05-28 Wed 23:00>\n",
     );
-}
-
-#[test]
-fn mid_word_marks_get_zero_width_separators() {
-    let rich = Rich {
-        text: "abcde".into(),
-        marks: vec![Mark {
-            range: 1..3,
-            kind: MarkKind::Bold,
-        }],
-        atoms: vec![],
+    let BlockKind::Planning(mut p) = doc.blocks[1].kind.clone() else {
+        panic!("a planning line")
     };
-    let written = org_syntax::write_inline(&rich);
-    assert_eq!(written, "a\u{200B}*bc*\u{200B}de");
-    let back = org_syntax::parse_inline(&written);
-    assert_eq!(back.marks.len(), 1);
-    assert_eq!(&back.text[back.marks[0].range.clone()], "bc");
-}
-
-#[test]
-fn edited_blocks_use_canonical_layout() {
-    let mut doc = org_syntax::parse("* TODO Task :a:\nDEADLINE: <2025-05-28 Wed 23:00>\n");
-    let BlockKind::Planning(p) = &mut doc.blocks[1].kind else {
-        panic!()
-    };
-    let When::At(m) = &mut p.items[0].stamp.when else {
-        panic!()
+    let When::At(m) = &mut p.items[1].stamp.when else {
+        panic!("a date")
     };
     m.date = m.date.succ_opt().unwrap();
-    doc.forget_sources();
+    p.items[1].source = None;
     assert_eq!(
-        org_syntax::write(&doc),
-        "* TODO Task :a:\nDEADLINE: <2025-05-29 Thu 23:00>\n"
+        org_syntax::write_planning(&p),
+        "SCHEDULED: <2025-05-28  Wed> DEADLINE: <2025-05-29 Thu 23:00>"
     );
 }
 

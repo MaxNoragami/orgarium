@@ -185,15 +185,11 @@ fn tables(doc: &str) -> Vec<(String, String)> {
         .blocks
         .into_iter()
         .filter(|b| matches!(b.kind, org_model::BlockKind::Table(_)))
-        .map(|mut b| {
-            let source = b.source.take().unwrap_or_default();
-            b.trailing.clear();
-            let ours = org_syntax::write(&org_model::Document {
-                leading: String::new(),
-                blocks: vec![b],
-                final_newline: true,
-            });
-            (source, ours)
+        .map(|b| {
+            let org_model::BlockKind::Table(t) = &b.kind else {
+                unreachable!("filtered to tables")
+            };
+            (b.source.clone(), org_syntax::align_table(t))
         })
         .collect()
 }

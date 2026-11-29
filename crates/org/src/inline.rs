@@ -21,14 +21,14 @@ fn into(rich: &mut Rich, s: &str, scope: Scope) {
                 rich.text.push(ATOM);
                 rich.atoms.push(Atom {
                     kind,
-                    source: Some(s[i..i + len].to_owned()),
+                    source: s[i..i + len].to_owned(),
                 });
                 i += len;
                 plain = i;
             }
             Some(Found::Span { kind, inner, len }) => {
-                // A zero-width space only separates a delimiter from a word;
-                // the writer puts it back where Org needs it.
+                // A zero-width space that only separates a delimiter from a
+                // word is not part of the text.
                 let emphasis = kind.delimiter().is_some();
                 let before = match emphasis {
                     true => unseparated(s, plain, i),
@@ -337,7 +337,7 @@ fn math_dollar(s: &str, i: usize) -> Option<Found> {
 pub(crate) const PRE: &str = "-('\"{";
 pub(crate) const POST: &str = "-.,;:!?'\")}\\[";
 
-/// `s[plain..i]` without the zero-width space the writer puts before an opening delimiter.
+/// `s[plain..i]` without a zero-width space that only separates it from an opening delimiter.
 fn unseparated(s: &str, plain: usize, i: usize) -> &str {
     let before = &s[plain..i];
     match before.strip_suffix(ZWSP) {
