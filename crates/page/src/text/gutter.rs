@@ -1,6 +1,4 @@
-//! The marker in a block's margin, drawn from its bullet widget: a
-//! heading's glyph, a list item's bullet, number or checkbox. A revealed
-//! bullet shows as its text instead, so the margin is empty.
+//! The marker in a block's margin, drawn from its bullet widget: a heading's glyph, a list item's bullet, number or checkbox. A revealed bullet shows as its text instead, so the margin is empty.
 use crate::layout::Gutter;
 use crate::markers::Marker;
 use crate::shape::BULLET_COLUMN;

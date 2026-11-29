@@ -1,6 +1,4 @@
-//! What a block shows: its text with concealed parts hidden (or labelled)
-//! and widgets as their labels, and the mapping between text offsets and
-//! shown offsets. Independent of any UI toolkit.
+//! What a block shows: its text with concealed parts hidden (or labelled) and widgets as their labels, and the mapping between text offsets and shown offsets. Independent of any UI toolkit.
 use crate::{DecoKind, Face, Note, Reveal, Widget};
 use std::ops::Range;
 

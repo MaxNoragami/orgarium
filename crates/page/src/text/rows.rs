@@ -1,14 +1,11 @@
-//! Geometry that caret, clicks, Up/Down, Home/End and selection share:
-//! where an offset is drawn, which offset a point is nearest, what is
-//! under a point, and the ends of the row the caret is on.
+//! Geometry that caret, clicks, Up/Down, Home/End and selection share: where an offset is drawn, which offset a point is nearest, what is under a point, and the ends of the row the caret is on.
 use super::layout::{Block, Row, TextLayout};
 use crate::chips::ChipKind;
 use gpui::{Bounds, Pixels, Point, point, px};
 use org_text::{Piece, Widget};
 use std::ops::Range;
 
-/// A text offset as the caret stands at it. At a soft wrap one offset
-/// ends a row and starts the next; `end` keeps the caret on the first.
+/// A text offset as the caret stands at it. At a soft wrap one offset ends a row and starts the next; `end` keeps the caret on the first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Spot {
     pub at: usize,
@@ -21,8 +18,7 @@ impl Spot {
     }
 }
 
-/// The ends of a drawn row in text offsets; `None` where the row ends
-/// with its line rather than a soft wrap.
+/// The ends of a drawn row in text offsets; `None` where the row ends with its line rather than a soft wrap.
 pub struct RowEnds {
     pub start: Option<usize>,
     pub end: Option<usize>,
@@ -50,8 +46,7 @@ impl TextLayout {
         Some((point(b.left + line.x(r, local), b.top + y), b.glyph.1))
     }
 
-    /// The row nearest to `y`: the one it is in, or the closer of the
-    /// rows above and below a space between them.
+    /// The row nearest to `y`: the one it is in, or the closer of the rows above and below a space between them.
     fn nearest_row(&self, y: Pixels) -> Option<usize> {
         let rows = self.rows();
         let i = rows.partition_point(|(top, h, _)| *top + *h <= y);
@@ -80,8 +75,7 @@ impl TextLayout {
         }
     }
 
-    /// Where a point in the page lands: the nearest row, at the offset
-    /// nearest the pointer, wherever in the page it is.
+    /// Where a point in the page lands: the nearest row, at the offset nearest the pointer, wherever in the page it is.
     pub fn hit_spot(&self, p: Point<Pixels>) -> Spot {
         self.nearest_row(p.y)
             .map_or(Spot::default(), |n| self.spot_in_row(self.rows()[n].2, p.x))
@@ -153,8 +147,7 @@ impl TextLayout {
         }
     }
 
-    /// Rectangles covering text range `r`, row by row, each from the
-    /// row's own range; a line's end shows a sliver for its newline.
+    /// Rectangles covering text range `r`, row by row, each from the row's own range; a line's end shows a sliver for its newline.
     pub fn selection(&self, r: Range<usize>, visible: &Range<Pixels>) -> Vec<Bounds<Pixels>> {
         if r.is_empty() {
             return Vec::new();

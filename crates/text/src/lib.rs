@@ -1,5 +1,4 @@
-//! The note is its Org text. Blocks are read from the text after every
-//! edit, with where each sits in it; edits are text replaced.
+//! The note is its Org text. Blocks are read from the text after every edit, with where each sits in it; edits are text replaced.
 mod commands;
 mod deco;
 mod edit;
@@ -24,8 +23,7 @@ pub struct Note {
     text: String,
     doc: Arc<Document>,
     revision: u64,
-    /// Where each block's lines are in the text, without the newline
-    /// that ends its last line.
+    /// Where each block's lines are in the text, without the newline that ends its last line.
     lines: Vec<Range<usize>>,
     /// Each block's id, kept while edits leave the block alone.
     ids: Vec<u64>,
@@ -92,8 +90,7 @@ impl Note {
             .map(|(i, (b, r))| (i, b, r.clone()))
     }
 
-    /// The block whose lines hold `offset`, or the nearest before it
-    /// (blank lines belong to the block above them).
+    /// The block whose lines hold `offset`, or the nearest before it (blank lines belong to the block above them).
     pub fn block_at(&self, offset: usize) -> Option<usize> {
         let n = self.lines.partition_point(|r| r.start <= offset);
         n.checked_sub(1)

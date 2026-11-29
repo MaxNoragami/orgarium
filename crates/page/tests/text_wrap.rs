@@ -1,6 +1,4 @@
-//! Soft wraps on the text page: a selection is drawn on every row it
-//! takes in, each from the row's own range, and rows break only where
-//! a line may break, never inside code but after a space.
+//! Soft wraps on the text page: a selection is drawn on every row it takes in, each from the row's own range, and rows break only where a line may break, never inside code but after a space.
 mod common;
 use common::{app, open_text};
 use gpui::{Entity, Modifiers, Pixels, VisualTestContext, px, size};

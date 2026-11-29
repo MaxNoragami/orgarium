@@ -118,8 +118,7 @@ pub const FONTS: [&[u8]; 12] = [
     include_bytes!("../fonts/NotoSans-Bold.ttf"),
 ];
 
-/// Register the bundled faces. Each weight ships as a static face
-/// because variable fonts render every weight as regular here.
+/// Register the bundled faces. Each weight ships as a static face because variable fonts render every weight as regular here.
 pub fn load_fonts(cx: &mut App) {
     let fonts = FONTS.into_iter().map(std::borrow::Cow::Borrowed).collect();
     if let Err(e) = cx.text_system().add_fonts(fonts) {

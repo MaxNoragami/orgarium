@@ -26,8 +26,7 @@ pub struct Chip {
     pub label: ShapedLine,
     /// The label in the deeper colour it takes on a selected chip.
     marked: ShapedLine,
-    /// A second, inverted part, as org-modern draws a date's time: the
-    /// chip's colour as background, the paper as text.
+    /// A second, inverted part, as org-modern draws a date's time: the chip's colour as background, the paper as text.
     pub tail: Option<ShapedLine>,
     /// Relative to the block: x within the text column, y from its top.
     pub bounds: Bounds<Pixels>,
@@ -102,8 +101,7 @@ impl Chip {
         }
     }
 
-    /// Paint at `bounds` (in window coordinates), with the selection's
-    /// tint if `selected`; returns the colours drawn.
+    /// Paint at `bounds` (in window coordinates), with the selection's tint if `selected`; returns the colours drawn.
     pub fn paint(
         &self,
         bounds: Bounds<Pixels>,
@@ -160,8 +158,7 @@ fn shape(window: &Window, text: SharedString, color: Hsla, weight: FontWeight) -
     window.text_system().shape_line(text, px(12.), &[run], None)
 }
 
-/// A chip's text colour on a selected chip: deep enough to read on the
-/// selection's tint.
+/// A chip's text colour on a selected chip: deep enough to read on the selection's tint.
 pub fn selected_fg(fg: Hsla) -> Hsla {
     hsla(fg.h, fg.s, fg.l.min(0.25), fg.a)
 }
@@ -188,8 +185,7 @@ pub fn setting() -> (Hsla, Hsla) {
     (style::muted(), style::paper())
 }
 
-/// The space before a chip's text; a label without a box lines up with
-/// the text column by shifting left by it.
+/// The space before a chip's text; a label without a box lines up with the text column by shifting left by it.
 pub fn text_pad() -> f32 {
     PAD
 }

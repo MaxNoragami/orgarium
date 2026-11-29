@@ -1,6 +1,4 @@
-//! Decorations: what the page draws over the note's text. Every one says
-//! which range of text it covers and how the caret treats it; the page
-//! has no other rules for any kind of block.
+//! Decorations: what the page draws over the note's text. Every one says which range of text it covers and how the caret treats it; the page has no other rules for any kind of block.
 use crate::{Indent, Note};
 use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
 use org_syntax::spans::{Span, SpanKind};
@@ -20,21 +18,17 @@ pub struct Deco {
 pub enum DecoKind {
     /// The text drawn in a face.
     Style(Face),
-    /// Hidden while the caret is outside `element`; shown as text (or as
-    /// `label`, until the caret comes) otherwise.
+    /// Hidden while the caret is outside `element`; shown as text (or as `label`, until the caret comes) otherwise.
     Conceal {
         element: Range<usize>,
         label: Option<String>,
     },
-    /// Drawn as one thing; the caret steps over it, a click opens it.
-    /// With `reveal`, it shows as its text while the caret is in that
-    /// range (a heading's prefix, its tags), where the caret can edit it.
+    /// Drawn as one thing; the caret steps over it, a click opens it. With `reveal`, it shows as its text while the caret is in that range (a heading's prefix, its tags), where the caret can edit it.
     Widget {
         widget: Widget,
         reveal: Option<Range<usize>>,
     },
-    /// Drawn left of the text that follows it when shown, so showing or
-    /// hiding it moves nothing after it.
+    /// Drawn left of the text that follows it when shown, so showing or hiding it moves nothing after it.
     Hang,
     /// Over a whole block: where it sits among the lists above it.
     Indent(Indent),
@@ -73,8 +67,7 @@ pub enum Widget {
     Bullet(Bullet),
     /// A setting's key, drawn as a label in the settings' key column.
     Key(String),
-    /// A link without a description, a footnote reference, an entity,
-    /// math, a statistics cookie: drawn from their text.
+    /// A link without a description, a footnote reference, an entity, math, a statistics cookie: drawn from their text.
     Object(AtomKind),
 }
 
@@ -186,8 +179,7 @@ fn hang(range: Range<usize>) -> Deco {
     }
 }
 
-/// A list item: its indent and marker one bullet, shown as text while
-/// the caret is on it, then its text, then its continuation lines.
+/// A list item: its indent and marker one bullet, shown as text while the caret is on it, then its text, then its continuation lines.
 fn list_item(
     text: &str,
     at: usize,
@@ -212,9 +204,7 @@ fn list_item(
     indents(text, at, 1..usize::MAX, usize::MAX, out);
 }
 
-/// The leading spaces and tabs, at most `limit` bytes, of each line in
-/// `lines`: layout, not text. Hidden until the caret is on them, and then
-/// hanging left of the line.
+/// The leading spaces and tabs, at most `limit` bytes, of each line in `lines`: layout, not text. Hidden until the caret is on them, and then hanging left of the line.
 fn indents(text: &str, at: usize, lines: Range<usize>, limit: usize, out: &mut Vec<Deco>) {
     let mut start = 0;
     for (n, line) in text.split('\n').enumerate() {
@@ -255,8 +245,7 @@ fn revealed(range: Range<usize>, w: Widget, reveal: Range<usize>) -> Deco {
     }
 }
 
-/// `** TODO [#A] Title :a:b:`: stars hidden until the caret is in them,
-/// state, priority and tags as chips, the title as text.
+/// `** TODO [#A] Title :a:b:`: stars hidden until the caret is in them, state, priority and tags as chips, the title as text.
 fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
     let line_end = text.find('\n').unwrap_or(text.len());
     let line = &text[..line_end];
@@ -350,8 +339,7 @@ fn inline_from(text: &str, at: usize, from: usize, out: &mut Vec<Deco>) {
     }
 }
 
-/// An inline object: dates and the like as widgets; emphasis and links
-/// as styled text whose delimiters (or target) hide away from the caret.
+/// An inline object: dates and the like as widgets; emphasis and links as styled text whose delimiters (or target) hide away from the caret.
 fn span(sp: Span, at: usize, out: &mut Vec<Deco>) {
     let range = at + sp.range.start..at + sp.range.end;
     match sp.kind {

@@ -1,6 +1,4 @@
-//! A list item's bullet, number or checkbox and a heading's glyph are
-//! one decoration: the page shows either the marker in the margin or
-//! its text, never both and never neither, wherever the caret is.
+//! A list item's bullet, number or checkbox and a heading's glyph are one decoration: the page shows either the marker in the margin or its text, never both and never neither, wherever the caret is.
 mod common;
 use common::{app, open_text};
 use gpui::{Entity, Modifiers, MouseButton, Pixels, VisualTestContext, px};

@@ -1,5 +1,4 @@
-//! A block shaped from its shown text: lines wrapped to the column,
-//! chips beside a heading, its gutter marker, and the caret's metrics.
+//! A block shaped from its shown text: lines wrapped to the column, chips beside a heading, its gutter marker, and the caret's metrics.
 use super::breaker::{self, Widths, Wrap};
 use super::line::Line;
 use crate::chips::{self, Chip, ChipKind};
@@ -17,8 +16,7 @@ pub struct Pass<'a> {
     pub widths: &'a Widths,
 }
 
-/// Where a block sits: inside how many quotes, and, under a list item,
-/// the x its text starts at.
+/// Where a block sits: inside how many quotes, and, under a list item, the x its text starts at.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Place {
     pub depth: usize,
@@ -39,8 +37,7 @@ pub struct Block {
     pub gutter: Option<Gutter>,
     pub boxed: bool,
     pub place: Place,
-    /// The caret's offset from a row's top and its height: the font's
-    /// ascent and descent, centred as the text is.
+    /// The caret's offset from a row's top and its height: the font's ascent and descent, centred as the text is.
     pub glyph: (Pixels, Pixels),
 }
 
@@ -54,8 +51,7 @@ fn planning_style() -> BlockStyle {
     }
 }
 
-/// Where the caret stands in a row of `style` that is `line_height`
-/// tall: its top offset and its height, from the font's metrics.
+/// Where the caret stands in a row of `style` that is `line_height` tall: its top offset and its height, from the font's metrics.
 pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) -> (Pixels, Pixels) {
     let font = style::face(style.family, style.weight, false);
     let ts = window.text_system();

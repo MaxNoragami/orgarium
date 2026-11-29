@@ -1,5 +1,4 @@
-//! Typing and IME. The platform sees the whole note as one text; offsets
-//! it uses are UTF-16.
+//! Typing and IME. The platform sees the whole note as one text; offsets it uses are UTF-16.
 use super::rows::Spot;
 use super::view::TextPage;
 use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, px, size};
@@ -32,8 +31,7 @@ impl TextPage {
         to_utf16(t, r.start)..to_utf16(t, r.end)
     }
 
-    /// Replace `range`, the composition or the selection with `text`;
-    /// returns where it starts.
+    /// Replace `range`, the composition or the selection with `text`; returns where it starts.
     fn put(&mut self, range: Option<Range<usize>>, text: &str, cx: &mut Context<Self>) -> usize {
         self.before_edit(cx);
         if let Some(r) = range

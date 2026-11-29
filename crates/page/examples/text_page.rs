@@ -1,5 +1,4 @@
-//! Try the page on the text core: `cargo run -p note-page --example
-//! text_page -- NOTE.org [--select FROM..TO] [--height PX]`. Ctrl+S saves.
+//! Try the page on the text core: `cargo run -p note-page --example text_page -- NOTE.org [--select FROM..TO] [--height PX]`. Ctrl+S saves.
 use gpui::{
     App, AppContext, Bounds, Focusable, KeyBinding, WindowBounds, WindowHandle, WindowOptions,
     actions, px, size,

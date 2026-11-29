@@ -29,8 +29,7 @@ pub fn edge() -> Hsla {
 pub fn paper() -> Hsla {
     rgb(0xfdfcfa).into()
 }
-/// Warm sienna: links, dates and picked choices; it sits with the
-/// paper and the serif rather than against them.
+/// Warm sienna: links, dates and picked choices; it sits with the paper and the serif rather than against them.
 pub fn accent() -> Hsla {
     rgb(0x9b4a2c).into()
 }

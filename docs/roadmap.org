@@ -66,7 +66,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] The parser survives random input.
 - [x] The parser parses again only what an edit touches, and typing in a 5,000-line note meets the typing-latency test.
 - [ ] ~make corpus~ covers more notes, and then every note in the corpus.
-- [ ] Inline code is set at the body size, so IBM Plex Mono looks larger than the ETbb around it.
+- [ ] Inline code is set at the body size, so IBM Plex Mono looks larger than the ETbb around it. GPUI shapes a line at one size, so a smaller code size needs runs of their own size or a mono face drawn smaller.
 - [ ] Right-to-left paragraphs are drawn left-aligned, with no paragraph direction. At a change of direction, one offset has two places on screen, and the caret shows only one of them. Arrow keys move in logical order.
 - [ ] Typing in a paragraph of 20,000 bytes costs about 34 ms a key in a debug build, over one frame.
 - [ ] A wrapped row of a code line starts at the block's left edge, not under the line's own indentation.

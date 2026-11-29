@@ -118,8 +118,7 @@ fn planning(cx: &Ctx, i: usize, p: &org_model::Planning) -> Vec<Chip> {
         .collect()
 }
 
-/// The chips of the planning line right under heading `i`, shown on the
-/// heading's own line.
+/// The chips of the planning line right under heading `i`, shown on the heading's own line.
 fn inline_planning(cx: &Ctx, i: usize) -> Option<Vec<Chip>> {
     match &cx.editor.doc.blocks.get(i + 1)?.kind {
         BlockKind::Planning(p) if planning_inline(cx, i) => Some(planning(cx, i + 1, p)),
@@ -408,10 +407,7 @@ pub(crate) fn shape(cx: &Ctx, i: usize, depth: usize) -> BlockLayout {
 /// The column heading bullets are centred on, left of the text.
 pub(crate) const BULLET_COLUMN: f32 = 18.;
 
-/// Height above the baseline at `fraction` of the font size, from the
-/// block top: about 0.21 is the middle of lowercase letters, 0.34 of
-/// capitals. Margin markers and chips are centred there. The baseline
-/// comes from the block's own font, so it holds still while text changes.
+/// Height above the baseline at `fraction` of the font size, from the block top: about 0.21 is the middle of lowercase letters, 0.34 of capitals. Margin markers and chips are centred there. The baseline comes from the block's own font, so it holds still while text changes.
 pub(crate) fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels {
     let font = style::face(style.family, style.weight, false);
     let ts = window.text_system();

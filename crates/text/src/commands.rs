@@ -1,6 +1,4 @@
-//! Commands as text edits: a heading's state, priority and tags, its
-//! planning line, a date anywhere, a checkbox, emphasis, list indent.
-//! Each changes the least text it can, so the rest stays as written.
+//! Commands as text edits: a heading's state, priority and tags, its planning line, a date anywhere, a checkbox, emphasis, list indent. Each changes the least text it can, so the rest stays as written.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
 use crate::{Bullet, DecoKind, Widget};
@@ -45,8 +43,7 @@ impl TextEditor {
         at
     }
 
-    /// Give heading `h` the state `keyword`, or none. Becoming done adds
-    /// `CLOSED:` with `now`; leaving done removes it, as Org does.
+    /// Give heading `h` the state `keyword`, or none. Becoming done adds `CLOSED:` with `now`; leaving done removes it, as Org does.
     pub fn set_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
         let Some(BlockKind::Heading(head)) = self.note.doc().blocks.get(h).map(|b| b.kind.clone())
         else {
@@ -145,9 +142,7 @@ impl TextEditor {
         self.keep_caret();
     }
 
-    /// Set, add or remove one item of heading `h`'s planning line. The
-    /// line is under the headline, as in Org; it is made or dropped as
-    /// needed.
+    /// Set, add or remove one item of heading `h`'s planning line. The line is under the headline, as in Org; it is made or dropped as needed.
     pub fn set_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
         let next = h + 1;
         let existing = match self.note.doc().blocks.get(next).map(|b| &b.kind) {
@@ -225,8 +220,7 @@ impl TextEditor {
         self.keep_caret();
     }
 
-    /// Emphasis on the selection: delimiters around it, or taken away if
-    /// it is already exactly that. With no selection, a pair to type in.
+    /// Emphasis on the selection: delimiters around it, or taken away if it is already exactly that. With no selection, a pair to type in.
     pub fn toggle_mark(&mut self, delimiter: char) {
         let r = self.sel.range();
         let text = self.text();
@@ -299,8 +293,7 @@ impl TextEditor {
         true
     }
 
-    /// One text edit as its own undo step, the caret left where it was
-    /// (callers place it).
+    /// One text edit as its own undo step, the caret left where it was (callers place it).
     pub(crate) fn edit(&mut self, range: Range<usize>, with: &str) {
         let sel = self.sel;
         self.replace_text(range.clone(), with, Group::Other);

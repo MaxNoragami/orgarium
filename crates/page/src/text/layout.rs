@@ -1,6 +1,4 @@
-//! The page laid out from the note's text: each block's shown text
-//! shaped into rows, blank lines as rows of their own, and the geometry
-//! that caret, clicks, Up/Down and selection share.
+//! The page laid out from the note's text: each block's shown text shaped into rows, blank lines as rows of their own, and the geometry that caret, clicks, Up/Down and selection share.
 pub use super::block::Block;
 use super::block::{Pass, Place, glyph, shape};
 use super::breaker::Widths;

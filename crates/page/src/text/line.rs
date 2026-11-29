@@ -1,5 +1,4 @@
-//! A line of what a block shows, broken into rows; each row knows where
-//! every grapheme of its own range is drawn, in either direction.
+//! A line of what a block shows, broken into rows; each row knows where every grapheme of its own range is drawn, in either direction.
 use gpui::{Pixels, TextRun, px};
 use std::ops::Range;
 

@@ -1,6 +1,4 @@
-//! Indentation is layout: a block indented under a list item sits under
-//! the item's text, its common indent is not drawn as text, and tabs go
-//! to the next stop as in the source.
+//! Indentation is layout: a block indented under a list item sits under the item's text, its common indent is not drawn as text, and tabs go to the next stop as in the source.
 mod common;
 use common::{app, open_text};
 use gpui::{Entity, Pixels, VisualTestContext, px};

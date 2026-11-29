@@ -224,8 +224,7 @@ fn paint_backdrops(layout: &TextLayout, origin: Point<Pixels>, window: &mut Wind
     }
 }
 
-/// Paint a block's chips at `top`, tinted where `sel` takes them in; with
-/// a `record`, add each label with the colours drawn.
+/// Paint a block's chips at `top`, tinted where `sel` takes them in; with a `record`, add each label with the colours drawn.
 fn paint_chips(
     chips: &[crate::chips::Chip],
     top: Point<Pixels>,
@@ -263,8 +262,7 @@ pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bound
     }
 }
 
-/// A press on the page: a right press opens the edit menu; a first
-/// press closes what is open or works a control; then it selects.
+/// A press on the page: a right press opens the edit menu; a first press closes what is open or works a control; then it selects.
 fn press(
     v: &mut TextPage,
     e: &MouseDownEvent,
@@ -346,8 +344,7 @@ impl TextPage {
         self.layout.rows().iter().map(|&(t, h, _)| (t, h)).collect()
     }
 
-    /// The selection as drawn: each rectangle's left, top, right and
-    /// bottom in the page (for tests and tools).
+    /// The selection as drawn: each rectangle's left, top, right and bottom in the page (for tests and tools).
     pub fn selection_boxes(&self) -> Vec<[Pixels; 4]> {
         let all = px(f32::MIN)..px(f32::MAX);
         let rects = self.layout.selection(self.editor.sel.range(), &all);
@@ -357,8 +354,7 @@ impl TextPage {
             .collect()
     }
 
-    /// The text each row shows, top to bottom; blank lines show nothing
-    /// (for tests and tools).
+    /// The text each row shows, top to bottom; blank lines show nothing (for tests and tools).
     pub fn row_texts(&self) -> Vec<String> {
         let rows = self.layout.rows().iter();
         rows.map(|&(_, _, row)| match row {
@@ -373,8 +369,7 @@ impl TextPage {
         .collect()
     }
 
-    /// The marker drawn in the margin of the block at text offset `at`,
-    /// named, and the window point at its centre (for tests and tools).
+    /// The marker drawn in the margin of the block at text offset `at`, named, and the window point at its centre (for tests and tools).
     pub fn margin_marker(&self, at: usize) -> Option<(String, Point<Pixels>)> {
         use crate::markers::Marker;
         let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;

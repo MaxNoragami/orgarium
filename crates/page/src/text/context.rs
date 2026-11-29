@@ -1,5 +1,4 @@
-//! The right-click menu: Cut, Copy, Paste and Select all, each enabled
-//! only when it would do something, as an anchored popover.
+//! The right-click menu: Cut, Copy, Paste and Select all, each enabled only when it would do something, as an anchored popover.
 use super::view::TextPage;
 use crate::{Cancel, Down, Enter, Up, style};
 use gpui::{
@@ -18,8 +17,7 @@ pub(crate) struct ContextMenu {
 }
 
 impl TextPage {
-    /// A right press: inside the selection it stays, elsewhere the caret
-    /// moves there first; then the menu opens at the pointer.
+    /// A right press: inside the selection it stays, elsewhere the caret moves there first; then the menu opens at the pointer.
     pub(crate) fn context_press(
         &mut self,
         p: Point<Pixels>,
