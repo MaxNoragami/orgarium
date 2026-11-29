@@ -6,9 +6,8 @@ use super::block::{Place, glyph, shape};
 use crate::layout::{PAD_TOP, QUOTE_INDENT, QuoteSpan};
 use crate::style;
 use gpui::{Pixels, Window, px};
-use org_model::{BlockKind, Document};
+use org_model::BlockKind;
 use org_text::{Note, Reveal};
-use std::sync::Arc;
 
 /// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
@@ -27,7 +26,7 @@ pub struct TextLayout {
     pub width: Pixels,
     pub revealed: Reveal,
     revision: u64,
-    doc: Arc<Document>,
+    ids: Vec<u64>,
     today: chrono::NaiveDate,
     rows: Vec<(Pixels, Pixels, Row)>,
 }
@@ -102,8 +101,8 @@ impl TextLayout {
         }
         let mut candidates = super::reuse::candidates(
             std::mem::take(&mut self.blocks),
-            if same_style { &self.doc.blocks } else { &[] },
-            &note.doc().blocks,
+            if same_style { &self.ids } else { &[] },
+            note.ids(),
             same_style && same_source,
         );
         self.gaps.clear();
@@ -117,15 +116,7 @@ impl TextLayout {
         let gap = paragraph.line_height;
         let body = glyph(&paragraph, gap, window);
         for (i, block, source) in note.blocks() {
-            for at in blank_lines(text, prev_end, source.start) {
-                self.gaps.push(Gap {
-                    source: at,
-                    top: y,
-                    height: gap,
-                    glyph: body,
-                });
-                y += gap;
-            }
+            y = self.push_gaps(blank_lines(text, prev_end, source.start), y, gap, body);
             if let BlockKind::End(_) = block.kind
                 && let Some(top) = open.pop()
             {
@@ -159,22 +150,40 @@ impl TextLayout {
         }
         // A blank row for each trailing line and one to write on at EOF.
         let eof = (text.is_empty() || text.ends_with('\n')).then_some(text.len());
-        for at in blank_lines(text, prev_end, text.len()).chain(eof) {
-            self.gaps.push(Gap {
-                source: at,
-                top: y,
-                height: gap,
-                glyph: body,
-            });
-            y += gap;
-        }
+        let y = self.push_gaps(
+            blank_lines(text, prev_end, text.len()).chain(eof),
+            y,
+            gap,
+            body,
+        );
         self.height = y + px(160.);
         self.width = width;
         self.today = today;
         self.revision = note.revision();
-        self.doc = note.doc_snapshot();
+        self.ids.clear();
+        self.ids.extend_from_slice(note.ids());
         self.revealed.clone_from(reveal);
         self.rows = self.build_rows();
+    }
+
+    /// A gap row of `height` for each blank line at `lines`, from `y` down; returns the bottom.
+    fn push_gaps(
+        &mut self,
+        lines: impl Iterator<Item = usize>,
+        mut y: Pixels,
+        height: Pixels,
+        glyph: (Pixels, Pixels),
+    ) -> Pixels {
+        for source in lines {
+            self.gaps.push(Gap {
+                source,
+                top: y,
+                height,
+                glyph,
+            });
+            y += height;
+        }
+        y
     }
 
     /// Rows top to bottom.

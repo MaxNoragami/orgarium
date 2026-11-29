@@ -1,0 +1,194 @@
+//! Random edits read again in part give the same blocks as reading the whole note.
+use org_text::Note;
+use std::ops::Range;
+
+const NOTES: [&str; 6] = [
+    "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack :travel:\nDEADLINE: <2026-12-04 Fri>\n:PROPERTIES:\n:ID: abc\n:END:\nMeet at the *boathouse*\non <2026-11-28 Sat>.\n\n- [ ] paddles\n- rope\n  that is long\n\n#+begin_quote\nNot all who wander.\n\n- in a quote\n#+end_quote\n\n** Code\n#+begin_src python\nprint(\"hi\")\n* not a heading\n#+end_src\n| a | b |\n|---+---|\n#+TBLFM: $2=$1\n",
+    "\n\n# a comment\n# more\n:PROPERTIES:\n:CATEGORY: x\n:END:\n#+TODO: NEXT WAIT | DONE\n* NEXT First\n* WAIT Second\nCLOSED: [2026-11-01 Sun]\n\n\n* Third\n[fn:1] A note\nthat runs on.\n\n: fixed\n: width\n-----\n",
+    "* A\n#+begin_center\n* inside\n#+end_center\n#+begin_quote\n#+begin_quote\nnested\n#+end_quote\n#+end_quote\n\n* B\n\\begin{equation}\nx\n\\end{equation}\n#+begin: clocktable\n| x |\n#+end:\nCLOCK: [2026-11-01 Sun 10:00]\n%%(diary)\n1. one\n2) two\n   more\n",
+    "Plain text with no heading\nand a second line\n\n- item\n- [X] done\n\n#+begin_example\nexample\n#+end_example",
+    "",
+    "* Ünïcödé ✓ heading :tag:\nπ ≈ 3.14 — text\n#+begin_verse\nverse 🌊\n#+end_verse\n\n\n",
+];
+
+const SNIPPETS: [&str; 24] = [
+    "\n#+begin_src\n",
+    "#+end_src",
+    "\n#+begin_quote\n",
+    "#+end_quote\n",
+    "* ",
+    "\n** H\n",
+    "- ",
+    "\n- item\n",
+    "\n\n",
+    "\n",
+    ":PROPERTIES:\n",
+    ":END:",
+    "#+TODO: A | B\n",
+    "\n#+TODO: NEXT\n",
+    "|",
+    "| x | y |\n",
+    "é",
+    "🌊",
+    "SCHEDULED: <2026-11-28 Sat>",
+    "# ",
+    "  ",
+    "x",
+    "[fn:2] ",
+    "TODO ",
+];
+
+/// A small xorshift generator, so runs repeat exactly.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+}
+
+/// A random place in `text`: often a line's start or end, where Org is read.
+fn place(rng: &mut Rng, text: &str) -> usize {
+    let mut at = rng.below(text.len() + 1);
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    match rng.below(3) {
+        0 => text[..at].rfind('\n').map_or(0, |n| n + 1),
+        1 => text[at..].find('\n').map_or(text.len(), |n| at + n),
+        _ => at,
+    }
+}
+
+fn edit(rng: &mut Rng, text: &str) -> (Range<usize>, String) {
+    let start = place(rng, text);
+    let mut end = (start + rng.below(24)).min(text.len());
+    while !text.is_char_boundary(end) {
+        end += 1;
+    }
+    let snippet = SNIPPETS[rng.below(SNIPPETS.len())].to_owned();
+    match rng.below(4) {
+        0 if text.len() > 40 => (start..end, String::new()),
+        1 => (start..end, snippet),
+        _ => (start..start, snippet),
+    }
+}
+
+const FENCES: [(&str, &str); 6] = [
+    ("#+begin_src\n", "#+end_src\n"),
+    ("#+begin_example\n", "#+end_example\n"),
+    ("#+begin: x\n", "#+end:\n"),
+    ("#+begin_quote\n", "#+end_quote\n"),
+    (":LOGBOOK:\n", ":END:\n"),
+    ("\\begin{x}\n", "\\end{x}\n"),
+];
+
+/// Two edits: an opener put right above a heading, then its closer some lines below.
+fn fence(rng: &mut Rng, text: &str) -> Option<[(Range<usize>, String); 2]> {
+    let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(n, _)| n + 1));
+    let headings: Vec<usize> = starts.filter(|&at| text[at..].starts_with(['*'])).collect();
+    let heading = *headings.get(rng.below(headings.len()))?;
+    let (open, close) = FENCES[rng.below(FENCES.len())];
+    let moved = format!("{}{open}{}", &text[..heading], &text[heading..]);
+    let mut below = heading + open.len();
+    for _ in 0..1 + rng.below(3) {
+        below = moved[below..]
+            .find('\n')
+            .map_or(moved.len(), |n| below + n + 1);
+    }
+    Some([
+        (heading..heading, open.to_owned()),
+        (below..below, close.to_owned()),
+    ])
+}
+
+fn assert_same(note: &Note, history: &[(Range<usize>, String)]) {
+    let full = Note::new(note.text());
+    let ranges = |n: &Note| n.blocks().map(|(_, _, r)| r).collect::<Vec<_>>();
+    let ctx = || format!("after edits {history:?}\ntext {:?}", note.text());
+    assert_eq!(note.doc(), full.doc(), "{}", ctx());
+    assert_eq!(ranges(note), ranges(&full), "{}", ctx());
+    assert_eq!(note.ids().len(), note.doc().blocks.len(), "{}", ctx());
+}
+
+#[test]
+fn random_edits_read_as_the_whole_note_reads() {
+    for (n, base) in NOTES.iter().enumerate() {
+        for seed in 0..12u64 {
+            let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed * 7919 + n as u64 + 1));
+            let mut note = Note::new(*base);
+            let mut history = Vec::new();
+            for _ in 0..40 {
+                let edits = match fence(&mut rng, note.text()).filter(|_| rng.below(5) == 0) {
+                    Some(two) => two.to_vec(),
+                    None => vec![edit(&mut rng, note.text())],
+                };
+                for (range, with) in edits {
+                    history.push((range.clone(), with.clone()));
+                    note.replace(range, &with);
+                    assert_same(&note, &history);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_edit_that_changes_the_todo_words_reads_the_headings_again() {
+    let text = "* NEXT a\n\nText\n#+TODO: TODO | DONE\n";
+    let at = text.find(": TODO").unwrap() + 2;
+    let mut note = Note::new(text);
+    note.replace(at..at + 4, "NEXT");
+    assert_same(&note, &[]);
+    let first = &note.doc().blocks[0];
+    assert!(
+        matches!(&first.kind, org_model::BlockKind::Heading(h) if h.keyword.as_deref() == Some("NEXT"))
+    );
+}
+
+#[test]
+fn blocks_an_edit_leaves_alone_keep_their_ids() {
+    let mut note = Note::new("* A\nText\n* B\nMore\n* C\n");
+    let before = note.ids().to_vec();
+    note.replace(14..14, "x");
+    let after = note.ids();
+    assert_eq!(after[..3], before[..3]);
+    assert_ne!(after[3], before[3], "the edited paragraph");
+    assert_eq!(after[4], before[4]);
+}
+
+/// An opener right above a heading looks past it, so closing it below rereads the opener.
+#[test]
+fn closing_an_opener_above_a_heading_reads_it_again() {
+    let cases = [
+        ("#+begin_src\n", "#+end_src\n"),
+        ("#+BEGIN_EXAMPLE\n", "#+END_EXAMPLE\n"),
+        ("  #+begin_verse\n", "#+end_verse\n"),
+        ("#+begin: test\n", "#+end:\n"),
+        ("#+begin_quote\n", "#+end_quote\n"),
+        ("#+begin_center\n", "#+end_center\n"),
+        (":PROPERTIES:\n", ":END:\n"),
+        (":LOGBOOK:\n", ":END:\n"),
+        ("\\begin{equation}\n", "\\end{equation}\n"),
+        ("[fn:1] note\n", "more\n"),
+        ("- item\n", "  more\n"),
+    ];
+    for (open, close) in cases {
+        for before in ["", "* Top\n", "* Top\nText\n\n"] {
+            let text = format!("{before}{open}* H\nx\n");
+            let at = text.len() - 2;
+            let mut note = Note::new(text.as_str());
+            note.replace(at..at, close);
+            assert_same(&note, &[(at..at, close.to_owned())]);
+            note.replace(at..at + close.len(), "");
+            assert_same(&note, &[(at..at + close.len(), String::new())]);
+        }
+    }
+}

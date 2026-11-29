@@ -1,19 +1,16 @@
 //! Reuse the unchanged prefix and suffix of the previous layout after an edit.
 use super::block::Place;
 use super::layout::Block;
-use org_model::Block as OrgBlock;
 use org_text::{Piece, Reveal};
 use std::ops::Range;
 
 pub fn candidates(
     blocks: Vec<Block>,
-    old: &[OrgBlock],
-    new: &[OrgBlock],
+    old: &[u64],
+    new: &[u64],
     same_source: bool,
 ) -> impl Iterator<Item = Option<Block>> + use<> {
-    let same = |(a, b): (&OrgBlock, &OrgBlock)| {
-        a.source.is_some() && a.source == b.source && a.kind == b.kind
-    };
+    let same = |(a, b): (&u64, &u64)| a == b;
     let prefix = if same_source {
         new.len()
     } else {

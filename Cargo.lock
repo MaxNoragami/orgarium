@@ -3591,6 +3591,7 @@ dependencies = [
  "gpui-base",
  "gpui-pre",
  "gpui-pre-platform",
+ "libc",
  "org-edit",
  "org-model",
  "org-syntax",
