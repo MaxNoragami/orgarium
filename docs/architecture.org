@@ -27,9 +27,12 @@ A decoration covers a range of the text and says what the page shows there, how 
 - *Style.* The range is drawn in a face, such as bold, a heading size, or code.
 - *Conceal.* The range is hidden while the caret is outside its element and shown as text when the caret is in it or beside it. Emphasis delimiters, heading stars, a setting's ~#+key:~, a code block's ~#+begin_src~ line, and link targets are concealed.
 - *Inline widget.* The range is drawn as one chip or pill: a state, a priority, a tag, a date, a planning item, a checkbox, or math. The caret steps over it as one unit. A click opens its control. A heading's prefix and tags are inline widgets that open as text while the caret is on them.
+- *Hang.* The range is drawn left of the text after it while it shows, so showing or hiding it moves nothing. A list item's marker, a setting's ~#+key:~, and a line's indentation hang.
 - *Block widget.* A whole block is drawn as a component, such as a table grid, a figure, or a query result. The arrow keys stop on it as one unit. Inside it, its own keys apply, and its edits rewrite its text.
 
-Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its marker, as a heading's prefix is. It opens as the marker's text while the caret is on it, so the page shows either the widget or the text, never both.
+Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
+
+Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block's lines are concealed and hang. The page places a block indented under a list item under the item's text.
 
 * Positions at a soft wrap
 

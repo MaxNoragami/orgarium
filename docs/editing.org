@@ -6,6 +6,7 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 
 - The caret never rests inside a widget, such as a chip or a date pill. The arrow keys step over a widget, and Backspace deletes it whole.
 - A heading's stars, state, and priority show as text while the caret is on them, so you can edit them like any text. The same holds for a heading's tags.
+- A list item's marker, with its indent and checkbox, shows as text while the caret is on it. A click on a checkbox drawn in the margin ticks it. While the marker shows as text, edit the mark like any text.
 - A mouse selection shows the Org syntax inside the selected range. Dragging back hides the elements that leave the range.
 - A plain click keeps an open reveal when it stays on the same Org line, unless it opens another element.
 - A layout change never moves a selection endpoint under a pointer that has not moved.

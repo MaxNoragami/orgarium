@@ -5,6 +5,7 @@ mod blink;
 mod block;
 mod context;
 mod element;
+mod gutter;
 mod input;
 mod layout;
 mod line;

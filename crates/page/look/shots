@@ -1,10 +1,16 @@
-# NAME NOTE [SELECT-FROM SELECT-TO] : one PNG per line, in target/look/.
-# NOTE is relative to the repository. SELECT-FROM and SELECT-TO are
-# text in the note (underscores for spaces); the selection runs from the
-# first's start to the second's end.
+# NAME NOTE [FROM TO | @AT]: one PNG per line, in target/look/.
+# NOTE is relative to the repository. FROM, TO and AT are text in the
+# note, with underscores for spaces. A selection runs from FROM's start
+# to TO's end; @AT puts the caret at AT's start.
 expedition crates/page/tests/playbooks/notes/expedition.org
 lists crates/page/look/lists.org
 wraps crates/page/look/wraps.org
 wraps-selected crates/page/look/wraps.org Each_kind arrows_could
 development docs/development.org
 roadmap docs/roadmap.org
+lists-caret-bold crates/page/look/lists.org @*bold*_start_item
+lists-caret-number crates/page/look/lists.org @*bold*_start_ordered
+lists-caret-box crates/page/look/lists.org @*bold*_after_box
+lists-caret-nested crates/page/look/lists.org @*nested_bold*
+lists-selected crates/page/look/lists.org plain_item *bold*_start
+code crates/page/look/code.org

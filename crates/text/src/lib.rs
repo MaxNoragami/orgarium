@@ -6,7 +6,7 @@ mod edit;
 mod select;
 mod shown;
 mod undo;
-pub use deco::{Deco, DecoKind, Face, Reveal, Widget};
+pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};

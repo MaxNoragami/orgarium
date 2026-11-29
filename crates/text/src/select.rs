@@ -111,7 +111,7 @@ impl TextEditor {
         self.note
             .decorations(i)
             .into_iter()
-            .filter(|d| !matches!(d.kind, DecoKind::Style(_)))
+            .filter(|d| !matches!(d.kind, DecoKind::Style(_) | DecoKind::Hang))
             .map(|d| d.range)
             .collect()
     }

@@ -3,12 +3,19 @@
 use super::line::{self, Line, Wrap};
 use crate::chips::{self, Chip, ChipKind};
 use crate::layout::{Gutter, QUOTE_INDENT};
-use crate::markers::Marker;
 use crate::style::{self, BlockStyle};
-use gpui::{Hsla, Pixels, Window, point, px};
+use gpui::{Hsla, Pixels, SharedString, Window, point, px};
 use org_model::BlockKind;
-use org_text::{Note, Reveal, Shown, Widget};
+use org_text::{Note, Piece, Reveal, Shown, Widget};
 use std::ops::Range;
+
+/// Where a block sits: inside how many quotes, and, under a list item,
+/// the x its text starts at.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Place {
+    pub depth: usize,
+    pub indent: Option<Pixels>,
+}
 
 pub struct Block {
     pub source: Range<usize>,
@@ -23,7 +30,7 @@ pub struct Block {
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
     pub boxed: bool,
-    pub depth: usize,
+    pub place: Place,
     /// The caret's offset from a row's top and its height: the font's
     /// ascent and descent, centred as the text is.
     pub glyph: (Pixels, Pixels),
@@ -52,12 +59,20 @@ pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) ->
     ((line_height - h) / 2., h)
 }
 
-fn block_style(kind: &BlockKind, depth: usize) -> BlockStyle {
+fn block_style(kind: &BlockKind, place: Place) -> BlockStyle {
     let mut s = match kind {
         BlockKind::Planning(_) => planning_style(),
         k => style::block_style(k),
     };
-    s.indent += px(QUOTE_INDENT * depth as f32);
+    if let Some(x) = place.indent {
+        let pad = if matches!(kind, BlockKind::Verbatim(_)) {
+            px(12.)
+        } else {
+            px(0.)
+        };
+        s.indent = x + pad;
+    }
+    s.indent += px(QUOTE_INDENT * place.depth as f32);
     s
 }
 
@@ -66,7 +81,7 @@ pub(super) fn shape(
     note: &Note,
     i: usize,
     reveal: &Reveal,
-    depth: usize,
+    place: Place,
     width: Pixels,
     today: chrono::NaiveDate,
     window: &Window,
@@ -74,22 +89,16 @@ pub(super) fn shape(
     let (block, source) = note.block(i).expect("block to shape");
     let heading = matches!(block.kind, BlockKind::Heading(_));
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading, today));
-    let style = block_style(&block.kind, depth);
+    let style = block_style(&block.kind, place);
     let middle = crate::shape::optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
-    let (chips, left_chips_end) = side_chips(&shown, heading, &style, middle, window);
+    let (mut chips, left_chips_end) = side_chips(&shown, heading, &style, middle, window);
     let left = left_chips_end.unwrap_or(style.indent);
     let runs = super::runs::runs(&shown, &style);
     let wrap = (width - left - px(8.)).max(px(40.));
-    let (mut lines, mut top) = shape_lines(&shown, &runs, &style, wrap, window);
-    let key = key_width(&block.kind, &source, &shown, &lines);
-    if key > px(0.) && lines.iter().any(|l| l.rows.len() > 1) {
-        (lines, top) = shape_lines(&shown, &runs, &style, wrap + key, window);
-    }
-    let left = left - key;
-    let mut chips = chips;
+    let (lines, top) = shape_lines(note.text(), &shown, &runs, &style, wrap, window);
     place_tags(&mut chips, &lines, left, width, &style);
     if let BlockKind::Keyword(k) = &block.kind
-        && !shown.text.starts_with("#+")
+        && matches!(shown.pieces.first(), Some(Piece::Hidden { .. }))
     {
         let y = middle - px(chips::HEIGHT) / 2.;
         let key = Chip::new(
@@ -105,8 +114,7 @@ pub(super) fn shape(
     } else {
         top
     };
-    // A heading whose prefix shows as text has no bullet beside it.
-    let gutter = gutter(&block.kind, &style, middle).filter(|_| !shown.text.starts_with('*'));
+    let gutter = super::gutter::gutter(&shown, &style, middle, window);
     let glyph = glyph(&style, style.line_height, window);
     let pills = if heading {
         Vec::new()
@@ -119,7 +127,7 @@ pub(super) fn shape(
         height,
         left,
         boxed: matches!(block.kind, BlockKind::Verbatim(_)),
-        depth,
+        place,
         glyph,
         style,
         shown,
@@ -130,24 +138,10 @@ pub(super) fn shape(
     }
 }
 
-/// How far a setting's or title's revealed `#+key:` reaches before its
-/// value: drawn left of it, the value stays where it is without the key.
-fn key_width(kind: &BlockKind, source: &Range<usize>, shown: &Shown, lines: &[Line]) -> Pixels {
-    let key = match kind {
-        BlockKind::Keyword(k) => k.indent.len() + 2 + k.key.len() + 1 + k.gap.len(),
-        BlockKind::Title(t) => t.indent.len() + 2 + t.key.len() + 1 + t.gap.len(),
-        _ => return px(0.),
-    };
-    let d = shown.to_shown(source.start + key);
-    lines
-        .first()
-        .filter(|l| d > 0 && d <= l.len)
-        .map_or(px(0.), |l| l.x(l.row_of(d, true), d))
-}
-
 /// The shown text shaped into lines broken into rows at `wrap`; their
-/// total height.
+/// total height. `text` is the note's.
 fn shape_lines(
+    text: &str,
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
@@ -157,14 +151,65 @@ fn shape_lines(
     if shown.text.is_empty() {
         return (Vec::new(), px(0.));
     }
+    let space = space_width(style, window);
     let code = |d: usize| super::runs::code_at(shown, d);
+    let hang = |d: usize| hang_end(shown, d) - d;
+    let hidden = |d: usize| space * hidden_columns(text, shown, d) as f32;
     let wrap = Wrap {
         width: wrap,
         size: style.size,
         line_height: style.line_height,
         code: &code,
+        hang: &hang,
+        hidden: &hidden,
+        tab: space * 8.,
     };
     line::shape(&shown.text, runs, &wrap, window)
+}
+
+/// How wide a space is in the block's face: a tab stop is eight.
+fn space_width(style: &BlockStyle, window: &Window) -> Pixels {
+    let run = gpui::TextRun {
+        len: 1,
+        font: gpui::Font {
+            weight: style.weight,
+            ..gpui::font(style.family)
+        },
+        color: style.color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let space = SharedString::new_static(" ");
+    window
+        .text_system()
+        .shape_line(space, style.size, &[run], None)
+        .width()
+}
+
+/// Where the ranges that hang from shown offset `d` end.
+fn hang_end(shown: &Shown, d: usize) -> usize {
+    let mut end = d;
+    while let Some(r) = shown.hangs.iter().find(|r| r.start == end) {
+        end = r.end;
+    }
+    end
+}
+
+/// The columns of indentation hidden where the line at `d` starts.
+fn hidden_columns(text: &str, shown: &Shown, d: usize) -> usize {
+    shown
+        .pieces
+        .iter()
+        .filter_map(|p| match p {
+            Piece::Hidden { source, shown } if shown.start == d && shown.is_empty() => {
+                Some(&text[source.clone()])
+            }
+            _ => None,
+        })
+        .filter(|s| s.chars().all(|c| c == ' ' || c == '\t'))
+        .map(style::columns)
+        .sum()
 }
 
 /// A heading's state and priority before its title, its tags after it.
@@ -232,30 +277,4 @@ fn place_tags(chips: &mut [Chip], lines: &[Line], left: Pixels, width: Pixels, s
         c.bounds.origin = point(x, top);
         x += c.width() + px(chips::GAP);
     }
-}
-
-fn gutter(kind: &BlockKind, style: &BlockStyle, middle: Pixels) -> Option<Gutter> {
-    let (marker, size, checkbox) = match kind {
-        BlockKind::Heading(h) => (
-            Marker::Heading(h.level),
-            px(14. - (h.level.min(4) as f32 - 1.)),
-            false,
-        ),
-        BlockKind::ListItem(item) => match item.checkbox() {
-            Some(c) => (Marker::Check(c), px(13.), true),
-            None => (Marker::Bullet(item.indent.len() / 2), px(11.), false),
-        },
-        _ => return None,
-    };
-    let x = if matches!(kind, BlockKind::Heading(_)) {
-        style.indent - px(crate::shape::BULLET_COLUMN)
-    } else {
-        style.indent - px(14.)
-    };
-    Some(Gutter {
-        marker,
-        center: point(x, middle),
-        size,
-        checkbox,
-    })
 }

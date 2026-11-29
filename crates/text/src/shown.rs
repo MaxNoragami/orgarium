@@ -48,6 +48,8 @@ pub struct Shown {
     pub pieces: Vec<Piece>,
     /// Faces over shown ranges.
     pub faces: Vec<(Range<usize>, Face)>,
+    /// Shown ranges that hang left of the text after them.
+    pub hangs: Vec<Range<usize>>,
 }
 
 impl Shown {
@@ -149,11 +151,11 @@ impl Note {
         }
         plain(&mut out, at..lines.end);
         for d in decos {
-            if let DecoKind::Style(face) = d.kind {
-                let (a, b) = (out.to_shown(d.range.start), out.to_shown(d.range.end));
-                if a < b {
-                    out.faces.push((a..b, face));
-                }
+            let (a, b) = (out.to_shown(d.range.start), out.to_shown(d.range.end));
+            match d.kind {
+                DecoKind::Style(face) if a < b => out.faces.push((a..b, face)),
+                DecoKind::Hang if a < b => out.hangs.push(a..b),
+                _ => {}
             }
         }
         out
@@ -169,6 +171,7 @@ mod tests {
             Widget::Todo(k) => k.clone(),
             Widget::Tag(t) => t.clone(),
             Widget::Date(_) => "Sat 28".into(),
+            Widget::Bullet(_) => String::new(),
             _ => "?".into(),
         }
     }

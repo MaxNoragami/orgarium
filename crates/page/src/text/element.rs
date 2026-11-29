@@ -366,6 +366,21 @@ impl TextPage {
         .collect()
     }
 
+    /// The marker drawn in the margin of the block at text offset `at`,
+    /// named, and the window point at its centre (for tests and tools).
+    pub fn margin_marker(&self, at: usize) -> Option<(String, Point<Pixels>)> {
+        use crate::markers::Marker;
+        let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
+        let g = b.gutter.as_ref()?;
+        let name = match &g.marker {
+            Marker::Heading(level) => format!("heading {level}"),
+            Marker::Bullet(depth) => format!("bullet {depth}"),
+            Marker::Check(c) => format!("check {c}"),
+            Marker::Number(label) => label.text.to_string(),
+        };
+        Some((name, self.to_window(g.center + point(px(0.), b.top))))
+    }
+
     /// Each block's top and height in the page (for tests and tools).
     pub fn block_boxes(&self) -> Vec<(Pixels, Pixels)> {
         self.layout

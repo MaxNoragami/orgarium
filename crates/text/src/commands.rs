@@ -3,7 +3,7 @@
 //! Each changes the least text it can, so the rest stays as written.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
-use crate::{DecoKind, Widget};
+use crate::{Bullet, DecoKind, Widget};
 use org_model::{
     Block, BlockKind, Document, Moment, Planning, PlanningItem, PlanningKind, Timestamp, When,
 };
@@ -212,10 +212,10 @@ impl TextEditor {
 
     /// Tick or untick the checkbox of list item `i`.
     pub fn toggle_checkbox(&mut self, i: usize) {
-        let Some((r, Widget::Checkbox(c))) = self
+        let Some((r, Widget::Bullet(Bullet::Check(c)))) = self
             .widgets(i)
             .into_iter()
-            .find(|(_, w)| matches!(w, Widget::Checkbox(_)))
+            .find(|(_, w)| matches!(w, Widget::Bullet(Bullet::Check(_))))
         else {
             return;
         };

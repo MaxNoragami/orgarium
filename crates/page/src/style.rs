@@ -85,7 +85,8 @@ pub const BODY: f32 = 17.;
 /// Width of the key column of settings.
 pub const SETTING_KEYS: f32 = 104.;
 
-fn columns(indent: &str) -> usize {
+/// Columns `indent` takes, with tabs to every eighth column.
+pub(crate) fn columns(indent: &str) -> usize {
     indent
         .chars()
         .fold(0, |w, c| if c == '\t' { (w / 8 + 1) * 8 } else { w + 1 })

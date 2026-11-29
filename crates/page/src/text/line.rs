@@ -2,6 +2,7 @@
 //! line break, each row shaped on its own with its own range of text.
 use gpui::{LineLayout, Pixels, ShapedLine, SharedString, TextRun, Window, px};
 use std::ops::Range;
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// A drawn row of a line: its range and its shaped text.
@@ -75,6 +76,12 @@ pub struct Wrap<'a> {
     /// Whether the character ending at a shown offset is code, which
     /// breaks only after a space.
     pub code: &'a dyn Fn(usize) -> bool,
+    /// How many bytes from a line's start hang left of the text column.
+    pub hang: &'a dyn Fn(usize) -> usize,
+    /// How wide the indentation hidden before a line's start is.
+    pub hidden: &'a dyn Fn(usize) -> Pixels,
+    /// How far apart tab stops are.
+    pub tab: Pixels,
 }
 
 /// `text` shaped with `runs` into lines and rows; their total height.
@@ -84,14 +91,23 @@ pub fn shape(text: &str, runs: &[TextRun], wrap: &Wrap, window: &Window) -> (Vec
     let mut start = 0;
     for part in text.split('\n') {
         let end = start + part.len();
-        let shaped = window.text_system().shape_line(
+        let mut shaped = window.text_system().shape_line(
             SharedString::from(part.to_owned()),
             wrap.size,
             &runs_in(runs, start..end),
             None,
         );
-        let ends = row_ends(&shaped, &breaks(part, start, wrap.code), wrap.width);
-        let rows = split(shaped, &ends);
+        if part.contains('\t') {
+            expand_tabs(&mut shaped, (wrap.hidden)(start), wrap.tab);
+        }
+        let hang = match (wrap.hang)(start).min(part.len()) {
+            0 => px(0.),
+            n => shaped.x_for_index(n),
+        };
+        let breaks = breaks(part, start, wrap.code);
+        let ends = row_ends(&shaped, &breaks, wrap.width, hang);
+        let mut rows = split(shaped, &ends);
+        rows[0].x = -hang;
         let height = wrap.line_height * rows.len() as f32;
         lines.push(Line {
             start,
@@ -135,12 +151,13 @@ fn breaks(line: &str, at: usize, code: &dyn Fn(usize) -> bool) -> Vec<usize> {
 /// Where each row but the last ends: the last break whose text, less its
 /// trailing spaces, fits; or, for a word longer than a row, the last
 /// grapheme that fits, and at least one.
-fn row_ends(line: &ShapedLine, breaks: &[usize], width: Pixels) -> Vec<usize> {
+fn row_ends(line: &ShapedLine, breaks: &[usize], width: Pixels, hang: Pixels) -> Vec<usize> {
     let layout: &LineLayout = line;
     let text = line.text.as_ref();
     let mut ends = Vec::new();
     let mut start = 0;
     loop {
+        let width = if ends.is_empty() { width + hang } else { width };
         let x0 = layout.x_for_index(start);
         if layout.width - x0 <= width {
             return ends;
@@ -168,6 +185,40 @@ fn row_ends(line: &ShapedLine, breaks: &[usize], width: Pixels) -> Vec<usize> {
         ends.push(end);
         start = end;
     }
+}
+
+/// Tabs in `line` advance to the next stop, `tab` apart from the line's
+/// start in the source, `hidden` before what is shown.
+fn expand_tabs(line: &mut ShapedLine, hidden: Pixels, tab: Pixels) {
+    let layout: &LineLayout = line;
+    let text = line.text.clone();
+    let mut runs = layout.runs.clone();
+    let order: Vec<(usize, usize)> = (runs.iter().enumerate())
+        .flat_map(|(r, run)| (0..run.glyphs.len()).map(move |g| (r, g)))
+        .collect();
+    let mut shift = px(0.);
+    for (k, &(r, g)) in order.iter().enumerate() {
+        let glyph = &layout.runs[r].glyphs[g];
+        let x = glyph.position.x + shift;
+        runs[r].glyphs[g].position.x = x;
+        if text[glyph.index..].starts_with('\t') {
+            let next = order
+                .get(k + 1)
+                .map_or(layout.width, |&(r, g)| layout.runs[r].glyphs[g].position.x);
+            let stop = tab * (((hidden + x) / tab).floor() + 1.) - hidden;
+            shift = stop - next;
+        }
+    }
+    let expanded = LineLayout {
+        font_size: layout.font_size,
+        width: layout.width + shift,
+        ascent: layout.ascent,
+        descent: layout.descent,
+        runs,
+        len: layout.len,
+    };
+    let target: &mut Arc<LineLayout> = line;
+    *target = Arc::new(expanded);
 }
 
 /// `line` cut at `ends` into rows.

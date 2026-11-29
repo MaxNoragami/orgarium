@@ -55,7 +55,10 @@ trap 'kill $XVFB 2>/dev/null || true' EXIT
 while read -r name note from to; do
 	case "$name" in '' | '#'*) continue ;; esac
 	args=("$note" --height "$HEIGHT")
-	if [ -n "${from:-}" ]; then
+	if [ "${from:-}" != "${from#@}" ]; then
+		a=$(offset "$note" "${from#@}")
+		args+=(--select "$a..$a")
+	elif [ -n "${from:-}" ]; then
 		a=$(offset "$note" "$from")
 		b=$(($(offset "$note" "$to") + ${#to}))
 		args+=(--select "$a..$b")

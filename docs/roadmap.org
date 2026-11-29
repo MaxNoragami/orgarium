@@ -39,6 +39,8 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
 - [ ] The parser parses again only what an edit touches, survives random input, and meets the typing-latency test.
 - [ ] ~make corpus~ covers more notes, and then every note in the corpus.
+- [ ] Inline code is set at the body size, so IBM Plex Mono looks larger than the ETbb around it.
+- [ ] A wrapped row of a code line starts at the block's left edge, not under the line's own indentation.
 - [x] A code block's opening line can be edited: language, header arguments, and block type. Deleting it turns the code back into text.
 - [x] Chips and pills can be selected and copied like text.
 - [x] Settings lines are editable where they show.
