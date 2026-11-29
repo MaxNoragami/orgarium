@@ -21,3 +21,11 @@ org-text = { path = "crates/text" }
 gpui = { package = "gpui-pre", version = "=0.3.6" }
 gpui_base = { package = "gpui-base", version = "=0.6.6" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = ["wayland", "x11"] }
+
+# Smaller builds: line tables for our crates (backtraces still name lines),
+# no debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
