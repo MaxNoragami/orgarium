@@ -118,5 +118,17 @@ fn control_edges_meet_three_to_one() {
             fails.push(format!("{name}: {c:.2}"));
         }
     }
+    let other = ui_kit::calendar::other_month(&style::palette());
+    let range = over(style::accent().opacity(0.12), style::paper());
+    for (ground, bg) in [
+        ("paper", paper),
+        ("range", range),
+        ("hover", solid(style::chip())),
+    ] {
+        let c = contrast(other, bg);
+        if c < 3. {
+            fails.push(format!("next month's day on {ground}: {c:.2}"));
+        }
+    }
     assert!(fails.is_empty(), "below 3:1: {fails:#?}");
 }
