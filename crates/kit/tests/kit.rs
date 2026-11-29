@@ -222,3 +222,15 @@ fn enter_picks_and_confirms_in_one_event(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(*seen.borrow(), [("confirmed", Some(d(2026, 12, 1)))]);
 }
+
+#[gpui::test]
+fn an_hour_open_only_for_the_exception_takes_its_exact_time(cx: &mut TestAppContext) {
+    let hm = |h, m| NaiveTime::from_hms_opt(h, m, 0).unwrap();
+    let clock = cx.new(|cx| ClockState::new(hm(11, 30), cx));
+    clock.update(cx, |c, cx| {
+        c.set_limits(Some(hm(11, 0)), None);
+        c.also_allow(Some(hm(10, 0)));
+        c.step(-1, cx);
+        assert_eq!(c.time(), hm(10, 0), "not 10:30, clamped back to 11:00");
+    });
+}

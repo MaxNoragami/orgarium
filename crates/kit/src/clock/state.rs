@@ -110,10 +110,14 @@ impl ClockState {
         also || lo.is_none_or(|lo| last >= lo) && hi.is_none_or(|hi| first <= hi)
     }
 
-    /// The nearest time to `t` inside the limits, or `t` if it is the exception.
+    /// The nearest time to `t` inside the limits, or the exception if `t`
+    /// is outside them in the exception's hour.
     pub(super) fn within(&self, mut t: NaiveTime) -> NaiveTime {
-        if self.also == Some(t) {
-            return t;
+        let inside =
+            self.limits.0.is_none_or(|lo| t >= lo) && self.limits.1.is_none_or(|hi| t <= hi);
+        match self.also {
+            Some(also) if also == t || !inside && also.hour() == t.hour() => return also,
+            _ => {}
         }
         if let Some(lo) = self.limits.0 {
             t = t.max(lo);
