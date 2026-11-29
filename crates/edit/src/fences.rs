@@ -20,8 +20,8 @@ impl Editor {
     /// Index of the fence closing the one opened at `begin`.
     pub fn matching_end(&self, begin: usize) -> Option<usize> {
         let mut depth = 0usize;
-        for j in begin + 1..self.doc.blocks.len() {
-            match self.doc.blocks[j].kind {
+        for (j, block) in self.doc.blocks.iter().enumerate().skip(begin + 1) {
+            match block.kind {
                 BlockKind::Begin(_) => depth += 1,
                 BlockKind::End(_) if depth == 0 => return Some(j),
                 BlockKind::End(_) => depth -= 1,
