@@ -9,6 +9,37 @@ The app matches Org exactly where it touches the file, and designs everything el
 3. *Workflows.* Capture, refile, agenda views, search, clocking, and the index behind links and queries are designed for how notes are actually used, not copied from Emacs. Org-style keys are optional extras.
 4. *Out of scope.* The app does not run Elisp. Configuration lives in each file's own settings and in a small app settings file. The app does not run code blocks, and export gets its own pipeline later instead of Org's export engine.
 
+* Which Org the app matches
+
+The app matches one pinned Org release, the latest stable one when the pin is set. The Emacs tests load it through ~ORG_LISP~, and [[file:./development.org][Set up a development machine]] names the release. The Org that ships with a distribution's Emacs is often older and reads some syntax differently.
+
+Moving the pin is a deliberate change. Run the Emacs tests against the new release, decide each difference by the rules below, and update the expected results in one commit.
+
+* When Org reads text oddly
+
+Org's parser has quirks, and a few are plain bugs. The app does not copy behavior because Org happens to have it. It follows three tiers.
+
+1. *Never lose a byte.* Any input, however odd, is written back exactly as it was read. This has no exceptions.
+2. *Read real notes as Org reads them.* Syntax that people write, such as headings, states with fast-access keys, tags, dates, lists, blocks, and links, reads as the pinned Org reads it. Where Org is inconsistent with itself, the app picks the reading that is consistent and predictable, and [[file:./org-rules.org][Org rules]] records the choice.
+3. *Odd input gets a defined behavior.* For text nobody writes on purpose, such as a ~#+TODO:~ line inside a drawer or a negative year, the app does not crash, loses nothing, and reads it one documented way. It need not match Org there. A test that compares with Emacs lists each such case as a named exception.
+
+* How odd input is read
+
+Pick the reading of odd input by these rules, in order. The first rule that decides wins.
+
+1. *Take what the general rules give.* Odd input gets no code path of its own. If the parser's ordinary rules read it one way, and that reading is lossless and stable, that is the reading. A ~#+TODO:~ line declares states wherever it parses as a keyword, so one inside a drawer counts.
+2. *Otherwise, read it as plain text.* Text is the safe reading. The page shows what was typed, and nothing acts on it. A wrong state, date, or tag is worse, because commands, the agenda, and the index act on it. ~[-124-11-25]~ is text, and so is ~:a::b:~.
+3. *When two readings are equally simple, take Org's.* Agreeing with Emacs is worth having when it costs no special case.
+
+Every reading also meets these conditions:
+
+- Writing gives back the same bytes, so Emacs still reads the original text.
+- A full parse and a parse after an edit agree, and reading what was written gives the same result.
+- The page and the commands use the same reading. Nothing looks like text and acts like a tag.
+- Commands never write odd input. A command that edits near it writes the syntax people write.
+
+Each choice is one line in [[file:./org-rules.org][Org rules]], with a test of the app's reading and a named exception in the Emacs comparison.
+
 * The index
 
 The index of notes, links, tags, and dates is a cache the app builds from the files. Deleting it loses nothing, because the app rebuilds it. The app does not read or write ~org-roam.db~. Compatibility with org-roam lives in the files: the app writes ~:ID:~ properties and ~id:~ links exactly as org-roam does.
