@@ -1,0 +1,30 @@
+#+title: Editing behavior
+
+The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the selection are byte offsets in that text. Every change replaces a range of text, and the blocks are parsed again.
+
+* Caret and selection
+
+- The caret never rests inside a widget, such as a chip or a date pill. The arrow keys step over a widget, and Backspace deletes it whole.
+- A heading's stars, state, and priority show as text while the caret is on them, so you can edit them like any text. The same holds for a heading's tags.
+- A mouse selection shows the Org syntax inside the selected range. Dragging back hides the elements that leave the range.
+- A plain click keeps an open reveal when it stays on the same Org line, unless it opens another element.
+- A layout change never moves a selection endpoint under a pointer that has not moved.
+
+* Keys
+
+- Backspace at the start of a list item's text deletes its marker.
+- Backspace at the start of a heading's title deletes one star. The last star goes with its space.
+- Enter continues the line's kind. In a list it adds the next marker, and an unticked box in a checklist. In code it keeps the indentation. At the end of a paragraph it adds the blank line Org needs between paragraphs.
+- Undo groups a run of typing into one step. Every other command is its own step.
+
+* Commands
+
+- A command changes the least text it can. Setting a state, a priority, tags, or a date edits only that part of the line, and the rest stays as written.
+- State and priority chips open a menu. Tag chips open their source for editing. A checkbox click changes only its mark.
+- Date pills open the date picker. A planning date stays on the planning line under the heading.
+
+* Date picker
+
+- Picking a range works like a booking site. While you pick the end, a band runs from the start to the day under the pointer or the keyboard cursor. Days the end cannot take are disabled.
+- The start and the end move independently. Changing one never moves the other.
+- The picker warns but does not refuse. An end before its start, such as ~11:30-01:00~, or a deadline at 00:00, which is the start of that day, shows one short line. The text stays as written.

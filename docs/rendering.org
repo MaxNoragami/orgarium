@@ -1,0 +1,17 @@
+#+title: Rendering
+
+The page draws the decorations that ~crates/text/src/deco.rs~ computes from the text. [[file:./architecture.org][About the architecture]] describes the decoration kinds.
+
+* Layout holds still
+
+- A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below.
+- Menus and pickers draw over the page and change no block.
+- The only growth allowed is a revealed line wrapping onto another row of its own block.
+
+~crates/page/tests/text_shift.rs~ checks these.
+
+* Colors
+
+- Text has at least 4.5:1 contrast with what it sits on: paper, a chip, code, or the selection. A control edge that is the only boundary has at least 3:1. ~crates/page/tests/contrast.rs~ checks both.
+- A chosen item keeps its pastel tint. When contrast is too low, the text on the tint gets darker, and the tint stays.
+- ~faint~ is for decoration and disabled items only, never for text.

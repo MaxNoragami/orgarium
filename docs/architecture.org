@@ -1,0 +1,32 @@
+#+title: About the architecture
+
+The note's Org text is the only document. The editor edits that text, and the page draws it, replacing ranges of it with UI. Saving writes the text. Every edit, from typing a letter to picking a date, replaces a range of the text.
+
+* Why the text is the document
+
+An earlier design kept a tree of blocks and wrote Org from it. Each kind of block then needed its own rules for the caret, clicks, selection, and copy. Every new kind of block added places the arrows could not reach or keys the mouse could not click.
+
+With the text as the document, those rules are written once. A new kind of block only adds a way to draw a range of text. Losslessness also comes free: an untouched byte is never rewritten.
+
+* How the parts fit
+
+- ~org-syntax~ (~crates/org~) parses Org into blocks and inline objects, each with its byte range in the source. The same parser reads files and reads the text after an edit.
+- ~org-text~ (~crates/text~) holds the note as text. ~Note~ keeps the parsed blocks with their line ranges. ~TextEditor~ keeps the selection as byte offsets and turns every command into a text replacement. ~deco.rs~ computes decorations from the parsed blocks.
+- ~note-page~ (~crates/page/src/text~) lays out what each block shows, draws it, and maps clicks and arrow keys back to byte offsets.
+
+* Decorations
+
+A decoration covers a range of the text and says what the page shows there, how the caret treats it, and what a click does.
+
+- *Style.* The range is drawn in a face, such as bold, a heading size, or code.
+- *Conceal.* The range is hidden while the caret is outside its element and shown as text when the caret is in it or beside it. Emphasis delimiters, heading stars, a setting's ~#+key:~, a code block's ~#+begin_src~ line, and link targets are concealed.
+- *Inline widget.* The range is drawn as one chip or pill: a state, a priority, a tag, a date, a planning item, a checkbox, or math. The caret steps over it as one unit. A click opens its control. A heading's prefix and tags are inline widgets that open as text while the caret is on them.
+- *Block widget.* A whole block is drawn as a component, such as a table grid, a figure, or a query result. The arrow keys stop on it as one unit. Inside it, its own keys apply, and its edits rewrite its text.
+
+* Planning lines
+
+~SCHEDULED:~, ~DEADLINE:~, and ~CLOSED:~ stay on their own line under the headline, as Org requires. The page draws that line as date pills, and the caret moves into it like any other line.
+
+* Speed
+
+A full parse of a 5,000-line note takes about 7 ms in a release build. The text core parses the whole note after every edit, which is too slow for typing in long notes. The fix is to parse again only the blocks an edit touches, and the page already reuses the layout of unchanged blocks. The [[file:./roadmap.org][roadmap]] tracks it.

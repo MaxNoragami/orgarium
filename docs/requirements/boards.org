@@ -1,0 +1,8 @@
+#+title: Boards
+
+- A board is an ~.excalidraw~ scene stored in the notebook. Fields the app does not know are kept.
+- A note shows a board as a preview. Opening it edits it on a native GPUI canvas.
+- Tools: select, rectangle, ellipse, diamond, arrow, line, freehand, text, and image.
+- Elements can be moved, resized, rotated, and selected together. The canvas has undo and redo, zoom and pan, and stroke, fill, and color settings.
+- Shapes keep Excalidraw's hand-drawn look, with its roughness and seeds preserved.
+- Elements outside the tool set render and survive edits unchanged.

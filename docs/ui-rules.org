@@ -1,0 +1,19 @@
+#+title: UI rules
+
+Tests check each rule. A broken rule is a failing test.
+
+| Rule | Test |
+|---+---|
+| The arrow keys reach every text offset (Left and Right) and every drawn row (Up and Down). A click on any row lands in that row. | ~crates/page/tests/text_page.rs~ |
+| Every block can be edited and deleted from the page. | ~crates/edit/tests/every_block.rs~ |
+| Selecting everything and copying gives exactly the file. Copying whole blocks gives exactly their Org. | ~crates/page/tests/text_rules.rs~ |
+| Opening a popover, a menu, or a picker moves no block. Moving the caret changes only the blocks it leaves and enters. | ~crates/page/tests/text_shift.rs~ |
+| Text has at least 4.5:1 contrast with its background. A control edge that is the only boundary has at least 3:1. | ~crates/page/tests/contrast.rs~ |
+| Controls have a name, sit inside the window, are at least 24 px, and do not cover each other. | ~crates/page/src/check.rs~, run by every playbook |
+
+These rules have no test yet:
+
+- Menus and dropdowns are popovers anchored to what opened them. A section expands in place only as a collapsible section with a labeled header and a chevron.
+- Labels are one or two words. Explanations go in tooltips and the accessible description.
+- Controls come from ~ui-kit~: button, menu, dropdown, segmented control, field, calendar, and clock.
+- Chosen items, such as a picked date or the current state, show a soft pastel tint.

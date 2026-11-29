@@ -1,0 +1,17 @@
+#+title: Queries and the dashboard
+
+* Queries
+
+The notebook is data you can query, which replaces workarounds such as dynamic blocks that list a folder.
+
+- The index exposes nodes in the org-roam sense: every note and every heading with an ID. It also exposes links and backlinks, own and inherited tags, properties, TODO states, priorities, planning, and timestamp occurrences with repeaters already expanded.
+- A query block lives in a note and renders its result live on the page as a list, a table, a calendar, a board, or a graph. The block's text stays in the Org file, so Emacs sees an ordinary block.
+- Example queries: this week's calendar with repeats expanded, open TODOs across a folder, notes with a given tag changed this month, the backlinks of the current note, and unlinked mentions.
+- The query language is an open decision. The candidates are SQL over the index, an embedded scripting language such as Lua, Rhai, Steel, or a small Lisp, and a small query language compiled to SQL. Start with whatever covers the examples with the least machinery.
+- Notion databases are worth studying: typed properties as columns, several views over one collection, relations, and rollups. Decide which of these map onto Org headings and properties.
+
+* Dashboard
+
+- The dashboard opens with the notebook. It shows the calendar for today and the week, agenda items, recent notes, and widgets defined by query blocks.
+- A graph shows notes and their links, with a force layout: a spring force on links (stiffness 0.0025, rest length about 25), inverse-square repulsion between nodes (constant 300), a pull toward the center, and velocity damping of 0.9. It supports pan, zoom, highlighting neighbors on hover, and opening a note on click. The same queries filter it.
+- The graph is a port of an existing Go implementation, graphite, and keeps its names so its author can find their way around: ~Graph~, ~Node~, ~Edge~, ~ForceConf~, ~apply_elastic_forces~, ~apply_magnetic_forces~, ~apply_center_force~, ~GraphWidget~, and ~GraphProvider~.

@@ -1,0 +1,23 @@
+#+title: Documentation
+
+* Explanation
+
+- [[file:./architecture.org][About the architecture]]: why the Org text is the only document, and how the page draws it.
+- [[file:./org-parity.org][About Org parity]]: which Org behavior the app matches exactly, and which it designs anew.
+
+* Reference
+
+- [[file:./ui-rules.org][UI rules]]: the rules every screen follows, and the test that checks each one.
+- [[file:./editing.org][Editing behavior]]: what the caret, keys, and commands do to the text.
+- [[file:./rendering.org][Rendering]]: the decoration kinds, layout stability, and colors.
+- [[file:./org-rules.org][Org rules]]: how Org reads and writes text where it is not obvious.
+- [[file:./requirements/README.org][Requirements]]: what the app must do, area by area, with acceptance scenarios.
+
+* How-to
+
+- [[file:./development.org][Set up a development machine]]: install, build, run, and test.
+
+* Project
+
+- [[file:./roadmap.org][Roadmap]]: where the work stands, what comes next, open decisions, and known gaps.
+- [[file:./writing.org][Writing rules]]: how to write these docs.

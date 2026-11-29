@@ -1,0 +1,47 @@
+#+title: Set up a development machine
+
+These steps are for Ubuntu 24.04. They also work under WSL on Windows 11.
+
+* Install
+
+1. Install Rust with rustup, including clippy and rustfmt.
+2. Install the system libraries GPUI needs:
+
+   #+begin_src sh
+   sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+   	libx11-xcb-dev libxcb1-dev libfontconfig1-dev libfreetype-dev libssl-dev \
+   	libzstd-dev clang mesa-vulkan-drivers
+   #+end_src
+
+3. To run the Emacs oracle tests, install Emacs with a recent Org, and set ~ORG_LISP~ to Org's ~lisp/~ directory. Without Emacs, those tests skip.
+
+With Nix, ~shell.nix~ gives the same toolchain, and ~make env~ saves its environment so tools run without a new shell each time.
+
+* Run the app
+
+#+begin_src sh
+cargo run --bin folio -- path/to/note.org
+#+end_src
+
+The window needs a display and Vulkan. Under WSL, the display comes from WSLg. Without a GPU driver, use the software renderer:
+
+#+begin_src sh
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json cargo run --bin folio -- path/to/note.org
+#+end_src
+
+To try the new page on its own, run ~cargo run -p note-page --example text_page -- path/to/note.org~.
+
+With ~--features dev-playback~, the app also takes ~--play SCRIPT NOTE~ and ~--write SOURCE NOTE~, which drive the window from a playbook.
+
+* Test
+
+- ~make check~ runs formatting, clippy, all tests, and the file length limit.
+- ~make corpus~ writes and revises real notes through the page. Point ~NOTES_CORPUS~ at one or more folders of Org files, separated by colons. The tests read the notes at run time and never copy them. Each test fails until its note comes back exactly.
+- ~FUZZ_SEEDS~ sets how many seeds the fuzzer runs. The default is 4.
+
+* What the tests cover
+
+- Unit tests sit in each crate. Page tests open a real GPUI window with the platform's text shaping, through ~crates/page/tests/common~.
+- [[file:./ui-rules.org][UI rules]] lists the tests behind each rule.
+- Playbooks in ~crates/play~ and ~crates/page/tests/playbooks~ write notes through real key and mouse events, scripted or with a seeded typist that makes and fixes typos.
+- The Emacs oracle tests in ~crates/org/tests~ compare our parsing and table alignment with Org's.

@@ -1,0 +1,47 @@
+#+title: Editor
+
+* Text
+
+- A note is one surface. The caret and the selection cross every block.
+- The mouse places the caret, drags a selection, selects a word on double-click, selects a block on triple-click, and extends with Shift.
+- The keyboard moves by character, word, line, and document, with Shift variants, Home, and End.
+- Undo groups a run of typing into one step. Formatting and moving blocks are single steps.
+- Copy gives Org text, and plain text where the target asks for it. Paste takes Org or plain text. IME input works.
+- Everything shown can be selected and copied, chips and pills included. Copying gives their Org, and pasting that Org brings them back.
+
+* Inline marks
+
+- Bold, italic, underline, strike, code, verbatim, links, and nested marks such as ~*/x/*~.
+- ~Ctrl+B~, ~Ctrl+I~, ~Ctrl+U~, and ~Ctrl+E~ toggle a mark on the selection or at the caret.
+- A mark's delimiters show while the caret is in or beside it, and hide when it leaves.
+- Typing at the edge of a mark stays inside the mark.
+
+* Blocks
+
+- The title comes from ~#+title~. Other settings show as property rows under it, with the key in a muted left column.
+- Headings have distinct sizes for levels 1 to 3, and weight and indent beyond that. A chevron folds a heading on hover. Bullet glyphs per level hang in the left margin, like list bullets.
+- A heading's TODO state is a chip that opens a menu of the file's states, including custom sequences from ~#+TODO:~ and ~#+SEQ_TODO:~. The priority is a chip with its own menu. Statistics cookies such as ~[1/3]~ and ~[33%]~ show as progress.
+- Heading tags are pills you can add and remove, with completion from the notebook. ~#+filetags~ show on the page. Inherited tags show faded, and ~:ARCHIVE:~ dims its subtree.
+- A timestamp in a heading, such as ~*** lab <2024-11-25 Mon 08:00-09:30 +1w> :lab:~, shows as a pill in the heading line.
+- Lists have bullets, numbers, and nesting with Tab and Shift+Tab. Enter continues a list, and Enter on an empty item leaves it. Checkboxes toggle on click.
+- A quote shows a bar. A quote that starts with ~[!type]~ shows as a callout.
+- A source block shows its language, highlights syntax, uses a monospace font, and indents with Tab.
+- A table is a grid with editable cells. Tab and Shift+Tab move between cells, and rows and columns can be added.
+- Math renders in place, inline and as display, through RaTeX display lists painted by GPUI. The caret entering an equation shows its source. ~align~ gets note-wide numbering, ~\label~ is removed before layout, and ~\emph~ maps to ~\textit~.
+- An image renders at the width its ~#+attr_org~ line gives.
+- A board shows as a preview card.
+- A ~:PROPERTIES:~ drawer, in any letter case, is a collapsed chip that expands to editable key and value rows. A ~:LOGBOOK:~ drawer is a collapsed history of state changes, notes, and ~CLOCK~ entries with durations. Other drawers are named collapsible panels.
+- A dynamic block renders the list it holds.
+- A planning line shows as date pills on its own line under the heading.
+
+* Creating content
+
+- A marker and a space at the start of a line convert the line. ~*~ makes a heading, ~-~ a list, ~1.~ a numbered list, and ~>~ a quote. Three backticks start a source block, ~$$~ starts display math, and ~|~ starts a table.
+- Org typed in full becomes what Org reads, at the inline and block level: ~#+title:~, ~#+begin_quote~, ~#+begin_src lang~, table rows, and ~:PROPERTIES:~ drawers.
+- ~@~ at the start of a word opens a menu of actions, filtered as you type: TODO, date, deadline, scheduled date, link to a note, table, quote, code block, heading, checkbox, math, board, and image. Each inserts a snippet or opens its editor, such as the date picker, note search, or a size grid for a table, chosen with the mouse or the arrow keys.
+- ~[[~ opens note search and inserts an ~id:~ link. New notes get an ~:ID:~.
+
+* Links
+
+- A click follows a link. Back and forward restore the note and the caret.
+- Each note lists its backlinks at the bottom.

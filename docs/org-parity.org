@@ -1,0 +1,14 @@
+#+title: About Org parity
+
+The app matches Org exactly where it touches the file, and designs everything else for how notes are used. Files stay correct whichever editor opens them, and the app is free to do the rest its own way.
+
+* Four levels
+
+1. *File fidelity.* The app reads everything Org can write, keeps it byte for byte, and writes it back, unknown syntax included. When Emacs reads a saved file, it sees the same structure. Round trips over a corpus of notes and the Emacs oracle tests check this.
+2. *Writes to the file.* When an action changes the file, the result is what Org would write, checked against Emacs. Marking a task DONE adds ~CLOSED:~. Marking a repeating task DONE moves its date by the repeat, sets it back to TODO, and logs the change to ~:LOGBOOK:~ with ~LAST_REPEAT~. The same applies to state-change logging where the file asks for it, ~#+TODO~ sequences, priority ranges, table alignment, ~:ID:~ properties for links, archiving, and moving subtrees. The agenda reads dates the way ~org-agenda~ does: deadline warnings, scheduled items carried forward, repeats, and time ranges.
+3. *Workflows.* Capture, refile, agenda views, search, clocking, and the index behind links and queries are designed for how notes are actually used, not copied from Emacs. Org-style keys are optional extras.
+4. *Out of scope.* The app does not run Elisp. Configuration lives in each file's own settings and in a small app settings file. The app does not run code blocks, and export gets its own pipeline later instead of Org's export engine.
+
+* The index
+
+The index of notes, links, tags, and dates is a cache the app builds from the files. Deleting it loses nothing, because the app rebuilds it. The app does not read or write ~org-roam.db~. Compatibility with org-roam lives in the files: the app writes ~:ID:~ properties and ~id:~ links exactly as org-roam does.

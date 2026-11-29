@@ -1,0 +1,29 @@
+#+title: Dates
+
+* Timestamp kinds
+
+The app reads, shows, and edits every Org timestamp kind:
+
+- active ~<…>~ and inactive ~[…]~
+- a date, a date with a time, and a same-day time range such as ~10:00-11:30~
+- a date range ~<…>--<…>~
+- repeaters ~+1w~, ~++1w~, ~.+1w~, and the habit form ~.+2d/3d~, in units of h, d, w, m, and y
+- warnings and delays ~-3d~ and ~--3d~
+- diary sexps ~<%%(…)>~, shown as a recurring pill and edited as text
+
+~SCHEDULED~, ~DEADLINE~, and ~CLOSED~ planning items are supported, and so are ~CLOCK~ lines inside and outside drawers.
+
+* Pills
+
+- A timestamp shows as a pill wherever it appears: a heading, a planning line, a paragraph, a list item, a table cell, or a property value.
+- The pill's style tells kinds apart: active or inactive, scheduled, deadline, or closed, repeating, and overdue.
+- A pill in text has two parts, the day and the time with its repeat.
+
+* Date picker
+
+- A click on a pill opens the date picker. It edits only that timestamp in the file.
+- The type is a dropdown. On a heading, it switches between Scheduled, Deadline, and Closed. In text, it switches between an active date and an inactive one.
+- Tabs show a calendar, a clock face for the time, and repeat and reminder options.
+- An end date and an end time are explicit actions. The start and the end move independently, and days or times the other end rules out are disabled.
+- The picker warns about an end before its start and a deadline at 00:00.
+- Alt+S and Alt+D on a heading open its scheduled date or deadline. In text, Alt+S, Alt+D, and Alt+. insert a date at the caret.

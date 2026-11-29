@@ -1,0 +1,43 @@
+#+title: Roadmap
+
+* Where the work stands
+
+The editor is moving to the architecture in [[file:./architecture.org][About the architecture]].
+
+- The new core is ~org-text~ (~crates/text~), with the page that draws it in ~crates/page/src/text~ (~TextPage~). Menus, the date picker, checkboxes, and tags work on it.
+- The old block editor is ~org-edit~ (~crates/edit~), with its page ~PageView~ in the rest of ~crates/page/src~. The app still opens notes in ~PageView~. Both pages share the menu and the date picker until the switch.
+- The parser in ~crates/org~ is lossless on the test corpus and matches Emacs on elements and inline objects.
+
+* Next steps
+
+1. Finish the text page. Add ~ui-kit~ controls (button, segmented control, dropdown popover, tooltip), rebuild the date picker on them, and add a test that fails when page code builds its own clickable element. Bring over selection behavior: double-click for a word, triple-click for a block, drag by whole words or blocks after a multi-click, a context menu, scrolling while dragging past an edge, a blinking caret, and clicks that land on the nearest row. Show a setting's key in the left column when revealed, so the value does not move.
+2. Make the parser fast and robust. Parse again only the blocks an edit touches. Add a test that feeds random input and checks that parsing never panics and always round-trips. Add a typing-latency test on a 5,000-line note to ~make check~ (acceptance scenario 14). Evaluate orgize 0.10 as a replacement.
+3. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
+4. Close the known gaps below.
+5. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
+6. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+7. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+
+* Open decisions
+
+- Caret height. The caret is as tall as the font's letters. The other choice is the full line height.
+- Clicks and reveals. A plain click keeps an open reveal on the same Org line. Confirm that it feels right in use.
+- Triple-click. It selects the paragraph or block. The selection work records the final choice in [[file:./editing.org][Editing behavior]].
+
+* Known gaps
+
+Each gap is a failing check or test until it is fixed. Mark it done here when it lands.
+
+- [ ] Markdown-style emphasis typed as ~*Bold*~ reads as Org reads it, with no hidden separator added.
+- [ ] Tables draw their cells, with links and emphasis, and edit as a grid.
+- [ ] Dynamic blocks draw as the list they hold.
+- [ ] The ~@~ menu inserts a date, a deadline, a scheduled date, a table chosen with a size grid, a quote, code, or a link.
+- [ ] Dates in text draw as two-part pills, like heading dates.
+- [ ] Property drawers, tables, and LaTeX environments get their own editors. They open as editable Org text today.
+- [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does.
+- [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
+- [ ] The parser parses again only what an edit touches, survives random input, and meets the typing-latency test.
+- [ ] ~make corpus~ covers more notes, and then every note in the corpus.
+- [x] A code block's opening line can be edited: language, header arguments, and block type. Deleting it turns the code back into text.
+- [x] Chips and pills can be selected and copied like text.
+- [x] Settings lines are editable where they show.

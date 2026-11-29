@@ -1,0 +1,12 @@
+#+title: Org rules
+
+How Org reads and writes text, where it is not obvious. Each rule is checked against Emacs where a test can.
+
+- *Planning line.* ~SCHEDULED:~, ~DEADLINE:~, and ~CLOSED:~ sit together on the line right after the headline. Anywhere else, the same text is a paragraph.
+- *Planning order.* A new ~CLOSED:~ goes first. Other items keep the order they were added in. This still needs a check against ~org-add-planning-info~.
+- *Property drawer.* ~:PROPERTIES:~ to ~:END:~ is a property drawer only right under a headline, under its planning line, or at the top of the file.
+- *Paragraphs.* Lines with no blank line between them are one paragraph. A blank line starts a new one.
+- *Emphasis.* ~*bold*~, ~/italic/~, ~_underline_~, ~+strike+~, ~~code~~, and ~=verbatim=~ follow Org's border rules: no space just inside the delimiters, and a non-word character or a line edge just outside. A zero-width space separates a delimiter from a letter where Org would otherwise read them together.
+- *Tags.* ~:a:b:~ at the end of a headline, after whitespace.
+- *Lists.* Enter on an empty item leaves the list. A numbered list keeps its first number and counts on from it.
+- *Repeaters.* ~+1w~ moves the date once. ~++1w~ moves it until it is in the future. ~.+1w~ moves it to one week from today. A repeating task marked done moves its date and returns to TODO.

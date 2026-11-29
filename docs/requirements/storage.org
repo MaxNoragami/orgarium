@@ -1,0 +1,10 @@
+#+title: Storage
+
+- Org is the file format. The note's text is the editing model, as [[file:../architecture.org][About the architecture]] explains.
+- Saving is lossless. Text you did not change is written back byte for byte, unknown syntax included.
+- A notebook is either a folder or an archive, handled by the same engine.
+  - A folder notebook is any directory of ~.org~ files, edited in place. Git or any other tool keeps working on it. The index lives in the cache directory.
+  - An archive notebook is a ~.folio~ ZIP with Org notes, ~.excalidraw~ boards, assets, and its index inside.
+- The index holds titles, IDs, links, dates, and tags. The app rebuilds it from the files whenever needed.
+- The app saves when you pause typing, locks a notebook against a second writer, and reopens the last notebook and note.
+- File formats sit behind a trait, so Markdown can be added later as a second format.

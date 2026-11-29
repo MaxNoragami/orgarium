@@ -1,0 +1,24 @@
+#+title: Folio
+
+Folio is a native notes app that edits plain Org files. It draws Org as a page with chips, pickers, and toggles, and saves exactly the text you would get from Emacs. Folio is a working name.
+
+The app is in development. The editor is moving to a new core where the note's Org text is the only document, and the app still opens notes in the old page. The [[file:./docs/roadmap.org][roadmap]] says where the work stands.
+
+* Run it
+
+You need Rust and a few system libraries. [[file:./docs/development.org][Set up a development machine]] lists them.
+
+#+begin_src sh
+cargo run --bin folio -- path/to/note.org
+#+end_src
+
+To try the new page on its own:
+
+#+begin_src sh
+cargo run -p note-page --example text_page -- path/to/note.org
+#+end_src
+
+* Read more
+
+- [[file:./docs/README.org][Documentation index]]
+- [[file:./CONTRIBUTING.org][Contributing]]
