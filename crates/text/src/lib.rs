@@ -3,6 +3,7 @@
 mod commands;
 mod deco;
 mod edit;
+mod heading;
 mod reparse;
 mod select;
 mod shown;
@@ -43,7 +44,7 @@ impl Note {
             revision: 0,
             lines: Vec::new(),
             ids: Vec::new(),
-            cx: org_syntax::Context::scan(""),
+            cx: org_syntax::Context::of(&Default::default()),
         };
         note.read();
         note
@@ -107,7 +108,7 @@ impl Note {
     fn read(&mut self) {
         self.revision = next_id();
         let old = std::mem::replace(&mut self.doc, Arc::new(org_syntax::parse(&self.text)));
-        self.cx = org_syntax::Context::scan(&self.text);
+        self.cx = org_syntax::Context::of(&self.doc);
         self.lines.clear();
         block_lines(
             &self.text,

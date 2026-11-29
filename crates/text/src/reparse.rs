@@ -1,7 +1,7 @@
 //! Reading again only the blocks an edit touches, by the rules in `docs/architecture.org`.
 use crate::Note;
 use org_model::{Block, BlockKind};
-use org_syntax::{Above, Context};
+use org_syntax::Above;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -34,6 +34,15 @@ fn whole_lines(text: &str, range: &Range<usize>) -> Range<usize> {
     start..end
 }
 
+/// The `#+TODO:` style keywords among `blocks`, in order.
+fn declarations(blocks: &[Block]) -> Vec<&BlockKind> {
+    blocks
+        .iter()
+        .filter(|b| org_syntax::is_todo_declaration(b))
+        .map(|b| &b.kind)
+        .collect()
+}
+
 /// Where an old block starts a top-level block, walking forward.
 struct Cursor {
     next: usize,
@@ -44,12 +53,7 @@ impl Note {
     /// Replace `range` with `with` and read again the blocks it touches.
     pub(crate) fn reread(&mut self, range: Range<usize>, with: &str) {
         let lines = whole_lines(&self.text, &range);
-        let words = Context::words(&self.text[lines.clone()]);
         self.text.replace_range(range.clone(), with);
-        let new_end = lines.end + with.len() - range.len();
-        if Context::words(&self.text[lines.start..new_end]) != words {
-            return self.read();
-        }
         let first = self.restart(lines.start);
         let from = first.map_or(0, |r| self.lines[r].start);
         let first = first.unwrap_or(0);
@@ -76,6 +80,9 @@ impl Note {
             },
         );
         let last = met.unwrap_or(self.lines.len());
+        if declarations(&doc.blocks[first..last]) != declarations(&part.blocks) {
+            return self.read();
+        }
         self.splice(
             first..last,
             part,
