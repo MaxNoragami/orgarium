@@ -8,8 +8,8 @@ pub struct Note {
     pub path: PathBuf,
     pub title: String,
     pub id: Option<String>,
-    /// Block index of the heading, for heading-level IDs.
-    pub block: Option<usize>,
+    /// Whether the destination is a heading rather than the whole note.
+    pub heading: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -18,11 +18,20 @@ pub struct Index {
     pub notes: Vec<Note>,
 }
 
-/// Where a link leads.
+/// Where a link leads: a note, with the ID to find in it once it is read again, or anything else.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
-    Note { path: PathBuf, block: Option<usize> },
+    Note { path: PathBuf, id: Option<String> },
     External(String),
+}
+
+/// Where an ID is defined in a document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// The note itself, in a drawer before its first heading.
+    Note,
+    /// The heading at this block.
+    Heading(usize),
 }
 
 /// The notes folder for `file`: the nearest ancestor holding `.git` or
@@ -81,28 +90,48 @@ pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
         path: path.to_path_buf(),
         title: title(doc, path),
         id: None,
-        block: None,
+        heading: false,
     }];
-    let mut heading: Option<(usize, String)> = None;
+    for (place, id) in ids(doc) {
+        match place {
+            Place::Note => out[0].id = Some(id),
+            Place::Heading(i) => out.push(Note {
+                path: path.to_path_buf(),
+                title: heading_title(doc, i),
+                id: Some(id),
+                heading: true,
+            }),
+        }
+    }
+    out
+}
+
+/// Where `id` is defined in `doc`, matched as Org matches IDs, without case.
+pub fn locate(doc: &Document, id: &str) -> Option<Place> {
+    ids(doc)
+        .into_iter()
+        .find_map(|(place, x)| x.eq_ignore_ascii_case(id).then_some(place))
+}
+
+/// Each `:ID:` property in `doc` with the note or heading it belongs to.
+fn ids(doc: &Document) -> Vec<(Place, String)> {
+    let mut place = Place::Note;
+    let mut out = Vec::new();
     for (i, b) in doc.blocks.iter().enumerate() {
         match &b.kind {
-            BlockKind::Heading(h) => heading = Some((i, plain(&h.title))),
-            k @ BlockKind::Drawer(_) => {
-                let Some(id) = id_of(k) else { continue };
-                match &heading {
-                    None => out[0].id = Some(id),
-                    Some((block, title)) => out.push(Note {
-                        path: path.to_path_buf(),
-                        title: title.clone(),
-                        id: Some(id),
-                        block: Some(*block),
-                    }),
-                }
-            }
+            BlockKind::Heading(_) => place = Place::Heading(i),
+            k @ BlockKind::Drawer(_) => out.extend(id_of(k).map(|id| (place, id))),
             _ => {}
         }
     }
     out
+}
+
+fn heading_title(doc: &Document, i: usize) -> String {
+    match &doc.blocks[i].kind {
+        BlockKind::Heading(h) => plain(&h.title),
+        _ => String::new(),
+    }
 }
 
 impl Index {
@@ -130,11 +159,18 @@ impl Index {
                 }
             }
         }
-        notes.sort_by(|a, b| a.path.cmp(&b.path).then(a.block.cmp(&b.block)));
+        notes.sort_by(|a, b| a.path.cmp(&b.path));
         Self {
             root: root.to_path_buf(),
             notes,
         }
+    }
+
+    /// Replace the destinations of the note at `path` with those `doc` defines.
+    pub fn update(&mut self, path: &Path, doc: &Document) {
+        self.notes.retain(|n| n.path != path);
+        let at = self.notes.partition_point(|n| n.path.as_path() < path);
+        self.notes.splice(at..at, notes_in(doc, path));
     }
 
     /// Where `target` leads, relative to the note at `from`.
@@ -147,7 +183,7 @@ impl Index {
                 .find(|n| n.id.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(id)))
                 .map(|n| Destination::Note {
                     path: n.path.clone(),
-                    block: n.block,
+                    id: Some(id.to_owned()),
                 });
         }
         let file = target.strip_prefix("file:").or_else(|| {
@@ -160,7 +196,7 @@ impl Index {
             let path = normalize(&base.join(expand(file)));
             return path
                 .exists()
-                .then_some(Destination::Note { path, block: None });
+                .then_some(Destination::Note { path, id: None });
         }
         target
             .contains(':')
@@ -246,14 +282,18 @@ mod tests {
             index.resolve("id:PPP", &b),
             Some(Destination::Note {
                 path: a.clone(),
-                block: Some(2)
+                id: Some("PPP".into())
             })
         );
+        let doc = org_syntax::parse(&std::fs::read_to_string(&a).unwrap());
+        assert_eq!(locate(&doc, "ppp"), Some(Place::Heading(2)));
+        assert_eq!(locate(&doc, "AAA"), Some(Place::Note));
+        assert_eq!(locate(&doc, "BBB"), None);
         assert_eq!(
             index.resolve("file:../b.org", &a),
             Some(Destination::Note {
                 path: b.clone(),
-                block: None
+                id: None
             })
         );
         assert_eq!(Index::target(&index.notes[0], &a), "file:../b.org");

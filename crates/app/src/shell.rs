@@ -9,7 +9,7 @@ use gpui::{
     px,
 };
 use note_page::{NoteRef, PageEvent, style, text::TextPage};
-use notebook::{Destination, Index};
+use notebook::{Destination, Index, Place};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -30,6 +30,7 @@ pub struct Shell {
     _events: Subscription,
 }
 
+/// The note at `path`, empty when it does not exist yet.
 fn read(path: &Path) -> std::io::Result<String> {
     match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -47,7 +48,8 @@ impl Shell {
         let path = std::path::absolute(path)?;
         let saved = read(&path)?;
         let index = Index::scan(&notebook::root_for(&path));
-        let page = Self::page(&path, &saved, &index, window, cx);
+        let page = Self::page(&path, saved.clone(), &index, cx);
+        window.focus(&page.focus_handle(cx), cx);
         let events = cx.subscribe_in(&page, window, Self::on_page);
         Ok(Self {
             path,
@@ -61,21 +63,14 @@ impl Shell {
         })
     }
 
-    fn page(
-        path: &Path,
-        text: &str,
-        index: &Index,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<TextPage> {
+    /// A page for `text`, offering the notes `path` can link to.
+    fn page(path: &Path, text: String, index: &Index, cx: &mut Context<Self>) -> Entity<TextPage> {
         let notes = notes_for(index, path);
-        let page = cx.new(|cx| {
+        cx.new(|cx| {
             let mut page = TextPage::new(text, cx);
             page.set_notes(notes, cx);
             page
-        });
-        window.focus(&page.focus_handle(cx), cx);
-        page
+        })
     }
 
     fn on_page(
@@ -97,17 +92,14 @@ impl Shell {
             return;
         }
         match self.index.resolve(target, &self.path) {
-            Some(Destination::Note { path, block }) => {
+            Some(Destination::Note { path, id }) => {
                 let previous = (self.path.clone(), self.page.read(cx).editor.sel.head);
-                if self.go(path, Arrival::Heading(block), window, cx) {
+                if self.go(path, Arrival::Id(id), window, cx) {
                     self.history.push(previous);
                 }
             }
             Some(Destination::External(url)) => cx.open_url(&url),
-            None => {
-                self.error = Some(format!("No note for {target}"));
-                cx.notify();
-            }
+            None => self.fail(format!("No note for {target}"), cx),
         }
     }
 
@@ -120,6 +112,7 @@ impl Shell {
         }
     }
 
+    /// Open the note at `path`, read now, at `arrival`; on failure keep the page and say why.
     fn go(
         &mut self,
         path: PathBuf,
@@ -127,26 +120,32 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let text = match read(&path) {
+        let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) => {
-                self.error = Some(format!("{}: {e}", path.display()));
-                cx.notify();
+                self.fail(format!("{}: {e}", path.display()), cx);
                 return false;
             }
         };
-        let page = Self::page(&path, &text, &self.index, window, cx);
+        let page = Self::page(&path, text.clone(), &self.index, cx);
+        let at = match arrival {
+            Arrival::Caret(at) => Some(at),
+            Arrival::Id(id) => match self.find(&page, &path, id.as_deref(), cx) {
+                Ok(at) => at,
+                Err(e) => {
+                    self.fail(e, cx);
+                    return false;
+                }
+            },
+        };
+        let notes = notes_for(&self.index, &path);
         page.update(cx, |p, cx| {
-            let at = match arrival {
-                Arrival::Caret(at) => Some(at),
-                Arrival::Heading(block) => block
-                    .and_then(|i| p.editor.note.block(i))
-                    .map(|(_, source)| source.start),
-            };
+            p.set_notes(notes, cx);
             if let Some(at) = at {
                 p.set_caret(at, cx);
             }
         });
+        window.focus(&page.focus_handle(cx), cx);
         self._events = cx.subscribe_in(&page, window, Self::on_page);
         self.page = page;
         self.path = path;
@@ -154,6 +153,29 @@ impl Shell {
         self.error = None;
         cx.notify();
         true
+    }
+
+    /// Where `id` is on `page`, as just read from `path`; the index learns the note as it is now.
+    fn find(
+        &mut self,
+        page: &Entity<TextPage>,
+        path: &Path,
+        id: Option<&str>,
+        cx: &Context<Self>,
+    ) -> Result<Option<usize>, String> {
+        let note = &page.read(cx).editor.note;
+        self.index.update(path, note.doc());
+        let Some(id) = id else { return Ok(None) };
+        match notebook::locate(note.doc(), id) {
+            Some(Place::Note) => Ok(None),
+            Some(Place::Heading(i)) => Ok(note.block(i).map(|(_, r)| r.start)),
+            None => Err(format!("{}: no ID {id}", path.display())),
+        }
+    }
+
+    fn fail(&mut self, error: String, cx: &mut Context<Self>) {
+        self.error = Some(error);
+        cx.notify();
     }
 
     fn schedule(&mut self, cx: &mut Context<Self>) {
@@ -174,11 +196,10 @@ impl Shell {
         }
         let tmp = self.path.with_extension("org.notes-tmp");
         let result = std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, &self.path));
-        self.error = result.err().map(|e| e.to_string());
+        self.error = result.err().map(|e| format!("Not saved: {e}"));
         if self.error.is_none() {
-            let doc = self.page.read(cx).editor.note.doc();
-            self.index.notes.retain(|n| n.path != self.path);
-            self.index.notes.extend(notebook::notes_in(doc, &self.path));
+            self.index
+                .update(&self.path, self.page.read(cx).editor.note.doc());
             self.saved = text.to_owned();
             let notes = notes_for(&self.index, &self.path);
             self.page.update(cx, |p, cx| p.set_notes(notes, cx));
@@ -230,10 +251,10 @@ impl Shell {
                     .child(self.name())
                     .children(self.error.as_ref().map(|e| {
                         div()
-                            .id("save-error")
+                            .id("error")
                             .text_color(gpui::rgb(0xb3261e))
                             .font_weight(FontWeight::MEDIUM)
-                            .child(format!("Not saved: {e}"))
+                            .child(e.clone())
                     })),
             )
             .child(
@@ -344,8 +365,11 @@ impl Render for Shell {
     }
 }
 
+/// Where the caret goes in a note opened by navigation.
 enum Arrival {
-    Heading(Option<usize>),
+    /// At the heading with this ID, or at the top for the note's own ID or none.
+    Id(Option<String>),
+    /// Back at a caret left earlier.
     Caret(usize),
 }
 
@@ -354,7 +378,7 @@ fn notes_for(index: &Index, from: &Path) -> Vec<NoteRef> {
     index
         .notes
         .iter()
-        .filter(|n| n.path != from || n.block.is_some())
+        .filter(|n| n.path != from || n.heading)
         .map(|n| {
             let rel = n.path.strip_prefix(&index.root).unwrap_or(&n.path);
             let detail = rel.with_extension("").display().to_string();

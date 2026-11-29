@@ -1,6 +1,6 @@
 use super::Shell;
 use gpui::{Entity, TestAppContext, TestDispatcher, VisualTestContext, px, size};
-use std::{fs, path::PathBuf, time::Duration};
+use std::{fs, path::Path, path::PathBuf, time::Duration};
 
 fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
@@ -13,6 +13,30 @@ fn open(app: &mut TestAppContext, path: PathBuf) -> (Entity<Shell>, &mut VisualT
     cx.simulate_resize(size(px(900.), px(800.)));
     cx.run_until_parked();
     (shell, cx)
+}
+
+fn text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
+    shell.read_with(cx, |s, cx| s.page.read(cx).text().to_owned())
+}
+
+fn caret(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
+    shell.read_with(cx, |s, cx| s.page.read(cx).editor.sel.head)
+}
+
+/// Put the caret inside the first `label` of the open note and follow the link there.
+fn follow(shell: &Entity<Shell>, cx: &mut VisualTestContext, label: &str) -> usize {
+    let at = text(shell, cx).find(label).unwrap() + 1;
+    let page = shell.read_with(cx, |s, _| s.page.clone());
+    page.update(cx, |p, cx| p.set_caret(at, cx));
+    cx.simulate_keystrokes("ctrl-enter");
+    at
+}
+
+fn notes(dir: &Path, a: &str, b: &str) -> (PathBuf, PathBuf) {
+    let (pa, pb) = (dir.join("a.org"), dir.join("b.org"));
+    fs::write(&pa, a).unwrap();
+    fs::write(&pb, b).unwrap();
+    (pa, pb)
 }
 
 #[test]
@@ -49,16 +73,79 @@ fn follows_a_saved_heading_id_and_restores_the_caret_on_back() {
     page.update(cx, |p, cx| p.set_caret(source.find("old").unwrap(), cx));
     cx.simulate_keystrokes("shift-right shift-right shift-right");
     cx.simulate_input("new");
-    let link_caret = source.find("there").unwrap() + 1;
-    page.update(cx, |p, cx| p.set_caret(link_caret, cx));
-    cx.simulate_keystrokes("ctrl-enter");
+    let link_caret = follow(&shell, cx, "there");
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
         source.replace("old", "new")
     );
-    let caret =
-        |cx: &mut VisualTestContext| shell.read_with(cx, |s, cx| s.page.read(cx).editor.sel.head);
-    assert_eq!(caret(cx), source.find("* Target").unwrap());
+    assert_eq!(caret(&shell, cx), source.find("* Target").unwrap());
     cx.simulate_keystrokes("alt-left");
-    assert_eq!(caret(cx), link_caret);
+    assert_eq!(caret(&shell, cx), link_caret);
+}
+
+#[test]
+fn an_id_opens_where_its_heading_is_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = "* Other\n* Target\n:PROPERTIES:\n:ID: t\n:END:\n";
+    let (a, b) = notes(dir.path(), "See [[id:t][target]].\n", target);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a);
+    let moved = format!("* New first\nText\n{target}");
+    fs::write(&b, &moved).unwrap();
+    follow(&shell, cx, "target");
+    assert_eq!(text(&shell, cx), moved);
+    assert_eq!(caret(&shell, cx), moved.find("* Target").unwrap());
+}
+
+#[test]
+fn a_missing_target_leaves_the_page_and_the_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let a_text = "See [[id:t][target]].\n";
+    let (a, b) = notes(
+        dir.path(),
+        a_text,
+        "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
+    );
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    for gone in [Some("* Target, its ID gone\n"), None] {
+        match gone {
+            Some(t) => fs::write(&b, t).unwrap(),
+            None => fs::remove_file(&b).unwrap(),
+        }
+        let at = follow(&shell, cx, "target");
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.path, a);
+            assert!(s.history.is_empty());
+            assert!(s.error.is_some(), "the failure shows");
+        });
+        assert_eq!(text(&shell, cx), a_text);
+        assert_eq!(caret(&shell, cx), at);
+    }
+    assert!(!b.exists(), "nothing wrote the deleted note");
+}
+
+#[test]
+fn edits_in_two_notes_save_across_a_link_and_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a_text, b_text) = (
+        "See [[id:t][target]].\n",
+        "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
+    );
+    let (a, b) = notes(dir.path(), a_text, b_text);
+    let mut app = app();
+    let clock = app.executor();
+    let (shell, cx) = open(&mut app, a.clone());
+    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_input("A");
+    let link = follow(&shell, cx, "target");
+    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_input("B");
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!(caret(&shell, cx), link);
+    clock.advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&a).unwrap(), format!("{a_text}A"));
+    assert_eq!(fs::read_to_string(&b).unwrap(), format!("{b_text}B"));
+    shell.read_with(cx, |s, _| assert_eq!(s.path, a));
 }

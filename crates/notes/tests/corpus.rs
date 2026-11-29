@@ -13,10 +13,10 @@ fn corpus_id_links_resolve() {
     };
     index
         .notes
-        .sort_by(|a, b| a.path.cmp(&b.path).then(a.block.cmp(&b.block)));
+        .sort_by(|a, b| (&a.path, a.heading, &a.id).cmp(&(&b.path, b.heading, &b.id)));
     index.notes.dedup();
     let (mut total, mut missing) = (0, 0);
-    for note in index.notes.iter().filter(|n| n.block.is_none()) {
+    for note in index.notes.iter().filter(|n| !n.heading) {
         let doc = org_syntax::parse(&std::fs::read_to_string(&note.path).unwrap());
         for b in &doc.blocks {
             let rich = match &b.kind {
