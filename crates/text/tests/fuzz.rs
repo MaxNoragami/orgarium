@@ -238,3 +238,21 @@ fn closing_a_dynamic_block_around_a_todo_line_reads_as_a_fresh_note() {
     assert_eq!(keywords(&note), [Some("A".into()), Some("A".into())]);
     assert_eq!(mismatch(&note), None);
 }
+
+#[test]
+fn deleting_only_end_src_keeps_headings_as_a_fresh_note_reads_them() {
+    for src in [
+        "#+TODO: A | B\n* A one\n#+begin_src org\nx\n#+end_src\n* A two\n* B three\n",
+        "* A one\n#+begin_src org\n#+TODO: A | B\n#+end_src\n* A two\n* TODO three\n",
+    ] {
+        let mut note = Note::new(src);
+        let at = src.find("#+end_src\n").unwrap();
+        note.replace(at..at + 10, "");
+        assert_eq!(
+            keywords(&note),
+            keywords(&Note::new(note.text())),
+            "{src:?}"
+        );
+        assert_eq!(mismatch(&note), None, "{src:?}");
+    }
+}
