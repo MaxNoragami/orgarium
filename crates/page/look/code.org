@@ -1,0 +1,16 @@
+#+title: Code fixture
+
+Run ~cargo run -p note-page --example text_page -- path/to/note.org~ and read ~crates/page/src/style.rs~, where *bold* and /italic/ prose sit beside ~code~.
+
+#+begin_src rust
+/// Shape block `i` with the given source ranges revealed.
+pub(super) fn shape(note: &Note, i: usize, width: Pixels) -> Block {
+    let (block, source) = note.block(i).expect("block to shape");
+    let wrap = (width - px(8.)).max(px(40.)); // 0O 1lI {}[] => != ->
+}
+#+end_src
+
+#+begin_src sh
+sudo apt install libxkbcommon-dev \
+	libx11-xcb-dev libzstd-dev
+#+end_src

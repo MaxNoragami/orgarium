@@ -1,20 +1,18 @@
 //! Text runs and labels for what a block shows.
 use crate::style::{self, BlockStyle};
-use gpui::{
-    Font, FontStyle, FontWeight, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, font, px,
-};
+use gpui::{FontWeight, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, px};
 use org_model::{AtomKind, MarkKind, PlanningKind};
 use org_text::{Face, Piece, Shown, Widget};
+use std::ops::Range;
 
-/// What a widget says on the page. Heading chips (state, priority, tags)
-/// are drawn beside the title, so they say nothing in the text.
+/// What a widget says on the page. Heading chips (state, priority, tags) are drawn beside the title, so they say nothing in the text.
 pub fn label(w: &Widget, in_heading: bool, today: chrono::NaiveDate) -> String {
     match w {
         Widget::Todo(_) | Widget::Priority(_) | Widget::Tag(_) if in_heading => String::new(),
         Widget::Todo(k) => k.clone(),
         Widget::Priority(p) => p.to_string(),
         Widget::Tag(t) => t.clone(),
-        Widget::Checkbox(_) => String::new(),
+        Widget::Bullet(_) | Widget::Key(_) => String::new(),
         Widget::Date(t) => format!(" {} ", crate::dates::label(t, today)),
         Widget::Planning(kind, t) => {
             let name = match kind {
@@ -45,20 +43,7 @@ pub fn colors(w: &Widget) -> (Hsla, Hsla) {
     }
 }
 
-fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
-    Font {
-        weight,
-        style: if italic {
-            FontStyle::Italic
-        } else {
-            FontStyle::Normal
-        },
-        ..font(family)
-    }
-}
-
-/// Runs over `shown.text` from the block's style, the faces over it, and
-/// its widgets.
+/// Runs over `shown.text` from the block's style, the faces over it, and its widgets, in one sweep.
 pub fn runs(shown: &Shown, base: &BlockStyle) -> Vec<TextRun> {
     let len = shown.text.len();
     let mut cuts = vec![0, len];
@@ -71,33 +56,40 @@ pub fn runs(shown: &Shown, base: &BlockStyle) -> Vec<TextRun> {
     cuts.retain(|c| *c <= len);
     cuts.sort_unstable();
     cuts.dedup();
-    cuts.windows(2)
-        .filter(|w| w[0] < w[1])
-        .map(|w| run(shown, base, w[0], w[1]))
-        .collect()
+    let mut faces: Vec<&(Range<usize>, Face)> = shown.faces.iter().collect();
+    faces.sort_by_key(|(r, _)| r.start);
+    let (mut next, mut piece) = (0, 0);
+    let mut active: Vec<&(Range<usize>, Face)> = Vec::new();
+    let mut out = Vec::new();
+    for w in cuts.windows(2).filter(|w| w[0] < w[1]) {
+        let (a, b) = (w[0], w[1]);
+        while let Some(f) = faces.get(next).filter(|(r, _)| r.start <= a) {
+            active.push(f);
+            next += 1;
+        }
+        active.retain(|(r, _)| b <= r.end);
+        while shown.pieces.get(piece).is_some_and(|p| p.shown().end <= a) {
+            piece += 1;
+        }
+        let over = shown.pieces.get(piece).filter(|p| p.shown().start <= a);
+        let here: Vec<&Face> = active.iter().map(|(_, f)| f).collect();
+        out.push(run(base, b - a, &here, over));
+    }
+    out
 }
 
-fn run(shown: &Shown, base: &BlockStyle, a: usize, b: usize) -> TextRun {
-    let faces: Vec<&Face> = shown
-        .faces
-        .iter()
-        .filter(|(r, _)| r.start <= a && b <= r.end)
-        .map(|(_, f)| f)
-        .collect();
+fn run(base: &BlockStyle, len: usize, faces: &[&Face], piece: Option<&Piece>) -> TextRun {
     let has = |k: &MarkKind| faces.iter().any(|f| matches!(f, Face::Mark(m) if m == k));
     let link = faces
         .iter()
         .any(|f| matches!(f, Face::Mark(MarkKind::Link(_) | MarkKind::Url)));
     let code =
         has(&MarkKind::Code) || has(&MarkKind::Verbatim) || faces.iter().any(|f| **f == Face::Code);
-    let widget = shown.pieces.iter().find_map(|p| match p {
-        Piece::Widget { shown, widget, .. } if shown.start <= a && b <= shown.end => Some(widget),
+    let widget = match piece {
+        Some(Piece::Widget { widget, .. }) => Some(widget),
         _ => None,
-    });
-    let hidden_label = shown
-        .pieces
-        .iter()
-        .any(|p| matches!(p, Piece::Hidden { shown, .. } if shown.start <= a && b <= shown.end));
+    };
+    let hidden_label = matches!(piece, Some(Piece::Hidden { .. }));
     let weight = if has(&MarkKind::Bold) {
         FontWeight::BOLD
     } else {
@@ -112,8 +104,8 @@ fn run(shown: &Shown, base: &BlockStyle, a: usize, b: usize) -> TextRun {
         _ => base.color,
     };
     TextRun {
-        len: b - a,
-        font: face(family, weight, has(&MarkKind::Italic)),
+        len,
+        font: style::face(family, weight, has(&MarkKind::Italic)),
         color,
         background_color: None,
         underline: (has(&MarkKind::Underline) || link).then(|| UnderlineStyle {
@@ -126,6 +118,34 @@ fn run(shown: &Shown, base: &BlockStyle, a: usize, b: usize) -> TextRun {
             color: Some(color),
         }),
     }
+}
+
+/// The shown ranges set in code, in order and merged.
+pub fn code_ranges(shown: &Shown) -> Vec<Range<usize>> {
+    let mut code: Vec<Range<usize>> = (shown.faces.iter())
+        .filter(|(_, f)| {
+            matches!(
+                f,
+                Face::Code | Face::Mark(MarkKind::Code | MarkKind::Verbatim)
+            )
+        })
+        .map(|(r, _)| r.clone())
+        .collect();
+    code.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for r in code {
+        match out.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => out.push(r),
+        }
+    }
+    out
+}
+
+/// Whether the character that ends at shown offset `d` is in `code`, from [`code_ranges`].
+pub fn code_at(code: &[Range<usize>], d: usize) -> bool {
+    let k = code.partition_point(|r| r.end < d);
+    code.get(k).is_some_and(|r| r.start < d && d <= r.end)
 }
 
 /// The shown ranges drawn on a pastel, with its color.

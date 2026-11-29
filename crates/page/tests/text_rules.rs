@@ -64,6 +64,8 @@ fn a_tag_chip_opens_its_source() {
 fn a_checkbox_writes_only_its_mark() {
     let mut cx = app();
     let (view, cx) = open_text(&mut cx, "- [ ] pack\n");
+    // With the caret on the marker, the box shows as its text.
+    cx.simulate_keystrokes("ctrl-end");
     let p = view.read_with(cx, |v, _| {
         let at = v.point_of("- [ ] ".len()).unwrap();
         gpui::point(at.x - px(14.), at.y)

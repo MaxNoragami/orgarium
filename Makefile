@@ -1,7 +1,7 @@
 # `make check` runs its parts side by side; clippy builds in its own
 # target dir so it doesn't wait on the tests' build.
 MAKEFLAGS += -j
-.PHONY: check fmt clippy test lines corpus all env
+.PHONY: check fmt clippy test lines corpus all env look
 
 check: lines fmt clippy test
 
@@ -26,6 +26,11 @@ corpus:
 
 # Everything, including the notes that still fail.
 all: check corpus
+
+# Render the notes in crates/page/look/shots to target/look/*.png in a
+# private Xvfb display, for a person to look at.
+look:
+	crates/page/look/look.sh
 
 # The nix-shell environment, captured once to target/devenv.sh, so tools
 # run as `source target/devenv.sh && cargo …` without a nix-shell (and its

@@ -102,16 +102,25 @@ pub fn init(cx: &mut App) {
     bind_keys(cx);
 }
 
-/// Register the bundled prose faces. The serif ships as static faces
-/// because variable fonts render every weight as regular here.
+/// Every face the page names, as shipped in `fonts/`.
+pub const FONTS: [&[u8]; 12] = [
+    include_bytes!("../fonts/ETbb-Regular.otf"),
+    include_bytes!("../fonts/ETbb-Italic.otf"),
+    include_bytes!("../fonts/ETbb-Bold.otf"),
+    include_bytes!("../fonts/ETbb-BoldItalic.otf"),
+    include_bytes!("../fonts/IBMPlexMono-Regular.ttf"),
+    include_bytes!("../fonts/IBMPlexMono-Italic.ttf"),
+    include_bytes!("../fonts/IBMPlexMono-Bold.ttf"),
+    include_bytes!("../fonts/IBMPlexMono-BoldItalic.ttf"),
+    include_bytes!("../fonts/NotoSans-Regular.ttf"),
+    include_bytes!("../fonts/NotoSans-Medium.ttf"),
+    include_bytes!("../fonts/NotoSans-SemiBold.ttf"),
+    include_bytes!("../fonts/NotoSans-Bold.ttf"),
+];
+
+/// Register the bundled faces. Each weight ships as a static face because variable fonts render every weight as regular here.
 pub fn load_fonts(cx: &mut App) {
-    let faces: [&'static [u8]; 4] = [
-        include_bytes!("../fonts/ETbb-Regular.otf"),
-        include_bytes!("../fonts/ETbb-Italic.otf"),
-        include_bytes!("../fonts/ETbb-Bold.otf"),
-        include_bytes!("../fonts/ETbb-BoldItalic.otf"),
-    ];
-    let fonts = faces.into_iter().map(std::borrow::Cow::Borrowed).collect();
+    let fonts = FONTS.into_iter().map(std::borrow::Cow::Borrowed).collect();
     if let Err(e) = cx.text_system().add_fonts(fonts) {
         eprintln!("page: bundled fonts failed to load: {e}");
     }

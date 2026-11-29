@@ -47,6 +47,18 @@ With ~--features dev-playback~, the app also takes ~--play SCRIPT NOTE~ and ~--w
   FUZZ_CASES=1000000 cargo test --release -p org-syntax --test fuzz
   #+end_src
 
+* Look at the page
+
+~make look~ renders a fixed set of notes to PNG files in ~target/look/~, so you can look at the page after a change without opening the app.
+
+1. Install Xvfb and ffmpeg: ~sudo apt install xvfb ffmpeg~.
+2. Run ~make look~. It builds the ~text_page~ example, starts a private Xvfb display, and opens each note there with the software Vulkan driver, with ~WAYLAND_DISPLAY~ unset so the window goes to that display. It fails when no window appears or a capture is one flat colour.
+3. Open the files it prints, one per note.
+
+~crates/page/look/shots~ lists the notes, one per line, with an optional selection to draw. The notes are the playbook note, the fixtures in ~crates/page/look~, and some of the docs. No real notes are rendered.
+
+To look at one note by hand, run ~cargo run -p note-page --example text_page -- NOTE --select FROM..TO --height PX~ on a display of your own. ~FROM~ and ~TO~ are byte offsets in the note.
+
 * What the tests cover
 
 - Unit tests sit in each crate. Page tests open a real GPUI window with the platform's text shaping, through ~crates/page/tests/common~.

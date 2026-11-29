@@ -1,13 +1,12 @@
-//! The page laid out from the note's text: each block's shown text
-//! shaped into rows, blank lines as rows of their own, and the geometry
-//! that caret, clicks, Up/Down and selection share.
+//! The page laid out from the note's text: each block's shown text shaped into rows, blank lines as rows of their own, and the geometry that caret, clicks, Up/Down and selection share.
 pub use super::block::Block;
-use super::block::{glyph, shape};
+use super::block::{Pass, Place, glyph, shape};
+use super::breaker::Caches;
 use crate::layout::{PAD_TOP, QUOTE_INDENT, QuoteSpan};
 use crate::style;
 use gpui::{Pixels, Window, px};
 use org_model::BlockKind;
-use org_text::{Note, Reveal};
+use org_text::{Deco, DecoKind, Indent, Note, Reveal};
 
 /// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
@@ -29,6 +28,7 @@ pub struct TextLayout {
     ids: Vec<u64>,
     today: chrono::NaiveDate,
     rows: Vec<(Pixels, Pixels, Row)>,
+    caches: Caches,
 }
 
 /// A row as drawn: in a block's line, or a blank line.
@@ -37,9 +37,28 @@ pub enum Row {
     Text {
         block: usize,
         line: usize,
-        y: Pixels,
+        row: usize,
     },
     Gap(usize),
+}
+
+/// How far a list item's text sits right of its parent's.
+const ITEM_INDENT: f32 = 26.;
+
+/// Where a block's text starts, from the indent among its block decorations: under the innermost item that holds it, or by its own indentation outside any list.
+fn indent_x(decos: &[Deco]) -> Option<Pixels> {
+    let indent = decos.iter().find_map(|d| match d.kind {
+        DecoKind::Indent(n) => Some(n),
+        _ => None,
+    })?;
+    match indent {
+        Indent {
+            items: 0,
+            columns: 0,
+        } => None,
+        Indent { items: 0, columns } => Some(px(columns as f32 * 9.)),
+        Indent { items, .. } => Some(px(ITEM_INDENT * items as f32)),
+    }
 }
 
 /// Blank lines from `from` up to `to` (exclusive), each an offset.
@@ -63,6 +82,13 @@ impl TextLayout {
         if same_style && same_source && self.revealed == *reveal {
             return;
         }
+        self.caches.next_round();
+        let caches = std::mem::take(&mut self.caches);
+        let pass = Pass {
+            width,
+            today,
+            caches: &caches,
+        };
         let mut candidates = super::reuse::candidates(
             std::mem::take(&mut self.blocks),
             if same_style { &self.ids } else { &[] },
@@ -90,12 +116,15 @@ impl TextLayout {
                     callout: false,
                 });
             }
-            let depth = open.len();
+            let place = Place {
+                depth: open.len(),
+                indent: indent_x(&note.block_decorations(i)),
+            };
             let mut b = candidates
                 .next()
                 .flatten()
-                .and_then(|b| b.reuse(&source, depth, &self.revealed, reveal))
-                .unwrap_or_else(|| shape(note, i, reveal, depth, width, today, window));
+                .and_then(|b| b.reuse(&source, place, &self.revealed, reveal))
+                .unwrap_or_else(|| shape(note, i, reveal, place, &pass, window));
             y += b.style.above;
             b.top = y;
             y += b.height;
@@ -124,6 +153,7 @@ impl TextLayout {
         self.ids.extend_from_slice(note.ids());
         self.revealed.clone_from(reveal);
         self.rows = self.build_rows();
+        self.caches = caches;
     }
 
     /// A gap row of `height` for each blank line at `lines`, from `y` down; returns the bottom.
@@ -156,18 +186,14 @@ impl TextLayout {
         for (k, b) in self.blocks.iter().enumerate() {
             for (n, line) in b.lines.iter().enumerate() {
                 let h = b.style.line_height;
-                let count = line.wrapped.wrap_boundaries().len() + 1;
-                for r in 0..count {
+                for r in 0..line.rows.len() {
                     let top = b.top + line.top + h * r as f32;
-                    rows.push((
-                        top,
-                        h,
-                        Row::Text {
-                            block: k,
-                            line: n,
-                            y: top - b.top,
-                        },
-                    ));
+                    let row = Row::Text {
+                        block: k,
+                        line: n,
+                        row: r,
+                    };
+                    rows.push((top, h, row));
                 }
             }
         }

@@ -1,15 +1,16 @@
-//! The note is its Org text. Blocks are read from the text after every
-//! edit, with where each sits in it; edits are text replaced.
+//! The note is its Org text. Blocks are read from the text after every edit, with where each sits in it; edits are text replaced.
 mod commands;
 mod deco;
 mod edit;
 mod heading;
+mod indent;
 mod reparse;
 mod select;
 mod shown;
 mod undo;
-pub use deco::{Deco, DecoKind, Face, Reveal, Widget};
+pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
+pub use indent::Indent;
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};
 pub use shown::{Piece, Shown};
@@ -23,11 +24,12 @@ pub struct Note {
     text: String,
     doc: Arc<Document>,
     revision: u64,
-    /// Where each block's lines are in the text, without the newline
-    /// that ends its last line.
+    /// Where each block's lines are in the text, without the newline that ends its last line.
     lines: Vec<Range<usize>>,
     /// Each block's id, kept while edits leave the block alone.
     ids: Vec<u64>,
+    /// Where each block sits among the lists above it.
+    indents: Vec<Indent>,
     cx: org_syntax::Context,
 }
 
@@ -44,6 +46,7 @@ impl Note {
             revision: 0,
             lines: Vec::new(),
             ids: Vec::new(),
+            indents: Vec::new(),
             cx: org_syntax::Context::of(&Default::default()),
         };
         note.read();
@@ -91,8 +94,7 @@ impl Note {
             .map(|(i, (b, r))| (i, b, r.clone()))
     }
 
-    /// The block whose lines hold `offset`, or the nearest before it
-    /// (blank lines belong to the block above them).
+    /// The block whose lines hold `offset`, or the nearest before it (blank lines belong to the block above them).
     pub fn block_at(&self, offset: usize) -> Option<usize> {
         let n = self.lines.partition_point(|r| r.start <= offset);
         n.checked_sub(1)
@@ -117,6 +119,8 @@ impl Note {
             &mut self.lines,
         );
         self.ids = reparse::same_ids(&old.blocks, &self.doc.blocks, &self.ids);
+        self.indents.clear();
+        self.read_indents(0..self.doc.blocks.len());
     }
 }
 

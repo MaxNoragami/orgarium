@@ -1,12 +1,16 @@
 //! Decorations of headings with no title, which end in their keyword or priority.
 use org_text::{DecoKind, Note, Widget};
 
-/// The widgets of the first block, with the text each covers.
+/// The chips of the first block, not the bullet its stars are drawn as, with the text each covers.
 fn widgets(text: &str) -> Vec<(String, Widget)> {
     let note = Note::new(text);
     note.decorations(0)
         .into_iter()
         .filter_map(|d| match d.kind {
+            DecoKind::Widget {
+                widget: Widget::Bullet(_),
+                ..
+            } => None,
             DecoKind::Widget { widget, .. } => Some((text[d.range].to_owned(), widget)),
             _ => None,
         })

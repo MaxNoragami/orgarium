@@ -1,6 +1,4 @@
-//! What a block shows: its text with concealed parts hidden (or labelled)
-//! and widgets as their labels, and the mapping between text offsets and
-//! shown offsets. Independent of any UI toolkit.
+//! What a block shows: its text with concealed parts hidden (or labelled) and widgets as their labels, and the mapping between text offsets and shown offsets. Independent of any UI toolkit.
 use crate::{DecoKind, Face, Note, Reveal, Widget};
 use std::ops::Range;
 
@@ -48,33 +46,33 @@ pub struct Shown {
     pub pieces: Vec<Piece>,
     /// Faces over shown ranges.
     pub faces: Vec<(Range<usize>, Face)>,
+    /// Shown ranges that hang left of the text after them.
+    pub hangs: Vec<Range<usize>>,
 }
 
 impl Shown {
     /// Where text offset `at` shows. Hidden text shows where it was cut.
     pub fn to_shown(&self, at: usize) -> usize {
-        for p in &self.pieces {
-            let (s, d) = (p.source(), p.shown());
-            if at < s.start {
-                return d.start;
-            }
-            if at <= s.end {
-                return match p {
-                    Piece::Text { .. } => d.start + (at - s.start),
-                    Piece::Widget { .. } if at == s.end => d.end,
-                    _ => d.start,
-                };
-            }
+        let first = self.pieces.partition_point(|p| p.source().end < at);
+        let Some(p) = self.pieces.get(first) else {
+            return self.text.len();
+        };
+        let (s, d) = (p.source(), p.shown());
+        if at < s.start {
+            return d.start;
         }
-        self.text.len()
+        match p {
+            Piece::Text { .. } => d.start + (at - s.start),
+            Piece::Widget { .. } if at == s.end => d.end,
+            _ => d.start,
+        }
     }
 
     /// The text offset at shown offset `at`.
     pub fn to_source(&self, at: usize) -> usize {
-        let mut last = 0;
-        for p in &self.pieces {
+        let first = self.pieces.partition_point(|p| p.shown().end < at);
+        for p in &self.pieces[first..] {
             let (s, d) = (p.source(), p.shown());
-            last = s.end;
             if at < d.end || (at == d.end && matches!(p, Piece::Text { .. })) {
                 return match p {
                     Piece::Text { .. } => s.start + (at - d.start).min(s.len()),
@@ -83,7 +81,7 @@ impl Shown {
                 };
             }
         }
-        last
+        self.pieces.last().map_or(0, |p| p.source().end)
     }
 }
 
@@ -149,11 +147,11 @@ impl Note {
         }
         plain(&mut out, at..lines.end);
         for d in decos {
-            if let DecoKind::Style(face) = d.kind {
-                let (a, b) = (out.to_shown(d.range.start), out.to_shown(d.range.end));
-                if a < b {
-                    out.faces.push((a..b, face));
-                }
+            let (a, b) = (out.to_shown(d.range.start), out.to_shown(d.range.end));
+            match d.kind {
+                DecoKind::Style(face) if a < b => out.faces.push((a..b, face)),
+                DecoKind::Hang if a < b => out.hangs.push(a..b),
+                _ => {}
             }
         }
         out
@@ -169,6 +167,7 @@ mod tests {
             Widget::Todo(k) => k.clone(),
             Widget::Tag(t) => t.clone(),
             Widget::Date(_) => "Sat 28".into(),
+            Widget::Bullet(_) => String::new(),
             _ => "?".into(),
         }
     }

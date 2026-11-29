@@ -7,9 +7,31 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 - A setting's or the title's ~#+key:~ opens to the left of its value, in the key column of the settings or in the margin for the title. The value stays where it was drawn while the caret was away. The title's key is about 130 px wide at 32 px, so a very narrow window can clip it at the page edge.
 - A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below.
 - Menus and pickers draw over the page and change no block.
+- A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn. A prefix wider than the margin is clipped at the page's left edge rather than moving the text. The caret still moves through it, and the keys still edit it.
 - The only growth allowed is a revealed line wrapping onto another row of its own block.
 
-~crates/page/tests/text_shift.rs~ checks these.
+~crates/page/tests/text_shift.rs~ and ~crates/page/tests/text_markers.rs~ check these.
+
+* Lists and indentation
+
+- A list item shows its bullet, its number as written, such as ~1.~ or ~3)~, or its checkbox in the margin. Bullets change shape with depth: a dot, a ring, and a square.
+- A nested item's text sits a fixed step right of its parent's text, and its marker the same distance from its text at every depth.
+- A paragraph, code block, or other block indented under a list item sits under the item's text. Its own indentation, and the common indent of a code block, a table, or a drawer, are not drawn as text.
+- A tab goes to the next eighth column of its line as written, counting the indent that is not drawn.
+
+~crates/page/tests/text_markers.rs~ and ~crates/page/tests/text_indent.rs~ check these.
+
+* Rows break where a line may break
+
+- The page breaks a line into rows itself, at the line-break opportunities of Unicode's line breaking rules. In code, a row breaks only after a space, so a path such as ~path/to/note.org~ or a setting such as ~#+filetags~ stays whole. A word longer than a row breaks at the last grapheme that fits.
+- A row breaks only at a line-break opportunity that is also a grapheme boundary. It never breaks inside a grapheme, such as a letter with combining marks or an emoji sequence, or inside a widget, such as a date pill. A widget wider than a row takes a row of its own.
+- The text after a hung prefix, such as a list item's marker, is broken as if the prefix were not there. Opening the prefix moves no word to another row.
+- A row ends its ink before the spaces it ends with at a soft wrap. Those spaces are neither drawn nor given width, so End, the caret, and the selection stop where the row's last word ends.
+- Graphemes are measured in reading order to find where rows break. Each row is then shaped once, and those shaped glyphs are the only source for painting it, for the caret, for clicks, for the selection, and for widget pills. A hung prefix is shaped apart from the row's text, so it never reorders with right-to-left text after it. Right-to-left and mixed text is drawn in visual order within its row, clicks land on the grapheme drawn under the pointer, and a selection or a pill covers its graphemes wherever they are drawn.
+- Each row has its own range of text. The caret, clicks, Home, End, and the selection use that range, so the offset at a soft wrap belongs to the row the caret's side names. [[file:./architecture.org][About the architecture]] explains the side.
+- A carriage return before a newline takes no room.
+
+~crates/page/tests/text_wrap.rs~ and ~crates/page/tests/text_scripts.rs~ check these.
 
 * Colors
 
@@ -19,7 +41,8 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 * Fonts and icons are bundled
 
-- Every font the app names ships in the repository with its license. Text is set in ETbb, labels in Noto Sans, and code in a monospace font. The app never falls back to a system font for a face it names, so the page looks the same on every machine.
+- Every font the app names ships in ~crates/page/fonts~ with its license. Text is set in ETbb, labels in Noto Sans, and code in IBM Plex Mono. The app never falls back to a system font for a face it names, so the page looks the same on every machine. Page code sets text through ~style::face~, which takes the shipped weight nearest the one asked for and italics only where the family ships them. ETbb ships regular and bold, so headings asked for at semibold are set in bold. ~crates/page/tests/fonts.rs~ checks that every family, weight, and slant the page can ask for is a shipped face, and that GPUI draws each shipped face from the bundled bytes.
+- Each weight ships as a static face, because variable fonts render every weight as regular here. ETbb and IBM Plex Mono ship as published. Noto Sans comes from the variable font in Google Fonts, cut into its regular, medium, semibold, and bold instances and to the Latin, Greek, and Cyrillic letters, with ~fonttools~.
 - Icons are drawn as SVG and ship with their license. Buttons and menus never use text characters such as arrows or triangles as icons, because those depend on the font.
 
 * Controls come from the kit

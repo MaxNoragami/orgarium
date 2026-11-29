@@ -1,7 +1,7 @@
 //! Commands as text edits: a heading's planning line, a date anywhere, a checkbox, emphasis, list indent.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
-use crate::{DecoKind, Widget};
+use crate::{Bullet, DecoKind, Widget};
 use org_model::{Block, BlockKind, Document, Planning, PlanningItem, PlanningKind, Timestamp};
 use std::ops::Range;
 
@@ -94,10 +94,10 @@ impl TextEditor {
 
     /// Tick or untick the checkbox of list item `i`.
     pub fn toggle_checkbox(&mut self, i: usize) {
-        let Some((r, Widget::Checkbox(c))) = self
+        let Some((r, Widget::Bullet(Bullet::Check(c)))) = self
             .widgets(i)
             .into_iter()
-            .find(|(_, w)| matches!(w, Widget::Checkbox(_)))
+            .find(|(_, w)| matches!(w, Widget::Bullet(Bullet::Check(_))))
         else {
             return;
         };

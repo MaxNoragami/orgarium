@@ -8,7 +8,9 @@ use org_model::{BlockKind, MarkKind, Rich};
 
 /// Prose face, bundled; the user's Emacs variable-pitch choice.
 pub const SERIF: &str = "ETbb";
-pub const MONO: &str = "Fantasque Sans Mono";
+/// Code face, bundled.
+pub const MONO: &str = "IBM Plex Mono";
+/// Label face, bundled.
 pub const SANS: &str = "Noto Sans";
 
 pub fn ink() -> Hsla {
@@ -27,8 +29,7 @@ pub fn edge() -> Hsla {
 pub fn paper() -> Hsla {
     rgb(0xfdfcfa).into()
 }
-/// Warm sienna: links, dates and picked choices; it sits with the
-/// paper and the serif rather than against them.
+/// Warm sienna: links, dates and picked choices; it sits with the paper and the serif rather than against them.
 pub fn accent() -> Hsla {
     rgb(0x9b4a2c).into()
 }
@@ -83,12 +84,6 @@ pub const BODY: f32 = 17.;
 /// Width of the key column of settings.
 pub const SETTING_KEYS: f32 = 104.;
 
-fn columns(indent: &str) -> usize {
-    indent
-        .chars()
-        .fold(0, |w, c| if c == '\t' { (w / 8 + 1) * 8 } else { w + 1 })
-}
-
 pub fn block_style(kind: &BlockKind) -> BlockStyle {
     let body = BlockStyle {
         size: px(BODY),
@@ -109,11 +104,11 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
             ..body
         },
         BlockKind::ListItem(item) => BlockStyle {
-            indent: px(columns(&item.indent) as f32 * 9. + 26.),
+            indent: px(org_syntax::columns(&item.indent) as f32 * 9. + 26.),
             ..body
         },
         BlockKind::Paragraph(p) => BlockStyle {
-            indent: px(columns(&p.indent) as f32 * 9.),
+            indent: px(org_syntax::columns(&p.indent) as f32 * 9.),
             above: px(2.),
             ..body
         },
@@ -174,10 +169,27 @@ pub fn heading(level: usize) -> BlockStyle {
     }
 }
 
-fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
+/// Each family the app ships, the weights it ships in, and whether it ships italics.
+pub const BUNDLED: &[(&str, &[u16], bool)] = &[
+    (SERIF, &[400, 700], true),
+    (MONO, &[400, 700], true),
+    (SANS, &[400, 500, 600, 700], false),
+];
+
+/// The face to set text in: `family` at the shipped weight nearest `weight`, the heavier one on a tie, italic where the family ships italics.
+pub fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
+    let (weights, italics) = BUNDLED
+        .iter()
+        .find(|(f, _, _)| *f == family)
+        .map_or((&[400u16][..], false), |(_, w, i)| (*w, *i));
+    let want = weight.0;
+    let near = weights.iter().copied().min_by(|a, b| {
+        let (da, db) = ((f32::from(*a) - want).abs(), (f32::from(*b) - want).abs());
+        da.total_cmp(&db).then(b.cmp(a))
+    });
     Font {
-        weight,
-        style: if italic {
+        weight: FontWeight(f32::from(near.unwrap_or(400))),
+        style: if italic && italics {
             FontStyle::Italic
         } else {
             FontStyle::Normal

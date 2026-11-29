@@ -115,6 +115,11 @@ fn assert_same(note: &Note, history: &[(Range<usize>, String)]) {
     let ctx = || format!("after edits {history:?}\ntext {:?}", note.text());
     assert_eq!(note.doc(), full.doc(), "{}", ctx());
     assert_eq!(ranges(note), ranges(&full), "{}", ctx());
+    let placed = |n: &Note| {
+        let blocks = 0..n.doc().blocks.len();
+        blocks.map(|i| n.block_decorations(i)).collect::<Vec<_>>()
+    };
+    assert_eq!(placed(note), placed(&full), "nesting {}", ctx());
     assert_eq!(note.ids().len(), note.doc().blocks.len(), "{}", ctx());
 }
 

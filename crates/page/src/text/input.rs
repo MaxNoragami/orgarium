@@ -1,5 +1,5 @@
-//! Typing and IME. The platform sees the whole note as one text; offsets
-//! it uses are UTF-16.
+//! Typing and IME. The platform sees the whole note as one text; offsets it uses are UTF-16.
+use super::rows::Spot;
 use super::view::TextPage;
 use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, px, size};
 use org_text::Selection;
@@ -31,8 +31,7 @@ impl TextPage {
         to_utf16(t, r.start)..to_utf16(t, r.end)
     }
 
-    /// Replace `range`, the composition or the selection with `text`;
-    /// returns where it starts.
+    /// Replace `range`, the composition or the selection with `text`; returns where it starts.
     fn put(&mut self, range: Option<Range<usize>>, text: &str, cx: &mut Context<Self>) -> usize {
         self.before_edit(cx);
         if let Some(r) = range
@@ -130,14 +129,18 @@ impl EntityInputHandler for TextPage {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let r = self.from16(&range);
-        let (a, h) = self.layout.caret(r.start)?;
-        let (b, _) = self.layout.caret(r.end)?;
-        let width = if b.y == a.y {
-            (b.x - a.x).max(px(1.))
-        } else {
-            px(1.)
-        };
-        Some(Bounds::new(self.to_window(a), size(width, h)))
+        if r.is_empty() {
+            let at = if r.start == self.head().at {
+                self.head()
+            } else {
+                Spot::at(r.start)
+            };
+            let (p, h) = self.layout.caret_at(at)?;
+            return Some(Bounds::new(self.to_window(p), size(px(1.), h)));
+        }
+        let all = px(f32::MIN)..px(f32::MAX);
+        let first = self.layout.selection(r, &all).into_iter().next()?;
+        Some(Bounds::new(self.to_window(first.origin), first.size))
     }
 
     fn character_index_for_point(
@@ -146,7 +149,7 @@ impl EntityInputHandler for TextPage {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let at = self.layout.hit(self.to_page(p));
+        let at = self.layout.hit_spot(self.to_page(p)).at;
         Some(to_utf16(self.text(), at))
     }
 }

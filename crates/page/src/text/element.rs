@@ -1,5 +1,5 @@
 //! Drawing the page from its layout, and the mouse.
-use super::layout::{Row, TextLayout};
+use super::layout::TextLayout;
 use super::view::TextPage;
 use crate::element::column;
 use crate::menu::MenuHost;
@@ -83,7 +83,7 @@ impl Element for TextElement {
             v.layout.update(&v.editor.note, reveal, width, window);
             let max = (v.layout.height - bounds.size.height).max(px(0.));
             if v.follow
-                && let Some((p, h)) = v.layout.caret(v.editor.sel.head)
+                && let Some((p, h)) = v.layout.caret_at(v.head())
             {
                 let margin = px(48.).min(bounds.size.height / 4.);
                 if p.y - margin < v.scroll {
@@ -128,42 +128,6 @@ impl Element for TextElement {
     }
 }
 
-/// Rectangles covering text range `r`, row by row.
-fn selection(layout: &TextLayout, r: Range<usize>, visible: &Range<Pixels>) -> Vec<Bounds<Pixels>> {
-    if r.is_empty() {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    let rows = layout.rows();
-    let first = rows.partition_point(|(top, h, _)| *top + *h < visible.start);
-    for &(top, h, row) in rows[first..].iter().take_while(|r| r.0 <= visible.end) {
-        let (a, b) = match row {
-            Row::Gap(k) => {
-                let at = layout.gaps[k].source;
-                if r.start <= at && at < r.end {
-                    out.push(Bounds::new(point(px(0.), top), size(px(6.), h)));
-                }
-                continue;
-            }
-            Row::Text { .. } => (
-                layout.offset_in_row(row, px(-10_000.)),
-                layout.offset_in_row(row, px(10_000.)),
-            ),
-        };
-        let (s, e) = (a.max(r.start), b.min(r.end));
-        if s > e || (s == e && !(r.start <= a && b < r.end)) {
-            continue;
-        }
-        let x = |o: usize| layout.caret(o).map_or(px(0.), |(p, _)| p.x);
-        let right = if r.end > b { x(b) + px(6.) } else { x(e) };
-        out.push(Bounds::from_corners(
-            point(x(s), top),
-            point(right.max(x(s)), top + h),
-        ));
-    }
-    out
-}
-
 fn paint(
     view: &Entity<TextPage>,
     bounds: Bounds<Pixels>,
@@ -174,7 +138,7 @@ fn paint(
     let (origin, visible, rects, caret, sel, layout) = view.update(cx, |v, _| {
         let origin = v.to_window(point(px(0.), px(0.)));
         let visible = v.scroll - px(40.)..v.scroll + bounds.size.height + px(40.);
-        let rects = selection(&v.layout, v.editor.sel.range(), &visible);
+        let rects = v.layout.selection(v.editor.sel.range(), &visible);
         let caret = (focused && v.editor.sel.is_empty() && v.blink.visible())
             .then(|| v.layout.caret_at(v.head()))
             .flatten();
@@ -211,15 +175,22 @@ fn paint(
             let c = origin + point(g.center.x, b.top + g.center.y);
             crate::markers::paint(&g.marker, c, g.size, b.style.line_height, window, cx);
         }
+        let lh = b.style.line_height;
         for line in &b.lines {
-            let _ = line.wrapped.paint(
-                at + point(px(0.), line.top),
-                b.style.line_height,
-                TextAlign::Left,
-                None,
-                window,
-                cx,
-            );
+            let top = b.top + line.top;
+            let rows = line.rows.iter().enumerate();
+            let shown = rows.filter(|(r, _)| {
+                let y = top + lh * *r as f32;
+                y + lh >= visible.start && y <= visible.end
+            });
+            for (r, row) in shown {
+                for seg in &row.segments {
+                    let origin = at + point(seg.x, line.top + lh * r as f32);
+                    let _ = seg
+                        .shaped
+                        .paint(origin, lh, TextAlign::Left, None, window, cx);
+                }
+            }
         }
         let top = origin + point(px(0.), b.top);
         paint_chips(&b.chips, top, &sel, painted.as_mut(), window, cx);
@@ -254,8 +225,7 @@ fn paint_backdrops(layout: &TextLayout, origin: Point<Pixels>, window: &mut Wind
     }
 }
 
-/// Paint a block's chips at `top`, tinted where `sel` takes them in; with
-/// a `record`, add each label with the colours drawn.
+/// Paint a block's chips at `top`, tinted where `sel` takes them in; with a `record`, add each label with the colours drawn.
 fn paint_chips(
     chips: &[crate::chips::Chip],
     top: Point<Pixels>,
@@ -274,28 +244,24 @@ fn paint_chips(
 
 /// A widget's pastel: its shown range, a little taller than its text.
 pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bounds<Pixels>> {
-    let pos = |d: usize| {
-        let k = b.lines.iter().rposition(|l| l.start <= d).unwrap_or(0);
-        let l = &b.lines.get(k)?;
-        let p = l
-            .wrapped
-            .position_for_index(d - l.start, b.style.line_height)?;
-        Some(point(b.left + p.x, b.top + l.top + p.y))
+    let lh = b.style.line_height;
+    let Some(l) = b.lines.iter().rfind(|l| l.start <= r.start) else {
+        return Vec::new();
     };
-    match (pos(r.start), pos(r.end)) {
-        (Some(a), Some(z)) if a.y == z.y => {
-            let pad = b.style.line_height * 0.14;
-            vec![Bounds::from_corners(
-                point(a.x, a.y + pad),
-                point(z.x, z.y + b.style.line_height - pad),
-            )]
-        }
-        _ => Vec::new(),
-    }
+    let (a, z) = (r.start - l.start, (r.end - l.start).min(l.len));
+    let row = l.row_of(a, false);
+    let (top, pad) = (b.top + l.top + lh * row as f32, lh * 0.14);
+    (l.spans(row, a, z).into_iter())
+        .map(|(x0, x1)| {
+            Bounds::from_corners(
+                point(b.left + x0, top + pad),
+                point(b.left + x1, top + lh - pad),
+            )
+        })
+        .collect()
 }
 
-/// A press on the page: a right press opens the edit menu; a first
-/// press closes what is open or works a control; then it selects.
+/// A press on the page: a right press opens the edit menu; a first press closes what is open or works a control; then it selects.
 fn press(
     v: &mut TextPage,
     e: &MouseDownEvent,
@@ -375,6 +341,58 @@ impl TextPage {
     /// Rows as drawn: top and height in the page (for tests and tools).
     pub fn rows(&self) -> Vec<(Pixels, Pixels)> {
         self.layout.rows().iter().map(|&(t, h, _)| (t, h)).collect()
+    }
+
+    /// The selection as drawn: each rectangle's left, top, right and bottom in the page (for tests and tools).
+    pub fn selection_boxes(&self) -> Vec<[Pixels; 4]> {
+        let all = px(f32::MIN)..px(f32::MAX);
+        let rects = self.layout.selection(self.editor.sel.range(), &all);
+        rects
+            .into_iter()
+            .map(|r| [r.left(), r.top(), r.right(), r.bottom()])
+            .collect()
+    }
+
+    /// The text each row shows, top to bottom; blank lines show nothing (for tests and tools).
+    pub fn row_texts(&self) -> Vec<String> {
+        let rows = self.layout.rows().iter();
+        rows.map(|&(_, _, row)| match row {
+            super::layout::Row::Text { block, line, row } => {
+                let b = &self.layout.blocks[block];
+                let l = &b.lines[line];
+                let r = &l.rows[row].range;
+                b.shown.text[l.start + r.start..l.start + r.end].to_owned()
+            }
+            super::layout::Row::Gap(_) => String::new(),
+        })
+        .collect()
+    }
+
+    /// The marker drawn in the margin of the block at text offset `at`, named, and the window point at its centre (for tests and tools).
+    pub fn margin_marker(&self, at: usize) -> Option<(String, Point<Pixels>)> {
+        use crate::markers::Marker;
+        let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
+        let g = b.gutter.as_ref()?;
+        let name = match &g.marker {
+            Marker::Heading(level) => format!("heading {level}"),
+            Marker::Bullet(depth) => format!("bullet {depth}"),
+            Marker::Check(c) => format!("check {c}"),
+            Marker::Number(label) => label.text.to_string(),
+        };
+        Some((name, self.to_window(g.center + point(px(0.), b.top))))
+    }
+
+    /// The pastels drawn behind widgets, in window coordinates (for tests and tools).
+    pub fn pills_drawn(&self) -> Vec<Bounds<Pixels>> {
+        let blocks = self.layout.blocks.iter();
+        let rects = blocks.flat_map(|b| {
+            b.pills
+                .iter()
+                .flat_map(move |(r, _)| pill_rects(b, r.clone()))
+        });
+        rects
+            .map(|r| Bounds::new(self.to_window(r.origin), r.size))
+            .collect()
     }
 
     /// Each block's top and height in the page (for tests and tools).

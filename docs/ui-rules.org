@@ -7,6 +7,8 @@ Tests check each rule. A broken rule is a failing test.
 | The arrow keys reach every text offset (Left and Right) and every drawn row (Up and Down). A click on any row lands in that row. | ~crates/page/tests/text_page.rs~ |
 | Every block can be edited and deleted from the page. | ~crates/edit/tests/every_block.rs~ |
 | Selecting everything and copying gives exactly the file. Copying whole blocks gives exactly their Org. | ~crates/page/tests/text_rules.rs~ |
+| A selection is drawn on every row it takes in, each row from its own range of text. | ~crates/page/tests/text_wrap.rs~ |
+| A list item's or heading's marker shows once, in the margin or as its text, wherever the caret is. | ~crates/page/tests/text_markers.rs~ |
 | Opening a popover, a menu, or a picker moves no block. Moving the caret changes only the blocks it leaves and enters. | ~crates/page/tests/text_shift.rs~ |
 | Text has at least 4.5:1 contrast with its background. A control edge that is the only boundary has at least 3:1. | ~crates/page/tests/contrast.rs~ |
 | Controls have a name, sit inside the window, are at least 24 px, and do not cover each other. | ~crates/page/src/check.rs~, run by every playbook |

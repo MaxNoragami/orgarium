@@ -1,6 +1,4 @@
-//! Selecting by unit, as repeated clicks do: a word (a widget whole, or a
-//! run of letters, of spaces or of punctuation), a paragraph (a line in
-//! code and tables), a whole block; and extending by the same unit.
+//! Selecting by unit, as repeated clicks do: a word (a widget whole, or a run of letters, of spaces or of punctuation), a paragraph (a line in code and tables), a whole block; and extending by the same unit.
 use crate::{DecoKind, Selection, TextEditor};
 use org_model::BlockKind;
 use std::ops::Range;
@@ -46,8 +44,7 @@ fn class(c: char) -> Class {
     }
 }
 
-/// From the unit first selected to the unit at the pointer, whichever
-/// side of it that is; inside it, the unit itself.
+/// From the unit first selected to the unit at the pointer, whichever side of it that is; inside it, the unit itself.
 pub fn spanning(origin: Range<usize>, unit: Range<usize>) -> Selection {
     if unit.start < origin.start {
         Selection {
@@ -68,9 +65,7 @@ pub fn spanning(origin: Range<usize>, unit: Range<usize>) -> Selection {
 }
 
 impl TextEditor {
-    /// The word around `hit`, the text under the pointer: a widget is a
-    /// word whole; otherwise the run of characters of the same kind, not
-    /// reaching into a widget or hidden syntax it did not start in.
+    /// The word around `hit`, the text under the pointer: a widget is a word whole; otherwise the run of characters of the same kind, not reaching into a widget or hidden syntax it did not start in.
     pub fn word_around(&self, hit: Range<usize>) -> Range<usize> {
         let text = self.text();
         let at = hit.start.min(text.len());
@@ -111,13 +106,12 @@ impl TextEditor {
         self.note
             .decorations(i)
             .into_iter()
-            .filter(|d| !matches!(d.kind, DecoKind::Style(_)))
+            .filter(|d| matches!(d.kind, DecoKind::Conceal { .. } | DecoKind::Widget { .. }))
             .map(|d| d.range)
             .collect()
     }
 
-    /// The paragraph, or the line in code and tables, or the block at
-    /// `at`; on a blank line, just `at`.
+    /// The paragraph, or the line in code and tables, or the block at `at`; on a blank line, just `at`.
     pub fn unit_at(&self, at: usize, g: Granularity) -> Range<usize> {
         let Some((block, lines)) = self.note.block_at(at).and_then(|i| self.note.block(i)) else {
             return at..at;

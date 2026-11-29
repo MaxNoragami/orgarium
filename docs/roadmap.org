@@ -10,15 +10,14 @@ The editor is moving to the architecture in [[file:./architecture.org][About the
 
 * Next steps
 
-1. Fix the page at the causes the visual audit found. List markers become one decoration, positions at a soft wrap know their row, and every font ships with the app. Add ~make look~, which renders sample notes to images for review.
-2. Tidy the tests as [[file:./testing.org][About the tests]] describes. Run every check over every input source, compare with Emacs on all of them, report skips, and stop naming real notes. List the ~org-edit~ and ~PageView~ tests whose behavior must move to ~TextPage~.
-3. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
-4. Rebuild the date picker as one state with one function that applies actions, as [[file:./architecture.org][About the architecture]] describes, with a property test over random actions. Then add picking a range by dragging, and restyle the controls.
-5. Build the settings block, aligned heading tags, and collapsed property drawers as decorations.
-6. Close the known gaps below.
-7. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
-8. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-9. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+1. Tidy the tests as [[file:./testing.org][About the tests]] describes. Run every check over every input source, compare with Emacs on all of them, report skips, and stop naming real notes. List the ~org-edit~ and ~PageView~ tests whose behavior must move to ~TextPage~.
+2. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
+3. Rebuild the date picker as one state with one function that applies actions, as [[file:./architecture.org][About the architecture]] describes, with a property test over random actions. Then add picking a range by dragging, and restyle the controls.
+4. Build the settings block, aligned heading tags, and collapsed property drawers as decorations. The page still reads block kinds for quote bars, code cards, and the heading widget's treatment. These become block decorations with the settings block.
+5. Close the known gaps below.
+6. Build notebooks and links: the rebuildable index, ~[[~ completion, backlinks, following links, and folder notebooks.
+7. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+8. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
 
 * Plans for the restyle
 
@@ -33,19 +32,21 @@ The editor is moving to the architecture in [[file:./architecture.org][About the
 
 - Caret height. The caret is as tall as the font's letters. The other choice is the full line height.
 - Clicks and reveals. A plain click keeps an open reveal on the same Org line. Confirm that it feels right in use.
+- Code face. IBM Plex Mono, chosen over JetBrains Mono, whose ligatures change how the source looks, and Fira Mono, which has no italics. ~make look~ renders ~crates/page/look/code.org~ to compare.
 
 * Known gaps
 
 Each gap is a failing check or test until it is fixed. Mark it done here when it lands.
 
-- [ ] A bold word at the start of a list item hides the item's bullet when its marks show.
-- [ ] A list item shows both its bullet and its raw marker while the caret is at its start.
-- [ ] Numbered list items draw a bullet instead of their number.
-- [ ] A selection over soft-wrapped rows is drawn only on its last row.
-- [ ] Code falls back to a proportional system font because no monospace font ships with the app.
-- [ ] A source block inside a list item loses the item's indent, and its own indent is not stripped.
-- [ ] Inline code wraps before ~/~ and after ~#~.
-- [ ] The gap between a nested bullet and its text grows with depth.
+- [ ] The page still reads block kinds for quote bars, code cards, and the heading widget's treatment. These become block decorations with the settings block (step 4).
+- [x] A bold word at the start of a list item hides the item's bullet when its marks show.
+- [x] A list item shows both its bullet and its raw marker while the caret is at its start.
+- [x] Numbered list items draw a bullet instead of their number.
+- [x] A selection over soft-wrapped rows is drawn only on its last row.
+- [x] Code falls back to a proportional system font because no monospace font ships with the app.
+- [x] A source block inside a list item loses the item's indent, and its own indent is not stripped.
+- [x] Inline code wraps before ~/~ and after ~#~.
+- [x] The gap between a nested bullet and its text grows with depth.
 - [ ] Buttons and menus use text characters such as triangles and arrows as icons.
 - [ ] The edit menu, dropdowns, and the date picker use heavy borders and large shadows.
 - [ ] In the calendar, the hover falls back to the chosen end day while the pointer is between days.
@@ -64,6 +65,10 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] The parser survives random input.
 - [x] The parser parses again only what an edit touches, and typing in a 5,000-line note meets the typing-latency test.
 - [ ] ~make corpus~ covers more notes, and then every note in the corpus.
+- [ ] Inline code is set at the body size, so IBM Plex Mono looks larger than the ETbb around it. GPUI shapes a line at one size, so a smaller code size needs runs of their own size or a mono face drawn smaller.
+- [ ] Right-to-left paragraphs are drawn left-aligned, with no paragraph direction. At a change of direction, one offset has two places on screen, and the caret shows only one of them. Arrow keys move in logical order.
+- [ ] Typing in a paragraph of 20,000 bytes costs about 50 ms a key in a debug build, over one frame. A code block of 2,000 lines costs about 50 ms, and a list of 5,000 sub-items about 28 ms.
+- [ ] A wrapped row of a code line starts at the block's left edge, not under the line's own indentation.
 - [x] A code block's opening line can be edited: language, header arguments, and block type. Deleting it turns the code back into text.
 - [x] Chips and pills can be selected and copied like text.
 - [x] Settings lines are editable where they show.

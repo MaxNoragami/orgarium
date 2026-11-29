@@ -16,6 +16,7 @@ mod write;
 mod write_rich;
 
 pub use heading::{HeadingParts, heading_parts};
+pub use lines::columns;
 use org_model::{Document, Rich, Timestamp};
 pub use parse::Context;
 pub use resume::{Above, Partial, opens_past_heading, parse_from};

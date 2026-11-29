@@ -1,0 +1,39 @@
+#+title: List fixture
+
+- plain item text
+- *bold* start item
+- /italic/ start item
+- ~code~ start item
+- =verbatim= start item
+- [[file:./a.org][link]] start item
+- +strike+ start item
+- _under_ start item
+
+1. first ordered *bold* inside
+2. *bold* start ordered
+3) paren ordered
+10. ten ordered
+
+- [ ] open box plain
+- [X] done box plain
+- [ ] *bold* after box
+- [-] partial box
+
++ plus marker item
+* not a list, a heading
+
+- outer item
+  - nested plain
+  - *nested bold* start
+    - third level
+- tail item
+
+1. An ordered item whose text is long enough to wrap onto a second row of the column, so its rows line up under its text.
+2. An item with a code block:
+
+   #+begin_src sh
+   sudo apt install one two three \
+   	four five six
+   #+end_src
+
+3. The item after the block.

@@ -1,4 +1,5 @@
 //! Reuse the unchanged prefix and suffix of the previous layout after an edit.
+use super::block::Place;
 use super::layout::Block;
 use org_text::{Piece, Reveal};
 use std::ops::Range;
@@ -45,11 +46,11 @@ impl Block {
     pub fn reuse(
         mut self,
         source: &Range<usize>,
-        depth: usize,
+        place: Place,
         old: &Reveal,
         new: &Reveal,
     ) -> Option<Self> {
-        if self.depth != depth
+        if self.place != place
             || self.source.len() != source.len()
             || !local_reveal(old, self.source.clone()).eq(local_reveal(new, source.clone()))
         {

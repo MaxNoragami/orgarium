@@ -1,7 +1,5 @@
-//! Decorations: what the page draws over the note's text. Every one says
-//! which range of text it covers and how the caret treats it; the page
-//! has no other rules for any kind of block.
-use crate::Note;
+//! Decorations: what the page draws over the note's text. Every one says which range of text it covers and how the caret treats it; the page has no other rules for any kind of block.
+use crate::{Indent, Note};
 use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
 use org_syntax::spans::{Span, SpanKind};
 use std::collections::BTreeSet;
@@ -20,19 +18,20 @@ pub struct Deco {
 pub enum DecoKind {
     /// The text drawn in a face.
     Style(Face),
-    /// Hidden while the caret is outside `element`; shown as text (or as
-    /// `label`, until the caret comes) otherwise.
+    /// Hidden while the caret is outside `element`; shown as text (or as `label`, until the caret comes) otherwise.
     Conceal {
         element: Range<usize>,
         label: Option<String>,
     },
-    /// Drawn as one thing; the caret steps over it, a click opens it.
-    /// With `reveal`, it shows as its text while the caret is in that
-    /// range (a heading's prefix, its tags), where the caret can edit it.
+    /// Drawn as one thing; the caret steps over it, a click opens it. With `reveal`, it shows as its text while the caret is in that range (a heading's prefix, its tags), where the caret can edit it.
     Widget {
         widget: Widget,
         reveal: Option<Range<usize>>,
     },
+    /// Drawn left of the text that follows it when shown, so showing or hiding it moves nothing after it.
+    Hang,
+    /// Over a whole block: where it sits among the lists above it.
+    Indent(Indent),
 }
 
 impl DecoKind {
@@ -64,10 +63,24 @@ pub enum Widget {
     Tag(String),
     Date(Timestamp),
     Planning(PlanningKind, Timestamp),
-    Checkbox(char),
-    /// A link without a description, a footnote reference, an entity,
-    /// math, a statistics cookie: drawn from their text.
+    /// A heading's stars or a list item's marker, drawn in the margin.
+    Bullet(Bullet),
+    /// A setting's key, drawn as a label in the settings' key column.
+    Key(String),
+    /// A link without a description, a footnote reference, an entity, math, a statistics cookie: drawn from their text.
     Object(AtomKind),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Bullet {
+    /// A heading's stars, by level.
+    Heading(usize),
+    /// A list item's `-`, `+` or `*`, by how many items hold it.
+    Item(usize),
+    /// An ordered item's counter as written, such as `1.` or `3)`.
+    Number(String),
+    /// A checkbox: `' '`, `'X'` or `'-'`.
+    Check(char),
 }
 
 impl Note {
@@ -87,54 +100,46 @@ impl Note {
             .collect()
     }
 
-    /// Decorations of block `i`, in text order.
+    /// The decorations over the whole of block `i`, which do not change with the caret: where it sits among the lists. They open [`Self::decorations`].
+    pub fn block_decorations(&self, i: usize) -> Vec<Deco> {
+        let Some((_, lines)) = self.block(i) else {
+            return Vec::new();
+        };
+        vec![Deco {
+            range: lines,
+            kind: DecoKind::Indent(self.indent(i)),
+        }]
+    }
+
+    /// Decorations of block `i`, in text order: its block decorations, then those over its text.
     pub fn decorations(&self, i: usize) -> Vec<Deco> {
         let Some((block, lines)) = self.block(i) else {
             return Vec::new();
         };
         let text = &self.text()[lines.clone()];
         let at = lines.start;
-        let mut out = Vec::new();
+        let indent = self.indent(i);
+        let mut out = self.block_decorations(i);
         match &block.kind {
             BlockKind::Heading(h) => heading(text, at, h, &mut out),
-            BlockKind::Paragraph(_) | BlockKind::Footnote(_) => inline(text, at, &mut out),
-            BlockKind::ListItem(item) => {
-                let marker = item.indent.len()..item.indent.len() + item.marker.len();
-                let bullet = item.marker.trim_end();
-                match item.checkbox() {
-                    Some(c) => {
-                        let open = bullet.find('[').unwrap_or(0);
-                        let bullet_end = marker.start + open;
-                        out.push(conceal(
-                            at + marker.start..at + bullet_end,
-                            at..at + lines.len(),
-                            None,
-                        ));
-                        out.push(Deco {
-                            range: at + bullet_end..at + marker.end,
-                            kind: DecoKind::Widget {
-                                widget: Widget::Checkbox(c),
-                                reveal: None,
-                            },
-                        });
-                    }
-                    None => out.push(conceal(
-                        at + marker.start..at + marker.end,
-                        at + marker.start..at + marker.end,
-                        None,
-                    )),
-                }
-                inline_from(text, at, marker.end, &mut out);
+            BlockKind::Paragraph(_) => {
+                inline(text, at, &mut out);
+                indents(text, at, 0..usize::MAX, usize::MAX, &mut out);
             }
+            BlockKind::Footnote(_) => inline(text, at, &mut out),
+            BlockKind::ListItem(item) => list_item(text, at, item, indent, &mut out),
             BlockKind::Title(t) => {
                 let key = t.indent.len() + 2 + t.key.len() + 1 + t.gap.len();
                 out.push(conceal(at..at + key, at..at + text.len(), None));
+                out.push(hang(at..at + key));
                 out.push(style(at..at + key, Face::Muted));
                 inline_from(text, at, key, &mut out);
             }
             BlockKind::Keyword(k) => {
                 let key = k.indent.len() + 2 + k.key.len() + 1 + k.gap.len();
-                out.push(conceal(at..at + key, at..at + key, None));
+                let name = Widget::Key(k.key.to_lowercase());
+                out.push(revealed(at..at + key, name, at..at + key));
+                out.push(hang(at..at + key));
                 out.push(style(at..at + key, Face::Muted));
             }
             BlockKind::Planning(p) => planning(text, at, &p.items, &mut out),
@@ -153,10 +158,15 @@ impl Note {
                         None,
                     ));
                     out.push(style(at + open + 1..at + close, Face::Code));
+                    let common = text.len() - text.trim_start_matches([' ', '\t']).len();
+                    let body = 1..text[..close].matches('\n').count() + 1;
+                    indents(text, at, body, common, &mut out);
                 }
             }
             BlockKind::Table(_) | BlockKind::Literal(_) | BlockKind::Drawer(_) => {
                 out.push(style(at..at + text.len(), Face::Code));
+                let common = text.len() - text.trim_start_matches([' ', '\t']).len();
+                indents(text, at, 0..usize::MAX, common, &mut out);
             }
         }
         out
@@ -167,6 +177,52 @@ fn conceal(range: Range<usize>, element: Range<usize>, label: Option<String>) ->
     Deco {
         range,
         kind: DecoKind::Conceal { element, label },
+    }
+}
+
+fn hang(range: Range<usize>) -> Deco {
+    Deco {
+        range,
+        kind: DecoKind::Hang,
+    }
+}
+
+/// A list item: its indent and marker one bullet, shown as text while the caret is on it, then its text, then its continuation lines.
+fn list_item(
+    text: &str,
+    at: usize,
+    item: &org_model::ListItem,
+    indent: Indent,
+    out: &mut Vec<Deco>,
+) {
+    let end = item.indent.len() + item.marker.len();
+    let bullet = match item.checkbox() {
+        Some(c) => Bullet::Check(c),
+        None if item.ordered() => Bullet::Number(item.bullet().to_owned()),
+        None => Bullet::Item(indent.items.saturating_sub(1)),
+    };
+    let marker = at..at + end;
+    out.push(revealed(
+        marker.clone(),
+        Widget::Bullet(bullet),
+        marker.clone(),
+    ));
+    out.push(hang(marker));
+    inline_from(text, at, end, out);
+    indents(text, at, 1..usize::MAX, usize::MAX, out);
+}
+
+/// The leading spaces and tabs, at most `limit` bytes, of each line in `lines`: layout, not text. Hidden until the caret is on them, and then hanging left of the line.
+fn indents(text: &str, at: usize, lines: Range<usize>, limit: usize, out: &mut Vec<Deco>) {
+    let mut start = 0;
+    for (n, line) in text.split('\n').enumerate() {
+        let ws = (line.len() - line.trim_start_matches([' ', '\t']).len()).min(limit);
+        if lines.contains(&n) && ws > 0 {
+            let r = at + start..at + start + ws;
+            out.push(conceal(r.clone(), r.clone(), None));
+            out.push(hang(r));
+        }
+        start += line.len() + 1;
     }
 }
 
@@ -197,13 +253,12 @@ fn revealed(range: Range<usize>, w: Widget, reveal: Range<usize>) -> Deco {
     }
 }
 
-/// `** TODO [#A] Title :a:b:`: stars hidden until the caret is in them,
-/// state, priority and tags as chips, the title as text.
 /// Where the parts of heading `h` are in its `line`, as the parser found them.
 pub(crate) fn parts(line: &str, h: &org_model::Heading) -> org_syntax::HeadingParts {
     org_syntax::heading_parts(line, h.level, |w| h.keyword.as_deref() == Some(w))
 }
 
+/// `** TODO [#A] Title :a:b:`: stars hidden until the caret is in them, state, priority and tags as chips, the title as text.
 fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
     let line_end = text.find('\n').unwrap_or(text.len());
     let line = &text[..line_end];
@@ -221,7 +276,8 @@ fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
     let starts = chips.iter().skip(1).map(|(r, _)| r.start).chain([i]);
     let gaps: Vec<_> = ends.zip(starts).map(|(a, b)| a..b).collect();
     let prefix = at..at + i;
-    out.push(conceal(at..at + stars_end, prefix.clone(), None));
+    let bullet = Widget::Bullet(Bullet::Heading(h.level));
+    out.push(revealed(at..at + stars_end, bullet, prefix.clone()));
     for (r, w) in chips {
         out.push(revealed(at + r.start..at + r.end, w, prefix.clone()));
     }
@@ -282,8 +338,7 @@ fn inline_from(text: &str, at: usize, from: usize, out: &mut Vec<Deco>) {
     }
 }
 
-/// An inline object: dates and the like as widgets; emphasis and links
-/// as styled text whose delimiters (or target) hide away from the caret.
+/// An inline object: dates and the like as widgets; emphasis and links as styled text whose delimiters (or target) hide away from the caret.
 fn span(sp: Span, at: usize, out: &mut Vec<Deco>) {
     let range = at + sp.range.start..at + sp.range.end;
     match sp.kind {
@@ -312,12 +367,15 @@ mod tests {
     fn shown(note: &Note, i: usize) -> Vec<(String, &'static str)> {
         note.decorations(i)
             .into_iter()
+            .filter(|d| !matches!(d.kind, DecoKind::Indent(_)))
             .map(|d| {
                 let t = note.text()[d.range.clone()].to_owned();
                 let k = match d.kind {
                     DecoKind::Style(_) => "style",
                     DecoKind::Conceal { .. } => "conceal",
                     DecoKind::Widget { .. } => "widget",
+                    DecoKind::Hang => "hang",
+                    DecoKind::Indent(_) => "indent",
                 };
                 (t, k)
             })
@@ -331,12 +389,13 @@ mod tests {
         assert_eq!(
             shown(&note, 0),
             [
-                ("#+author: ".into(), "conceal"),
+                ("#+author: ".into(), "widget"),
+                ("#+author: ".into(), "hang"),
                 ("#+author: ".into(), "style")
             ]
         );
         let h = shown(&note, 1);
-        assert_eq!(h[0], ("** ".into(), "conceal"));
+        assert_eq!(h[0], ("** ".into(), "widget"));
         assert_eq!(h[1], ("TODO".into(), "widget"));
         assert_eq!(h[2], ("[#A]".into(), "widget"));
         assert!(h.contains(&(":a".into(), "widget")), "{h:?}");
@@ -356,5 +415,61 @@ mod tests {
         assert_eq!(d[0], ("#+begin_src python".into(), "conceal"));
         assert_eq!(d[1], ("#+end_src".into(), "conceal"));
         assert_eq!(d[2], ("x = 1".into(), "style"));
+    }
+
+    fn bullets(note: &Note) -> Vec<(String, Bullet)> {
+        let all = (0..note.doc().blocks.len()).flat_map(|i| note.decorations(i));
+        all.filter_map(|d| match d.kind {
+            DecoKind::Widget {
+                widget: Widget::Bullet(b),
+                reveal,
+            } => {
+                assert_eq!(reveal, Some(d.range.clone()), "opens as its own text");
+                Some((note.text()[d.range].to_owned(), b))
+            }
+            _ => None,
+        })
+        .collect()
+    }
+
+    #[test]
+    fn a_list_items_indent_and_marker_are_one_bullet_and_hang() {
+        let note = Note::new("- a\n  - [X] b\n    more\n3) c\n* H\n");
+        assert_eq!(
+            bullets(&note),
+            [
+                ("- ".into(), Bullet::Item(0)),
+                ("  - [X] ".into(), Bullet::Check('X')),
+                ("3) ".into(), Bullet::Number("3)".into())),
+                ("* ".into(), Bullet::Heading(1)),
+            ]
+        );
+        let nested = shown(&note, 1);
+        assert!(nested.contains(&("  - [X] ".into(), "hang")), "{nested:?}");
+        assert!(nested.contains(&("    ".into(), "conceal")), "{nested:?}");
+        assert!(nested.contains(&("    ".into(), "hang")), "{nested:?}");
+    }
+
+    #[test]
+    fn a_table_in_a_list_item_hides_its_common_indent() {
+        let note = Note::new("- a\n  | x |\n  |---|\n");
+        let table = shown(&note, 1);
+        let hangs = table
+            .iter()
+            .filter(|(t, k)| *k == "hang" && t == "  ")
+            .count();
+        assert_eq!(hangs, 2, "{table:?}");
+    }
+
+    #[test]
+    fn code_in_a_list_item_hides_only_its_common_indent() {
+        let note = Note::new("- a\n\n   #+begin_src sh\n   one\n   \ttwo\n   #+end_src\n");
+        let code = shown(&note, 1);
+        let hidden: Vec<_> = code.iter().filter(|(_, k)| *k == "hang").collect();
+        assert_eq!(hidden.len(), 2, "{code:?}");
+        assert!(
+            hidden.iter().all(|(t, _)| t == "   "),
+            "the tab stays: {code:?}"
+        );
     }
 }

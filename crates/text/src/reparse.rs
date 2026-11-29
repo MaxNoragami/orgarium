@@ -1,4 +1,5 @@
 //! Reading again only the blocks an edit touches, by the rules in `docs/architecture.org`.
+use crate::Indent;
 use crate::Note;
 use org_model::{Block, BlockKind};
 use org_syntax::Above;
@@ -130,7 +131,10 @@ impl Note {
             *r = r.start.wrapping_add_signed(delta)..r.end.wrapping_add_signed(delta);
         }
         self.lines.splice(old.clone(), ranges);
-        self.ids.splice(old, ids);
+        self.ids.splice(old.clone(), ids);
+        let blank = std::iter::repeat_n(Indent::default(), n);
+        self.indents.splice(old.clone(), blank);
+        self.read_indents(old.start..old.start + n);
     }
 }
 
