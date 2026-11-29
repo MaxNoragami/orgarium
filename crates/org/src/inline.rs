@@ -30,10 +30,9 @@ fn into(rich: &mut Rich, s: &str, links: bool) {
                 // A zero-width space only separates a delimiter from a word;
                 // the writer puts it back where Org needs it.
                 let emphasis = kind.delimiter().is_some();
-                let before = &s[plain..i];
-                let before = match before.strip_suffix(ZWSP) {
-                    Some(b) if emphasis => b,
-                    _ => before,
+                let before = match emphasis {
+                    true => unseparated(s, plain, i),
+                    false => &s[plain..i],
                 };
                 rich.text.push_str(before);
                 let start = rich.text.len();
@@ -50,8 +49,11 @@ fn into(rich: &mut Rich, s: &str, links: bool) {
                 }
                 rich.marks[slot].range.end = rich.text.len();
                 i += len;
-                if emphasis && s[i..].starts_with(ZWSP) {
-                    i += ZWSP.len_utf8();
+                if emphasis && let Some(after) = s[i..].strip_prefix(ZWSP) {
+                    let next = after.chars().next();
+                    if next.is_some_and(needs_separator) {
+                        i += ZWSP.len_utf8();
+                    }
                 }
                 plain = i;
             }
@@ -289,6 +291,25 @@ fn math_dollar(s: &str, i: usize) -> Option<Found> {
 
 pub(crate) const PRE: &str = "-('\"{";
 pub(crate) const POST: &str = "-.,;:!?'\")}\\[";
+
+/// `s[plain..i]` without the zero-width space the writer puts before an opening delimiter.
+fn unseparated(s: &str, plain: usize, i: usize) -> &str {
+    let before = &s[plain..i];
+    match before.strip_suffix(ZWSP) {
+        Some(b) if prev_char(s, i - ZWSP.len_utf8()).is_some_and(needs_separator_after) => b,
+        _ => before,
+    }
+}
+
+/// Does `c` after a closing delimiter need a zero-width space to let Org see the close?
+pub(crate) fn needs_separator(c: char) -> bool {
+    c == ZWSP || (!is_ws(c) && !POST.contains(c))
+}
+
+/// Does an opening delimiter after `c` need a zero-width space to let Org see it?
+pub(crate) fn needs_separator_after(c: char) -> bool {
+    c == ZWSP || (!is_ws(c) && !PRE.contains(c))
+}
 
 /// Whitespace for emphasis borders; Org treats a zero-width space as one.
 pub(crate) fn is_ws(c: char) -> bool {
