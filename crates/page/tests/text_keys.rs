@@ -2,6 +2,9 @@
 //! column kept across Up and Down, the caret's blink, undo steps that
 //! follow words and pauses, and settings whose key opens in place.
 mod common;
+#[allow(dead_code)]
+#[path = "../examples/text_page.rs"]
+mod example;
 use common::{app, open_text};
 use gpui::px;
 use org_text::Selection;
@@ -133,4 +136,32 @@ fn opening_a_setting_or_the_title_shifts_no_value() {
         assert_eq!(open, format!("{key}{value}"), "the key shows as text");
         assert_eq!(x_open, x_away, "{key} opens without moving {value}");
     }
+}
+
+#[test]
+fn ctrl_s_in_the_example_saves_the_note() {
+    let path = std::env::temp_dir().join(format!("text-page-save-{}.org", std::process::id()));
+    std::fs::write(&path, "note\n").unwrap();
+    let cx = app();
+    let at = path.to_string_lossy().into_owned();
+    let window = cx.update(|cx| example::open(at, cx));
+    let cx = &mut gpui::VisualTestContext::from_window(window.into(), &cx);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("x ctrl-s");
+    cx.run_until_parked();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(&path).ok();
+    assert_eq!(saved, "xnote\n");
+    let page = window.root(cx).unwrap();
+    let head = |cx: &mut gpui::VisualTestContext| page.read_with(cx, |v, _| v.editor.sel);
+    cx.simulate_keystrokes("right");
+    assert_eq!(
+        head(cx),
+        Selection::caret(2),
+        "keys still move the caret after Ctrl+S"
+    );
+    cx.simulate_keystrokes("ctrl-a right");
+    assert_eq!(head(cx), Selection::caret(6), "and after Ctrl+A");
+    cx.simulate_keystrokes("ctrl-home");
+    assert_eq!(head(cx), Selection::caret(0));
 }
