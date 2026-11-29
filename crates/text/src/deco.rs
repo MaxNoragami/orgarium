@@ -155,6 +155,8 @@ impl Note {
             }
             BlockKind::Table(_) | BlockKind::Literal(_) | BlockKind::Drawer(_) => {
                 out.push(style(at..at + text.len(), Face::Code));
+                let common = text.len() - text.trim_start_matches([' ', '\t']).len();
+                indents(text, at, 0..usize::MAX, common, &mut out);
             }
         }
         out
@@ -442,6 +444,17 @@ mod tests {
         assert!(nested.contains(&("  - [X] ".into(), "hang")), "{nested:?}");
         assert!(nested.contains(&("    ".into(), "conceal")), "{nested:?}");
         assert!(nested.contains(&("    ".into(), "hang")), "{nested:?}");
+    }
+
+    #[test]
+    fn a_table_in_a_list_item_hides_its_common_indent() {
+        let note = Note::new("- a\n  | x |\n  |---|\n");
+        let table = shown(&note, 1);
+        let hangs = table
+            .iter()
+            .filter(|(t, k)| *k == "hang" && t == "  ")
+            .count();
+        assert_eq!(hangs, 2, "{table:?}");
     }
 
     #[test]

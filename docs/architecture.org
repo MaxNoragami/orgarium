@@ -32,7 +32,7 @@ A decoration covers a range of the text and says what the page shows there, how 
 
 Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
 
-Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block's lines are concealed and hang. The page places a block indented under a list item under the item's text.
+Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. The page places a block indented under a list item under the item's text.
 
 * Positions at a soft wrap
 

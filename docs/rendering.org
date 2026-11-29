@@ -16,7 +16,7 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 - A list item shows its bullet, its number as written, such as ~1.~ or ~3)~, or its checkbox in the margin. Bullets change shape with depth: a dot, a ring, and a square.
 - A nested item's text sits a fixed step right of its parent's text, and its marker the same distance from its text at every depth.
-- A paragraph, code block, or other block indented under a list item sits under the item's text. Its own indentation and the common indent of a code block are not drawn as text.
+- A paragraph, code block, or other block indented under a list item sits under the item's text. Its own indentation, and the common indent of a code block, a table, or a drawer, are not drawn as text.
 - A tab goes to the next eighth column of its line as written, counting the indent that is not drawn.
 
 ~crates/page/tests/text_markers.rs~ and ~crates/page/tests/text_indent.rs~ check these.
