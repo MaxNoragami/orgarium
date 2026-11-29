@@ -1,49 +1,20 @@
-//! The picker's card: typed field, date and time tabs, the calendar or the
-//! clock, repeat and reminder choices, and Remove / Done.
+//! The picker's card: the type, Date / Time / Repeat tabs, the calendar,
+//! the clock or the repeat and reminder choices, and Remove / Done. Every
+//! control is a kit component; what each does is in its tooltip.
 use crate::picker::{PickerHost, Step, today};
 use crate::picker_ends::PickerEnds;
 use crate::stamp::*;
 use crate::{Cancel, style};
 use chrono::Datelike;
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, InteractiveElement, IntoElement, ParentElement, Role,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div,
-    prelude::FluentBuilder, px,
+    AnyElement, ClickEvent, Context, Div, InteractiveElement, IntoElement, ParentElement,
+    SharedString, Styled, Window, anchored, deferred, div, prelude::FluentBuilder, px,
 };
 use org_model::{RepeatKind, Repeater, Timestamp, Unit, Warning};
-use ui_kit::{calendar::Calendar, clock::Clock};
+use ui_kit::{Button, Segmented, calendar::Calendar, clock::Clock};
 
-/// One segment of a choice row; `on` shows it picked.
-fn choice(id: SharedString, label: &str, about: String, on: bool) -> Stateful<Div> {
-    div()
-        .child(ui_kit::probe(id.clone()))
-        .id(id)
-        .role(Role::RadioButton)
-        .aria_label(SharedString::from(about))
-        .flex_1()
-        .flex_basis(px(0.))
-        .flex()
-        .justify_center()
-        .py(px(3.))
-        .rounded(px(5.))
-        .cursor_pointer()
-        .text_size(px(12.))
-        .map(|d| {
-            if on {
-                d.bg(style::paper())
-                    .text_color(style::accent())
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .shadow_sm()
-            } else {
-                d.text_color(style::muted())
-                    .hover(|d| d.text_color(style::ink()))
-            }
-        })
-        .child(label.to_owned())
-}
-
-/// A named row of segments, one of which is picked.
-fn row(name: &'static str, items: Vec<Stateful<Div>>) -> Div {
+/// A labelled row holding a segmented control.
+fn row(name: &'static str, choices: Segmented) -> Div {
     div()
         .flex()
         .items_center()
@@ -52,18 +23,10 @@ fn row(name: &'static str, items: Vec<Stateful<Div>>) -> Div {
             div()
                 .w(px(48.))
                 .text_size(px(12.))
-                .text_color(style::muted())
+                .text_color(style::ink())
                 .child(name),
         )
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .p(px(2.))
-                .rounded(px(7.))
-                .bg(style::chip())
-                .children(items),
-        )
+        .child(choices)
 }
 
 const REPEATS: [(&str, Option<(u32, Unit)>); 5] = [
@@ -111,6 +74,25 @@ fn short_repeat(r: &Repeater) -> String {
     }
 }
 
+fn tab_labels(stamp: &Timestamp) -> [SharedString; 3] {
+    let this_year = today().year();
+    let date = date_of(stamp).map_or("Date".into(), |d| {
+        let f = if d.year() == this_year {
+            "%a %-d %b"
+        } else {
+            "%-d %b %Y"
+        };
+        d.format(f).to_string()
+    });
+    let time = time_of(stamp).map_or("Add time".into(), |t| t.format("%H:%M").to_string());
+    let repeat = match stamp.repeater {
+        Some(r) => format!("↻ {}", short_repeat(&r)),
+        None if stamp.warning.is_some() => "Remind".into(),
+        None => "Repeat".into(),
+    };
+    [date.into(), time.into(), repeat.into()]
+}
+
 pub(crate) trait PickerOverlay: PickerHost {
     /// Change the stamp with `f` from a control in the card.
     fn tweak(
@@ -126,81 +108,30 @@ pub(crate) trait PickerOverlay: PickerHost {
         })
     }
 
-    fn tabs(&self, cx: &mut Context<Self>) -> Div {
-        let Some(p) = self.picker().as_ref() else {
-            return div();
-        };
-        let this_year = today().year();
-        let date: SharedString = date_of(&p.stamp)
-            .map_or("Date".into(), |d| {
-                let f = if d.year() == this_year {
-                    "%a %-d %b"
-                } else {
-                    "%-d %b %Y"
-                };
-                d.format(f).to_string()
-            })
-            .into();
-        let time: SharedString = time_of(&p.stamp)
-            .map_or("Add time".into(), |t| t.format("%H:%M").to_string())
-            .into();
-        let tab = |id: &'static str, label: SharedString, step: Step| {
-            let on = p.step == step;
-            div()
-                .id(id)
-                .child(ui_kit::probe(id))
-                .role(Role::Tab)
-                .aria_label(label.clone())
-                .flex_1()
-                .flex_basis(px(0.))
-                .min_w_0()
-                .px_2()
-                .py(px(5.))
-                .flex()
-                .justify_center()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .map(|d| {
-                    if on {
-                        d.bg(style::paper()).shadow_sm().text_color(style::accent())
-                    } else {
-                        d.text_color(style::muted())
-                            .hover(|d| d.text_color(style::ink()))
-                    }
-                })
-                .child(label)
-                .on_click(cx.listener(move |v, _, window, cx| v.show_step(step, window, cx)))
-        };
-        let repeat: SharedString = match p.stamp.repeater {
-            Some(r) => format!("↻ {}", short_repeat(&r)),
-            None if p.stamp.warning.is_some() => "Remind".into(),
-            None => "Repeat".into(),
+    fn tabs(&self, cx: &mut Context<Self>) -> Option<Segmented> {
+        let p = self.picker().as_ref()?;
+        let pal = style::palette();
+        let tabs = [
+            ("picker-date", Step::Date, "Pick the day  Tab"),
+            ("picker-time", Step::Time, "Pick the time  Tab"),
+            ("picker-repeat", Step::Repeat, "Repeat and remind  Tab"),
+        ];
+        let mut row = Segmented::new("picker-tabs", "View", pal).tabs();
+        for ((id, step, about), label) in tabs.into_iter().zip(tab_labels(&p.stamp)) {
+            row = row.item(
+                Button::new(id, label, pal)
+                    .on(p.step == step)
+                    .about(about)
+                    .on_click(cx.listener(move |v, _, window, cx| v.show_step(step, window, cx))),
+            );
         }
-        .into();
-        div()
-            .flex()
-            .p(px(2.))
-            .rounded(px(8.))
-            .bg(style::chip())
-            .child(tab("picker-date", date, Step::Date))
-            .child(tab("picker-time", time, Step::Time))
-            .child(tab("picker-repeat", repeat, Step::Repeat))
+        Some(row)
     }
 
-    fn options(&self, cx: &mut Context<Self>) -> Div {
-        let Some(p) = self.picker().as_ref() else {
-            return div();
-        };
-        let rep = p.stamp.repeater;
-        // Values the choices do not offer, kept and named below them.
-        let mut custom = Vec::new();
-        let mut items = Vec::new();
+    fn repeat_row(&self, r: Option<Repeater>, cx: &mut Context<Self>) -> Segmented {
+        let pal = style::palette();
+        let mut row = Segmented::new("repeat", "Repeat", pal);
         for (label, every) in REPEATS {
-            let on = rep.map(|r| (r.value, r.unit)) == every;
             let f = self.tweak(
                 move |t| {
                     t.repeater = every.map(|(value, unit)| Repeater {
@@ -212,39 +143,58 @@ pub(crate) trait PickerOverlay: PickerHost {
                 },
                 cx,
             );
-            let about = format!("Repeat: {label}");
-            items.push(choice(format!("repeat-{label}").into(), label, about, on).on_click(f));
+            let on = r.map(|r| (r.value, r.unit)) == every;
+            let about = match every {
+                Some((_, unit)) => format!("Every {}", crate::dates::unit(unit, 1)),
+                None => "Does not repeat".into(),
+            };
+            row = row.item(
+                Button::new(format!("repeat-{label}"), label, pal)
+                    .on(on)
+                    .about(about)
+                    .on_click(f),
+            );
         }
-        if let Some(r) = rep.filter(|r| !REPEATS.iter().any(|(_, e)| *e == Some((r.value, r.unit))))
-        {
-            custom.push(format!(
-                "Repeats every {}",
-                crate::dates::unit(r.unit, r.value)
-            ));
+        match r.filter(|r| !REPEATS.iter().any(|(_, e)| *e == Some((r.value, r.unit)))) {
+            Some(r) => row.item(
+                Button::new(
+                    "repeat-custom",
+                    format!("{}{}", r.value, r.unit.as_char()),
+                    pal,
+                )
+                .on(true)
+                .about(format!("Every {}", crate::dates::unit(r.unit, r.value))),
+            ),
+            None => row,
         }
-        let repeat = row("Repeat", items);
-        let kinds = rep.map(|r| {
-            let items = KINDS
-                .iter()
-                .map(|&(label, kind, about)| {
-                    let f = self.tweak(
-                        move |t| {
-                            if let Some(r) = &mut t.repeater {
-                                r.kind = kind;
-                            }
-                        },
-                        cx,
-                    );
-                    let id = format!("kind-{label}").into();
-                    choice(id, label, about.into(), r.kind == kind).on_click(f)
-                })
-                .collect();
-            row("Then", items)
-        });
-        let warn = p.stamp.warning;
-        let mut items = Vec::new();
+    }
+
+    fn then_row(&self, r: Repeater, cx: &mut Context<Self>) -> Segmented {
+        let pal = style::palette();
+        let mut row = Segmented::new("repeat-kind", "Then", pal);
+        for (label, kind, about) in KINDS {
+            let f = self.tweak(
+                move |t| {
+                    if let Some(r) = &mut t.repeater {
+                        r.kind = kind;
+                    }
+                },
+                cx,
+            );
+            row = row.item(
+                Button::new(format!("kind-{label}"), label, pal)
+                    .on(r.kind == kind)
+                    .about(about)
+                    .on_click(f),
+            );
+        }
+        row
+    }
+
+    fn remind_row(&self, w: Option<Warning>, cx: &mut Context<Self>) -> Segmented {
+        let pal = style::palette();
+        let mut row = Segmented::new("remind", "Remind", pal);
         for (label, before) in WARNINGS {
-            let on = warn.map(|w| (w.value, w.unit)) == before;
             let f = self.tweak(
                 move |t| {
                     t.warning = before.map(|(value, unit)| Warning {
@@ -255,68 +205,68 @@ pub(crate) trait PickerOverlay: PickerHost {
                 },
                 cx,
             );
-            let about = format!("Remind before: {label}");
-            items.push(choice(format!("warn-{label}").into(), label, about, on).on_click(f));
+            let about = match before {
+                Some(_) => format!("Remind {label} before"),
+                None => "No reminder".into(),
+            };
+            let on = w.map(|w| (w.value, w.unit)) == before;
+            row = row.item(
+                Button::new(format!("warn-{label}"), label, pal)
+                    .on(on)
+                    .about(about)
+                    .on_click(f),
+            );
         }
-        if let Some(w) =
-            warn.filter(|w| !WARNINGS.iter().any(|(_, b)| *b == Some((w.value, w.unit))))
-        {
-            custom.push(format!(
-                "Reminds {} before",
-                crate::dates::unit(w.unit, w.value)
-            ));
+        match w.filter(|w| !WARNINGS.iter().any(|(_, b)| *b == Some((w.value, w.unit)))) {
+            Some(w) => row.item(
+                Button::new(
+                    "warn-custom",
+                    format!("{}{}", w.value, w.unit.as_char()),
+                    pal,
+                )
+                .on(true)
+                .about(format!(
+                    "Remind {} before",
+                    crate::dates::unit(w.unit, w.value)
+                )),
+            ),
+            None => row,
         }
-        let remind = row("Remind", items);
+    }
+
+    fn options(&self, cx: &mut Context<Self>) -> Div {
+        let Some(p) = self.picker().as_ref() else {
+            return div();
+        };
+        let (rep, warn) = (p.stamp.repeater, p.stamp.warning);
         div()
             .w_full()
             .pt_2()
             .flex()
             .flex_col()
             .gap_3()
-            .child(repeat)
-            .children(kinds)
-            .child(remind)
-            .children(custom.into_iter().map(|c| {
-                div()
-                    .pl(px(52.))
-                    .text_size(px(12.))
-                    .text_color(style::accent())
-                    .child(c)
-            }))
+            .child(row("Repeat", self.repeat_row(rep, cx)))
+            .children(rep.map(|r| row("Then", self.then_row(r, cx))))
+            .child(row("Remind", self.remind_row(warn, cx)))
     }
 
     fn footer(&self, cx: &mut Context<Self>) -> Div {
-        let button = |id: &'static str, label: &'static str, strong: bool| {
-            div()
-                .id(id)
-                .child(ui_kit::probe(id))
-                .role(Role::Button)
-                .aria_label(label)
-                .px_3()
-                .py_1()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .map(|d| {
-                    if strong {
-                        d.bg(style::accent()).text_color(style::paper())
-                    } else {
-                        d.text_color(style::muted())
-                            .hover(|d| d.bg(style::chip()).text_color(style::ink()))
-                    }
-                })
-                .child(label)
-        };
+        let pal = style::palette();
         let step = self.picker().as_ref().map(|p| p.step);
         let done = cx.listener(|v, _, window, cx| {
             let stamp = v.picker().as_ref().map(|p| p.stamp.clone());
+            v.apply_date(stamp, window, cx);
+        });
+        let all_day = cx.listener(|v, _, window, cx| {
+            let stamp = v.picker().as_ref().map(|p| with_time(&p.stamp, None));
             v.apply_date(stamp, window, cx);
         });
         div()
             .flex()
             .justify_between()
             .child(
-                button("date-remove", "Remove", false)
+                Button::new("date-remove", "Remove", pal)
+                    .about("Take the date out")
                     .on_click(cx.listener(|v, _, window, cx| v.apply_date(None, window, cx))),
             )
             .child(
@@ -324,20 +274,23 @@ pub(crate) trait PickerOverlay: PickerHost {
                     .flex()
                     .gap_1()
                     .when(step == Some(Step::Time), |d| {
-                        d.child(button("no-time", "All day", false).on_click(cx.listener(
-                            |v, _, window, cx| {
-                                let stamp = v.picker().as_ref().map(|p| with_time(&p.stamp, None));
-                                v.apply_date(stamp, window, cx);
-                            },
-                        )))
+                        d.child(
+                            Button::new("no-time", "All day", pal)
+                                .about("No time of day")
+                                .on_click(all_day),
+                        )
                     })
-                    .child(button("date-done", "Done", true).on_click(done)),
+                    .child(
+                        Button::new("date-done", "Done", pal)
+                            .primary()
+                            .about("Write the date  Enter")
+                            .on_click(done),
+                    ),
             )
     }
 
-    fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn picker_body(&self, cx: &mut Context<Self>) -> Option<Div> {
         let p = self.picker().as_ref()?;
-        let at = self.picker_anchor()?;
         let body = match p.step {
             Step::Date => {
                 Calendar::new("picker-calendar", &p.calendar, style::palette()).into_any_element()
@@ -345,21 +298,35 @@ pub(crate) trait PickerOverlay: PickerHost {
             Step::Time => Clock::new("picker-clock", &p.clock, style::palette()).into_any_element(),
             Step::Repeat => self.options(cx).into_any_element(),
         };
+        // One height for every tab, so the card holds still; the start and
+        // end go under the calendar and over the clock.
+        Some(
+            div()
+                .h(px(376.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_2()
+                .when(p.step != Step::Date, |d| d.children(self.ends_row(cx)))
+                .child(body)
+                .when(p.step == Step::Date, |d| d.children(self.ends_row(cx))),
+        )
+    }
+
+    fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = self.picker().as_ref()?;
+        let at = self.picker_anchor()?;
         let label: SharedString = crate::dates::label(&p.stamp, today()).into();
-        let card = div()
-            .id("picker")
-            .child(ui_kit::probe("picker"))
+        let card = ui_kit::dialog("picker", label)
             .key_context("DatePicker")
-            .role(Role::Dialog)
-            .aria_label(label)
             .on_action(cx.listener(|v, _: &Cancel, window, cx| v.dismiss_picker(window, cx)))
             .track_focus(&p.focus)
             .on_action(cx.listener(|v, _: &crate::Enter, window, cx| {
                 let stamp = v.picker().as_ref().map(|p| p.stamp.clone());
                 v.apply_date(stamp, window, cx);
             }))
-            .on_action(|_: &crate::Up, _, _| {})
-            .on_action(|_: &crate::Down, _, _| {})
+            .on_action(|_: &crate::Up, window, cx| window.focus_prev(cx))
+            .on_action(|_: &crate::Down, window, cx| window.focus_next(cx))
             .on_action(
                 cx.listener(|v, _: &crate::Indent, window, cx| v.cycle_step(true, window, cx)),
             )
@@ -380,20 +347,8 @@ pub(crate) trait PickerOverlay: PickerHost {
             .text_size(px(13.))
             .text_color(style::ink())
             .children(self.kind_row(cx))
-            .child(self.tabs(cx))
-            // One height for every tab, so the card holds still.
-            .child(
-                div()
-                    .h(px(376.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_2()
-                    // Under the calendar, over the clock: the start and end.
-                    .when(p.step != Step::Date, |d| d.children(self.ends_row(cx)))
-                    .child(body)
-                    .when(p.step == Step::Date, |d| d.children(self.ends_row(cx))),
-            )
+            .children(self.tabs(cx).map(|t| div().flex().child(t)))
+            .children(self.picker_body(cx))
             .child(self.footer(cx));
         Some(
             deferred(
