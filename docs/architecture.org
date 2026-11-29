@@ -72,14 +72,18 @@ The test is a CPU regression budget, not a latency measurement. It fails when th
 - When the clock is missing or does not move, the test holds the wall-clock median to 16 ms instead.
 - A debug build meets the budget, so both builds use the same 16 ms. Parsing the whole note on every key costs 24 to 29 ms a key in a debug build, and the test fails on it.
 
+** How a note is read
+
+Block structure does not depend on the TODO states, but every heading's state does. A full parse reads the blocks first and leaves heading lines unread. It then collects the ~#+TODO:~ style declarations with ~org_syntax::todo_declarations~ and reads each heading line once with the states they give. Reading an edit again already knows the states, so it reads heading lines as it meets them.
+
 ** How an edit is read again
 
 ~Note::replace~ parses again only the blocks an edit touches, and gives the same blocks as a full parse.
 
 1. It drops the part of the edit that leaves the text alone at either end. Undo replaces the whole text, so this makes undo a small edit too.
-2. It parses the whole note when the edit changes the words of a ~#+TODO:~ style line, because those words change how every heading reads.
-3. Otherwise it starts at the last heading above the edited line. When an opener (see below) sits on the line right above that heading, it starts at the block that holds the opener, whether or not the opener has a closing line. Without a heading above, it starts at the top of the note.
-4. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
+2. It starts at the last heading above the edited line. When an opener (see below) sits on the line right above that heading, it starts at the block that holds the opener, whether or not the opener has a closing line. Without a heading above, it starts at the top of the note.
+3. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
+4. It parses the whole note instead when the blocks it read again hold other ~#+TODO:~ style keywords than the blocks they replace, counting those inside dynamic blocks and drawers. ~org_syntax::todo_declarations~ collects them, for this check and for a full parse alike. Those keywords give the states that every heading reads with. A ~#+TODO:~ line inside a source or example block is not a keyword, as in Emacs, so editing it changes no heading.
 
 This gives the same blocks because of how far the parser looks:
 
@@ -93,3 +97,19 @@ This gives the same blocks because of how far the parser looks:
 ** What the page does per key
 
 Each block has an id that it keeps while edits leave it alone. The page keeps a block's layout while its id stays the same, and shapes only the blocks that were parsed again with a change. It still walks every block and rebuilds the row list on each key, which takes about 2.5 ms of a debug keystroke on 5,000 lines. Painting takes about 1 ms. These grow with the note and are the next costs to cut.
+
+* Why the parser is our own
+
+orgize 0.10 was measured as a replacement for ~org-syntax~. It is not worth the switch.
+
+- It is lossless. It gives back every Org file in the repository and 100,000 random documents byte for byte, with no panic.
+- It gives a byte range for every element and object, from its rowan syntax tree.
+- It is a little faster. A full parse of the benchmark note takes 6.0 ms, and 6.9 ms with ~org-syntax~. That 0.9 ms does not change what typing needs.
+- It does not parse incrementally while you type. ~Org::replace_range~ parses one headline again only when the inserted text holds a headline. Typing a letter parses the whole note again, in 7.8 ms. Inserting the letter and parsing with ~org-syntax~ takes 8.1 ms.
+- It reads Org differently from Emacs where ~org-syntax~ matches Emacs. It ignores ~#+TODO:~ lines, so ~* NEXT [#A] x~ gets no keyword and no priority. It reads no diary sexp line, such as ~%%(diary-anniversary 1 1 2000)~, and no repeater with a habit interval, such as ~.+2d/3d~. It reads ~#+TBLFM:~ as a keyword, not as part of the table.
+- Its API is a concrete syntax tree. The text core, the decorations, and the Emacs oracle tests read the flat block list and ~spans~, so a switch needs an adapter on top.
+- It is an alpha. 0.10.0-alpha.10 is from June 2024, and the last commit is from July 2024. The last stable release, 0.9.0, is from 2021. The licence is MIT.
+
+Its rowan tree is the model to follow if the parser ever needs a range for every node.
+
+The benchmark note is the ~SAMPLE~ note in ~crates/org/tests/fixtures.rs~, with each heading numbered and a paragraph after it, repeated to 5,016 lines and 136 KB. Each time is the median of 51 runs in a release build, with orgize 0.10.0-alpha.10, measured in a scratch crate outside the workspace. The letter goes in at the middle of the note.

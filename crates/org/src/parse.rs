@@ -3,7 +3,8 @@ use crate::lines::*;
 use org_model::*;
 
 pub struct Context {
-    pub todo: Vec<String>,
+    /// The TODO states headings read with, or `None` to leave heading lines to `interpret_headings`.
+    pub todo: Option<Vec<String>>,
     pub top_level: bool,
 }
 
@@ -14,15 +15,20 @@ struct Place {
 }
 
 impl Context {
-    /// TODO keywords: `TODO`/`DONE` plus any `#+TODO:` style lines.
-    pub fn scan(src: &str) -> Self {
-        let mut todo = Self::words(src);
-        if todo.is_empty() {
-            todo = vec!["TODO".into(), "DONE".into()];
-        }
+    /// The context the declarations of `doc` give, as `TodoKeywords::of` reads them.
+    pub fn of(doc: &Document) -> Self {
         Self {
-            todo,
+            todo: Some(crate::TodoKeywords::of(doc).words()),
             top_level: true,
+        }
+    }
+}
+
+/// Read the line of every heading of `doc` with the TODO states `todo`.
+pub fn interpret_headings(doc: &mut Document, todo: &[String]) {
+    for b in &mut doc.blocks {
+        if let (BlockKind::Heading(h), Some(source)) = (&mut b.kind, &b.source) {
+            *h = crate::heading::heading(content(source), h.level, todo);
         }
     }
 }
@@ -150,7 +156,13 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
     let line = content(lines[i]);
     let (indent, rest) = split_indent(line);
     if let Some(level) = heading(line) {
-        return (BlockKind::Heading(heading_block(line, level, cx)), 1);
+        return (
+            BlockKind::Heading(match &cx.todo {
+                Some(todo) => crate::heading::heading(line, level, todo),
+                None => crate::heading::unread(level),
+            }),
+            1,
+        );
     }
     if place.after_heading
         && let Some(p) = planning(indent, rest)
@@ -248,54 +260,6 @@ fn find(lines: &[&str], from: usize, test: impl Fn(&str) -> bool) -> Option<usiz
     (from..lines.len())
         .take_while(|&j| j == from || heading(lines[j]).is_none())
         .find(|&j| test(content(lines[j]).trim_start()))
-}
-
-fn heading_block(line: &str, level: usize, cx: &Context) -> Heading {
-    let mut rest = &line[level + 1..];
-    let mut keyword = None;
-    let word = rest.split(' ').next().unwrap_or("");
-    if cx.todo.iter().any(|k| k == word) {
-        keyword = Some(word.to_owned());
-        rest = rest[word.len()..]
-            .strip_prefix(' ')
-            .unwrap_or(&rest[word.len()..]);
-    }
-    let mut priority = None;
-    let b = rest.as_bytes();
-    if b.len() >= 4 && &b[..2] == b"[#" && b[3] == b']' && (b.len() == 4 || b[4] == b' ') {
-        priority = Some(b[2] as char);
-        rest = rest.get(5..).unwrap_or("");
-    }
-    let trimmed = rest.trim_end();
-    let tail = rest[trimmed.len()..].to_owned();
-    let start = trimmed.rfind([' ', '\t']).map_or(0, |k| k + 1);
-    let token = &trimmed[start..];
-    let is_tags = token.len() > 2
-        && token.starts_with(':')
-        && token.ends_with(':')
-        && token[1..token.len() - 1]
-            .split(':')
-            .all(|t| !t.is_empty() && t.chars().all(|c| c.is_alphanumeric() || "_@#%".contains(c)));
-    let (title, tags, tags_gap) = if is_tags {
-        let before = &trimmed[..start];
-        let title = before.trim_end();
-        let tags = token[1..token.len() - 1]
-            .split(':')
-            .map(String::from)
-            .collect();
-        (title, tags, before[title.len()..].to_owned())
-    } else {
-        (trimmed, Vec::new(), String::new())
-    };
-    Heading {
-        level,
-        keyword,
-        priority,
-        title: crate::inline::parse(title),
-        tags,
-        tags_gap,
-        tail,
-    }
 }
 
 fn planning(indent: &str, rest: &str) -> Option<Planning> {

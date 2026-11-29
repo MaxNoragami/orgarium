@@ -52,7 +52,8 @@ fn single(s: &str) -> Option<(Timestamp, usize, bool)> {
 fn inner_parts(inner: &str, active: bool) -> Option<Timestamp> {
     let date = inner.get(..10)?;
     let b = date.as_bytes();
-    if !(b[4] == b'-' && b[7] == b'-') {
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    if !(digits(0..4) && b[4] == b'-' && digits(5..7) && b[7] == b'-' && digits(8..10)) {
         return None;
     }
     let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;

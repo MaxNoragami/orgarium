@@ -395,3 +395,17 @@ fn settings_lines_typed_into_an_empty_note() {
         assert_eq!(e.org(), want, "{line}");
     }
 }
+
+#[test]
+fn a_heading_opened_as_source_and_left_unchanged_keeps_its_spacing() {
+    let org = "*   TODO  Plan  :a:\n\nBody\n";
+    let mut e = editor(org);
+    caret(&mut e, 0, 0);
+    e.move_caret(Dir::Back, Unit::Grapheme, false);
+    assert_eq!(e.source_line(), Some(0));
+    assert_eq!(e.rich(0).text, "*   TODO  Plan  :a:", "the line as written");
+    caret(&mut e, 1, 0);
+    e.move_caret(Dir::Forward, Unit::Grapheme, false);
+    assert_eq!(e.source_line(), None);
+    assert_eq!(e.org(), org);
+}

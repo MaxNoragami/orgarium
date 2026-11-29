@@ -126,13 +126,15 @@ fn heading(h: &Heading, out: &mut String) {
         out.push_str(&title);
     }
     if !h.tags.is_empty() {
-        if title.is_empty() && h.tags_gap.is_empty() {
+        if title.is_empty() || h.tags_gap.is_empty() {
             out.push(' ');
         }
         out.push_str(&h.tags_gap);
         out.push_str(&format!(":{}:", h.tags.join(":")));
     }
-    if out.len() == start + h.level {
+    // Only the stars, or a keyword alone: Org needs the space after it.
+    let bare = h.priority.is_none() && title.is_empty() && h.tags.is_empty();
+    if out.len() == start + h.level || (bare && h.keyword.is_some()) {
         out.push(' ');
     }
     out.push_str(&h.tail);
