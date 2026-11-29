@@ -36,12 +36,13 @@ offset() {
 # Wait until the app maps a window on the private display; fail if it never does.
 wait_for_window() {
 	local app=$1
-	for _ in $(seq 40); do
+	local alive=yes
+	for _ in $(seq 120); do
 		DISPLAY=":$DISPLAY_NUM" python3 -I crates/page/look/mapped.py && return
-		kill -0 "$app" 2>/dev/null || break
+		kill -0 "$app" 2>/dev/null || { alive=no; break; }
 		sleep 0.5
 	done
-	echo "look: no window on :$DISPLAY_NUM for $2" >&2
+	echo "look: no window on :$DISPLAY_NUM for $2 (app still running: $alive)" >&2
 	exit 1
 }
 
