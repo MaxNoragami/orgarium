@@ -1,6 +1,6 @@
 //! Playbooks: write and revise notes through the real event path.
 mod common;
-use common::{app, open};
+use common::{app, open, open_text};
 use gpui::{Entity, VisualTestContext};
 use note_page::{
     PageView,
@@ -95,13 +95,16 @@ fn write_and_revise(rel: &str) {
 }
 
 macro_rules! corpus {
-    ($($name:ident: $rel:literal,)*) => {$(
-        #[test]
-        #[ignore = "slow; make corpus"]
-        fn $name() {
-            write_and_revise($rel);
-        }
-    )*};
+    ($($name:ident: $rel:literal,)*) => {
+        const CORPUS: &[&str] = &[$($rel),*];
+        $(
+            #[test]
+            #[ignore = "slow; make corpus"]
+            fn $name() {
+                write_and_revise($rel);
+            }
+        )*
+    };
 }
 
 corpus! {
@@ -111,6 +114,29 @@ corpus! {
     corpus_uni_sem3: "archive/uni_sem3.org",
     corpus_database_design: "zettel/db/20250123114824-database_design.org",
     corpus_lab1: "aa_labs/lab1/lab1.org",
+}
+
+#[test]
+#[ignore = "real notes; make corpus"]
+fn corpus_text_source_survives_a_page_edit() {
+    for rel in CORPUS {
+        let Some(src) = corpus_note(rel) else {
+            eprintln!("{rel}: not found, skipped");
+            continue;
+        };
+        let mut cx = app();
+        let (view, cx) = open_text(&mut cx, &src);
+        cx.simulate_keystrokes("ctrl-end");
+        cx.simulate_input("x");
+        assert_eq!(
+            view.read_with(cx, |v, _| v.text().to_owned()),
+            format!("{src}x"),
+            "{rel}"
+        );
+        cx.simulate_keystrokes("ctrl-z ctrl-a ctrl-c");
+        let copy = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(copy.as_deref(), Some(src.as_str()), "{rel}");
+    }
 }
 
 /// A seeded person writes a note of supported blocks: typos, late fixes,
