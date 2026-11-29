@@ -1,0 +1,52 @@
+#+title: About the tests
+
+The tests aim to prove properties of every note, not to list cases one by one. This page explains how they are built. [[file:./development.org][Set up a development machine]] says how to run them.
+
+* Checks run over every input
+
+A check is a property every note must have. An input source supplies notes. Every check runs over every input source, so a new check or a new source adds coverage everywhere at once.
+
+The checks:
+
+- Reading a note never panics.
+- Writing what was read gives back the same bytes.
+- A note rewritten in canonical form, as an edit writes it, reads back the same.
+- The parser finds the same elements and inline objects as Emacs's ~org-element~.
+- A note written and revised through the text page comes back exactly.
+
+The input sources:
+
+- Fixed examples in the tests.
+- The Org files in ~docs/~.
+- Random Org-like documents, and random cuts and splices of the files above.
+- Real notes in the folders that ~NOTES_CORPUS~ names.
+
+~make check~ runs every check over the first three sources. ~make corpus~ runs them over the real notes.
+
+* Compare with a reference
+
+A check compares against a reference wherever one exists. A hand-written expectation covers one case, and a reference covers every input.
+
+| Property | Reference |
+|---+---|
+| Writing is lossless | The input itself |
+| Reading again after an edit | A full parse of the same text |
+| Org syntax | Emacs |
+| Table alignment | Emacs's ~org-table-align~ |
+| Contrast | The colors as painted |
+
+* Random actions for controls with rules
+
+A control with rules, such as the date picker, keeps one state and one function that applies an action to it. A property test runs random sequences of clicks, keys, and drags and checks every rule after every step. One such test finds the cases that many hand-written tests miss.
+
+* Random tests are reproducible
+
+A random test takes a seed and prints it when it fails, with the shortest input it can find that still fails. The same seed gives the same inputs on every machine, so file lists are sorted before use.
+
+* A test that cannot run says so
+
+Some checks need Emacs or the real notes. When they are missing, the test reports SKIPPED and the reason. It never passes silently. ~make corpus~ fails when ~NOTES_CORPUS~ is not set. No test names a note from the real notes.
+
+* People check the looks
+
+The tests check positions, sizes, contrast, and layout shift. They do not check how the page looks. After a visual change, open the changed notes in the app and look at them, and put screenshots in the review.

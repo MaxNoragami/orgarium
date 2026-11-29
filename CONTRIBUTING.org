@@ -15,7 +15,8 @@ If your change touches how real notes are written or read, also run ~make corpus
 - Use plain names in code, such as ~org-text~, ~note-page~, and ~ui-kit~. The product name appears only in the binary name and the window title.
 - Build controls from ~ui-kit~. Page code builds no clickable element of its own.
 - Make every block reachable with the arrow keys and the mouse, and make it editable and deletable. A new kind of block is a new decoration in ~crates/text/src/deco.rs~, never new caret code. [[file:./docs/architecture.org][About the architecture]] explains why.
-- Add a test for every behavior you add or fix. Page tests drive a real window through ~crates/page/tests/common~.
+- Fix a bug at its cause. When two mechanisms do one job, remove one of them. [[file:./docs/architecture.org][About the architecture]] explains why.
+- Add a test for every behavior you add or fix. Page tests drive a real window through ~crates/page/tests/common~. Prefer a check against a reference to a hand-written expectation, as [[file:./docs/testing.org][About the tests]] explains.
 
 * Commits
 
@@ -26,3 +27,5 @@ If your change touches how real notes are written or read, also run ~make corpus
 * Documentation
 
 Write docs to the [[file:./docs/writing.org][technical writing rules]]. Update the [[file:./docs/roadmap.org][roadmap]] when a known gap closes or a decision is made.
+
+Only the roadmap says where the work stands. Every other doc states how the app is and why, as if it were done. Where the code does not follow a doc yet, the roadmap lists it as a known gap.

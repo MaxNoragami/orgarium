@@ -17,6 +17,11 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 - A chosen item keeps its pastel tint. When contrast is too low, the text on the tint gets darker, and the tint stays.
 - ~faint~ is for decoration and disabled items only, never for text.
 
+* Fonts and icons are bundled
+
+- Every font the app names ships in the repository with its license. Text is set in ETbb, labels in Noto Sans, and code in a monospace font. The app never falls back to a system font for a face it names, so the page looks the same on every machine.
+- Icons are drawn as SVG and ship with their license. Buttons and menus never use text characters such as arrows or triangles as icons, because those depend on the font.
+
 * Controls come from the kit
 
 Every control is a ~ui-kit~ component in ~crates/kit~: ~Button~ (quiet or primary), ~Segmented~ (radio choices or tabs between views), ~Dropdown~ (a button that opens its choices as a popover under it), ~menu::popover~ with ~menu::choice~ and ~menu::command~ rows, ~tooltip::tip~, the calendar, and the clock.

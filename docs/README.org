@@ -4,6 +4,7 @@
 
 - [[file:./architecture.org][About the architecture]]: why the Org text is the only document, and how the page draws it.
 - [[file:./org-parity.org][About Org parity]]: which Org behavior the app matches exactly, and which it designs anew.
+- [[file:./testing.org][About the tests]]: how checks run over every input, and why they compare with a reference.
 
 * Reference
 

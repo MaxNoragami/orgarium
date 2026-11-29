@@ -8,6 +8,12 @@ An earlier design kept a tree of blocks and wrote Org from it. Each kind of bloc
 
 With the text as the document, those rules are written once. A new kind of block only adds a way to draw a range of text. Losslessness also comes free: an untouched byte is never rewritten.
 
+* Why each job has one mechanism
+
+When two parts of the code do the same job, they drift apart, and every bug lives in the gap between them. A marker drawn both by a decoration and by the page shows twice or not at all. Two pages that share one picker need every picker fix to work in both.
+
+Fix such a bug by removing one of the two mechanisms. Making them agree in one more case leaves the gap open for the next bug.
+
 * How the parts fit
 
 - ~org-syntax~ (~crates/org~) parses Org into blocks and inline objects, each with its byte range in the source. The same parser reads files and reads the text after an edit.
@@ -22,6 +28,20 @@ A decoration covers a range of the text and says what the page shows there, how 
 - *Conceal.* The range is hidden while the caret is outside its element and shown as text when the caret is in it or beside it. Emphasis delimiters, heading stars, a setting's ~#+key:~, a code block's ~#+begin_src~ line, and link targets are concealed.
 - *Inline widget.* The range is drawn as one chip or pill: a state, a priority, a tag, a date, a planning item, a checkbox, or math. The caret steps over it as one unit. A click opens its control. A heading's prefix and tags are inline widgets that open as text while the caret is on them.
 - *Block widget.* A whole block is drawn as a component, such as a table grid, a figure, or a query result. The arrow keys stop on it as one unit. Inside it, its own keys apply, and its edits rewrite its text.
+
+Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its marker, as a heading's prefix is. It opens as the marker's text while the caret is on it, so the page shows either the widget or the text, never both.
+
+* Positions at a soft wrap
+
+A soft wrap splits one line of text into rows. The offset at a wrap is both the end of the upper row and the start of the lower row. A position is therefore an offset and a side: the row before the wrap or the row after it.
+
+The caret, the arrow keys, and the selection all use the side. The selection is drawn row by row, each row from its own range of text.
+
+* Controls with rules
+
+Some controls enforce rules across several inputs. The date picker has two ends, limits between them, a calendar, a clock, keys, and clicks. Such a control keeps one plain state and one function that applies an action to it. All of its rules live in that function, and the view only draws the state and sends actions.
+
+A property test runs random sequences of actions and checks every rule after every step. [[file:./testing.org][About the tests]] explains why.
 
 * Planning lines
 
