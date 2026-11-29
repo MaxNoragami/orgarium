@@ -13,3 +13,19 @@ The page draws decorations computed from the text (`crates/text/src/deco.rs`):
 
 A new kind of block is a new decoration; caret, click and selection rules
 stay the same for all.
+
+## Holding still
+
+- A concealed line keeps its row: a fence (`#+begin_quote`, `#+end_src`)
+  away from the caret is a blank row, so revealing it moves nothing below.
+- Menus and pickers are drawn over the page and change no block.
+- The one growth allowed is a revealed source wrapping onto another row of
+  its own block. Checked by `crates/page/tests/text_shift.rs`.
+
+## Colors
+
+- Text is 4.5:1 against what it sits on (paper, chip, code, selection),
+  control edges 3:1 where the edge is the only boundary
+  (`crates/page/tests/contrast.rs`).
+- Chosen things keep their pastel tint; the text on it darkens instead.
+- `faint` is for decoration and disabled items only, never for text.

@@ -386,7 +386,7 @@ pub(crate) trait PickerOverlay: PickerHost {
             .gap_2()
             .bg(style::paper())
             .border_1()
-            .border_color(style::faint())
+            .border_color(style::edge())
             .rounded(px(10.))
             .shadow_lg()
             .font_family(style::SANS)

@@ -124,7 +124,7 @@ impl Menu {
         let colors = ui_kit::menu::Colors {
             paper: style::paper(),
             ink: style::ink(),
-            edge: style::faint(),
+            edge: style::edge(),
             font: style::SANS,
         };
         ui_kit::menu::popover(list, at, self.kind.name(), colors)

@@ -100,7 +100,7 @@ fn card() -> gpui::Div {
     div()
         .bg(style::paper())
         .border_1()
-        .border_color(style::faint())
+        .border_color(style::edge())
         .rounded(px(8.))
         .shadow_md()
         .font_family(style::SANS)
