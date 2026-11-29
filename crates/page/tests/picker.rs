@@ -369,3 +369,30 @@ fn enter_on_the_clock_never_writes_an_end_before_the_start() {
     cx.simulate_keystrokes("enter enter");
     assert_eq!(org(&view, cx), "Meet <2026-12-01 Tue 10:00-11:30> here\n");
 }
+
+/// Dates the writer would spell differently from how they are written.
+const ODD: [&str; 6] = [
+    "Trip <2026-11-25 Wed>--<2026-11-20 Fri> here\n",
+    "Trip <2026-11-20 Fri>--<2026-11-25 Wed +1w> here\n",
+    "Gym <2026-11-20 Fri 10:00 .+2d/3d> here\n",
+    "Due <2026-11-20 Fri --2d> here\n",
+    "Due <2026-11-20 Mon -3d> here\n",
+    "Call <2026-11-20  Fri   9:00> here\n",
+];
+
+#[test]
+fn a_picker_closed_without_a_change_leaves_the_text_byte_for_byte() {
+    for org_text in ODD {
+        for close in ["escape", "outside", "date-done", "enter"] {
+            let (view, cx) = open_on(org_text);
+            match close {
+                "escape" | "enter" => cx.simulate_keystrokes(close),
+                "outside" => cx.simulate_click(point(px(850.), px(700.)), Modifiers::none()),
+                name => click(cx, Box::leak(name.to_owned().into_boxed_str())),
+            }
+            cx.run_until_parked();
+            assert!(!picking(&view, cx), "{close} closes the picker");
+            assert_eq!(org(&view, cx), org_text, "closed by {close}");
+        }
+    }
+}

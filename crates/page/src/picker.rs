@@ -43,6 +43,8 @@ pub struct Picker {
     pub fresh: bool,
     /// The stamp as edited so far.
     pub stamp: Timestamp,
+    /// The stamp as it was when the picker opened.
+    pub base: Timestamp,
     pub step: Step,
     pub(crate) calendar: Entity<CalendarState>,
     pub(crate) clock: Entity<ClockState>,
@@ -56,6 +58,12 @@ pub fn today() -> NaiveDate {
 }
 
 impl Picker {
+    /// Would writing `stamp` leave the date as it was? Then the text stays
+    /// exactly as written.
+    pub fn unchanged(&self, stamp: &Option<Timestamp>) -> bool {
+        self.target == self.origin && stamp.as_ref() == Some(&self.base)
+    }
+
     /// What looks wrong with the stamp, in a few words.
     pub fn warning(&self) -> Option<&'static str> {
         let deadline = PlanningKind::Deadline;
@@ -260,7 +268,8 @@ pub(crate) trait PickerHost: Sized + 'static {
             origin: target,
             end: false,
             fresh: false,
-            stamp: base,
+            stamp: base.clone(),
+            base,
             step: Step::Date,
             focus: cx.focus_handle(),
             calendar,
@@ -413,6 +422,10 @@ impl PickerHost for PageView {
         cx: &mut Context<Self>,
     ) {
         let Some(p) = self.picker.take() else { return };
+        if p.unchanged(&stamp) {
+            window.focus(&self.focus, cx);
+            return cx.notify();
+        }
         let before = self.editor.version;
         if let (PickTarget::Planning { heading, kind }, PickTarget::Planning { kind: now, .. }) =
             (p.origin, p.target)

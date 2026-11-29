@@ -383,3 +383,42 @@ fn a_selection_over_a_heading_shows_its_chips_selected() {
         assert!(all.contains(&(label.into(), true)), "{label} in {all:?}");
     }
 }
+
+#[test]
+fn a_date_picker_closed_without_a_change_leaves_the_text_byte_for_byte() {
+    let odd = [
+        "Trip <2026-11-25 Wed>--<2026-11-20 Fri> here\n",
+        "Trip <2026-11-20 Fri>--<2026-11-25 Wed +1w> here\n",
+        "Gym <2026-11-20 Fri 10:00 .+2d/3d> here\n",
+        "Due <2026-11-20 Fri --2d> here\n",
+        "Due <2026-11-20 Mon -3d> here\n",
+        "Call <2026-11-20  Fri   9:00> here\n",
+        "* Plan\nDEADLINE: <2026-11-20 Mon 9:00 -3d>\n",
+    ];
+    for org in odd {
+        for close in ["escape", "outside", "date-done", "enter"] {
+            let mut cx = app();
+            let (view, cx) = open_text(&mut cx, org);
+            let at = org.find('<').unwrap();
+            let p = view.read_with(cx, |v, _| v.point_of(at).unwrap());
+            cx.simulate_click(gpui::point(p.x + px(8.), p.y), Modifiers::none());
+            cx.run_until_parked();
+            assert!(view.read_with(cx, |v, _| v.is_picking()), "{org}");
+            match close {
+                "escape" | "enter" => cx.simulate_keystrokes(close),
+                "outside" => cx.simulate_click(gpui::point(px(850.), px(700.)), Modifiers::none()),
+                name => {
+                    let b = cx.update(|_, cx| ui_kit::Controls::get(cx, name)).unwrap();
+                    cx.simulate_click(b.center(), Modifiers::none());
+                }
+            }
+            cx.run_until_parked();
+            assert!(
+                !view.read_with(cx, |v, _| v.is_picking()),
+                "{close} closes it"
+            );
+            let now = view.read_with(cx, |v, _| v.text().to_owned());
+            assert_eq!(now, org, "closed by {close}");
+        }
+    }
+}

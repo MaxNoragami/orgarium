@@ -33,7 +33,23 @@ pub(crate) fn limits(t: &Timestamp, end: bool) -> Limits {
         (false, _, Some(until)) if same_day => (None, Some(until)),
         _ => (None, None),
     };
-    Limits { days, times }
+    let (day_now, time_now) = match end {
+        true => (last.or(start), end_time(t)),
+        false => (start, time_of(t)),
+    };
+    Limits {
+        days: keep(days, day_now),
+        times: keep(times, time_now),
+    }
+}
+
+/// Widen `(lo, hi)` to take in `now`: a stamp that already ends before it
+/// starts keeps its own values pickable, so it can be confirmed as written.
+fn keep<T: Ord + Copy>((lo, hi): (Option<T>, Option<T>), now: Option<T>) -> (Option<T>, Option<T>) {
+    match now {
+        Some(now) => (lo.map(|lo| now.min(lo)), hi.map(|hi| now.max(hi))),
+        None => (lo, hi),
+    }
 }
 
 #[cfg(test)]
@@ -90,5 +106,15 @@ mod tests {
             "09:00 is before 12:00"
         );
         assert_eq!(limits(&t, false).days, (None, ymd(2)));
+    }
+
+    #[test]
+    fn a_stamp_that_ends_early_keeps_its_own_values_pickable() {
+        let t = at("<2026-12-04 Fri>--<2026-12-01 Tue>");
+        assert_eq!(limits(&t, false).days, (None, ymd(4)));
+        assert_eq!(limits(&t, true).days, (ymd(1), None));
+        let t = at("<2026-12-01 Tue 11:30-10:00>");
+        assert_eq!(limits(&t, false).times, (None, hm(11, 30)));
+        assert_eq!(limits(&t, true).times, (hm(10, 0), None));
     }
 }

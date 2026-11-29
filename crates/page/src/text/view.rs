@@ -89,6 +89,11 @@ impl TextPage {
             .collect()
     }
 
+    /// Whether the date picker is open (for tests and tools).
+    pub fn is_picking(&self) -> bool {
+        self.picker.is_some()
+    }
+
     /// The caret as it stands, with its row affinity.
     pub(crate) fn head(&self) -> Spot {
         Spot {
