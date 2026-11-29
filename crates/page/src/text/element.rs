@@ -177,11 +177,18 @@ fn paint(
         }
         let lh = b.style.line_height;
         for line in &b.lines {
-            for (r, row) in line.rows.iter().enumerate() {
+            let top = b.top + line.top;
+            let rows = line.rows.iter().enumerate();
+            let shown = rows.filter(|(r, _)| {
+                let y = top + lh * *r as f32;
+                y + lh >= visible.start && y <= visible.end
+            });
+            for (r, row) in shown {
                 let origin = at + point(row.x, line.top + lh * r as f32);
-                let _ = row
-                    .shaped
-                    .paint(origin, lh, TextAlign::Left, None, window, cx);
+                let text = &b.shown.text[line.start + row.range.start..line.start + row.range.end];
+                let text = text.strip_suffix('\r').unwrap_or(text);
+                let shaped = row.shape(text, b.style.size, window);
+                let _ = shaped.paint(origin, lh, TextAlign::Left, None, window, cx);
             }
         }
         let top = origin + point(px(0.), b.top);

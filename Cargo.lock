@@ -3598,6 +3598,7 @@ dependencies = [
  "org-text",
  "playbook",
  "ui-kit",
+ "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
 ]

@@ -7,7 +7,7 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 - A setting's or the title's ~#+key:~ opens to the left of its value, in the key column of the settings or in the margin for the title. The value stays where it was drawn while the caret was away. The title's key is about 130 px wide at 32 px, so a very narrow window can clip it at the page edge.
 - A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below.
 - Menus and pickers draw over the page and change no block.
-- A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn.
+- A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn. A prefix wider than the margin is clipped at the page's left edge rather than moving the text. The caret still moves through it, and the keys still edit it.
 - The only growth allowed is a revealed line wrapping onto another row of its own block.
 
 ~crates/page/tests/text_shift.rs~ and ~crates/page/tests/text_markers.rs~ check these.
@@ -23,10 +23,15 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 * Rows break where a line may break
 
-- The page breaks a line into rows itself, at the line-break opportunities of Unicode's line breaking rules. In code, a row breaks only after a space, so a path such as ~path/to/note.org~ or a setting such as ~#+filetags~ stays whole. A word longer than a row breaks at the last character that fits.
+- The page breaks a line into rows itself, at the line-break opportunities of Unicode's line breaking rules. In code, a row breaks only after a space, so a path such as ~path/to/note.org~ or a setting such as ~#+filetags~ stays whole. A word longer than a row breaks at the last grapheme that fits.
+- A row never breaks inside a grapheme, such as a letter with combining marks or an emoji sequence, or inside a widget, such as a date pill. A widget wider than a row takes a row of its own.
+- The text after a hung prefix, such as a list item's marker, is broken as if the prefix were not there. Opening the prefix moves no word to another row.
+- Spaces that end a wrapped row take no width, so the caret and the selection stop where the row's last word ends.
+- Graphemes are measured in reading order. Each row is shaped on its own, so right-to-left and mixed text is drawn in visual order within its row. Clicks land on the grapheme drawn under the pointer, and a selection covers the graphemes it holds wherever they are drawn.
 - Each row has its own range of text. The caret, clicks, Home, End, and the selection use that range, so the offset at a soft wrap belongs to the row the caret's side names. [[file:./architecture.org][About the architecture]] explains the side.
+- A carriage return before a newline takes no room.
 
-~crates/page/tests/text_wrap.rs~ checks these.
+~crates/page/tests/text_wrap.rs~ and ~crates/page/tests/text_scripts.rs~ check these.
 
 * Colors
 

@@ -3,6 +3,7 @@
 mod auto_scroll;
 mod blink;
 mod block;
+mod breaker;
 mod context;
 mod element;
 mod gutter;
@@ -10,6 +11,7 @@ mod input;
 mod layout;
 mod line;
 mod markers;
+mod measure;
 mod menu;
 mod mouse;
 mod picker;

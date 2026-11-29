@@ -2,7 +2,8 @@
 //! shaped into rows, blank lines as rows of their own, and the geometry
 //! that caret, clicks, Up/Down and selection share.
 pub use super::block::Block;
-use super::block::{Place, glyph, shape};
+use super::block::{Pass, Place, glyph, shape};
+use super::breaker::Widths;
 use crate::layout::{PAD_TOP, QUOTE_INDENT, QuoteSpan};
 use crate::style;
 use gpui::{Pixels, Window, px};
@@ -29,6 +30,7 @@ pub struct TextLayout {
     ids: Vec<u64>,
     today: chrono::NaiveDate,
     rows: Vec<(Pixels, Pixels, Row)>,
+    widths: Widths,
 }
 
 /// A row as drawn: in a block's line, or a blank line.
@@ -99,6 +101,13 @@ impl TextLayout {
         if same_style && same_source && self.revealed == *reveal {
             return;
         }
+        self.widths.next_round();
+        let widths = std::mem::take(&mut self.widths);
+        let pass = Pass {
+            width,
+            today,
+            widths: &widths,
+        };
         let mut candidates = super::reuse::candidates(
             std::mem::take(&mut self.blocks),
             if same_style { &self.ids } else { &[] },
@@ -135,7 +144,7 @@ impl TextLayout {
                 .next()
                 .flatten()
                 .and_then(|b| b.reuse(&source, place, &self.revealed, reveal))
-                .unwrap_or_else(|| shape(note, i, reveal, place, width, today, window));
+                .unwrap_or_else(|| shape(note, i, reveal, place, &pass, window));
             y += b.style.above;
             b.top = y;
             y += b.height;
@@ -164,6 +173,7 @@ impl TextLayout {
         self.ids.extend_from_slice(note.ids());
         self.revealed.clone_from(reveal);
         self.rows = self.build_rows();
+        self.widths = widths;
     }
 
     /// A gap row of `height` for each blank line at `lines`, from `y` down; returns the bottom.

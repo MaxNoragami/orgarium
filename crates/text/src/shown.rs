@@ -55,28 +55,26 @@ pub struct Shown {
 impl Shown {
     /// Where text offset `at` shows. Hidden text shows where it was cut.
     pub fn to_shown(&self, at: usize) -> usize {
-        for p in &self.pieces {
-            let (s, d) = (p.source(), p.shown());
-            if at < s.start {
-                return d.start;
-            }
-            if at <= s.end {
-                return match p {
-                    Piece::Text { .. } => d.start + (at - s.start),
-                    Piece::Widget { .. } if at == s.end => d.end,
-                    _ => d.start,
-                };
-            }
+        let first = self.pieces.partition_point(|p| p.source().end < at);
+        let Some(p) = self.pieces.get(first) else {
+            return self.text.len();
+        };
+        let (s, d) = (p.source(), p.shown());
+        if at < s.start {
+            return d.start;
         }
-        self.text.len()
+        match p {
+            Piece::Text { .. } => d.start + (at - s.start),
+            Piece::Widget { .. } if at == s.end => d.end,
+            _ => d.start,
+        }
     }
 
     /// The text offset at shown offset `at`.
     pub fn to_source(&self, at: usize) -> usize {
-        let mut last = 0;
-        for p in &self.pieces {
+        let first = self.pieces.partition_point(|p| p.shown().end < at);
+        for p in &self.pieces[first..] {
             let (s, d) = (p.source(), p.shown());
-            last = s.end;
             if at < d.end || (at == d.end && matches!(p, Piece::Text { .. })) {
                 return match p {
                     Piece::Text { .. } => s.start + (at - d.start).min(s.len()),
@@ -85,7 +83,7 @@ impl Shown {
                 };
             }
         }
-        last
+        self.pieces.last().map_or(0, |p| p.source().end)
     }
 }
 

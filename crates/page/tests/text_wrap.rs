@@ -39,13 +39,13 @@ fn boxes(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<[Pixels; 4]
     b
 }
 
-/// Row `n`'s box runs from `left` past the start of its last character.
+/// Row `n`'s box runs from `left` to at least `last`, the start of its last character; a space ending a wrapped row takes no width.
 fn covers(b: [Pixels; 4], left: Pixels, last: Pixels, n: usize) {
     assert!(
         (b[0] - left).abs() < px(1.),
         "row {n} starts at {left:?}: {b:?}"
     );
-    assert!(b[2] > last, "row {n} reaches past {last:?}: {b:?}");
+    assert!(b[2] >= last - px(0.5), "row {n} reaches {last:?}: {b:?}");
 }
 
 #[test]
@@ -135,4 +135,47 @@ fn code_breaks_only_after_a_space_at_any_width() {
             );
         }
     }
+}
+
+#[test]
+fn a_date_at_the_wrap_moves_whole_and_its_pill_opens_the_picker() {
+    let org = "We meet by the old boathouse on the river bank on <2026-11-28 Sat> and then we paddle on together.\n";
+    let date = org.find('<').unwrap();
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, org);
+    for w in (380..=900).step_by(6) {
+        cx.simulate_resize(size(px(w as f32), px(800.)));
+        cx.simulate_keystrokes("ctrl-end");
+        cx.run_until_parked();
+        let p = view.read_with(cx, |v, _| {
+            let at = v.point_of(date).unwrap();
+            gpui::point(at.x + px(8.), at.y)
+        });
+        cx.simulate_click(p, Modifiers::none());
+        cx.run_until_parked();
+        let open = view.read_with(cx, |v, _| v.is_picking());
+        assert!(open, "at {w} px the date's pill opens the picker");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), org);
+}
+
+#[test]
+fn opening_a_marker_keeps_an_overlong_first_word_on_its_row() {
+    let org = format!("- {} end\n\nEnd.\n", "x".repeat(200));
+    let text = 2;
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, &org);
+    let at = |cx: &mut VisualTestContext, caret: usize| {
+        view.update(cx, |v, cx| {
+            v.editor.set_selection(Selection::caret(caret));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| (v.point_of(text + 1).unwrap(), v.rows()))
+    };
+    let away = at(cx, org.len());
+    let open = at(cx, text);
+    assert_eq!(open, away, "the word stays where it was drawn");
 }

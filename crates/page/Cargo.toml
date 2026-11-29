@@ -13,6 +13,7 @@ org-text.workspace = true
 playbook.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
+unicode-bidi.workspace = true
 unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true
 

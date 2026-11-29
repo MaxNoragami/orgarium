@@ -1,6 +1,7 @@
 //! A block shaped from its shown text: lines wrapped to the column,
 //! chips beside a heading, its gutter marker, and the caret's metrics.
-use super::line::{self, Line, Wrap};
+use super::breaker::{self, Widths, Wrap};
+use super::line::Line;
 use crate::chips::{self, Chip, ChipKind};
 use crate::layout::{Gutter, QUOTE_INDENT};
 use crate::style::{self, BlockStyle};
@@ -8,6 +9,13 @@ use gpui::{Hsla, Pixels, SharedString, Window, point, px};
 use org_model::BlockKind;
 use org_text::{Note, Piece, Reveal, Shown, Widget};
 use std::ops::Range;
+
+/// What every block of one layout is shaped with: the column's width, today, and the glyphs measured before.
+pub struct Pass<'a> {
+    pub width: Pixels,
+    pub today: chrono::NaiveDate,
+    pub widths: &'a Widths,
+}
 
 /// Where a block sits: inside how many quotes, and, under a list item,
 /// the x its text starts at.
@@ -82,10 +90,10 @@ pub(super) fn shape(
     i: usize,
     reveal: &Reveal,
     place: Place,
-    width: Pixels,
-    today: chrono::NaiveDate,
+    pass: &Pass,
     window: &Window,
 ) -> Block {
+    let (width, today) = (pass.width, pass.today);
     let (block, source) = note.block(i).expect("block to shape");
     let heading = matches!(block.kind, BlockKind::Heading(_));
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading, today));
@@ -95,7 +103,14 @@ pub(super) fn shape(
     let left = left_chips_end.unwrap_or(style.indent);
     let runs = super::runs::runs(&shown, &style);
     let wrap = (width - left - px(8.)).max(px(40.));
-    let (lines, top) = shape_lines(note.text(), &shown, &runs, &style, wrap, window);
+    let (lines, top) = shape_lines(
+        note.text(),
+        &shown,
+        &runs,
+        &style,
+        (wrap, pass.widths),
+        window,
+    );
     place_tags(&mut chips, &lines, left, width, &style);
     if let BlockKind::Keyword(k) = &block.kind
         && matches!(shown.pieces.first(), Some(Piece::Hidden { .. }))
@@ -138,23 +153,29 @@ pub(super) fn shape(
     }
 }
 
-/// The shown text shaped into lines broken into rows at `wrap`; their
-/// total height. `text` is the note's.
+/// The shown text shaped into rows `wrap` wide; `text` is the note's.
 fn shape_lines(
     text: &str,
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
-    wrap: Pixels,
+    (wrap, widths): (Pixels, &Widths),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
     if shown.text.is_empty() {
         return (Vec::new(), px(0.));
     }
     let space = space_width(style, window);
-    let code = |d: usize| super::runs::code_at(shown, d);
+    let code_ranges = super::runs::code_ranges(shown);
+    let code = |d: usize| super::runs::code_at(&code_ranges, d);
     let hang = |d: usize| hang_end(shown, d) - d;
     let hidden = |d: usize| space * hidden_columns(text, shown, d) as f32;
+    let atoms: Vec<std::ops::Range<usize>> = (shown.pieces.iter())
+        .filter_map(|p| match p {
+            Piece::Widget { shown, .. } if !shown.is_empty() => Some(shown.clone()),
+            _ => None,
+        })
+        .collect();
     let wrap = Wrap {
         width: wrap,
         size: style.size,
@@ -163,8 +184,10 @@ fn shape_lines(
         hang: &hang,
         hidden: &hidden,
         tab: space * 8.,
+        atoms: &atoms,
+        widths,
     };
-    line::shape(&shown.text, runs, &wrap, window)
+    breaker::shape(&shown.text, runs, &wrap, window)
 }
 
 /// How wide a space is in the block's face: a tab stop is eight.

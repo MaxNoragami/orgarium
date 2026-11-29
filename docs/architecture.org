@@ -67,6 +67,8 @@ Wall-clock times per key on an idle machine:
 
 Each range runs over the three places in the note. The 90th percentile is the nearest-rank one.
 
+A second test types into a paragraph of 5,000 bytes and one of 20,000 bytes. A single block is laid out again on every key, so the cost grows with the paragraph. The test fails when the long paragraph costs more than six times the short one per key, where linear growth costs about four times, or more than four frames a key. In a debug build the long paragraph costs about 34 ms a key, most of it in the unoptimized shaping and Unicode crates. The page measures each line a piece at a time and keeps the measured pieces between layouts, so a key measures again only the piece it edits. It shapes only the rows it paints.
+
 ** What the latency test checks
 
 The test is a CPU regression budget, not a latency measurement. It fails when the mean CPU work per key passes 16 ms at any of the three places. It reads the test thread's ~CLOCK_THREAD_CPUTIME_ID~ clock once before and once after the 40 keys, so the mean also counts the test's check after each key that the page drew it. The thread's time covers the page's work, because GPUI's test dispatcher runs its tasks on the calling thread and text shaping on Linux is synchronous.

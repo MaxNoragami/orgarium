@@ -118,3 +118,46 @@ fn typing_in_a_long_note_fits_in_a_frame() {
         assert!(held <= FRAME, "typing at the {name} takes {held:?} a key");
     }
 }
+
+/// A paragraph of about `len` bytes of words, some marked, in a note of its own.
+fn paragraph_note(len: usize) -> String {
+    let words = [
+        "the", "river", "runs", "past", "*the*", "old", "~mill~", "weir",
+    ];
+    let mut para = String::new();
+    for word in words.iter().cycle() {
+        if para.len() >= len {
+            break;
+        }
+        para.push_str(word);
+        para.push(' ');
+    }
+    format!("#+title: Long paragraph\n\n{para}\n\nEnd.\n")
+}
+
+/// CPU time per key typed at the start of a paragraph of about `len` bytes.
+fn per_key_in_paragraph(len: usize) -> Duration {
+    let text = paragraph_note(len);
+    let at = text.find("the river").unwrap();
+    let (cpu, wall) = type_at(&text, at);
+    let (median, slow) = stats(wall);
+    eprintln!(
+        "typing in a {len}-byte paragraph: {cpu:?} on the CPU per key; \
+         wall clock median {median:?}, 90th percentile {slow:?}"
+    );
+    cpu.unwrap_or(median)
+}
+
+#[test]
+fn typing_in_a_very_long_paragraph_grows_with_its_length_not_faster() {
+    let short = per_key_in_paragraph(5_000);
+    let long = per_key_in_paragraph(20_000);
+    assert!(
+        long <= short * 6,
+        "four times the text costs {long:?} against {short:?}"
+    );
+    assert!(
+        long <= FRAME * 4,
+        "typing in a 20,000-byte paragraph takes {long:?} a key"
+    );
+}

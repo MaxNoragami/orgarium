@@ -3,7 +3,7 @@
 //! under a point, and the ends of the row the caret is on.
 use super::layout::{Block, Row, TextLayout};
 use crate::chips::ChipKind;
-use gpui::{Bounds, Pixels, Point, point, px, size};
+use gpui::{Bounds, Pixels, Point, point, px};
 use org_text::{Piece, Widget};
 use std::ops::Range;
 
@@ -101,19 +101,8 @@ impl TextLayout {
         };
         let b = &self.blocks[block];
         let l = &b.lines[line];
-        let x = p.x - b.left;
-        let text = &b.shown.text;
-        let span = &l.rows[row];
-        let i = match l.index_at(row, x) {
-            Some(i) => i,
-            None if x > span.x => {
-                let row_text = &text[l.start + span.range.start..l.start + span.range.end];
-                span.range.start + row_text.char_indices().next_back()?.0
-            }
-            None => span.range.start,
-        };
-        let d = l.start + i;
-        let len = text[d..].chars().next().map_or(0, char::len_utf8);
+        let g = l.grapheme_near(row, p.x - b.left)?;
+        let (d, len) = (l.start + g.start, g.len());
         b.shown.pieces.iter().find_map(|piece| {
             let shown = piece.shown();
             (shown.start <= d && d < shown.end).then(|| match piece {
@@ -177,45 +166,49 @@ impl TextLayout {
         let rows = self.rows();
         let first = rows.partition_point(|(top, h, _)| *top + *h < visible.start);
         let visible = rows[first..].iter().take_while(|row| row.0 <= visible.end);
-        visible
-            .filter_map(|&(top, h, row)| match row {
+        let mut out = Vec::new();
+        for &(top, h, row) in visible {
+            let spans = match row {
                 Row::Gap(k) => {
                     let at = self.gaps[k].source;
-                    (r.start <= at && at < r.end)
-                        .then(|| Bounds::new(point(px(0.), top), size(px(6.), h)))
+                    let on = r.start <= at && at < r.end;
+                    if on {
+                        vec![(px(0.), px(6.))]
+                    } else {
+                        Vec::new()
+                    }
                 }
-                Row::Text { block, line, row } => {
-                    let (a, z) = self.selected_in_row(block, line, row, &r)?;
-                    Some(Bounds::from_corners(point(a, top), point(z, top + h)))
-                }
-            })
-            .collect()
+                Row::Text { block, line, row } => self.selected_in_row(block, line, row, &r),
+            };
+            let rect =
+                |(a, z): (Pixels, Pixels)| Bounds::from_corners(point(a, top), point(z, top + h));
+            out.extend(spans.into_iter().map(rect));
+        }
+        out
     }
 
-    /// The left and right of what `r` takes in a text row, if anything.
+    /// The left and right of each run of a text row that `r` takes in; a line's end adds a sliver for its newline.
     fn selected_in_row(
         &self,
         block: usize,
         line: usize,
         row: usize,
         r: &Range<usize>,
-    ) -> Option<(Pixels, Pixels)> {
+    ) -> Vec<(Pixels, Pixels)> {
         let b = &self.blocks[block];
         let l = &b.lines[line];
         let span = l.rows[row].range.clone();
-        let start = b.shown.to_source(l.start + span.start);
         let end = b.shown.to_source(l.start + span.end);
-        let (s, e) = (r.start.max(start), r.end.min(end));
-        let newline = !l.wraps_after(row) && r.start <= end && end < r.end;
-        if s > e || (s == e && !newline) {
-            return None;
+        let local = |o: usize| b.shown.to_shown(o).saturating_sub(l.start);
+        let (a, z) = (local(r.start).max(span.start), local(r.end).min(span.end));
+        let mut out: Vec<(Pixels, Pixels)> = (l.spans(row, a, z).into_iter())
+            .map(|(x0, x1)| (b.left + x0, b.left + x1))
+            .collect();
+        if !l.wraps_after(row) && r.start <= end && end < r.end {
+            let x = b.left + l.x(row, span.end);
+            out.push((x, x + px(6.)));
         }
-        let x = |o: usize| {
-            let local = b.shown.to_shown(o).saturating_sub(l.start);
-            b.left + l.x(row, local)
-        };
-        let right = if newline { x(e) + px(6.) } else { x(e) };
-        Some((x(s), right.max(x(s))))
+        out
     }
 }
 
