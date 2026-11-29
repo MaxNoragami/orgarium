@@ -129,11 +129,13 @@ impl Note {
             BlockKind::Title(t) => {
                 let key = t.indent.len() + 2 + t.key.len() + 1 + t.gap.len();
                 out.push(conceal(at..at + key, at..at + text.len(), None));
+                out.push(style(at..at + key, Face::Muted));
                 inline_from(text, at, key, &mut out);
             }
             BlockKind::Keyword(k) => {
                 let key = k.indent.len() + 2 + k.key.len() + 1 + k.gap.len();
                 out.push(conceal(at..at + key, at..at + key, None));
+                out.push(style(at..at + key, Face::Muted));
             }
             BlockKind::Planning(p) => planning(text, at, &p.items, &mut out),
             BlockKind::Begin(_) | BlockKind::End(_) => {
@@ -335,7 +337,13 @@ mod tests {
     fn a_heading_its_planning_and_a_setting() {
         let note =
             Note::new("#+author: me\n** TODO [#A] Plan *it* :a:b:\nDEADLINE: <2026-11-28 Sat>\n");
-        assert_eq!(shown(&note, 0), [("#+author: ".into(), "conceal")]);
+        assert_eq!(
+            shown(&note, 0),
+            [
+                ("#+author: ".into(), "conceal"),
+                ("#+author: ".into(), "style")
+            ]
+        );
         let h = shown(&note, 1);
         assert_eq!(h[0], ("** ".into(), "conceal"));
         assert_eq!(h[1], ("TODO".into(), "widget"));

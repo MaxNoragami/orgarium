@@ -4,6 +4,7 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 * Layout holds still
 
+- A setting's or the title's ~#+key:~ opens to the left of its value, in the key column of the settings or in the margin for the title. The value stays where it was drawn while the caret was away. The title's key is about 130 px wide at 32 px, so a very narrow window can clip it at the page edge.
 - A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below.
 - Menus and pickers draw over the page and change no block.
 - The only growth allowed is a revealed line wrapping onto another row of its own block.

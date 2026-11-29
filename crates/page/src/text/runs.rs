@@ -104,7 +104,8 @@ fn run(shown: &Shown, base: &BlockStyle, a: usize, b: usize) -> TextRun {
         base.weight
     };
     let family = if code { style::MONO } else { base.family };
-    let color = match (widget, link, hidden_label) {
+    let muted = hidden_label || faces.iter().any(|f| **f == Face::Muted);
+    let color = match (widget, link, muted) {
         (Some(w), _, _) => colors(w).0,
         (_, true, _) => style::accent(),
         (_, _, true) => style::muted(),

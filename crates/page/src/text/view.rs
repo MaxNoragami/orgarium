@@ -1,13 +1,22 @@
 //! The page on the text core: the note's text, its caret and selection,
 //! and the keys and commands that edit it.
+use super::auto_scroll::AutoScroll;
+use super::blink::{Blink, Blinks};
+use super::context::ContextMenu;
 use super::layout::TextLayout;
+pub(crate) use super::mouse::MouseSelection;
+use super::rows::Spot;
 use crate::picker_view::PickerOverlay;
 use crate::*;
 use gpui::{
     Bounds, ClipboardItem, Context, FocusHandle, Focusable, IntoElement, Pixels, Point, Render,
     Window, div, prelude::*, px,
 };
-use org_text::{Dir, Reveal, Selection, TextEditor, Unit};
+use org_text::{Dir, Granularity, Selection, TextEditor, Unit};
+use std::time::{Duration, Instant};
+
+/// Typing after this long a pause starts a new undo step.
+const TYPING_PAUSE: Duration = Duration::from_millis(1000);
 
 pub struct TextPage {
     pub editor: TextEditor,
@@ -23,11 +32,14 @@ pub struct TextPage {
     pub(crate) picker_anchor: Point<Pixels>,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
-}
-
-pub(crate) struct MouseSelection {
-    pub reveal: Reveal,
-    pub last: Option<Point<Pixels>>,
+    /// The caret stands at the end of its row, not the start of the next.
+    pub(crate) affinity: bool,
+    pub(crate) blink: Blink,
+    pub(crate) auto_scroll: AutoScroll,
+    /// The last press's unit and what it first selected, for Shift.
+    pub(crate) unit: Option<(Granularity, std::ops::Range<usize>)>,
+    pub(crate) context: Option<ContextMenu>,
+    edited_at: Option<Instant>,
 }
 
 impl Focusable for TextPage {
@@ -38,7 +50,7 @@ impl Focusable for TextPage {
 
 impl TextPage {
     pub fn new(text: impl Into<String>, cx: &mut Context<Self>) -> Self {
-        Self {
+        let mut page = Self {
             editor: TextEditor::new(text),
             focus: cx.focus_handle(),
             layout: TextLayout::default(),
@@ -52,6 +64,27 @@ impl TextPage {
             picker_anchor: Point::default(),
             marked: None,
             follow: true,
+            affinity: false,
+            blink: Blink::default(),
+            auto_scroll: AutoScroll::default(),
+            unit: None,
+            context: None,
+            edited_at: None,
+        };
+        Blink::pause(&mut page, cx);
+        page
+    }
+
+    /// Whether the caret is drawn now, as it blinks (for tests and tools).
+    pub fn caret_visible(&self) -> bool {
+        self.blink.visible()
+    }
+
+    /// The caret as it stands, with its row affinity.
+    pub(crate) fn head(&self) -> Spot {
+        Spot {
+            at: self.editor.sel.head,
+            end: self.affinity,
         }
     }
 
@@ -66,84 +99,81 @@ impl TextPage {
             self.goal_x = None;
         }
         self.follow = true;
+        self.affinity = false;
+        self.unit = None;
+        Blink::pause(self, cx);
         cx.notify();
-    }
-
-    pub(crate) fn mouse_down(&mut self, p: Point<Pixels>, extend: bool, cx: &mut Context<Self>) {
-        let at = self.layout.hit(self.to_page(p));
-        let old = self.editor.sel;
-        self.editor.set_selection(Selection {
-            anchor: if extend { old.anchor } else { at },
-            head: at,
-        });
-        let head = self.editor.sel.head;
-        let mut reveal = self.editor.note.reveal_in(self.editor.sel.range());
-        let between = old.head.min(head)..old.head.max(head);
-        if !extend
-            && old.is_empty()
-            && reveal.is_subset(&self.layout.revealed)
-            && self.text().get(between).is_some_and(|s| !s.contains('\n'))
-        {
-            reveal.extend(&self.layout.revealed);
-        }
-        self.mouse_selection = Some(MouseSelection {
-            reveal,
-            last: Some(p),
-        });
-        self.goal_x = None;
-        self.follow = false;
-        cx.notify();
-    }
-
-    pub(crate) fn mouse_drag(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
-        let page_point = self.to_page(p);
-        let Some(mouse) = self.mouse_selection.as_mut() else {
-            return;
-        };
-        if mouse.last.is_none() || mouse.last == Some(p) {
-            return;
-        }
-        mouse.last = Some(p);
-        let old = self.editor.sel;
-        self.editor.set_selection(Selection {
-            anchor: old.anchor,
-            head: self.layout.hit(page_point),
-        });
-        if self.editor.sel != old {
-            mouse.reveal = self.editor.note.reveal_in(self.editor.sel.range());
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn mouse_up(&mut self) {
-        if let Some(mouse) = self.mouse_selection.as_mut() {
-            mouse.last = None;
-        }
     }
 
     fn vertical(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
-        let head = self.editor.sel.head;
+        let head = self.head();
         let goal = self
             .goal_x
-            .unwrap_or_else(|| self.layout.caret(head).map_or(px(0.), |(p, _)| p.x));
-        let to = self.layout.vertical(head, goal, down).unwrap_or(if down {
-            self.text().len()
-        } else {
-            0
-        });
-        let anchor = if extend { self.editor.sel.anchor } else { to };
-        self.editor.set_selection(Selection { anchor, head: to });
+            .unwrap_or_else(|| self.layout.caret_at(head).map_or(px(0.), |(p, _)| p.x));
+        let len = self.text().len();
+        let to = self
+            .layout
+            .vertical(head, goal, down)
+            .unwrap_or(Spot::at(if down { len } else { 0 }));
         self.goal_x = Some(goal);
-        self.changed(true, cx);
+        self.move_to(to, extend, true, cx);
+    }
+
+    /// Put the head at `to`, keeping the anchor with `extend`.
+    fn move_to(&mut self, to: Spot, extend: bool, keep_goal: bool, cx: &mut Context<Self>) {
+        let anchor = if extend {
+            self.editor.sel.anchor
+        } else {
+            to.at
+        };
+        self.editor.set_selection(Selection {
+            anchor,
+            head: to.at,
+        });
+        self.changed(keep_goal, cx);
+        self.affinity = to.end && self.editor.sel.head == to.at;
+    }
+
+    /// Home and End: the ends of the row as drawn, which on a wrapped
+    /// paragraph are its soft wraps; else of the line.
+    fn row_edge(&mut self, end: bool, extend: bool, cx: &mut Context<Self>) {
+        let head = self.head();
+        let ends = self.layout.row_ends(head);
+        let to = match (end, ends.start, ends.end) {
+            (false, Some(s), _) => Spot::at(s),
+            (true, _, Some(e)) => Spot { at: e, end: true },
+            (false, None, _) => Spot::at(self.editor.step(head.at, Dir::Back, Unit::Line)),
+            (true, _, None) => Spot::at(self.editor.step(head.at, Dir::Forward, Unit::Line)),
+        };
+        self.move_to(to, extend, false, cx);
+    }
+
+    pub(crate) fn select_all(&mut self, cx: &mut Context<Self>) {
+        let len = self.text().len();
+        self.editor.set_selection(Selection {
+            anchor: 0,
+            head: len,
+        });
+        self.changed(false, cx);
+    }
+
+    /// Typing after a pause starts a new undo step.
+    pub(crate) fn before_edit(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        if self.edited_at.is_some_and(|t| now - t >= TYPING_PAUSE) {
+            self.editor.break_undo_group();
+        }
+        self.edited_at = Some(now);
     }
 
     pub(crate) fn edit(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut TextEditor)) {
+        self.before_edit(cx);
         f(&mut self.editor);
         self.marked = None;
         self.changed(false, cx);
     }
 
-    fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
+    pub(crate) fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
         let r = self.editor.sel.range();
         if r.is_empty() {
             return;
@@ -154,7 +184,7 @@ impl TextPage {
         }
     }
 
-    fn paste(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
             self.edit(cx, |e| e.type_text(&text));
         }
@@ -187,6 +217,13 @@ impl Render for TextPage {
         el.child(super::element::TextElement::new(cx.entity()))
             .children(self.menu_overlay(cx))
             .children(self.picker_overlay(cx))
+            .children(self.context_overlay(cx))
+    }
+}
+
+impl Blinks for TextPage {
+    fn blink(&mut self) -> &mut Blink {
+        &mut self.blink
     }
 }
 
@@ -205,7 +242,7 @@ impl TextPage {
     /// Keys that move the caret or the selection.
     fn moves(el: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         use Dir::{Back, Forward};
-        use Unit::{Document as D, Grapheme as G, Line as L, Word as W};
+        use Unit::{Document as D, Grapheme as G, Word as W};
         let el = bind::<Left>(el, cx, |v, c| go(v, c, Back, G, false));
         let el = bind::<Right>(el, cx, |v, c| go(v, c, Forward, G, false));
         let el = bind::<SelectLeft>(el, cx, |v, c| go(v, c, Back, G, true));
@@ -214,10 +251,10 @@ impl TextPage {
         let el = bind::<WordRight>(el, cx, |v, c| go(v, c, Forward, W, false));
         let el = bind::<SelectWordLeft>(el, cx, |v, c| go(v, c, Back, W, true));
         let el = bind::<SelectWordRight>(el, cx, |v, c| go(v, c, Forward, W, true));
-        let el = bind::<Home>(el, cx, |v, c| go(v, c, Back, L, false));
-        let el = bind::<End>(el, cx, |v, c| go(v, c, Forward, L, false));
-        let el = bind::<SelectHome>(el, cx, |v, c| go(v, c, Back, L, true));
-        let el = bind::<SelectEnd>(el, cx, |v, c| go(v, c, Forward, L, true));
+        let el = bind::<Home>(el, cx, |v, c| v.row_edge(false, false, c));
+        let el = bind::<End>(el, cx, |v, c| v.row_edge(true, false, c));
+        let el = bind::<SelectHome>(el, cx, |v, c| v.row_edge(false, true, c));
+        let el = bind::<SelectEnd>(el, cx, |v, c| v.row_edge(true, true, c));
         let el = bind::<DocStart>(el, cx, |v, c| go(v, c, Back, D, false));
         let el = bind::<DocEnd>(el, cx, |v, c| go(v, c, Forward, D, false));
         let el = bind::<SelectDocStart>(el, cx, |v, c| go(v, c, Back, D, true));
@@ -226,14 +263,7 @@ impl TextPage {
         let el = bind::<Down>(el, cx, |v, c| v.vertical(true, false, c));
         let el = bind::<SelectUp>(el, cx, |v, c| v.vertical(false, true, c));
         let el = bind::<SelectDown>(el, cx, |v, c| v.vertical(true, true, c));
-        bind::<SelectAll>(el, cx, |v, c| {
-            let len = v.text().len();
-            v.editor.set_selection(Selection {
-                anchor: 0,
-                head: len,
-            });
-            v.changed(false, c)
-        })
+        bind::<SelectAll>(el, cx, TextPage::select_all)
     }
 
     /// Keys that change the text.

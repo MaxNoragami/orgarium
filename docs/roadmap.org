@@ -10,7 +10,7 @@ The editor is moving to the architecture in [[file:./architecture.org][About the
 
 * Next steps
 
-1. Finish the text page. Add ~ui-kit~ controls (button, segmented control, dropdown popover, tooltip), rebuild the date picker on them, and add a test that fails when page code builds its own clickable element. Bring over selection behavior: double-click for a word, triple-click for a block, drag by whole words or blocks after a multi-click, a context menu, scrolling while dragging past an edge, a blinking caret, and clicks that land on the nearest row. Show a setting's key in the left column when revealed, so the value does not move.
+1. Finish the text page. Add ~ui-kit~ controls (button, segmented control, dropdown popover, tooltip), rebuild the date picker on them, and add a test that fails when page code builds its own clickable element.
 2. Make the parser fast and robust. Parse again only the blocks an edit touches. Add a test that feeds random input and checks that parsing never panics and always round-trips. Add a typing-latency test on a 5,000-line note to ~make check~ (acceptance scenario 14). Evaluate orgize 0.10 as a replacement.
 3. Switch the app to ~TextPage~. Move the playbooks, the fuzzer, and ~make corpus~ to it. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
 4. Close the known gaps below.
@@ -22,7 +22,8 @@ The editor is moving to the architecture in [[file:./architecture.org][About the
 
 - Caret height. The caret is as tall as the font's letters. The other choice is the full line height.
 - Clicks and reveals. A plain click keeps an open reveal on the same Org line. Confirm that it feels right in use.
-- Triple-click. It selects the paragraph or block. The selection work records the final choice in [[file:./editing.org][Editing behavior]].
+- Triple-click selects the paragraph, and a fourth click the block. Confirm that it feels right in use.
+- The edit menu opens on mouse-down, the usual Linux behavior. GPUI Kit opens it on mouse-up.
 
 * Known gaps
 

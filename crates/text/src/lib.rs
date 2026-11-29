@@ -3,10 +3,13 @@
 mod commands;
 mod deco;
 mod edit;
+mod select;
 mod shown;
+mod undo;
 pub use deco::{Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 use org_model::{Block, Document};
+pub use select::{Granularity, spanning};
 pub use shown::{Piece, Shown};
 use std::ops::Range;
 use std::sync::Arc;

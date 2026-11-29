@@ -10,12 +10,25 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 - A plain click keeps an open reveal when it stays on the same Org line, unless it opens another element.
 - A layout change never moves a selection endpoint under a pointer that has not moved.
 
+* Mouse
+
+- One click places the caret, two select a word, three select the paragraph, and four select the whole block. The paragraph is the whole Org paragraph, list item, or heading line, as in Notion and Apple Notes. In code and tables, three clicks select one line.
+- A word is a run of letters, a run of spaces, or a run of punctuation. Hidden syntax ends a word. A widget, such as a date pill or a chip, counts as one word.
+- Dragging after a double or triple click extends by whole units from the unit first selected. Shift-click extends by the unit of the last press.
+- A click in the margins, between blocks, above the first row, or below the last row lands on the nearest row, at the offset nearest the pointer, as in Google Docs.
+- Dragging past the top or bottom edge scrolls the page, faster the further out the pointer is.
+- A right-click opens Cut, Copy, Paste, and Select all. Each is enabled only when it would change something. A right-click inside the selection keeps it. A right-click outside moves the caret there first.
+
 * Keys
+
+- Home and End go to the ends of the row as drawn. In a wrapped paragraph, those are the soft wraps. After End at a wrap, the caret stays at the end of that row.
+- Up and Down keep the column the caret started from across shorter rows.
+- The caret blinks, and holds steady while keys or the mouse are in use.
 
 - Backspace at the start of a list item's text deletes its marker.
 - Backspace at the start of a heading's title deletes one star. The last star goes with its space.
 - Enter continues the line's kind. In a list it adds the next marker, and an unticked box in a checklist. In code it keeps the indentation. At the end of a paragraph it adds the blank line Org needs between paragraphs.
-- Undo groups a run of typing into one step. Every other command is its own step.
+- Undo takes back one word of typing at a time. A run of typing, of Backspace, or of Delete is one step until the caret moves, a new word starts after a space, or typing pauses for a second. Every other command is its own step.
 
 * Commands
 

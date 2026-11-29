@@ -205,7 +205,7 @@ fn dragging_selects_the_whole_title_as_it_reveals() {
         view.read_with(cx, |v, _| v.shown_at(0)),
         "#+title: A better name"
     );
-    cx.simulate_keystrokes("ctrl-z");
+    cx.simulate_keystrokes("ctrl-z ctrl-z ctrl-z");
     assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), &org[..end]);
 }
 
