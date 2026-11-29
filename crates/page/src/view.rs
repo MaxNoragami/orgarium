@@ -10,13 +10,6 @@ use org_edit::{Dir, Editor, Pos, Selection, Unit};
 use org_model::{Document, MarkKind};
 use std::ops::Range;
 
-pub enum PageEvent {
-    /// The document changed; carries the editor version.
-    Changed(u64),
-    /// Follow a link target.
-    Open(String),
-}
-
 pub struct PageView {
     pub editor: Editor,
     pub(crate) focus: FocusHandle,

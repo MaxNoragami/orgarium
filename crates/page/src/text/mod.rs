@@ -9,6 +9,7 @@ mod gutter;
 mod input;
 mod layout;
 mod line;
+mod links;
 mod markers;
 mod measure;
 mod menu;

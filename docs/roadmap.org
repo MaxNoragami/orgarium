@@ -5,12 +5,12 @@
 The editor is moving to the architecture in [[file:./architecture.org][About the architecture]].
 
 - The new core is ~org-text~ (~crates/text~), with the page that draws it in ~crates/page/src/text~ (~TextPage~). Menus, the date picker, checkboxes, and tags work on it. It parses again only the blocks an edit touches.
-- The old block editor is ~org-edit~ (~crates/edit~), with its page ~PageView~ in the rest of ~crates/page/src~. The app still opens notes in ~PageView~. Both pages share the menu and the date picker until the switch.
+- The app opens and saves notes in ~TextPage~. The old ~PageView~ and ~org-edit~ remain for their tests. Both pages share the menu and the date picker until the old code is removed.
 - The parser in ~crates/org~ is checked for losslessness on random input and the test corpus. Shared checks compare supported elements, inline objects, and table alignment with Org 9.8.13.
 
 * Next steps
 
-1. Switch the app to ~TextPage~. Carry over the playbooks and the remaining tests below. Delete ~org-edit~ and ~PageView~, and record the line count before and after.
+1. Delete ~org-edit~ and ~PageView~, and record the line count before and after. Keep tests that cover the current editor's intended behavior. The old writer and playback CLI are not part of the new editor.
 2. Rebuild the date picker as one state with one function that applies actions, as [[file:./architecture.org][About the architecture]] describes, with a property test over random actions. Then add picking a range by dragging, and restyle the controls.
 3. Build the settings block, aligned heading tags, and collapsed property drawers as decorations. The page still reads block kinds for quote bars, code cards, and the heading widget's treatment. These become block decorations with the settings block.
 4. Close the known gaps below.
@@ -20,8 +20,8 @@ The editor is moving to the architecture in [[file:./architecture.org][About the
 
 * Tests to carry over to TextPage
 
-- [ ] Port the scripted and seeded writing playbooks in ~crates/page/tests/playbooks.rs~. Keep the exact-source corpus check, which already drives ~TextPage~.
-- [ ] Carry over note completion and cancellation, link creation and editing, and following links from ~crates/page/tests/page.rs~.
+- [ ] Keep the exact-source corpus check in ~crates/page/tests/playbooks.rs~, which already drives ~TextPage~. Review the legacy playbooks for useful behavior before removing them.
+- [x] Cover note completion and cancellation, link creation and editing, and following links on ~TextPage~.
 - [ ] Carry over keyboard date insertion and planning shortcuts, TODO transitions and ~CLOSED:~, and timestamp changes from ~crates/edit/tests/metadata.rs~ and the page and picker tests. The text page already tests opening and closing existing date pills.
 - [ ] Keep coverage for edits across block boundaries and for list nesting, quote unwrapping, code fence edits, and title and setting removal. Reuse the text page's copy, selection, reveal, wrap, and marker tests for behavior they already cover.
 - [ ] Review the old writer's canonical tests when deleting its callers. Keep source fidelity, incremental parse equivalence, and tests of edits that users can still make.

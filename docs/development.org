@@ -8,7 +8,6 @@ cargo run --bin folio -- path/to/note.org
 
 - Run ~cargo run -p note-page --example text_page -- path/to/note.org~ to open ~TextPage~ directly.
 - Use ~make look~ to render the notes listed in ~crates/page/look/shots~ to ~target/look/~.
-- With ~--features dev-playback~, the app accepts ~--play SCRIPT NOTE~ and ~--write SOURCE NOTE~.
 
 * Run the checks
 

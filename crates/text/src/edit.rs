@@ -146,7 +146,7 @@ impl TextEditor {
     pub fn set_selection(&mut self, sel: Selection) {
         let len = self.text().len();
         let fit = |o: usize| {
-            let o = o.min(len);
+            let o = self.text().floor_char_boundary(o.min(len));
             match self.widget_at(o) {
                 Some(w) => w.start,
                 None => o,
@@ -167,6 +167,10 @@ impl TextEditor {
     /// Replace `range` with `with`; the caret ends after it.
     pub(crate) fn replace_text(&mut self, range: Range<usize>, with: &str, group: Group) {
         let text = self.note.text();
+        if text[range.clone()] == *with {
+            self.sel = Selection::caret(range.start + with.len());
+            return;
+        }
         self.history.record(text, self.sel, &range, with, group);
         let end = range.start + with.len();
         self.note.replace(range, with);

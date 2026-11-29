@@ -10,16 +10,12 @@ name = "folio"
 path = "src/main.rs"
 
 [dependencies]
-org-model.workspace = true
-org-edit.workspace = true
 notebook.workspace = true
-org-syntax.workspace = true
-playbook = { workspace = true, optional = true }
 note-page.workspace = true
 ui-kit.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 
-[features]
-# `--play` and `--write`, for driving the window in development.
-dev-playback = ["dep:playbook"]
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+tempfile = "3"

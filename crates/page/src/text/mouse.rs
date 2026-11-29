@@ -86,6 +86,7 @@ impl TextPage {
         self.goal_x = None;
         self.follow = false;
         self.affinity = spot.end && head == spot.at;
+        self.update_links();
         Blink::pause(self, cx);
         cx.notify();
     }
@@ -120,6 +121,7 @@ impl TextPage {
         let old = self.editor.sel;
         self.editor.set_selection(sel);
         self.affinity = spot.end && self.editor.sel.head == spot.at;
+        self.update_links();
         Blink::pause(self, cx);
         if self.editor.sel != old
             && let Some(mouse) = self.mouse_selection.as_mut()

@@ -86,12 +86,26 @@ impl TextLayout {
         if let Some(r) = self.blocks.iter().find_map(|b| chip_source(b, p)) {
             return Some(r);
         }
-        let Row::Text { block, line, row } = self.rows()[self.nearest_row(p.y)?].2 else {
+        self.text_char_at(p, true)
+    }
+
+    /// The text actually drawn under a point, without snapping to a nearby row or character.
+    pub fn text_char_at(&self, p: Point<Pixels>, nearest: bool) -> Option<Range<usize>> {
+        let (top, height, row) = self.rows()[self.nearest_row(p.y)?];
+        if !nearest && !(top <= p.y && p.y < top + height) {
+            return None;
+        }
+        let Row::Text { block, line, row } = row else {
             return None;
         };
         let b = &self.blocks[block];
         let l = &b.lines[line];
-        let g = l.grapheme_near(row, p.x - b.left)?;
+        let x = p.x - b.left;
+        let g = if nearest {
+            l.grapheme_near(row, x)
+        } else {
+            l.grapheme_at(row, x)
+        }?;
         let (d, len) = (l.start + g.start, g.len());
         b.shown.pieces.iter().find_map(|piece| {
             let shown = piece.shown();

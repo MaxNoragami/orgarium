@@ -142,6 +142,10 @@ impl Line {
         near.map(|c| c.range.clone())
     }
 
+    pub fn grapheme_at(&self, r: usize, x: Pixels) -> Option<Range<usize>> {
+        self.rows[r].under(x).map(|c| c.range.clone())
+    }
+
     /// The left and right of each run of row `r` that `a..b` takes in.
     pub fn spans(&self, r: usize, a: usize, b: usize) -> Vec<(Pixels, Pixels)> {
         let row = &self.rows[r];

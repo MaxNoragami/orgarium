@@ -1,13 +1,15 @@
 //! Window shell: client-side frame, draggable header, autosave.
+#[cfg(test)]
+mod tests;
+
 use gpui::{
     AppContext, Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, HitboxBehavior,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Render, ResizeEdge,
     Size, Styled, Subscription, Task, Window, actions, canvas, div, point, prelude::FluentBuilder,
     px,
 };
-use note_page::{NoteRef, PageEvent, PageView, style};
+use note_page::{NoteRef, PageEvent, style, text::TextPage};
 use notebook::{Destination, Index};
-use org_edit::Pos;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -18,13 +20,13 @@ const HEADER: Pixels = px(40.);
 
 pub struct Shell {
     path: PathBuf,
-    page: Entity<PageView>,
+    page: Entity<TextPage>,
     saved: String,
     error: Option<String>,
     pending: Option<Task<()>>,
     index: Index,
     /// Notes left by following links, with the caret to restore.
-    history: Vec<(PathBuf, Pos)>,
+    history: Vec<(PathBuf, usize)>,
     _events: Subscription,
 }
 
@@ -42,6 +44,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::io::Result<Self> {
+        let path = std::path::absolute(path)?;
         let saved = read(&path)?;
         let index = Index::scan(&notebook::root_for(&path));
         let page = Self::page(&path, &saved, &index, window, cx);
@@ -58,21 +61,16 @@ impl Shell {
         })
     }
 
-    #[cfg(feature = "dev-playback")]
-    pub fn page_entity(&self) -> Entity<PageView> {
-        self.page.clone()
-    }
-
     fn page(
         path: &Path,
         text: &str,
         index: &Index,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<PageView> {
+    ) -> Entity<TextPage> {
         let notes = notes_for(index, path);
         let page = cx.new(|cx| {
-            let mut page = PageView::new(org_syntax::parse(text), cx);
+            let mut page = TextPage::new(text, cx);
             page.set_notes(notes, cx);
             page
         });
@@ -82,7 +80,7 @@ impl Shell {
 
     fn on_page(
         &mut self,
-        _: &Entity<PageView>,
+        _: &Entity<TextPage>,
         event: &PageEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -95,11 +93,15 @@ impl Shell {
 
     /// Follow a link: notes open here, everything else in the system.
     pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.save(cx) {
+            return;
+        }
         match self.index.resolve(target, &self.path) {
             Some(Destination::Note { path, block }) => {
-                let caret = self.page.read(cx).editor.sel.head;
-                self.history.push((self.path.clone(), caret));
-                self.go(path, block.map(|b| Pos::new(b, 0)), window, cx);
+                let previous = (self.path.clone(), self.page.read(cx).editor.sel.head);
+                if self.go(path, Arrival::Heading(block), window, cx) {
+                    self.history.push(previous);
+                }
             }
             Some(Destination::External(url)) => cx.open_url(&url),
             None => {
@@ -110,40 +112,48 @@ impl Shell {
     }
 
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((path, caret)) = self.history.pop() {
-            self.go(path, Some(caret), window, cx);
+        if let Some((path, caret)) = self.history.last().cloned()
+            && self.save(cx)
+            && self.go(path, Arrival::Caret(caret), window, cx)
+        {
+            self.history.pop();
         }
     }
 
     fn go(
         &mut self,
         path: PathBuf,
-        caret: Option<Pos>,
+        arrival: Arrival,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        self.save(cx);
+    ) -> bool {
         let text = match read(&path) {
             Ok(t) => t,
             Err(e) => {
                 self.error = Some(format!("{}: {e}", path.display()));
                 cx.notify();
-                return;
+                return false;
             }
         };
         let page = Self::page(&path, &text, &self.index, window, cx);
-        if let Some(pos) = caret {
-            page.update(cx, |p, cx| {
-                let pos = p.editor.clamp(pos);
-                p.set_caret(pos, cx)
-            });
-        }
+        page.update(cx, |p, cx| {
+            let at = match arrival {
+                Arrival::Caret(at) => Some(at),
+                Arrival::Heading(block) => block
+                    .and_then(|i| p.editor.note.block(i))
+                    .map(|(_, source)| source.start),
+            };
+            if let Some(at) = at {
+                p.set_caret(at, cx);
+            }
+        });
         self._events = cx.subscribe_in(&page, window, Self::on_page);
         self.page = page;
         self.path = path;
         self.saved = text;
         self.error = None;
         cx.notify();
+        true
     }
 
     fn schedule(&mut self, cx: &mut Context<Self>) {
@@ -156,23 +166,25 @@ impl Shell {
     }
 
     /// Write the note if it changed, atomically.
-    pub fn save(&mut self, cx: &mut Context<Self>) {
+    pub fn save(&mut self, cx: &mut Context<Self>) -> bool {
         self.pending = None;
-        let text = self.page.read(cx).editor.org();
+        let text = self.page.read(cx).text();
         if text == self.saved {
-            return;
+            return true;
         }
         let tmp = self.path.with_extension("org.notes-tmp");
-        let result = std::fs::write(&tmp, &text).and_then(|_| std::fs::rename(&tmp, &self.path));
+        let result = std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, &self.path));
         self.error = result.err().map(|e| e.to_string());
         if self.error.is_none() {
-            // Keep the index current: titles and IDs may have changed.
-            let doc = &self.page.read(cx).editor.doc;
+            let doc = self.page.read(cx).editor.note.doc();
             self.index.notes.retain(|n| n.path != self.path);
             self.index.notes.extend(notebook::notes_in(doc, &self.path));
-            self.saved = text;
+            self.saved = text.to_owned();
+            let notes = notes_for(&self.index, &self.path);
+            self.page.update(cx, |p, cx| p.set_notes(notes, cx));
         }
         cx.notify();
+        self.error.is_none()
     }
 
     /// The file's name: the header shows where the note lives; its title
@@ -239,8 +251,9 @@ impl Shell {
                     )
                     .child(control("close", "×", "Close").on_click(cx.listener(
                         |shell, _, window, cx| {
-                            shell.save(cx);
-                            window.remove_window();
+                            if shell.save(cx) {
+                                window.remove_window();
+                            }
                         },
                     ))),
             )
@@ -289,11 +302,14 @@ impl Render for Shell {
         div()
             .key_context("App")
             .size_full()
-            .on_action(cx.listener(|shell, _: &SaveNow, _, cx| shell.save(cx)))
+            .on_action(cx.listener(|shell, _: &SaveNow, _, cx| {
+                shell.save(cx);
+            }))
             .on_action(cx.listener(|shell, _: &GoBack, window, cx| shell.back(window, cx)))
             .on_action(cx.listener(|shell, _: &Quit, _, cx| {
-                shell.save(cx);
-                cx.quit();
+                if shell.save(cx) {
+                    cx.quit();
+                }
             }))
             .when(client, |d| {
                 window.set_client_inset(FRAME);
@@ -326,6 +342,11 @@ impl Render for Shell {
             })
             .child(body)
     }
+}
+
+enum Arrival {
+    Heading(Option<usize>),
+    Caret(usize),
 }
 
 /// Link targets offered by `[[` completion in the note at `from`.

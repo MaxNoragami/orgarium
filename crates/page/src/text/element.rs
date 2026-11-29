@@ -281,6 +281,9 @@ fn press(
         _ => return,
     }
     let first = e.click_count <= 1;
+    if v.dismiss_link_field(window, cx) && first {
+        return;
+    }
     if v.picker.is_some() {
         v.dismiss_picker(window, cx);
         if first {
@@ -295,6 +298,9 @@ fn press(
         return;
     }
     if first && !shift && (v.date_press(e.position, window, cx) || v.marker_press(e.position, cx)) {
+        return;
+    }
+    if first && e.modifiers.secondary() && v.follow_link_at(e.position, cx) {
         return;
     }
     v.mouse_down(e.position, shift, e.click_count, cx);
@@ -321,7 +327,10 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
         if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
             return;
         }
-        v.update(cx, |v, _| v.mouse_up());
+        v.update(cx, |v, cx| {
+            v.mouse_up();
+            cx.notify();
+        });
     });
     let v = view.clone();
     window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {

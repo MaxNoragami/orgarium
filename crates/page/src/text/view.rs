@@ -4,13 +4,14 @@ use super::auto_scroll::AutoScroll;
 use super::blink::{Blink, Blinks};
 use super::context::ContextMenu;
 use super::layout::TextLayout;
+use super::links::Links;
 pub(crate) use super::mouse::MouseSelection;
 use super::rows::Spot;
 use crate::picker_view::PickerOverlay;
 use crate::*;
 use gpui::{
-    Bounds, ClipboardItem, Context, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Pixels, Point, Render, SharedString, Styled, Window, div, px,
+    Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Point, Render, SharedString, Styled, Window, div, px,
 };
 use org_text::{Dir, Granularity, Selection, TextEditor, Unit};
 use std::time::{Duration, Instant};
@@ -41,8 +42,12 @@ pub struct TextPage {
     /// The last press's unit and what it first selected, for Shift.
     pub(crate) unit: Option<(Granularity, std::ops::Range<usize>)>,
     pub(crate) context: Option<ContextMenu>,
+    pub(crate) links: Links,
+    revision: u64,
     edited_at: Option<Instant>,
 }
+
+impl EventEmitter<PageEvent> for TextPage {}
 
 impl Focusable for TextPage {
     fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
@@ -52,8 +57,10 @@ impl Focusable for TextPage {
 
 impl TextPage {
     pub fn new(text: impl Into<String>, cx: &mut Context<Self>) -> Self {
+        let editor = TextEditor::new(text);
         let mut page = Self {
-            editor: TextEditor::new(text),
+            revision: editor.note.revision(),
+            editor,
             focus: cx.focus_handle(),
             layout: TextLayout::default(),
             bounds: Bounds::default(),
@@ -72,6 +79,7 @@ impl TextPage {
             auto_scroll: AutoScroll::default(),
             unit: None,
             context: None,
+            links: Links::default(),
             edited_at: None,
         };
         Blink::pause(&mut page, cx);
@@ -111,6 +119,11 @@ impl TextPage {
         self.editor.text()
     }
 
+    pub fn set_caret(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.editor.set_selection(Selection::caret(at));
+        self.changed(false, cx);
+    }
+
     /// After a key or edit: reveal at the caret again, keep it in view and redraw.
     pub(crate) fn changed(&mut self, keep_goal: bool, cx: &mut Context<Self>) {
         self.mouse_selection = None;
@@ -120,6 +133,12 @@ impl TextPage {
         self.follow = true;
         self.affinity = false;
         self.unit = None;
+        self.update_links();
+        let revision = self.editor.note.revision();
+        if revision != self.revision {
+            self.revision = revision;
+            cx.emit(PageEvent::Changed(revision));
+        }
         Blink::pause(self, cx);
         cx.notify();
     }
@@ -228,18 +247,19 @@ impl TextPage {
 pub(crate) type Painted = Vec<(SharedString, gpui::Hsla, gpui::Hsla)>;
 
 impl Render for TextPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let el = div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .size_full()
             .bg(style::paper());
         let el = Self::moves(el, cx);
-        let el = Self::edits(el, cx);
+        let el = Self::link_actions(Self::edits(el, cx), cx);
         el.child(super::element::TextElement::new(cx.entity()))
             .children(self.menu_overlay(cx))
             .children(self.picker_overlay(cx))
             .children(self.context_overlay(cx))
+            .children(self.link_overlay(window, cx))
     }
 }
 
@@ -281,8 +301,16 @@ impl TextPage {
         let el = bind::<DocEnd>(el, cx, |v, c| go(v, c, Forward, D, false));
         let el = bind::<SelectDocStart>(el, cx, |v, c| go(v, c, Back, D, true));
         let el = bind::<SelectDocEnd>(el, cx, |v, c| go(v, c, Forward, D, true));
-        let el = bind::<Up>(el, cx, |v, c| v.vertical(false, false, c));
-        let el = bind::<Down>(el, cx, |v, c| v.vertical(true, false, c));
+        let el = bind::<Up>(el, cx, |v, c| {
+            if !v.completion_move(false, c) {
+                v.vertical(false, false, c);
+            }
+        });
+        let el = bind::<Down>(el, cx, |v, c| {
+            if !v.completion_move(true, c) {
+                v.vertical(true, false, c);
+            }
+        });
         let el = bind::<SelectUp>(el, cx, |v, c| v.vertical(false, true, c));
         let el = bind::<SelectDown>(el, cx, |v, c| v.vertical(true, true, c));
         bind::<SelectAll>(el, cx, TextPage::select_all)
@@ -298,9 +326,16 @@ impl TextPage {
         let el = bind::<DeleteWordBack>(el, cx, |v, c| v.edit(c, |e| e.delete(Back, Unit::Word)));
         let el =
             bind::<DeleteWordForward>(el, cx, |v, c| v.edit(c, |e| e.delete(Forward, Unit::Word)));
-        let el = bind::<Enter>(el, cx, |v, c| v.edit(c, TextEditor::enter));
+        let el = bind::<Enter>(el, cx, |v, c| {
+            if !v.completion_accept(c) {
+                v.edit(c, TextEditor::enter);
+            }
+        });
         let el = bind::<LineBreak>(el, cx, |v, c| v.edit(c, |e| e.type_text("\n")));
         let el = bind::<Indent>(el, cx, |v, c| {
+            if v.completion_accept(c) {
+                return;
+            }
             v.edit(c, |e| {
                 if !e.indent_items(false) {
                     e.type_text("  ");

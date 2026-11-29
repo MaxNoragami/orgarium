@@ -4,6 +4,7 @@ mod deco;
 mod edit;
 mod heading;
 mod indent;
+mod links;
 mod reparse;
 mod select;
 mod shown;
@@ -11,6 +12,7 @@ mod undo;
 pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 pub use indent::Indent;
+pub use links::Link;
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};
 pub use shown::{Piece, Shown};
@@ -103,6 +105,9 @@ impl Note {
     /// Replace `range` of the text with `with`, and read again the blocks it touches.
     pub fn replace(&mut self, range: Range<usize>, with: &str) {
         let (range, with) = reparse::trim(&self.text, range, with);
+        if range.is_empty() && with.is_empty() {
+            return;
+        }
         self.revision = next_id();
         self.reread(range, with);
     }

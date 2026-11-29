@@ -81,7 +81,7 @@ pub fn matches(notes: &[NoteRef], query: &str) -> Vec<usize> {
     found.into_iter().take(8).map(|(_, i)| i).collect()
 }
 
-fn card() -> gpui::Div {
+pub(crate) fn card() -> gpui::Div {
     div()
         .bg(style::paper())
         .border_1()

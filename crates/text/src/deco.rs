@@ -121,19 +121,26 @@ impl Note {
         let indent = self.indent(i);
         let mut out = self.block_decorations(i);
         match &block.kind {
-            BlockKind::Heading(h) => heading(text, at, h, &mut out),
+            BlockKind::Heading(h) => {
+                heading(text, at, h, &mut out);
+                self.inline(i, &mut out);
+            }
             BlockKind::Paragraph(_) => {
-                inline(text, at, &mut out);
+                self.inline(i, &mut out);
                 indents(text, at, 0..usize::MAX, usize::MAX, &mut out);
             }
-            BlockKind::Footnote(_) => inline(text, at, &mut out),
-            BlockKind::ListItem(item) => list_item(text, at, item, indent, &mut out),
+            BlockKind::Footnote(_) => self.inline(i, &mut out),
+            BlockKind::ListItem(item) => {
+                list_item(at, item, indent, &mut out);
+                self.inline(i, &mut out);
+                indents(text, at, 1..usize::MAX, usize::MAX, &mut out);
+            }
             BlockKind::Title(t) => {
                 let key = t.indent.len() + 2 + t.key.len() + 1 + t.gap.len();
                 out.push(conceal(at..at + key, at..at + text.len(), None));
                 out.push(hang(at..at + key));
                 out.push(style(at..at + key, Face::Muted));
-                inline_from(text, at, key, &mut out);
+                self.inline(i, &mut out);
             }
             BlockKind::Keyword(k) => {
                 let key = k.indent.len() + 2 + k.key.len() + 1 + k.gap.len();
@@ -171,6 +178,31 @@ impl Note {
         }
         out
     }
+
+    pub(crate) fn inline_source(&self, i: usize) -> Option<Range<usize>> {
+        let (block, lines) = self.block(i)?;
+        let start = lines.start;
+        let from = match &block.kind {
+            BlockKind::Heading(h) => {
+                let line = self.text()[lines].split('\n').next()?;
+                let r = parts(line, h).title;
+                return Some(start + r.start..start + r.end);
+            }
+            BlockKind::Paragraph(_) | BlockKind::Footnote(_) => 0,
+            BlockKind::ListItem(item) => item.indent.len() + item.marker.len(),
+            BlockKind::Title(t) => t.indent.len() + 2 + t.key.len() + 1 + t.gap.len(),
+            _ => return None,
+        };
+        Some(start + from..lines.end)
+    }
+
+    fn inline(&self, i: usize, out: &mut Vec<Deco>) {
+        if let Some(r) = self.inline_source(i) {
+            for sp in org_syntax::spans::spans(&self.text()[r.clone()]) {
+                span(sp, r.start, out);
+            }
+        }
+    }
 }
 
 fn conceal(range: Range<usize>, element: Range<usize>, label: Option<String>) -> Deco {
@@ -188,13 +220,7 @@ fn hang(range: Range<usize>) -> Deco {
 }
 
 /// A list item: its indent and marker one bullet, shown as text while the caret is on it, then its text, then its continuation lines.
-fn list_item(
-    text: &str,
-    at: usize,
-    item: &org_model::ListItem,
-    indent: Indent,
-    out: &mut Vec<Deco>,
-) {
+fn list_item(at: usize, item: &org_model::ListItem, indent: Indent, out: &mut Vec<Deco>) {
     let end = item.indent.len() + item.marker.len();
     let bullet = match item.checkbox() {
         Some(c) => Bullet::Check(c),
@@ -208,8 +234,6 @@ fn list_item(
         marker.clone(),
     ));
     out.push(hang(marker));
-    inline_from(text, at, end, out);
-    indents(text, at, 1..usize::MAX, usize::MAX, out);
 }
 
 /// The leading spaces and tabs, at most `limit` bytes, of each line in `lines`: layout, not text. Hidden until the caret is on them, and then hanging left of the line.
@@ -288,9 +312,6 @@ fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
         tag_chips(at + tags.start, &h.tags, out);
     }
     out.push(style(at + i..at + p.title.end, Face::Heading(h.level)));
-    for sp in org_syntax::spans::spans(&line[p.title.clone()]) {
-        span(sp, at + i, out);
-    }
 }
 
 /// `:a:b:` at `start`: each tag a chip with its leading colon, the last with both.
@@ -325,16 +346,6 @@ fn planning(text: &str, at: usize, items: &[org_model::PlanningItem], out: &mut 
             Widget::Planning(item.kind, item.stamp.clone()),
         ));
         from = end;
-    }
-}
-
-fn inline(text: &str, at: usize, out: &mut Vec<Deco>) {
-    inline_from(text, at, 0, out);
-}
-
-fn inline_from(text: &str, at: usize, from: usize, out: &mut Vec<Deco>) {
-    for sp in org_syntax::spans::spans(&text[from..]) {
-        span(sp, at + from, out);
     }
 }
 

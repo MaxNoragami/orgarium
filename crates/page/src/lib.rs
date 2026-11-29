@@ -26,7 +26,14 @@ pub mod text;
 mod view;
 
 pub use links::NoteRef;
-pub use view::{PageEvent, PageView};
+pub use view::PageView;
+
+pub enum PageEvent {
+    /// The note changed; carries the source revision.
+    Changed(u64),
+    /// Follow a link target.
+    Open(String),
+}
 
 use gpui::{App, KeyBinding, actions};
 
