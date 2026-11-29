@@ -22,3 +22,9 @@ cargo run -p note-page --example text_page -- path/to/note.org
 
 - [[file:./docs/README.org][Documentation index]]
 - [[file:./CONTRIBUTING.org][Contributing]]
+
+* License
+
+Folio is free software under the GNU General Public License, version 3 or any later version. See [[file:./LICENSE][LICENSE]].
+
+~ui-kit~ (~crates/kit~) is under the Apache License 2.0, because parts of it come from GPUI Kit. Bundled fonts carry their own licenses next to the font files.

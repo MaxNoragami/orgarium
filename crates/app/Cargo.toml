@@ -2,6 +2,7 @@
 name = "app"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 # The product's name, for the command and the window.
 [[bin]]
