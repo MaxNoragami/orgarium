@@ -12,9 +12,9 @@ use gpui::{
     Window, div, hsla, prelude::FluentBuilder, px, relative,
 };
 
-/// The days of the months before and after: quieter than this month's, still 3:1.
+/// The days of the months before and after: muted beside this month's ink.
 pub fn other_month(p: &Palette) -> Hsla {
-    p.muted.opacity(0.8)
+    p.muted
 }
 
 const MONTHS: [&str; 12] = [

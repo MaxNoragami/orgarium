@@ -29,6 +29,8 @@ pub struct TextPage {
     pub(crate) mouse_selection: Option<MouseSelection>,
     pub(crate) menu: Option<crate::menu::Menu>,
     pub(crate) picker: Option<crate::picker::Picker>,
+    /// The chips as the last frame painted them.
+    pub(crate) painted_chips: Vec<(String, gpui::Hsla, gpui::Hsla)>,
     pub(crate) picker_anchor: Point<Pixels>,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
@@ -61,6 +63,7 @@ impl TextPage {
             mouse_selection: None,
             menu: None,
             picker: None,
+            painted_chips: Vec::new(),
             picker_anchor: Point::default(),
             marked: None,
             follow: true,
@@ -80,13 +83,10 @@ impl TextPage {
         self.blink.visible()
     }
 
-    /// The chips drawn as selected, by label and whether so (for tests and tools).
-    pub fn chips_selected(&self) -> Vec<(String, bool)> {
-        let sel = self.editor.sel.range();
-        let chips = self.layout.blocks.iter().flat_map(|b| &b.chips);
-        chips
-            .map(|c| (c.label.text.to_string(), c.selected(&sel)))
-            .collect()
+    /// The chips in the last frame: each label with its text and
+    /// background colours as painted (for tests and tools).
+    pub fn chips_painted(&self) -> &[(String, gpui::Hsla, gpui::Hsla)] {
+        &self.painted_chips
     }
 
     /// Whether the date picker is open (for tests and tools).

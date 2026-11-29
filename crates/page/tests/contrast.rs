@@ -1,5 +1,6 @@
 //! WCAG contrast of the page's colors: text 4.5:1 on what it sits on,
 //! control edges 3:1 where the edge is the only boundary.
+mod common;
 use gpui::{Hsla, Rgba};
 use note_page::{chips, style};
 
@@ -91,7 +92,18 @@ fn text_meets_four_and_a_half_to_one() {
         style::paper(),
         solid(style::accent()),
     );
+    let other = ui_kit::calendar::other_month(&style::palette());
+    let range = over(style::accent().opacity(0.12), style::paper());
+    for (ground, bg) in [
+        ("card", solid(style::paper())),
+        ("range", range),
+        ("hover", solid(style::chip())),
+    ] {
+        check(format!("next month's day on {ground}"), other, bg);
+    }
     for (name, (fg, bg)) in tints() {
+        let (fg2, bg2) = (chips::selected_fg(fg), chips::selected_bg(bg));
+        check(format!("{name} selected"), fg2, solid(bg2));
         check(format!("{name} on its tint"), fg, solid(bg));
         check(format!("{name} on the menu"), fg, solid(style::paper()));
         check(
@@ -118,17 +130,28 @@ fn control_edges_meet_three_to_one() {
             fails.push(format!("{name}: {c:.2}"));
         }
     }
-    let other = ui_kit::calendar::other_month(&style::palette());
-    let range = over(style::accent().opacity(0.12), style::paper());
-    for (ground, bg) in [
-        ("paper", paper),
-        ("range", range),
-        ("hover", solid(style::chip())),
-    ] {
-        let c = contrast(other, bg);
-        if c < 3. {
-            fails.push(format!("next month's day on {ground}: {c:.2}"));
+    assert!(fails.is_empty(), "below 3:1: {fails:#?}");
+}
+
+#[test]
+fn chips_as_painted_meet_four_and_a_half_to_one_selected_or_not() {
+    let note = "* TODO [#A] Pack :travel:\nDEADLINE: <2026-12-04 Fri>\n** DONE [#C] Go :x:\n";
+    let mut cx = common::app();
+    let (view, cx) = common::open_text(&mut cx, note);
+    let mut fails = Vec::new();
+    for keys in ["", "ctrl-a"] {
+        if !keys.is_empty() {
+            cx.simulate_keystrokes(keys);
+        }
+        cx.run_until_parked();
+        let painted = view.read_with(cx, |v, _| v.chips_painted().to_vec());
+        assert!(painted.len() >= 4, "{painted:?}");
+        for (label, fg, bg) in painted {
+            let c = contrast(fg, solid(bg));
+            if c < 4.5 {
+                fails.push(format!("{label} ({keys}): {c:.2}"));
+            }
         }
     }
-    assert!(fails.is_empty(), "below 3:1: {fails:#?}");
+    assert!(fails.is_empty(), "below 4.5:1: {fails:#?}");
 }

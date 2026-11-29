@@ -59,15 +59,19 @@ impl Block {
             return None;
         }
         if self.source.start != source.start {
+            let (from, to) = (self.source.start, source.start);
+            let rebase = |r: &mut Range<usize>| *r = to + (r.start - from)..to + (r.end - from);
             for piece in &mut self.shown.pieces {
-                let range = match piece {
+                match piece {
                     Piece::Text { source, .. }
                     | Piece::Hidden { source, .. }
-                    | Piece::Widget { source, .. } => source,
-                };
-                range.start = source.start + (range.start - self.source.start);
-                range.end = source.start + (range.end - self.source.start);
+                    | Piece::Widget { source, .. } => rebase(source),
+                }
             }
+            self.chips
+                .iter_mut()
+                .filter_map(|c| c.source.as_mut())
+                .for_each(rebase);
             self.source = source.clone();
         }
         Some(self)

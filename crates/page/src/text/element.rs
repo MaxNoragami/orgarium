@@ -188,23 +188,11 @@ fn paint(
             std::mem::take(&mut v.layout),
         )
     });
-    for q in &layout.quotes {
-        let bar = Bounds::from_corners(
-            origin + point(q.x + px(4.), q.top - px(2.)),
-            origin + point(q.x + px(7.), q.bottom - px(6.)),
-        );
-        window.paint_quad(fill(bar, style::faint()).corner_radii(px(1.5)));
-    }
-    for b in layout.blocks.iter().filter(|b| b.boxed) {
-        let r = Bounds::from_corners(
-            origin + point(b.left - px(12.), b.top - px(2.)),
-            origin + point(layout.width + px(10.), b.top + b.height + px(8.)),
-        );
-        window.paint_quad(fill(r, style::code_bg()).corner_radii(px(8.)));
-    }
+    paint_backdrops(&layout, origin, window);
     for r in rects {
         window.paint_quad(fill(r + origin, style::selection()));
     }
+    let mut painted = Vec::new();
     for b in layout
         .blocks
         .iter()
@@ -230,13 +218,8 @@ fn paint(
                 cx,
             );
         }
-        for chip in &b.chips {
-            let at = chip.bounds + origin + point(px(0.), b.top);
-            chip.paint(at, window, cx);
-            if chip.selected(&sel) {
-                window.paint_quad(fill(at, style::selection()).corner_radii(px(5.)));
-            }
-        }
+        let top = origin + point(px(0.), b.top);
+        painted.extend(paint_chips(&b.chips, top, &sel, window, cx));
     }
     if let Some((p, h)) = caret {
         window.paint_quad(fill(
@@ -244,7 +227,44 @@ fn paint(
             style::ink(),
         ));
     }
-    view.update(cx, |v, _| v.layout = layout);
+    view.update(cx, |v, _| {
+        v.layout = layout;
+        v.painted_chips = painted;
+    });
+}
+
+/// Quote bars and the cards behind code, under everything else.
+fn paint_backdrops(layout: &TextLayout, origin: Point<Pixels>, window: &mut Window) {
+    for q in &layout.quotes {
+        let bar = Bounds::from_corners(
+            origin + point(q.x + px(4.), q.top - px(2.)),
+            origin + point(q.x + px(7.), q.bottom - px(6.)),
+        );
+        window.paint_quad(fill(bar, style::faint()).corner_radii(px(1.5)));
+    }
+    for b in layout.blocks.iter().filter(|b| b.boxed) {
+        let r = Bounds::from_corners(
+            origin + point(b.left - px(12.), b.top - px(2.)),
+            origin + point(layout.width + px(10.), b.top + b.height + px(8.)),
+        );
+        window.paint_quad(fill(r, style::code_bg()).corner_radii(px(8.)));
+    }
+}
+
+/// Paint a block's chips at `top`, tinted where `sel` takes them in;
+/// returns each label with the colours drawn.
+fn paint_chips(
+    chips: &[crate::chips::Chip],
+    top: Point<Pixels>,
+    sel: &Range<usize>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<(String, gpui::Hsla, gpui::Hsla)> {
+    let paint = |c: &crate::chips::Chip, window: &mut Window, cx: &mut App| {
+        let (fg, bg) = c.paint(c.bounds + top, c.selected(sel), window, cx);
+        (c.label.text.to_string(), fg, bg)
+    };
+    chips.iter().map(|c| paint(c, window, cx)).collect()
 }
 
 /// A widget's pastel: its shown range, a little taller than its text.

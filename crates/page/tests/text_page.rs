@@ -3,6 +3,7 @@
 mod common;
 use common::{app, open_text};
 use gpui::{Modifiers, MouseButton, px};
+use note_page::chips;
 use org_text::Selection;
 
 const NOTE: &str = "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack the boat :travel:outdoor:\nDEADLINE: <2026-12-04 Fri 09:00>\nMeet at the *boathouse* on <2026-11-28 Sat>, and read the long paragraph that wraps over more than one row of the column when it is laid out.\n\n- [ ] paddles\n- rope\n\n#+begin_quote\nNot all who wander are lost.\n#+end_quote\n\n#+begin_src python\nprint(\"hi\")\n#+end_src\n";
@@ -370,18 +371,65 @@ fn backspace_through_trailing_blank_lines() {
     }
 }
 
+/// Which chips the last frame painted with the selection's tint.
+fn tinted(
+    view: &gpui::Entity<note_page::text::TextPage>,
+    cx: &mut gpui::VisualTestContext,
+) -> Vec<(String, bool)> {
+    cx.run_until_parked();
+    let painted = view.read_with(cx, |v, _| v.chips_painted().to_vec());
+    assert!(!painted.is_empty(), "the chips were painted");
+    painted
+        .into_iter()
+        .map(|(label, _, bg)| {
+            let on = [
+                chips::todo("TODO", false),
+                chips::priority('A'),
+                chips::neutral(),
+            ]
+            .iter()
+            .any(|(_, base)| bg == chips::selected_bg(*base));
+            (label, on)
+        })
+        .collect()
+}
+
 #[test]
-fn a_selection_over_a_heading_shows_its_chips_selected() {
+fn a_selection_paints_exactly_the_chips_it_takes_in() {
     let mut cx = app();
     let (view, cx) = open_text(&mut cx, NOTE);
-    let chips = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.chips_selected());
-    assert!(chips(cx).iter().all(|(_, on)| !on), "nothing selected yet");
+    assert!(
+        tinted(&view, cx).iter().all(|(_, on)| !on),
+        "nothing selected yet"
+    );
     cx.simulate_keystrokes("ctrl-a");
-    cx.run_until_parked();
-    let all = chips(cx);
+    let all = tinted(&view, cx);
     for label in ["TODO", "A", "travel", "outdoor"] {
         assert!(all.contains(&(label.into(), true)), "{label} in {all:?}");
     }
+    // Text typed above the heading moves it; its chips move with it.
+    view.update(cx, |v, cx| {
+        v.editor
+            .set_selection(Selection::caret("#+title: Trip".len()));
+        cx.notify();
+    });
+    cx.simulate_keystrokes("q w e r t y u i o p a s d f g h j k l z");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    let (from, to) = (text.find("TODO").unwrap(), text.find("Pack").unwrap() + 2);
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection {
+            anchor: from,
+            head: to,
+        });
+        cx.notify();
+    });
+    let some = tinted(&view, cx);
+    let on: Vec<_> = some
+        .iter()
+        .filter(|(_, on)| *on)
+        .map(|(l, _)| l.as_str())
+        .collect();
+    assert_eq!(on, ["TODO", "A"], "{some:?}");
 }
 
 #[test]

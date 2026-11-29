@@ -24,6 +24,8 @@ pub enum ChipKind {
 pub struct Chip {
     pub kind: ChipKind,
     pub label: ShapedLine,
+    /// The label in the deeper colour it takes on a selected chip.
+    marked: ShapedLine,
     /// A second, inverted part, as org-modern draws a date's time: the
     /// chip's colour as background, the paper as text.
     pub tail: Option<ShapedLine>,
@@ -46,11 +48,14 @@ impl Chip {
         kind: ChipKind,
         (fg, bg): (Hsla, Hsla),
     ) -> Self {
-        let label = shape(window, text.into(), fg, FontWeight::MEDIUM);
+        let text = text.into();
+        let label = shape(window, text.clone(), fg, FontWeight::MEDIUM);
+        let marked = shape(window, text, selected_fg(fg), FontWeight::MEDIUM);
         let w = label.width + px(PAD * 2.);
         Self {
             kind,
             label,
+            marked,
             tail: None,
             bounds: Bounds::new(point(px(0.), px(0.)), size(w, px(HEIGHT))),
             fg,
@@ -89,14 +94,31 @@ impl Chip {
         self.label.width + px(PAD * 2.)
     }
 
-    /// Paint at `bounds` (in window coordinates).
-    pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut gpui::App) {
+    /// Its text and background colours as drawn, selected or not.
+    pub fn colors(&self, selected: bool) -> (Hsla, Hsla) {
+        match selected {
+            true => (selected_fg(self.fg), selected_bg(self.bg)),
+            false => (self.fg, self.bg),
+        }
+    }
+
+    /// Paint at `bounds` (in window coordinates), with the selection's
+    /// tint if `selected`; returns the colours drawn.
+    pub fn paint(
+        &self,
+        bounds: Bounds<Pixels>,
+        selected: bool,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> (Hsla, Hsla) {
         use gpui::{TextAlign, fill};
         let r = px(5.);
-        window.paint_quad(fill(bounds, self.bg).corner_radii(r));
+        let (fg, bg) = self.colors(selected);
+        window.paint_quad(fill(bounds, bg).corner_radii(r));
         let h = bounds.size.height;
         let text = bounds.origin + point(px(PAD), px(0.));
-        let _ = self.label.paint(text, h, TextAlign::Left, None, window, cx);
+        let label = if selected { &self.marked } else { &self.label };
+        let _ = label.paint(text, h, TextAlign::Left, None, window, cx);
         if let Some(tail) = &self.tail {
             let x = self.tail_offset();
             let part = Bounds::new(
@@ -109,10 +131,11 @@ impl Chip {
                 top_right: r,
                 bottom_right: r,
             };
-            window.paint_quad(fill(part, self.fg).corner_radii(corners));
+            window.paint_quad(fill(part, fg).corner_radii(corners));
             let at = part.origin + point(px(PAD), px(0.));
             let _ = tail.paint(at, h, TextAlign::Left, None, window, cx);
         }
+        (fg, bg)
     }
 
     pub fn at(mut self, x: Pixels, y: Pixels) -> Self {
@@ -138,6 +161,25 @@ fn shape(window: &Window, text: SharedString, color: Hsla, weight: FontWeight) -
         strikethrough: None,
     };
     window.text_system().shape_line(text, px(12.), &[run], None)
+}
+
+/// A chip's text colour on a selected chip: deep enough to read on the
+/// selection's tint.
+pub fn selected_fg(fg: Hsla) -> Hsla {
+    hsla(fg.h, fg.s, fg.l.min(0.25), fg.a)
+}
+
+/// A chip's background with the selection's tint laid over it.
+pub fn selected_bg(bg: Hsla) -> Hsla {
+    let (f, b) = (gpui::Rgba::from(style::selection()), gpui::Rgba::from(bg));
+    let mix = |x: f32, y: f32| x * f.a + y * (1. - f.a);
+    gpui::Rgba {
+        r: mix(f.r, b.r),
+        g: mix(f.g, b.g),
+        b: mix(f.b, b.b),
+        a: 1.,
+    }
+    .into()
 }
 
 fn tint(hue: f32) -> (Hsla, Hsla) {
