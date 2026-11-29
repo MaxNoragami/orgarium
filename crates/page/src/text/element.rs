@@ -2,6 +2,7 @@
 use super::layout::{Row, TextLayout};
 use super::view::TextPage;
 use crate::element::column;
+use crate::menu::MenuHost;
 use crate::picker::PickerHost;
 use crate::style;
 use gpui::{
@@ -174,8 +175,8 @@ fn paint(
         let origin = v.to_window(point(px(0.), px(0.)));
         let visible = v.scroll - px(40.)..v.scroll + bounds.size.height + px(40.);
         let rects = selection(&v.layout, v.editor.sel.range(), &visible);
-        let caret = (focused && v.editor.sel.is_empty())
-            .then(|| v.layout.caret(v.editor.sel.head))
+        let caret = (focused && v.editor.sel.is_empty() && v.blink.visible())
+            .then(|| v.layout.caret_at(v.head()))
             .flatten();
         (origin, visible, rects, caret, std::mem::take(&mut v.layout))
     });
@@ -256,32 +257,54 @@ pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bound
     }
 }
 
+/// A press on the page: a right press opens the edit menu; a first
+/// press closes what is open or works a control; then it selects.
+fn press(
+    v: &mut TextPage,
+    e: &MouseDownEvent,
+    window: &mut Window,
+    cx: &mut gpui::Context<TextPage>,
+) {
+    window.focus(&v.focus, cx);
+    if v.context.is_some() {
+        v.close_context(window, cx);
+        if e.button == MouseButton::Left {
+            return;
+        }
+    }
+    match e.button {
+        MouseButton::Right => return v.context_press(e.position, window, cx),
+        MouseButton::Left => {}
+        _ => return,
+    }
+    let first = e.click_count <= 1;
+    if v.picker.is_some() {
+        v.dismiss_picker(window, cx);
+        if first {
+            return;
+        }
+    }
+    if !first && v.menu.is_some() {
+        v.close_menu(window, cx);
+    }
+    let shift = e.modifiers.shift;
+    if first && (v.menu.is_some() || !shift) && v.menu_press(e.position, window, cx) {
+        return;
+    }
+    if first && !shift && (v.date_press(e.position, window, cx) || v.marker_press(e.position, cx)) {
+        return;
+    }
+    v.mouse_down(e.position, shift, e.click_count, cx);
+}
+
 fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
     let v = view.clone();
     let over = hitbox.clone();
     window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-        if phase != DispatchPhase::Bubble
-            || e.button != MouseButton::Left
-            || !over.is_hovered(window)
-        {
+        if phase != DispatchPhase::Bubble || !over.is_hovered(window) {
             return;
         }
-        v.update(cx, |v, cx| {
-            window.focus(&v.focus, cx);
-            if v.picker.is_some() {
-                v.dismiss_picker(window, cx);
-                return;
-            }
-            if (v.menu.is_some() || !e.modifiers.shift) && v.menu_press(e.position, window, cx) {
-                return;
-            }
-            if !e.modifiers.shift
-                && (v.date_press(e.position, window, cx) || v.marker_press(e.position, cx))
-            {
-                return;
-            }
-            v.mouse_down(e.position, e.modifiers.shift, cx);
-        });
+        v.update(cx, |v, cx| press(v, e, window, cx));
     });
     let v = view.clone();
     window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
@@ -319,7 +342,7 @@ impl TextPage {
 
     /// The row the caret is in, by index into [`Self::rows`].
     pub fn caret_row(&self) -> Option<usize> {
-        let (p, h) = self.layout.caret(self.editor.sel.head)?;
+        let (p, h) = self.layout.caret_at(self.head())?;
         let y = p.y + h / 2.;
         self.rows()
             .iter()

@@ -1,0 +1,26 @@
+Parts of the text page and the text core are derived from GPUI Kit 0.6.6
+(https://github.com/longbridge/gpui-kit), Copyright Longbridge,
+licensed under the Apache License, Version 2.0 (see
+crates/kit/LICENSE-APACHE).
+
+Derived files:
+- blink.rs, from gpui-base src/input/base/blink_cursor.rs: the blink
+  interval, the pause while typing and its resume delay; the state lives
+  in the page behind a trait instead of in an entity of its own.
+- auto_scroll.rs, from gpui-base src/auto_scroll.rs: the edge zones and
+  speed ramp; the state lives in the page, the per-frame step is a trait
+  method, and there is no shared mutex.
+- mouse.rs: click counts (2 word, 3 line), extending a drag by the unit
+  first selected (InputBaseState::extend_selection with
+  selected_word_range), and right-click keeping a selection it lands in
+  (InputBaseState::on_mouse_down), from src/input/base/state.rs.
+- crates/text/src/select.rs: the character classes a word is made of,
+  from gpui-base src/text_boundary.rs (word_range_from_chars).
+- crates/text/src/undo.rs: adjacent typing, Backspace and Delete runs
+  coalescing into one step, and moves breaking them, from
+  src/input/base/undo_manager.rs (is_adjacent).
+
+Changes: offsets are into Org text whose widgets select whole and
+whose hidden syntax ends a word; a third click selects a paragraph and
+a fourth the whole block; undo steps are text snapshots, and a new word
+after a space or a pause in typing starts a new step.

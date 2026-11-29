@@ -73,3 +73,29 @@ pub fn choice(
         .child(label)
         .child(div().w(px(10.)).child(if on { "✓" } else { "" }))
 }
+
+/// A command in a menu, named `menu-{label}`. A disabled one is drawn
+/// muted and takes no hover; the caller gives it no click.
+pub fn command(
+    label: SharedString,
+    enabled: bool,
+    pointed: bool,
+    (ink, muted, hover): (Hsla, Hsla, Hsla),
+) -> Stateful<Div> {
+    let id = SharedString::from(format!("menu-{label}"));
+    div()
+        .id(id.clone())
+        .child(crate::probe(id))
+        .role(Role::MenuItem)
+        .aria_label(label.clone())
+        .px_2()
+        .min_h(px(24.))
+        .flex()
+        .items_center()
+        .rounded(px(5.))
+        .text_size(px(12.))
+        .text_color(if enabled { ink } else { muted })
+        .when(enabled, |d| d.cursor_pointer().hover(move |d| d.bg(hover)))
+        .when(enabled && pointed, |d| d.bg(hover))
+        .child(label)
+}

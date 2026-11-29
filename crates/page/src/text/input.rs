@@ -34,6 +34,7 @@ impl TextPage {
     /// Replace `range`, the composition or the selection with `text`;
     /// returns where it starts.
     fn put(&mut self, range: Option<Range<usize>>, text: &str, cx: &mut Context<Self>) -> usize {
+        self.before_edit(cx);
         if let Some(r) = range
             .map(|r| self.from16(&r))
             .or_else(|| self.marked.clone())
