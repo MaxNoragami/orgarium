@@ -1,6 +1,7 @@
 //! Editing the note's text: a selection of byte offsets, caret moves
 //! that step over widgets as one thing, typing and deleting, Enter that
 //! knows the line it is on, and undo. Every change is text replaced.
+use crate::undo::{Group, History};
 use crate::{DecoKind, Note};
 use org_model::BlockKind;
 use std::ops::Range;
@@ -41,19 +42,10 @@ pub enum Unit {
     Document,
 }
 
-/// What an undo step groups: a run of typing stays one step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Group {
-    Typing,
-    Other,
-}
-
 pub struct TextEditor {
     pub note: Note,
     pub sel: Selection,
-    undo: Vec<(String, Selection)>,
-    redo: Vec<(String, Selection)>,
-    last: Option<Group>,
+    history: History,
 }
 
 impl TextEditor {
@@ -61,9 +53,7 @@ impl TextEditor {
         Self {
             note: Note::new(text),
             sel: Selection::default(),
-            undo: Vec::new(),
-            redo: Vec::new(),
-            last: None,
+            history: History::default(),
         }
     }
 
@@ -166,16 +156,18 @@ impl TextEditor {
             anchor: fit(sel.anchor),
             head: fit(sel.head),
         };
-        self.last = None;
+        self.history.close();
+    }
+
+    /// The next edit is an undo step of its own (the typing paused).
+    pub fn break_undo_group(&mut self) {
+        self.history.close();
     }
 
     /// Replace `range` with `with`; the caret ends after it.
     pub(crate) fn replace_text(&mut self, range: Range<usize>, with: &str, group: Group) {
-        if self.last != Some(group) || group == Group::Other {
-            self.undo.push((self.text().to_owned(), self.sel));
-            self.redo.clear();
-        }
-        self.last = Some(group);
+        let text = self.note.text();
+        self.history.record(text, self.sel, &range, with, group);
         let end = range.start + with.len();
         self.note.replace(range, with);
         self.sel = Selection::caret(end);
@@ -202,8 +194,12 @@ impl TextEditor {
         }
         let to = self.step(at, dir, unit);
         let range = at.min(to)..at.max(to);
+        let group = match dir {
+            Dir::Back => Group::Backspace,
+            Dir::Forward => Group::Forward,
+        };
         if !range.is_empty() {
-            self.replace_text(range, "", Group::Other);
+            self.replace_text(range, "", group);
         }
     }
 
@@ -283,24 +279,20 @@ impl TextEditor {
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some((text, sel)) = self.undo.pop() else {
+        let Some((text, sel)) = self.history.undo(self.note.text(), self.sel) else {
             return false;
         };
-        self.redo.push((self.text().to_owned(), self.sel));
         self.note = Note::new(text);
         self.sel = sel;
-        self.last = None;
         true
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some((text, sel)) = self.redo.pop() else {
+        let Some((text, sel)) = self.history.redo(self.note.text(), self.sel) else {
             return false;
         };
-        self.undo.push((self.text().to_owned(), self.sel));
         self.note = Note::new(text);
         self.sel = sel;
-        self.last = None;
         true
     }
 }

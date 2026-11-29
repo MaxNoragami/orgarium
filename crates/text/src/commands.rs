@@ -1,7 +1,8 @@
 //! Commands as text edits: a heading's state, priority and tags, its
 //! planning line, a date anywhere, a checkbox, emphasis, list indent.
 //! Each changes the least text it can, so the rest stays as written.
-use crate::edit::{Group, Selection, TextEditor};
+use crate::edit::{Selection, TextEditor};
+use crate::undo::Group;
 use crate::{DecoKind, Widget};
 use org_model::{
     Block, BlockKind, Document, Moment, Planning, PlanningItem, PlanningKind, Timestamp, When,
