@@ -187,6 +187,11 @@ fn paint(
                 let origin = at + point(row.x, line.top + lh * r as f32);
                 let text = &b.shown.text[line.start + row.range.start..line.start + row.range.end];
                 let text = text.strip_suffix('\r').unwrap_or(text);
+                let text = if line.wraps_after(r) {
+                    text.trim_end()
+                } else {
+                    text
+                };
                 let shaped = row.shape(text, b.style.size, window);
                 let _ = shaped.paint(origin, lh, TextAlign::Left, None, window, cx);
             }

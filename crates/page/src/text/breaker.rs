@@ -102,7 +102,12 @@ fn line_rows(
         };
         let soft = end < part.len();
         row.clusters = if levels[r.clone()].iter().any(|l| l.is_rtl()) {
-            let shaped = row.shape(&drawn[r.clone()], wrap.size, window);
+            let ink = if soft {
+                drawn[r.clone()].trim_end()
+            } else {
+                &drawn[r.clone()]
+            };
+            let shaped = row.shape(ink, wrap.size, window);
             shaped_clusters(drawn, r, &shaped, &levels, soft)
         } else {
             measure.clusters(drawn, r, soft)
@@ -114,9 +119,10 @@ fn line_rows(
 }
 
 impl RowText {
-    /// The row shaped for drawing: `text` is its own, tabs at their stops.
+    /// The row shaped for drawing: `text` is its own, less the spaces it ends with at a soft wrap; tabs at their stops.
     pub fn shape(&self, text: &str, size: Pixels, window: &Window) -> ShapedLine {
-        let mut shaped = shape_text(text, &self.runs, size, window);
+        let runs = RunCursor::new(&self.runs).take(0..text.len());
+        let mut shaped = shape_text(text, &runs, size, window);
         if text.contains('\t') {
             expand_tabs(&mut shaped, self.tabs);
         }

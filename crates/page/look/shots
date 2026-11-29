@@ -14,3 +14,5 @@ lists-caret-box crates/page/look/lists.org @*bold*_after_box
 lists-caret-nested crates/page/look/lists.org @*nested_bold*
 lists-selected crates/page/look/lists.org plain_item *bold*_start
 code crates/page/look/code.org
+scripts crates/page/look/scripts.org
+scripts-selected crates/page/look/scripts.org עולם_ומה runs_on
