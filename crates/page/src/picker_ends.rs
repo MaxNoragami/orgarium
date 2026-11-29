@@ -235,7 +235,7 @@ pub(crate) trait PickerEnds: PickerHost {
                 row("Ends").child(
                     div()
                         .text_size(px(12.))
-                        .text_color(style::faint())
+                        .text_color(style::muted())
                         .child("Set a time first"),
                 ),
             );

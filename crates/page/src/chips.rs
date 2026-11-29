@@ -125,7 +125,7 @@ fn shape(window: &Window, text: SharedString, color: Hsla, weight: FontWeight) -
 }
 
 fn tint(hue: f32) -> (Hsla, Hsla) {
-    (hsla(hue, 0.55, 0.32, 1.), hsla(hue, 0.6, 0.93, 1.))
+    (hsla(hue, 0.55, 0.3, 1.), hsla(hue, 0.6, 0.93, 1.))
 }
 
 /// A setting's key: muted text, no box.

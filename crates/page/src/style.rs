@@ -15,10 +15,14 @@ pub fn ink() -> Hsla {
     rgb(0x1d1c1a).into()
 }
 pub fn muted() -> Hsla {
-    rgb(0x8a8782).into()
+    rgb(0x696662).into()
 }
 pub fn faint() -> Hsla {
     rgb(0xc9c5bd).into()
+}
+/// The edge of a popover or card on the paper.
+pub fn edge() -> Hsla {
+    rgb(0x96928a).into()
 }
 pub fn paper() -> Hsla {
     rgb(0xfdfcfa).into()
