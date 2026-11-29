@@ -51,11 +51,17 @@ pub fn long_note() -> String {
     note
 }
 
-/// Time this thread has run on a CPU, where Linux reports it.
+/// Time this thread has run on a CPU, from `CLOCK_THREAD_CPUTIME_ID`.
 fn on_cpu() -> Option<Duration> {
-    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
-    let ns = stat.split_whitespace().next()?.parse().ok()?;
-    Some(Duration::from_nanos(ns))
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `t` is a valid timespec for the call to write.
+    let ok = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } == 0;
+    let secs = u64::try_from(t.tv_sec).ok()?;
+    let nanos = u32::try_from(t.tv_nsec).ok()?;
+    ok.then(|| Duration::new(secs, nanos))
 }
 
 /// Median and nearest-rank 90th percentile of sorted `times`.
@@ -65,7 +71,7 @@ fn stats(mut times: Vec<Duration>) -> (Duration, Duration) {
     (times[n / 2], times[(n * 9).div_ceil(10) - 1])
 }
 
-/// `KEYS` keys typed at `at`: their mean time on the CPU, where Linux reports it, and each one's wall time.
+/// `KEYS` keys typed at `at`: their mean time on the CPU, if the clock moved, and each one's wall time.
 fn type_at(text: &str, at: usize) -> (Option<Duration>, Vec<Duration>) {
     let mut cx = app();
     let (view, cx) = open_text(&mut cx, text);
@@ -85,7 +91,9 @@ fn type_at(text: &str, at: usize) -> (Option<Duration>, Vec<Duration>) {
     }
     let cpu = on_cpu()
         .zip(start_cpu)
-        .map(|(end, start)| (end - start) / KEYS as u32);
+        .and_then(|(end, start)| end.checked_sub(start))
+        .filter(|spent| !spent.is_zero())
+        .map(|spent| spent / KEYS as u32);
     (cpu, wall)
 }
 
