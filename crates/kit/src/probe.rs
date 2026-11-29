@@ -10,6 +10,8 @@ pub struct Controls {
     /// Controls in a popover over the others, such as an open dropdown's
     /// choices: they may cover what is under them.
     pub over: BTreeSet<SharedString>,
+    /// Notes drawn for the eye only, such as a tooltip: no hit targets.
+    pub shown: BTreeSet<SharedString>,
 }
 
 impl Global for Controls {}
@@ -20,10 +22,17 @@ impl Controls {
         let c = cx.default_global::<Controls>();
         c.drawn.clear();
         c.over.clear();
+        c.shown.clear();
     }
 
     pub fn get(cx: &App, name: &str) -> Option<Bounds<Pixels>> {
         cx.try_global::<Controls>()?.drawn.get(name).copied()
+    }
+
+    /// Was the note `name` shown in the last frame?
+    pub fn shows(cx: &App, name: &str) -> bool {
+        cx.try_global::<Controls>()
+            .is_some_and(|c| c.shown.contains(name))
     }
 }
 
@@ -53,4 +62,15 @@ pub fn probe(name: impl Into<SharedString>) -> impl IntoElement {
     .top_0()
     .left_0()
     .size_full()
+}
+
+/// A child that records `name` as shown, for a note that is not a control.
+pub fn note(name: impl Into<SharedString>) -> impl IntoElement {
+    let name = name.into();
+    canvas(
+        move |_, _, cx| {
+            cx.default_global::<Controls>().shown.insert(name);
+        },
+        |_, _, _, _| {},
+    )
 }
