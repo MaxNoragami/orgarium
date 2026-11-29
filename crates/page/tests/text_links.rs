@@ -35,6 +35,27 @@ fn complete_an_org_link_and_cancel_a_second_query() {
 }
 
 #[test]
+fn a_title_with_brackets_completes_to_one_link() {
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, "\n");
+    let note = |title: &str, target: &str| NoteRef {
+        title: title.to_owned().into(),
+        target: target.to_owned(),
+        detail: "".into(),
+    };
+    view.update(cx, |v, cx| {
+        let notes = vec![note("Plans [Q4]", "id:q4"), note("Plans", "file:a[1].org")];
+        v.set_notes(notes, cx);
+    });
+    cx.simulate_input("[[plans");
+    cx.simulate_keystrokes("enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert_eq!(text, "[[id:q4][Plans [Q4]\u{200B}]]\n");
+    let link = view.read_with(cx, |v, _| v.editor.link_at(1).unwrap());
+    assert_eq!(link.range, 0..text.len() - 1, "one link");
+}
+
+#[test]
 fn edit_follow_and_remove_a_link_through_the_window() {
     let source = "Read the manual, please.\n";
     let mut cx = app();

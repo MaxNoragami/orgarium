@@ -5,6 +5,7 @@ use org_model::{AtomKind, MarkKind};
 use org_syntax::spans::{Span, SpanKind, spans};
 use std::ops::Range;
 
+/// A link in the note's source: all of it, its target, its label, and whether it is a bare URL.
 pub struct Link {
     pub range: Range<usize>,
     pub target: String,
@@ -12,18 +13,63 @@ pub struct Link {
     pub plain: bool,
 }
 
+/// What Ctrl+K changes.
+pub enum LinkEdit {
+    /// The target of this link.
+    Retarget(Link),
+    /// This range, which becomes a new link's label.
+    Wrap(Range<usize>),
+}
+
 impl TextEditor {
-    /// The inline link touching the byte offset.
-    pub fn link_at(&self, at: usize) -> Option<Link> {
-        let r = self.note.inline_source(self.note.block_at(at)?)?;
-        if at < r.start || at > r.end {
-            return None;
-        }
+    /// The links in the inline text of the block at `at`.
+    fn links_near(&self, at: usize) -> Vec<Link> {
+        let Some(r) = self
+            .note
+            .block_at(at)
+            .and_then(|i| self.note.inline_source(i))
+        else {
+            return Vec::new();
+        };
         let text = &self.text()[r.clone()];
-        if !text.contains(':') && !text.contains("[[") {
-            return None;
+        let mut out = Vec::new();
+        if text.contains(':') || text.contains("[[") {
+            collect(spans(text), r.start, text, &mut out);
         }
-        find_link(spans(text), r.start, at - r.start, text)
+        out
+    }
+
+    /// The inline link touching the byte offset: the innermost, preferring one that does not end there.
+    pub fn link_at(&self, at: usize) -> Option<Link> {
+        self.links_near(at)
+            .into_iter()
+            .filter(|l| l.range.start <= at && at <= l.range.end)
+            .min_by_key(|l| (l.range.end == at, l.range.len()))
+    }
+
+    /// What Ctrl+K does here; nothing when the selection overlaps link syntax or leaves the block's text.
+    pub fn link_edit(&self) -> Option<LinkEdit> {
+        let sel = self.sel.range();
+        if sel.is_empty()
+            && let Some(link) = self.link_at(sel.start)
+        {
+            return Some(LinkEdit::Retarget(link));
+        }
+        let mut overlapping = self
+            .links_near(sel.start)
+            .into_iter()
+            .filter(|l| l.range.start < sel.end && sel.start < l.range.end);
+        if let Some(link) = overlapping.next() {
+            let label = link.label.as_ref();
+            let within = label.is_some_and(|r| r.start <= sel.start && sel.end <= r.end);
+            return (within || link.range == sel).then_some(LinkEdit::Retarget(link));
+        }
+        let inline = match self.note.block_at(sel.start) {
+            Some(i) => self.note.inline_source(i)?,
+            None if self.text().trim().is_empty() => 0..self.text().len(),
+            None => return None,
+        };
+        (inline.start <= sel.start && sel.end <= inline.end).then_some(LinkEdit::Wrap(sel))
     }
 
     /// The unfinished `[[` query ending at the caret, outside literal text and existing links.
@@ -47,53 +93,34 @@ impl TextEditor {
         (!inside_object(&spans(&self.text()[r.clone()]), open)).then_some(r.start + open..at)
     }
 
-    /// Retarget the link at the caret or wrap the selection as its label.
+    /// Do [`Self::link_edit`] with `target`: retarget the link, or wrap the selection as a new link's label.
     pub fn set_link(&mut self, target: &str) {
-        let sel = self.sel.range();
-        if sel.is_empty()
-            && let Some(link) = self.link_at(sel.start)
-        {
-            let label = link.label.map(|r| self.text()[r].to_owned());
-            if link.plain && valid_target(target.trim()) {
+        match self.link_edit() {
+            Some(LinkEdit::Retarget(link)) if link.plain && valid_target(target.trim()) => {
                 self.replace_text(link.range, target.trim(), Group::Other);
-            } else {
+            }
+            Some(LinkEdit::Retarget(link)) => {
+                let label = link.label.map(|r| self.text()[r].to_owned());
                 self.insert_link(link.range, target, label.as_deref().unwrap_or_default());
             }
-            return;
-        }
-        let Some(inline) = self
-            .note
-            .block_at(sel.start)
-            .and_then(|i| self.note.inline_source(i))
-            .or_else(|| {
-                self.text()
-                    .trim()
-                    .is_empty()
-                    .then_some(0..self.text().len())
-            })
-        else {
-            return;
-        };
-        if inline.start <= sel.start && sel.end <= inline.end {
-            let label = self.text()[sel.clone()].to_owned();
-            self.insert_link(sel, target, &label);
+            Some(LinkEdit::Wrap(sel)) => {
+                let label = self.text()[sel.clone()].to_owned();
+                self.insert_link(sel, target, &label);
+            }
+            None => {}
         }
     }
 
-    /// Replace a query or selection with an Org link.
+    /// Replace a query or selection with an Org link; a target with brackets or a label over lines is refused.
     pub fn insert_link(&mut self, range: Range<usize>, target: &str, label: &str) {
         let target = target.trim();
-        if !valid_target(target)
-            || label.contains("]]")
-            || label.ends_with(']')
-            || label.contains('\n')
-        {
+        if !valid_target(target) || label.contains('\n') {
             return;
         }
         let source = if label.is_empty() {
             format!("[[{target}]]")
         } else {
-            format!("[[{target}][{label}]]")
+            format!("[[{target}][{}]]", description(label))
         };
         self.replace_text(range, &source, Group::Other);
     }
@@ -109,7 +136,17 @@ impl TextEditor {
     }
 }
 
-fn valid_target(target: &str) -> bool {
+/// `label` as `org-link-make-string` writes a description: a zero-width space after a `]` that would close the link.
+fn description(label: &str) -> String {
+    let mut out = label.replace("]]", "]\u{200B}]");
+    if out.ends_with(']') {
+        out.push('\u{200B}');
+    }
+    out
+}
+
+/// Whether `target` can stand in a link: Org reads a bracket or a line break there as the link's end.
+pub fn valid_target(target: &str) -> bool {
     !target.is_empty() && !target.contains(['[', ']', '\n', '\r'])
 }
 
@@ -125,33 +162,33 @@ fn inside_object(spans: &[Span], at: usize) -> bool {
         })
 }
 
-fn find_link(spans: Vec<Span>, base: usize, at: usize, text: &str) -> Option<Link> {
-    spans
-        .into_iter()
-        .filter(|s| s.range.start <= at && at <= s.range.end)
-        .filter_map(|s| {
-            let absolute = |r: Range<usize>| base + r.start..base + r.end;
-            let range = absolute(s.range.clone());
-            let (target, label, plain) = match s.kind {
-                SpanKind::Atom(AtomKind::Link(target)) => (target, None, false),
-                SpanKind::Mark {
-                    kind: MarkKind::Link(target),
-                    inner,
-                    ..
-                } => (target, Some(absolute(inner)), false),
-                SpanKind::Mark {
-                    kind: MarkKind::Url,
-                    ..
-                } => (text[s.range].to_owned(), None, true),
-                SpanKind::Mark { children, .. } => return find_link(children, base, at, text),
-                _ => return None,
-            };
-            Some(Link {
-                range,
-                target,
-                label,
-                plain,
-            })
-        })
-        .min_by_key(|link| (link.range.end == base + at, link.range.len()))
+/// Every link in `spans`, offsets moved by `base`, looking inside emphasis but not inside links.
+fn collect(spans: Vec<Span>, base: usize, text: &str, out: &mut Vec<Link>) {
+    let absolute = |r: Range<usize>| base + r.start..base + r.end;
+    for s in spans {
+        let range = absolute(s.range.clone());
+        let (target, label, plain) = match s.kind {
+            SpanKind::Atom(AtomKind::Link(target)) => (target, None, false),
+            SpanKind::Mark {
+                kind: MarkKind::Link(target),
+                inner,
+                ..
+            } => (target, Some(absolute(inner)), false),
+            SpanKind::Mark {
+                kind: MarkKind::Url,
+                ..
+            } => (text[s.range].to_owned(), None, true),
+            SpanKind::Mark { children, .. } => {
+                collect(children, base, text, out);
+                continue;
+            }
+            SpanKind::Atom(_) => continue,
+        };
+        out.push(Link {
+            range,
+            target,
+            label,
+            plain,
+        });
+    }
 }

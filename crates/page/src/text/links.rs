@@ -11,6 +11,7 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
+use org_text::LinkEdit;
 use ui_kit::Button;
 
 #[derive(Default)]
@@ -33,7 +34,9 @@ struct Field {
 }
 
 impl TextPage {
-    pub fn set_notes(&mut self, notes: Vec<NoteRef>, cx: &mut Context<Self>) {
+    /// The notes `[[` completion offers, leaving out those whose target a link cannot hold.
+    pub fn set_notes(&mut self, mut notes: Vec<NoteRef>, cx: &mut Context<Self>) {
+        notes.retain(|n| org_text::valid_target(&n.target));
         self.links.notes = notes;
         self.update_links();
         cx.notify();
@@ -112,11 +115,11 @@ impl TextPage {
     }
 
     fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let target = self
-            .editor
-            .link_at(self.editor.sel.head)
-            .filter(|_| self.editor.sel.is_empty())
-            .map_or_else(String::new, |l| l.target);
+        let target = match self.editor.link_edit() {
+            Some(LinkEdit::Retarget(link)) => link.target,
+            Some(LinkEdit::Wrap(_)) => String::new(),
+            None => return,
+        };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(target));
         let events = cx.subscribe_in(&input, window, |page, input, event, window, cx| {
             if let InputEvent::PressEnter { .. } = event {

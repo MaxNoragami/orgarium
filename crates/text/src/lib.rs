@@ -12,7 +12,7 @@ mod undo;
 pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 pub use indent::Indent;
-pub use links::Link;
+pub use links::{Link, LinkEdit, valid_target};
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};
 pub use shown::{Piece, Shown};
