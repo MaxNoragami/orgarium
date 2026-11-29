@@ -146,8 +146,8 @@ impl Note {
                 let close = text.rfind('\n').unwrap_or(text.len());
                 if close > open {
                     out.push(conceal(
-                        at + close..at + text.len(),
-                        at + close..at + text.len(),
+                        at + close + 1..at + text.len(),
+                        at + close + 1..at + text.len(),
                         None,
                     ));
                     out.push(style(at + open + 1..at + close, Face::Code));
@@ -355,7 +355,7 @@ mod tests {
         let note = Note::new("#+begin_src python\nx = 1\n#+end_src\n");
         let d = shown(&note, 0);
         assert_eq!(d[0], ("#+begin_src python".into(), "conceal"));
-        assert_eq!(d[1], ("\n#+end_src".into(), "conceal"));
+        assert_eq!(d[1], ("#+end_src".into(), "conceal"));
         assert_eq!(d[2], ("x = 1".into(), "style"));
     }
 }

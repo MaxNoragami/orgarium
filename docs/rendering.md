@@ -13,3 +13,11 @@ The page draws decorations computed from the text (`crates/text/src/deco.rs`):
 
 A new kind of block is a new decoration; caret, click and selection rules
 stay the same for all.
+
+## Holding still
+
+- A concealed line keeps its row: a fence (`#+begin_quote`, `#+end_src`)
+  away from the caret is a blank row, so revealing it moves nothing below.
+- Menus and pickers are drawn over the page and change no block.
+- The one growth allowed is a revealed source wrapping onto another row of
+  its own block. Checked by `crates/page/tests/text_shift.rs`.

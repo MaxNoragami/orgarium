@@ -137,10 +137,10 @@ impl TextLayout {
                 .unwrap_or_else(|| shape(note, i, reveal, depth, width, today, window));
             y += b.style.above;
             b.top = y;
+            y += b.height;
             if let BlockKind::Begin(_) = block.kind {
                 open.push(y);
             }
-            y += b.height;
             if b.boxed {
                 y += px(12.);
             }
@@ -310,7 +310,7 @@ fn shape(
     let (block, source) = note.block(i).expect("block to shape");
     let heading = matches!(block.kind, BlockKind::Heading(_));
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading, today));
-    let mut style = block_style(&block.kind, depth);
+    let style = block_style(&block.kind, depth);
     let middle = crate::shape::optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
     let (chips, left_chips_end) = side_chips(&shown, heading, &style, middle, window);
     let left = left_chips_end.unwrap_or(style.indent);
@@ -331,15 +331,11 @@ fn shape(
         );
         chips.push(key.at(px(-chips::text_pad()), y));
     }
-    let fence = matches!(block.kind, BlockKind::Begin(_) | BlockKind::End(_));
-    let height = if lines.is_empty() && !fence {
+    let height = if lines.is_empty() {
         style.line_height
     } else {
         top
     };
-    if height == px(0.) {
-        style.above = px(0.);
-    }
     // A heading whose prefix shows as text has no bullet beside it.
     let gutter = gutter(&block.kind, &style, middle).filter(|_| !shown.text.starts_with('*'));
     let glyph = glyph(&style, style.line_height, window);

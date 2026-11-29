@@ -129,10 +129,10 @@ fn repeated_presses_keep_a_revealed_source_fence_open() {
     let (view, cx) = open_text(&mut cx, org);
     let fence = org.find("#+begin").unwrap();
     let shown = |v: &note_page::text::TextPage| v.shown_at(fence);
-    assert_eq!(view.read_with(cx, |v, _| shown(v)), "python\nx = 1");
+    assert_eq!(view.read_with(cx, |v, _| shown(v)), "python\nx = 1\n");
     let label = view.read_with(cx, |v, _| v.point_of(fence).unwrap());
     cx.simulate_click(label, Modifiers::none());
-    let open = "#+begin_src python\nx = 1";
+    let open = "#+begin_src python\nx = 1\n";
     assert_eq!(view.read_with(cx, |v, _| shown(v)), open);
 
     let inside = org.find("src").unwrap() + 1;
@@ -150,7 +150,7 @@ fn repeated_presses_keep_a_revealed_source_fence_open() {
         assert_eq!(view.read_with(cx, |v, _| shown(v)), open, "mouse up");
     }
     cx.simulate_keystrokes("ctrl-end");
-    assert_eq!(view.read_with(cx, |v, _| shown(v)), "python\nx = 1");
+    assert_eq!(view.read_with(cx, |v, _| shown(v)), "python\nx = 1\n");
 }
 
 #[test]
@@ -225,11 +225,11 @@ fn dragging_reveals_the_current_range_not_the_pointer_path() {
         (
             body,
             "Start *bold* and /italic/.",
-            "#+begin_src python\nx = 1",
+            "#+begin_src python\nx = 1\n",
         ),
-        (bold, "Start *bold* and italic.", "python\nx = 1"),
-        (anchor, "Start bold and italic.", "python\nx = 1"),
-        (bold, "Start *bold* and italic.", "python\nx = 1"),
+        (bold, "Start *bold* and italic.", "python\nx = 1\n"),
+        (anchor, "Start bold and italic.", "python\nx = 1\n"),
+        (bold, "Start *bold* and italic.", "python\nx = 1\n"),
     ] {
         let p = view.read_with(cx, |v, _| v.point_of(head).unwrap());
         cx.simulate_mouse_move(p, MouseButton::Left, none);
@@ -250,7 +250,7 @@ fn dragging_reveals_the_current_range_not_the_pointer_path() {
     );
     assert_eq!(
         view.read_with(cx, |v, _| v.shown_at(fence)),
-        "python\nx = 1"
+        "python\nx = 1\n"
     );
     cx.simulate_keystrokes("ctrl-a");
     assert_eq!(
@@ -263,7 +263,7 @@ fn dragging_reveals_the_current_range_not_the_pointer_path() {
     );
     assert_eq!(
         view.read_with(cx, |v, _| v.shown_at(fence)),
-        "python\nx = 1"
+        "python\nx = 1\n"
     );
 }
 

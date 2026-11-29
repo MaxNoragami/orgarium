@@ -317,6 +317,22 @@ impl TextPage {
         self.layout.rows().iter().map(|&(t, h, _)| (t, h)).collect()
     }
 
+    /// Each block's top and height in the page (for tests and tools).
+    pub fn block_boxes(&self) -> Vec<(Pixels, Pixels)> {
+        self.layout
+            .blocks
+            .iter()
+            .map(|b| (b.top, b.height))
+            .collect()
+    }
+
+    /// Window point at the middle of chip `n` of block `block`.
+    pub fn chip_point(&self, block: usize, n: usize) -> Option<Point<Pixels>> {
+        let b = self.layout.blocks.get(block)?;
+        let c = b.chips.get(n)?;
+        Some(self.to_window(c.bounds.center() + point(px(0.), b.top)))
+    }
+
     /// The row the caret is in, by index into [`Self::rows`].
     pub fn caret_row(&self) -> Option<usize> {
         let (p, h) = self.layout.caret(self.editor.sel.head)?;
