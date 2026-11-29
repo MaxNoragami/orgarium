@@ -1,0 +1,9 @@
+[package]
+name = "testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Test inputs, seeded randomness, shrinking and skip reports, shared by the tests"
+publish = false
+
+[dependencies]

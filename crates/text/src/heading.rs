@@ -74,11 +74,14 @@ impl TextEditor {
         self.keep_caret();
     }
 
-    /// Give heading `h` the priority `p`, or none.
+    /// Give heading `h` the priority `p`, or none; a priority Org cannot read changes nothing.
     pub fn set_priority(&mut self, h: usize, p: Option<char>) {
         let Some(l) = self.heading_line(h) else {
             return;
         };
+        if p.is_some_and(|p| !org_syntax::priority_value(p)) {
+            return;
+        }
         let title = l.parts.title.clone();
         match (l.parts.priority.clone(), p) {
             (Some(r), Some(p)) => self.edit(l.range(r), &format!("[#{p}]")),

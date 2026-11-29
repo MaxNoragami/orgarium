@@ -3597,6 +3597,7 @@ dependencies = [
  "org-syntax",
  "org-text",
  "playbook",
+ "testkit",
  "ui-kit",
  "unicode-bidi",
  "unicode-linebreak",
@@ -3609,6 +3610,7 @@ version = "0.1.0"
 dependencies = [
  "org-model",
  "org-syntax",
+ "testkit",
 ]
 
 [[package]]
@@ -4240,6 +4242,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "org-model",
+ "testkit",
  "unicode-width",
 ]
 
@@ -4250,6 +4253,7 @@ dependencies = [
  "chrono",
  "org-model",
  "org-syntax",
+ "testkit",
  "unicode-segmentation",
 ]
 
@@ -5855,6 +5859,10 @@ checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
 ]
+
+[[package]]
+name = "testkit"
+version = "0.1.0"
 
 [[package]]
 name = "thiserror"

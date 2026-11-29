@@ -166,6 +166,8 @@ pub enum Row {
 pub struct Table {
     pub indent: String,
     pub rows: Vec<Row>,
+    /// Column count when the table contains only separator rows.
+    pub rule_columns: usize,
     /// `#+TBLFM:` lines as written, without newlines.
     pub formulas: Vec<String>,
 }

@@ -28,13 +28,19 @@ fn single(s: &str) -> Option<(Timestamp, usize, bool)> {
         b'[' => (false, ']'),
         _ => return None,
     };
-    let end = s[1..].find([close, '\n', '<', '['])? + 1;
+    let stop: &[char] = if s.starts_with("<%%") {
+        &['>', '\n']
+    } else {
+        &[close, '\n', '<', '[']
+    };
+    let end = s[1..].find(stop)? + 1;
     if !s[end..].starts_with(close) {
         return None;
     }
     let inner = &s[1..end];
     if active && let Some(sexp) = inner.strip_prefix("%%") {
-        if !sexp.starts_with('(') {
+        let closed = sexp[1.min(sexp.len())..].chars().skip(1).any(|c| c == ')');
+        if !sexp.starts_with('(') || !closed {
             return None;
         }
         let stamp = Timestamp {

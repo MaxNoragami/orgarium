@@ -1,0 +1,9 @@
+Plain text with no heading
+and a second line
+
+- item
+- [X] done
+
+#+begin_example
+example
+#+end_example

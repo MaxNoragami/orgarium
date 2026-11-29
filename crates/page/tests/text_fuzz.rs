@@ -1,11 +1,8 @@
 //! Random notes laid out and edited in a real window: no panic, and every block laid out with a height.
 mod common;
-#[allow(dead_code)]
-#[path = "../../org/tests/fuzz/random.rs"]
-mod random;
 
 use common::{app, open_text};
-use random::Rng;
+use testkit::{Rng, cases, random};
 
 const KEYS: &[&str] = &[
     "down",
@@ -22,9 +19,9 @@ const KEYS: &[&str] = &[
 
 #[test]
 fn random_notes_lay_out_and_take_keys() {
-    let seeds = random::seeds();
+    let seeds = testkit::seeds();
     let mut rng = Rng::new(6);
-    for case in 0..random::cases(12) {
+    for case in 0..cases(12) {
         let note = match rng.below(2) {
             0 => random::document(&mut rng, 20),
             _ => seeds[rng.below(seeds.len())].chars().take(3000).collect(),

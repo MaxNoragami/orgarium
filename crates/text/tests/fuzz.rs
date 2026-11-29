@@ -1,13 +1,9 @@
 //! Random edits to a note: no panic, blocks where a fresh read puts them, and every block drawable.
-#[allow(dead_code)]
-#[path = "../../org/tests/fuzz/random.rs"]
-mod random;
-
 use org_model::{BlockKind, Moment};
 use org_text::{Dir, Note, Selection, TextEditor, Unit};
-use random::Rng;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use testkit::{Rng, random};
 
 fn ranges(note: &Note) -> Vec<Option<Range<usize>>> {
     (0..=note.doc().blocks.len())
@@ -143,9 +139,9 @@ fn command(rng: &mut Rng, e: &mut TextEditor, seeds: &[String]) -> String {
 
 #[test]
 fn random_edits_keep_blocks_in_the_text() {
-    let seeds = random::seeds();
+    let seeds = testkit::seeds();
     let mut rng = Rng::new(4);
-    for case in 0..random::cases(300) {
+    for case in 0..testkit::cases(300) {
         let start = match rng.below(2) {
             0 => random::document(&mut rng, 20),
             _ => seeds[rng.below(seeds.len())].clone(),

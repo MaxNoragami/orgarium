@@ -255,10 +255,10 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
 }
 
 /// Index of the first line at or after `from` whose trimmed text passes
-/// `test`, stopping at headings.
+/// `test`, stopping at headings, as Org's sections end every element.
 fn find(lines: &[&str], from: usize, test: impl Fn(&str) -> bool) -> Option<usize> {
     (from..lines.len())
-        .take_while(|&j| j == from || heading(lines[j]).is_none())
+        .take_while(|&j| heading(lines[j]).is_none())
         .find(|&j| test(content(lines[j]).trim_start()))
 }
 
@@ -343,12 +343,19 @@ fn table(lines: &[&str], i: usize, indent: &str) -> (BlockKind, usize) {
         })
         .map(|l| content(l).to_owned())
         .collect::<Vec<_>>();
+    let table_rows: Vec<_> = lines[i..i + rows]
+        .iter()
+        .map(|l| crate::table::parse_row(content(l)))
+        .collect();
+    let rule_columns = if table_rows.iter().all(|row| matches!(row, Row::Rule)) {
+        crate::table::separator_columns(content(lines[i])).unwrap_or(1)
+    } else {
+        1
+    };
     let t = Table {
         indent: indent.into(),
-        rows: lines[i..i + rows]
-            .iter()
-            .map(|l| crate::table::parse_row(content(l)))
-            .collect(),
+        rows: table_rows,
+        rule_columns,
         formulas,
     };
     let used = rows + t.formulas.len();

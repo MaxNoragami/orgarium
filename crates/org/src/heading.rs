@@ -21,27 +21,26 @@ pub fn heading_parts(line: &str, level: usize, is_keyword: impl Fn(&str) -> bool
     let blank = |at: usize| line.len() - line[at..].trim_start_matches([' ', '\t']).len();
     let mut i = blank(level);
     let mut keyword = None;
-    if let Some(space) = line[i..].find(' ')
-        && is_keyword(&line[i..i + space])
-    {
-        keyword = Some(i..i + space);
-        i = blank(i + space);
+    let end = line.strip_suffix('\r').unwrap_or(line).len();
+    let word = line[i..end].find(' ').map_or(end, |n| i + n);
+    if word > i && is_keyword(&line[i..word]) {
+        keyword = Some(i..word);
+        i = blank(word);
     }
     let mut priority = None;
     if let Some(p) = line[i..].strip_prefix("[#")
         && let Some(c) = p.chars().next()
-        && p[c.len_utf8()..].starts_with(']')
+        && priority_value(c)
+        && p[1..].starts_with(']')
     {
-        let end = i + 3 + c.len_utf8();
-        priority = Some(i..end);
-        i = blank(end);
+        priority = Some(i..i + 4);
+        i = blank(i + 4);
     }
     let tail = i + line[i..].trim_end_matches([' ', '\t', '\r']).len();
     let body = &line[i..tail];
     let space = body.rfind([' ', '\t']);
     let token_start = space.map_or(i, |k| i + k + 1);
-    // Without a keyword or priority, the space after the stars comes before tags.
-    let spaced = space.is_some() || (keyword.is_none() && priority.is_none());
+    let spaced = line[..token_start].ends_with([' ', '\t']);
     let tags = (spaced && is_tags(&line[token_start..tail])).then_some(token_start..tail);
     let title_end = match &tags {
         Some(t) => i + line[i..t.start].trim_end_matches([' ', '\t']).len(),
@@ -54,6 +53,11 @@ pub fn heading_parts(line: &str, level: usize, is_keyword: impl Fn(&str) -> bool
         tags,
         tail,
     }
+}
+
+/// A priority Org reads in one character: a letter, as `org-priority-value-regexp` reads it with case folding, or a digit.
+pub fn priority_value(c: char) -> bool {
+    c.is_ascii_alphanumeric()
 }
 
 fn is_tags(token: &str) -> bool {

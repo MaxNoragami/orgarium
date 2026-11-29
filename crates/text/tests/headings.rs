@@ -20,6 +20,7 @@ fn widgets(text: &str) -> Vec<(String, Widget)> {
 #[test]
 fn empty_todo_heading_has_its_state_chip() {
     for text in [
+        "* TODO",
         "* TODO ",
         "* TODO \n",
         "* TODO  \r\n",
@@ -70,7 +71,10 @@ fn empty_headings_show_without_panicking() {
 
 #[test]
 fn chips_follow_the_parser_across_tabs_and_spaces() {
-    let found = widgets("*  TODO \t[#字]\tx\n");
+    let found = widgets("*  TODO \t[#A]\tx\n");
     let texts: Vec<&str> = found.iter().map(|(s, _)| s.as_str()).collect();
-    assert_eq!(texts, ["TODO", "[#字]"]);
+    assert_eq!(texts, ["TODO", "[#A]"]);
+
+    let found = widgets("*  TODO \t[#字]\tx\n");
+    assert_eq!(found, [("TODO".into(), Widget::Todo("TODO".into()))]);
 }

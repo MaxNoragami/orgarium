@@ -22,6 +22,7 @@ notebook = { path = "crates/notes" }
 playbook = { path = "crates/play" }
 ui-kit = { path = "crates/kit" }
 org-text = { path = "crates/text" }
+testkit = { path = "crates/testkit" }
 gpui = { package = "gpui-pre", version = "=0.3.6" }
 gpui_base = { package = "gpui-base", version = "=0.6.6" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = ["wayland", "x11"] }

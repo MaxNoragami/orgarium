@@ -11,5 +11,8 @@ org-model.workspace = true
 org-syntax.workspace = true
 unicode-segmentation.workspace = true
 
+[dev-dependencies]
+testkit.workspace = true
+
 [lints.clippy]
 too_many_lines = "deny"

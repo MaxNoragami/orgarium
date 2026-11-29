@@ -7,15 +7,15 @@ const ZWSP: char = '\u{200B}';
 
 pub fn parse(s: &str) -> Rich {
     let mut rich = Rich::default();
-    into(&mut rich, s, true);
+    into(&mut rich, s, Scope::Text);
     rich
 }
 
-fn into(rich: &mut Rich, s: &str, links: bool) {
+fn into(rich: &mut Rich, s: &str, scope: Scope) {
     let mut plain = 0;
     let mut i = 0;
     while i < s.len() {
-        match object_at(s, i, links) {
+        match object_at(s, i, scope) {
             Some(Found::Atom(kind, len)) => {
                 rich.text.push_str(&s[plain..i]);
                 rich.text.push(ATOM);
@@ -45,7 +45,7 @@ fn into(rich: &mut Rich, s: &str, links: bool) {
                 if kind.literal() {
                     rich.text.push_str(body);
                 } else {
-                    into(rich, body, links && !matches!(kind, MarkKind::Link(_)));
+                    into(rich, body, scope.inside(&kind));
                 }
                 rich.marks[slot].range.end = rich.text.len();
                 i += len;
@@ -57,13 +57,32 @@ fn into(rich: &mut Rich, s: &str, links: bool) {
                 }
                 plain = i;
             }
+            Some(Found::Plain(len)) => i += len,
             None => i += s[i..].chars().next().map_or(1, char::len_utf8),
         }
     }
     rich.text.push_str(&s[plain..]);
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Text,
+    LinkLabel,
+    MarkInLink,
+}
+
+impl Scope {
+    pub(crate) fn inside(self, kind: &MarkKind) -> Self {
+        match (self, kind) {
+            (_, MarkKind::Link(_)) => Self::LinkLabel,
+            (Self::LinkLabel, _) => Self::MarkInLink,
+            _ => self,
+        }
+    }
+}
+
 pub(crate) enum Found {
+    Plain(usize),
     Atom(AtomKind, usize),
     Span {
         kind: MarkKind,
@@ -77,19 +96,24 @@ fn prev_char(s: &str, i: usize) -> Option<char> {
     s[..i].chars().next_back()
 }
 
-pub(crate) fn object_at(s: &str, i: usize, links: bool) -> Option<Found> {
+pub(crate) fn object_at(s: &str, i: usize, scope: Scope) -> Option<Found> {
     let rest = &s[i..];
     let c = rest.chars().next()?;
     match c {
-        '[' if rest.starts_with("[[") => link(rest, links),
+        '[' if rest.starts_with("[[") => link(rest, scope == Scope::Text),
+        '<' if scope != Scope::LinkLabel && rest.starts_with("<<") && !s[..i].ends_with('<') => {
+            target(rest)
+        }
         '[' | '<' => {
-            if let Some((t, len)) = crate::time::parse(rest) {
+            if scope != Scope::LinkLabel
+                && let Some((t, len)) = crate::time::parse(rest)
+            {
                 return Some(Found::Atom(AtomKind::Timestamp(t), len));
             }
-            if c == '[' {
-                footnote(rest).or_else(|| cookie(rest))
-            } else {
-                None
+            match (c, scope) {
+                ('[', Scope::LinkLabel) => cookie(rest),
+                ('[', _) => footnote(rest).or_else(|| cookie(rest)),
+                _ => None,
             }
         }
         '\\' if rest.starts_with("\\\\") => None,
@@ -98,9 +122,22 @@ pub(crate) fn object_at(s: &str, i: usize, links: bool) -> Option<Found> {
             .or_else(|| command(rest)),
         '$' => math_dollar(s, i),
         '*' | '/' | '_' | '+' | '~' | '=' => emphasis(s, i, c),
-        'h' | 'f' | 'm' if links => url(s, i),
+        c if scope == Scope::Text && c.is_ascii_alphabetic() => url(s, i),
         _ => None,
     }
+}
+
+/// A named target contains plain text, as `org-target-regexp` in `ol.el` reads it.
+fn target(rest: &str) -> Option<Found> {
+    let name = rest.strip_prefix("<<")?;
+    let end = name.find(['<', '>', '\n', '\r'])?;
+    let title = &name[..end];
+    if title.is_empty() || title.starts_with([' ', '\t']) || title.ends_with([' ', '\t']) {
+        return None;
+    }
+    name[end..]
+        .starts_with(">>")
+        .then_some(Found::Plain(end + 4))
 }
 
 fn link(rest: &str, links: bool) -> Option<Found> {
@@ -129,8 +166,15 @@ fn link(rest: &str, links: bool) -> Option<Found> {
     })
 }
 
+/// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them.
 fn footnote(rest: &str) -> Option<Found> {
-    if !rest.starts_with("[fn:") {
+    let after = rest.strip_prefix("[fn:")?;
+    let label = after.len()
+        - after
+            .trim_start_matches(|c: char| c.is_alphanumeric() || "-_".contains(c))
+            .len();
+    let inline = after[label..].starts_with(':');
+    if !inline && (label == 0 || !after[label..].starts_with(']')) {
         return None;
     }
     let mut depth = 0;
@@ -268,11 +312,12 @@ fn math_dollar(s: &str, i: usize) -> Option<Found> {
     }
     let body = &rest[1..];
     let first = body.chars().next()?;
+    // Org's punctuation, parentheses and quotes, as `org-element-latex-fragment-parser` reads them.
     let after_ok = |k: usize| {
         body[k + 1..]
             .chars()
             .next()
-            .is_none_or(|c| c.is_whitespace() || c.is_ascii_punctuation())
+            .is_none_or(|c| c.is_whitespace() || "!#,.:;?@^`\"'()<>[]{}\u{200b}".contains(c))
     };
     if first.is_whitespace() || ".,;".contains(first) {
         return None;
@@ -349,23 +394,101 @@ fn emphasis(s: &str, i: usize, mark: char) -> Option<Found> {
     None
 }
 
+/// Link types a plain link can have: those of Org with `emacs -Q`.
+const LINK_TYPES: [&str; 24] = [
+    "bbdb",
+    "bibtex",
+    "docview",
+    "doi",
+    "elisp",
+    "eww",
+    "file+emacs",
+    "file+sys",
+    "file",
+    "ftp",
+    "gnus",
+    "help",
+    "https",
+    "http",
+    "id",
+    "info",
+    "irc",
+    "mailto",
+    "mhe",
+    "news",
+    "rmail",
+    "shell",
+    "shortdoc",
+    "w3m",
+];
+
+/// A plain link such as `https://x.org` or `file:a.org`, as `org-link-plain-re` reads it.
 fn url(s: &str, i: usize) -> Option<Found> {
     if prev_char(s, i).is_some_and(|p| p.is_alphanumeric()) {
         return None;
     }
     let rest = &s[i..];
-    let scheme = ["https://", "http://", "ftp://", "mailto:"]
-        .into_iter()
-        .find(|p| rest.starts_with(p))?;
-    let run = rest
-        .find(|c: char| c.is_whitespace() || "[]()<>".contains(c))
-        .unwrap_or(rest.len());
-    let end = rest[..run]
-        .trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"'])
-        .len();
-    (end > scheme.len()).then_some(Found::Span {
+    let kind = LINK_TYPES.into_iter().find(|t| {
+        let b = rest.as_bytes();
+        b.len() > t.len() && b[..t.len()].eq_ignore_ascii_case(t.as_bytes()) && b[t.len()] == b':'
+    })?;
+    let path = &rest[kind.len() + 1..];
+    let mut end = None;
+    let (mut at, mut units) = (0, 0);
+    while let Some(len) = path_unit(&path[at..]) {
+        let unit = &path[at..at + len];
+        at += len;
+        units += 1;
+        if units > 1 && ends_path(unit) {
+            end = Some(at);
+        }
+    }
+    let len = kind.len() + 1 + end?;
+    Some(Found::Span {
         kind: MarkKind::Url,
-        inner: 0..end,
-        len: end,
+        inner: 0..len,
+        len,
     })
+}
+
+/// A character of a link path that is no space or bracket.
+fn plain_path_char(c: char) -> bool {
+    !" \t\n[]()<>".contains(c)
+}
+
+/// The length of one piece of a link path at the start of `s`: a character, or a bracketed group.
+fn path_unit(s: &str) -> Option<usize> {
+    let c = s.chars().next()?;
+    if plain_path_char(c) {
+        return Some(c.len_utf8());
+    }
+    if !"<([".contains(c) {
+        return None;
+    }
+    let mut at = 1;
+    loop {
+        let c = s[at..].chars().next()?;
+        if plain_path_char(c) {
+            at += c.len_utf8();
+        } else if "<([".contains(c) {
+            let inner = s[at + 1..].find(|c| !plain_path_char(c))? + at + 1;
+            if !"])>".contains(&s[inner..inner + 1]) {
+                return None;
+            }
+            at = inner + 1;
+        } else if "])>".contains(c) {
+            return Some(at + 1);
+        } else {
+            return None;
+        }
+    }
+}
+
+/// Whether a link path may end with `unit`: a group, `-`, `/`, or a character that is no ASCII punctuation or space.
+fn ends_path(unit: &str) -> bool {
+    let c = unit.chars().next().unwrap_or(' ');
+    unit.len() > c.len_utf8()
+        || c == '-'
+        || c == '/'
+        || !(c.is_ascii_punctuation() || c.is_whitespace() || c == ZWSP)
 }

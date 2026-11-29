@@ -1,0 +1,20 @@
+
+
+# a comment
+# more
+:PROPERTIES:
+:CATEGORY: x
+:END:
+#+TODO: NEXT WAIT | DONE
+* NEXT First
+* WAIT Second
+CLOSED: [2026-11-01 Sun]
+
+
+* Third
+[fn:1] A note
+that runs on.
+
+: fixed
+: width
+-----

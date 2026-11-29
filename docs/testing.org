@@ -2,9 +2,9 @@
 
 The tests aim to prove properties of every note, not to list cases one by one. This page explains how they are built. [[file:./development.org][Set up a development machine]] says how to run them.
 
-* Checks run over every input
+* Parser checks share their inputs
 
-A check is a property every note must have. An input source supplies notes. Every check runs over every input source, so a new check or a new source adds coverage everywhere at once.
+The same parser checks run on examples, generated documents, and real notes. The tests that use Emacs compare the syntax Folio supports, with the named differences in [[file:./org-rules.org][Org rules]].
 
 The checks:
 
@@ -12,7 +12,7 @@ The checks:
 - Writing what was read gives back the same bytes.
 - A note rewritten in canonical form, as an edit writes it, reads back the same.
 - The parser finds the same elements and inline objects as Emacs's ~org-element~.
-- A note written and revised through the text page comes back exactly.
+- Aligning a table keeps its cell text and agrees with ~org-table-align~ within the documented padding rules.
 
 The input sources:
 
@@ -21,7 +21,7 @@ The input sources:
 - Random Org-like documents, and random cuts and splices of the files above.
 - Real notes in the folders that ~NOTES_CORPUS~ names.
 
-~make check~ runs every check over the first three sources. ~make corpus~ runs them over the real notes.
+~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy through ~TextPage~.
 
 * Compare with a reference
 
@@ -41,11 +41,11 @@ A control with rules, such as the date picker, keeps one state and one function 
 
 * Random tests are reproducible
 
-A random test takes a seed and prints it when it fails, with the shortest input it can find that still fails. The same seed gives the same inputs on every machine, so file lists are sorted before use.
+A random test reports the seed and case when it fails. The same seed and fixtures give the same inputs. Tests can shrink an example by removing pieces that leave a failure. Emacs shrinking is opt-in because it starts a new process each round.
 
 * A test that cannot run says so
 
-Some checks need Emacs or the real notes. When they are missing, the test reports SKIPPED and the reason. It never passes silently. ~make corpus~ fails when ~NOTES_CORPUS~ is not set. No test names a note from the real notes.
+Some checks need Emacs or the real notes. When they are missing, the test reports SKIPPED and the reason. ~make corpus~ fails when ~NOTES_CORPUS~ is not set. Corpus mismatch reports use note numbers and omit filenames and source text.
 
 * People check the looks
 

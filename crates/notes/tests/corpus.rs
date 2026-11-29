@@ -1,17 +1,21 @@
-//! Resolve every ID link in the notes corpus (NOTES_CORPUS, default ~/notes).
+//! Resolve ID links across the folders in `NOTES_CORPUS`.
 use org_model::{AtomKind, BlockKind, MarkKind};
-use std::path::PathBuf;
 
 #[test]
-fn id_links_resolve() {
-    let root = std::env::var_os("NOTES_CORPUS")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("notes")));
-    let Some(root) = root.filter(|r| r.exists()) else {
-        return;
+#[ignore = "real notes; make corpus"]
+fn corpus_id_links_resolve() {
+    let mut index = notebook::Index {
+        notes: testkit::corpus_roots()
+            .iter()
+            .flat_map(|root| notebook::Index::scan(root).notes)
+            .collect(),
+        ..Default::default()
     };
-    let index = notebook::Index::scan(&root);
-    let (mut total, mut missing) = (0, Vec::new());
+    index
+        .notes
+        .sort_by(|a, b| a.path.cmp(&b.path).then(a.block.cmp(&b.block)));
+    index.notes.dedup();
+    let (mut total, mut missing) = (0, 0);
     for note in index.notes.iter().filter(|n| n.block.is_none()) {
         let doc = org_syntax::parse(&std::fs::read_to_string(&note.path).unwrap());
         for b in &doc.blocks {
@@ -32,24 +36,17 @@ fn id_links_resolve() {
             for target in marks.chain(atoms).filter(|t| t.starts_with("id:")) {
                 total += 1;
                 if index.resolve(&target, &note.path).is_none() {
-                    missing.push((
-                        note.path.strip_prefix(&root).unwrap().display().to_string(),
-                        target,
-                    ));
+                    missing += 1;
                 }
             }
         }
     }
     eprintln!(
-        "{} notes, {total} id links, {} unresolved",
-        index.notes.len(),
-        missing.len()
+        "{} notes, {total} id links, {missing} unresolved",
+        index.notes.len()
     );
-    for m in &missing {
-        eprintln!("  {} -> {}", m.0, m.1);
-    }
     assert!(
-        total == 0 || missing.len() * 10 < total,
+        total == 0 || missing * 10 < total,
         "most ID links should resolve"
     );
 }

@@ -1,0 +1,29 @@
+#+title: Trip
+#+author: me
+
+* TODO [#A] Pack :travel:
+DEADLINE: <2026-12-04 Fri>
+:PROPERTIES:
+:ID: abc
+:END:
+Meet at the *boathouse*
+on <2026-11-28 Sat>.
+
+- [ ] paddles
+- rope
+  that is long
+
+#+begin_quote
+Not all who wander.
+
+- in a quote
+#+end_quote
+
+** Code
+#+begin_src python
+print("hi")
+* not a heading
+#+end_src
+| a | b |
+|---+---|
+#+TBLFM: $2=$1

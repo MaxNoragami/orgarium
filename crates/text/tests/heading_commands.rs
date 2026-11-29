@@ -56,16 +56,28 @@ fn removing_a_state_or_priority_keeps_the_rest() {
 }
 
 #[test]
-fn a_state_or_priority_before_bare_tags_makes_them_the_title_as_in_org() {
+fn a_state_or_priority_before_bare_tags_keeps_them_tags() {
     let (text, h) = after("* :a:\n", |e| e.set_todo(0, Some("TODO"), now()));
     assert_eq!(text, "* TODO :a:\n", "as org-todo writes it");
-    assert_eq!(meta(&h), (Some("TODO"), None, ":a:".into(), vec![]));
+    assert_eq!(meta(&h), (Some("TODO"), None, "".into(), vec!["a".into()]));
     let (text, h) = after("* :a:\n", |e| e.set_priority(0, Some('A')));
     assert_eq!(text, "* [#A] :a:\n", "as org-priority writes it");
-    assert_eq!(meta(&h), (None, Some('A'), ":a:".into(), vec![]));
+    assert_eq!(meta(&h), (None, Some('A'), "".into(), vec!["a".into()]));
     let (text, h) = after("* [#A]\n", |e| e.set_tags(0, &["b".into()]));
     assert_eq!(text, "* [#A] :b:\n", "as org-set-tags writes it");
-    assert_eq!(meta(&h), (None, Some('A'), ":b:".into(), vec![]));
+    assert_eq!(meta(&h), (None, Some('A'), "".into(), vec!["b".into()]));
+}
+
+#[test]
+fn a_state_alone_is_a_state_and_a_priority_org_cannot_read_is_not_written() {
+    let (text, h) = after("* x\n", |e| e.set_todo(0, Some("TODO"), now()));
+    assert_eq!(text, "* TODO x\n");
+    assert_eq!(meta(&h).0, Some("TODO"));
+    let (_, h) = after("* TODO\n", |_| {});
+    assert_eq!(meta(&h), (Some("TODO"), None, "".into(), vec![]));
+    let (text, h) = after("* x\n", |e| e.set_priority(0, Some('字')));
+    assert_eq!(text, "* x\n");
+    assert_eq!(meta(&h).1, None);
 }
 
 #[test]

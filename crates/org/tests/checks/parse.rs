@@ -1,11 +1,85 @@
-//! Documents written from their structure, as after an edit, and how two of them differ.
+//! Checks of our own parser: it reads anything, writes back the same bytes, and reads its canonical form the same.
 use org_model::{Block, BlockKind, Document, Rich, Row, Table};
+
+/// Reading, lossless writing and canonical rewriting all use the same initial parse.
+pub fn check_document(s: &str) -> Result<(), String> {
+    let doc = org_syntax::parse(s);
+    for b in &doc.blocks {
+        org_syntax::spans::spans(b.source.as_deref().unwrap_or_default());
+    }
+    let written = org_syntax::write(&doc);
+    if written != s {
+        return Err(format!("round trip wrote {written:?}"));
+    }
+    canonical_reads_the_same(doc)
+}
+
+/// `s` written from its structure, as an edit writes it, reads back the same, and writing it again changes nothing.
+///
+/// Two differences are allowed, as Org makes them: a table is written aligned,
+/// and a heading whose title starts with a word the file declares a TODO
+/// keyword reads that word as its keyword once written again.
+pub fn canonical_reads_the_same(mut canonical: Document) -> Result<(), String> {
+    canonical.forget_sources();
+    let rewritten = org_syntax::write(&canonical);
+    let again = canonical_of(&rewritten);
+    let exempt = difference(&canonical, &again)
+        .map_err(|why| format!("canonical form {rewritten:?} reads differently: {why}"))?;
+    let (before, after) = (written_blocks(&canonical), written_blocks(&again));
+    let moved = (0..before.len()).find(|&n| !exempt.contains(&n) && before[n] != after[n]);
+    if let Some(n) = moved {
+        return Err(format!(
+            "canonical form {rewritten:?} is not stable at block {n}"
+        ));
+    }
+    Ok(())
+}
+
+/// Spans of `s` lie inside it, in order, on character boundaries, and every timestamp found does too.
+pub fn inline_holds(s: &str) -> Result<(), String> {
+    org_syntax::parse_inline(s);
+    let mut end = 0;
+    for span in org_syntax::spans::spans(s) {
+        let r = &span.range;
+        if r.start < end || r.end > s.len() || r.start >= r.end || s.get(r.clone()).is_none() {
+            return Err(format!("span {r:?} after {end}"));
+        }
+        end = r.end;
+    }
+    for (at, _) in s.char_indices() {
+        if let Some((_, len)) = org_syntax::parse_timestamp(&s[at..])
+            && s.get(at..at + len).is_none()
+        {
+            return Err(format!("timestamp at {at} of length {len}"));
+        }
+    }
+    Ok(())
+}
+
+/// Inline text with every atom written from its structure, entities too, reads the same.
+pub fn inline_rewrites(s: &str) -> Result<(), String> {
+    let bare = |s: &str| {
+        let mut r = org_syntax::parse_inline(s);
+        r.atoms.iter_mut().for_each(|a| a.source = None);
+        r
+    };
+    let rich = bare(s);
+    let written = org_syntax::write_inline(&rich);
+    if bare(&written) != rich {
+        return Err(format!("written as {written:?}, which reads differently"));
+    }
+    Ok(())
+}
 
 /// `doc` to be written from its structure, as after an edit.
 pub fn canonical(doc: &Document) -> Document {
     let mut doc = doc.clone();
     doc.forget_sources();
     doc
+}
+
+fn canonical_of(s: &str) -> Document {
+    canonical(&org_syntax::parse(s))
 }
 
 /// The blocks `b` reads differently on purpose, as `captured` allows, or how else it differs from `a`.

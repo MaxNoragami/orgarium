@@ -1,0 +1,147 @@
+//! Small inputs with what Emacs's `org-element` reads in them, so the parser is checked against Emacs without Emacs.
+use crate::element::ours;
+use crate::emacs::script;
+use testkit::emacs::{Emacs, ORG};
+
+/// Each case: a name, Org text, and the lines `element.el` prints for it under Org `ORG`.
+const CASES: &[(&str, &str, &str)] = &[
+    (
+        "heading separators",
+        "* TODO  [#A] two spaces\n* TODO \t[#B]\tx\n*  TODO y\n* [#A]x\n* [#字] wide\n\
+         * TODO\n* TODO \n* TODO :t:\n*  :g:\n* TODO  a  :t:\n*   \n* x\t:t:\n",
+        "headline\tTODO\tA\ttwo spaces\t\nheadline\tTODO\tB\tx\t\nheadline\tTODO\t-\ty\t\n\
+         headline\t-\tA\tx\t\nheadline\t-\t-\t[#字] wide\t\nheadline\tTODO\t-\t\t\n\
+         headline\tTODO\t-\t\t\nheadline\tTODO\t-\t\tt\nheadline\t-\t-\t\tg\n\
+         headline\tTODO\t-\ta\tt\nheadline\t-\t-\t\t\nheadline\t-\t-\tx\tt\n",
+    ),
+    (
+        "todo keys and logging",
+        "#+TODO: TODO(t) WAIT(w@/!) | DONE(d!)\n* WAIT a\n* TODO b\n* DONE c\n",
+        "headline\tWAIT\t-\ta\t\nheadline\tTODO\t-\tb\t\nheadline\tDONE\t-\tc\t\n",
+    ),
+    (
+        "todo words with an open parenthesis",
+        "#+TODO: WAIT( ( A(a) | B\n* WAIT( x\n* ( y\n* A z\n* B w\n",
+        "headline\tWAIT(\t-\tx\t\nheadline\t(\t-\ty\t\nheadline\tA\t-\tz\t\nheadline\tB\t-\tw\t\n",
+    ),
+    (
+        "todo suffixes and a bar inside a word",
+        "#+TODO: X(y)z E(f)(g) TODO(t)| DONE\n* X(y)z a\n* E b\n* TODO(t)| c\n* TODO d\n",
+        "headline\tX(y)z\t-\ta\t\nheadline\tE\t-\tb\t\nheadline\tTODO(t)|\t-\tc\t\n\
+         headline\t-\t-\tTODO d\t\n",
+    ),
+    (
+        "a todo line in a source block declares nothing",
+        "#+begin_src org\n#+TODO: A | B\n#+end_src\n* A x\n* TODO y\n",
+        "src-block\nheadline\t-\t-\tA x\t\nheadline\tTODO\t-\ty\t\n",
+    ),
+    (
+        "a todo line in a quote declares",
+        "#+begin_quote\n#+TODO: A B\n#+end_quote\n* A x\n* TODO y\n",
+        "quote-block\nheadline\tA\t-\tx\t\nheadline\t-\t-\tTODO y\t\n",
+    ),
+    (
+        "todo lines in dynamic blocks and drawers declare",
+        "#+begin: clocktable\n#+TODO: A | B\n#+end:\n:LOGBOOK:\n#+TODO: C D\n:END:\n\
+         #+begin: x\n:drawer:\n#+TODO: E F\n:end:\n#+end:\n* A x\n* C y\n* E z\n",
+        "dynamic-block\ndrawer\ndynamic-block\nheadline\tA\t-\tx\t\nheadline\tC\t-\ty\t\n\
+         headline\tE\t-\tz\t\n",
+    ),
+    (
+        "a todo line in a source block in a drawer declares nothing",
+        ":drawer:\n#+begin_src org\n#+TODO: A | B\n#+end_src\n:end:\n* A x\n",
+        "drawer\nheadline\t-\t-\tA x\t\n",
+    ),
+    (
+        "a todo line makes a property drawer a plain drawer that declares",
+        "* h\n:PROPERTIES:\n#+TODO: A | B\n:END:\n* A x\n",
+        "headline\t-\t-\th\t\ndrawer\nheadline\tA\t-\tx\t\n",
+    ),
+    (
+        "an empty todo line declares no states",
+        "#+TODO:\n* TODO x\n",
+        "headline\t-\t-\tTODO x\t\n",
+    ),
+    (
+        "a second bar is no state",
+        "#+TODO: A | B | C\n* B x\n* C y\n* | z\n* A |\n",
+        "headline\tB\t-\tx\t\nheadline\tC\t-\ty\t\nheadline\t-\t-\t| z\t\nheadline\tA\t-\t|\t\n",
+    ),
+    (
+        "four-digit years",
+        "[-124-11-25] <+124-11-25 Mon> [0124-1a-25] <2026-11-30 Mon> [0124-11-25]\n",
+        "timestamp\t<2026-11-30 Mon>\ntimestamp\t[0124-11-25]\n",
+    ),
+    (
+        "zero-width spaces at emphasis",
+        "a\u{200b}*bc*\u{200b}de\n\n\u{200b}*d* x\n\n*b*\u{200b}\u{200b}x\n",
+        "TEXT\ta<ZWSP>\nbold\t*bc*\nTEXT\t<ZWSP>de\nTEXT\t<ZWSP>\nbold\t*d*\nbold\t*b*\n\
+         TEXT\t<ZWSP><ZWSP>x\n",
+    ),
+    (
+        "bold inside and around a link",
+        "[[k][ *x* ]] and *[[k][ y ]]*\n",
+        "link\t[[k][ *x* ]]\nbold\t*x*\nbold\t*[[k][ y ]]*\nlink\t[[k][ y ]]\n",
+    ),
+    (
+        "entities",
+        "\\alpha{}l and \\alpha b\n",
+        "entity\t\\alpha{}\nentity\t\\alpha\n",
+    ),
+    (
+        "implicit radio links are outside the comparison; explicit links are not",
+        "<<<radio>>>\n\nradio and [[k][radio]]\n",
+        "link\t[[k][radio]]\n",
+    ),
+    (
+        "named target names are plain text",
+        "<<[[k][desc]]target>> and [[k][elsewhere]]\n",
+        "link\t[[k][elsewhere]]\n",
+    ),
+    (
+        "a trailing zero-width space is outside a plain link",
+        "https://example.org\u{200b} after\n",
+        "link\thttps://example.org\nTEXT\t<ZWSP> after\n",
+    ),
+    (
+        "a link label reads cookies and emphasis but no direct timestamp or footnote",
+        "[[k][<2026-11-30> [fn:2] [50%] *<2026-11-30>*]]\n",
+        "link\t[[k][<2026-11-30> [fn:2] [50%] *<2026-11-30>*]]\nstatistics-cookie\t[50%]\nbold\t*<2026-11-30>*\ntimestamp\t<2026-11-30>\n",
+    ),
+];
+
+#[test]
+fn we_read_the_cases_as_emacs_does() {
+    for (name, src, expected) in CASES {
+        assert_eq!(ours(src), *expected, "{name}");
+    }
+}
+
+#[test]
+fn emacs_reads_the_cases_as_expected() {
+    let emacs = match Emacs::find() {
+        Ok(e) => e,
+        Err(why) => return testkit::skipped("Emacs reads the oracle cases", &why),
+    };
+    let docs: Vec<&str> = CASES.iter().map(|c| c.1).collect();
+    let (_, theirs) = emacs.run(&script("element.el"), &docs);
+    for ((name, _, expected), theirs) in CASES.iter().zip(theirs) {
+        assert_eq!(theirs, *expected, "Org {ORG} on {name}");
+    }
+}
+
+#[test]
+#[ignore = "manual oracle inspection; set CASES to a file of NUL-separated examples"]
+fn zz_dump() {
+    let emacs = Emacs::find().unwrap();
+    let text = std::fs::read_to_string(std::env::var("CASES").unwrap()).unwrap();
+    let docs: Vec<&str> = text.split('\0').collect();
+    let (_, theirs) = emacs.run(&script("element.el"), &docs);
+    for (src, theirs) in docs.iter().zip(theirs) {
+        let o = ours(src);
+        eprintln!(
+            "{} {src:?}\n  emacs {theirs:?}\n  ours  {o:?}",
+            if o == theirs { "SAME" } else { "DIFF" }
+        );
+    }
+}

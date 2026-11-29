@@ -1,48 +1,7 @@
-//! Constructs outside the notes corpus, plus writing edited structures.
+//! What the parser reads in the sample note, and how it writes edited structures.
 use org_model::*;
 
-const SAMPLE: &str = r#"#+title: Fixture
-#+TODO: TODO NEXT(n) WAIT | DONE CANCELLED
-
-* NEXT [#A] Plan the week [1/3] :work:@home:
-SCHEDULED: <2025-01-06 Mon 09:00 ++1w> DEADLINE: <2025-01-10 Fri -2d>
-:PROPERTIES:
-:ID:       0F1E2D3C
-:EFFORT:   1:30
-:END:
-:LOGBOOK:
-- State "DONE"       from "TODO"       [2025-01-03 Fri 18:00]
-CLOCK: [2025-01-03 Fri 09:00]--[2025-01-03 Fri 10:30] =>  1:30
-:END:
-- [ ] call *Ana* about =ticket-42=
-- [X] book room
-  continued on the next line
-  1. nested [@3] item
-  2. [-] partial
-- term :: description
-** CANCELLED Retreat
-CLOSED: [2025-01-04 Sat 12:00]
-<2025-02-01 Sat>--<2025-02-03 Mon>
-* Habits
-<2025-01-06 Mon .+2d/3d> and <%%(diary-float t 4 2)> and [2025-01-06 Mon 10:00-11:00]
-Footnote ref[fn:1], math $a^2$, \(b\), $$c$$ and a [[https://example.org][/styled/ link]].
-* :tagsonly:
-*
-#+begin_verse
-  Roses are *red*
-#+end_verse
-#+begin_center
-Centered
-#+end_center
-#+begin_note
-Special block
-#+end_note
-CLOCK: [2025-01-03 Fri 09:00]--[2025-01-03 Fri 10:30] =>  1:30
-%%(diary-anniversary 1 1 2000) Birthday
-: fixed width
------
-[fn:1] The footnote.
-"#;
+const SAMPLE: &str = include_str!("../../testkit/fixed/sample.org");
 
 fn headings(doc: &Document) -> Vec<&Heading> {
     doc.blocks

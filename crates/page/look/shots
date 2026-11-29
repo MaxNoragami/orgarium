@@ -2,7 +2,7 @@
 # NOTE is relative to the repository. FROM, TO and AT are text in the
 # note, with underscores for spaces. A selection runs from FROM's start
 # to TO's end; @AT puts the caret at AT's start.
-expedition crates/page/tests/playbooks/notes/expedition.org
+expedition crates/testkit/fixed/expedition.org
 lists crates/page/look/lists.org
 wraps crates/page/look/wraps.org
 wraps-selected crates/page/look/wraps.org Each_kind arrows_could

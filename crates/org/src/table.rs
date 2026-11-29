@@ -3,7 +3,8 @@ use org_model::{Rich, Row, Table};
 use unicode_width::UnicodeWidthStr;
 
 pub fn parse_row(line: &str) -> Row {
-    let body = line.trim().trim_start_matches('|');
+    let line = line.trim();
+    let body = line.strip_prefix('|').unwrap_or(line);
     if body.starts_with('-') {
         return Row::Rule;
     }
@@ -13,6 +14,15 @@ pub fn parse_row(line: &str) -> Row {
             .map(|cell| crate::inline::parse(cell.trim()))
             .collect(),
     )
+}
+
+/// Count the columns in a separator row made entirely of dashes and plus signs.
+pub fn separator_columns(line: &str) -> Option<usize> {
+    let mut parts = line.trim().strip_prefix('|')?.strip_suffix('|')?.split('+');
+    let columns = parts.clone().count();
+    parts
+        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte == b'-'))
+        .then_some(columns)
 }
 
 /// `org-table-number-regexp`, default value.
@@ -97,7 +107,7 @@ pub fn write(t: &Table, out: &mut String) {
         .flatten()
         .map(Vec::len)
         .max()
-        .unwrap_or(1)
+        .unwrap_or(t.rule_columns)
         .max(1);
     let mut widths = vec![1; columns];
     let mut align = vec!['l'; columns];
@@ -174,6 +184,21 @@ fn fixed_alignment(cell: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_rows_keep_an_empty_first_cell() {
+        assert_eq!(
+            parse_row("|| value |"),
+            Row::Cells(vec![Rich::plain(""), Rich::plain("value")])
+        );
+    }
+
+    #[test]
+    fn a_table_with_only_separators_keeps_its_columns() {
+        let mut doc = crate::parse("  |----+--+----|\n  |---|\n");
+        doc.forget_sources();
+        assert_eq!(crate::write(&doc), "  |---+---+---|\n  |---+---+---|\n");
+    }
 
     #[test]
     fn numbers_follow_org() {

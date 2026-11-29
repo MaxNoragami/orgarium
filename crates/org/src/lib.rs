@@ -15,11 +15,12 @@ mod todo;
 mod write;
 mod write_rich;
 
-pub use heading::{HeadingParts, heading_parts};
+pub use heading::{HeadingParts, heading_parts, priority_value};
 pub use lines::columns;
 use org_model::{Document, Rich, Timestamp};
 pub use parse::Context;
-pub use resume::{Above, Partial, opens_past_heading, parse_from};
+pub use resume::{Above, Partial, parse_from};
+pub use table::separator_columns;
 pub use todo::{TodoKeywords, todo_declarations, todo_line, todo_name};
 
 /// Lowest priority given by `#+PRIORITIES: A C B`, or C by default.

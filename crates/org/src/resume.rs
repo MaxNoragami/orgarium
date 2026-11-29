@@ -1,14 +1,7 @@
 //! Reading blocks again from a point in the text, after an edit.
-use crate::lines::{blank, split_indent};
+use crate::lines::blank;
 use crate::parse::{Context, blocks_until};
 use org_model::{Block, BlockKind, Document, LiteralKind};
-
-/// Can the block opened on `line` run past a heading on the next line?
-pub fn opens_past_heading(line: &str) -> bool {
-    let rest = split_indent(line).1;
-    rest.get(..8)
-        .is_some_and(|r| r.eq_ignore_ascii_case("#+begin_") || r.eq_ignore_ascii_case("#+begin:"))
-}
 
 fn comment(b: &Block) -> bool {
     matches!(&b.kind, BlockKind::Literal(l) if l.kind == LiteralKind::Comment)
@@ -109,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn only_openers_run_past_a_heading_below_them() {
+    fn no_block_runs_past_a_heading_below_it() {
         let lines = [
             ("#+begin_src", "#+end_src"),
             ("  #+BEGIN_EXAMPLE x", "#+END_EXAMPLE"),
@@ -130,9 +123,8 @@ mod tests {
         for (open, close) in lines {
             let doc = crate::parse(&format!("{open}\n* H\n{close}\n"));
             let first = &doc.blocks[0];
-            let fenced = matches!(first.kind, BlockKind::Begin(_));
-            let past = fenced || first.source.as_deref().unwrap().contains("* H");
-            assert_eq!(opens_past_heading(open), past, "{open}");
+            assert!(!matches!(first.kind, BlockKind::Begin(_)), "{open}");
+            assert!(!first.source.as_deref().unwrap().contains("* H"), "{open}");
         }
     }
 

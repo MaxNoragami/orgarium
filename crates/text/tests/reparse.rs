@@ -1,15 +1,7 @@
-//! Random edits read again in part give the same blocks as reading the whole note.
+//! Random edits of the fixed examples, read again in part, give the same blocks as reading the whole note.
 use org_text::Note;
 use std::ops::Range;
-
-const NOTES: [&str; 6] = [
-    "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack :travel:\nDEADLINE: <2026-12-04 Fri>\n:PROPERTIES:\n:ID: abc\n:END:\nMeet at the *boathouse*\non <2026-11-28 Sat>.\n\n- [ ] paddles\n- rope\n  that is long\n\n#+begin_quote\nNot all who wander.\n\n- in a quote\n#+end_quote\n\n** Code\n#+begin_src python\nprint(\"hi\")\n* not a heading\n#+end_src\n| a | b |\n|---+---|\n#+TBLFM: $2=$1\n",
-    "\n\n# a comment\n# more\n:PROPERTIES:\n:CATEGORY: x\n:END:\n#+TODO: NEXT WAIT | DONE\n* NEXT First\n* WAIT Second\nCLOSED: [2026-11-01 Sun]\n\n\n* Third\n[fn:1] A note\nthat runs on.\n\n: fixed\n: width\n-----\n",
-    "* A\n#+begin_center\n* inside\n#+end_center\n#+begin_quote\n#+begin_quote\nnested\n#+end_quote\n#+end_quote\n\n* B\n\\begin{equation}\nx\n\\end{equation}\n#+begin: clocktable\n| x |\n#+end:\nCLOCK: [2026-11-01 Sun 10:00]\n%%(diary)\n1. one\n2) two\n   more\n",
-    "Plain text with no heading\nand a second line\n\n- item\n- [X] done\n\n#+begin_example\nexample\n#+end_example",
-    "",
-    "* Ünïcödé ✓ heading :tag:\nπ ≈ 3.14 — text\n#+begin_verse\nverse 🌊\n#+end_verse\n\n\n",
-];
+use testkit::Rng;
 
 const SNIPPETS: [&str; 24] = [
     "\n#+begin_src\n",
@@ -37,22 +29,6 @@ const SNIPPETS: [&str; 24] = [
     "[fn:2] ",
     "TODO ",
 ];
-
-/// A small xorshift generator, so runs repeat exactly.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n.max(1) as u64) as usize
-    }
-}
 
 /// A random place in `text`: often a line's start or end, where Org is read.
 fn place(rng: &mut Rng, text: &str) -> usize {
@@ -125,10 +101,10 @@ fn assert_same(note: &Note, history: &[(Range<usize>, String)]) {
 
 #[test]
 fn random_edits_read_as_the_whole_note_reads() {
-    for (n, base) in NOTES.iter().enumerate() {
+    for (n, base) in testkit::fixed().iter().enumerate() {
         for seed in 0..12u64 {
-            let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (seed * 7919 + n as u64 + 1));
-            let mut note = Note::new(*base);
+            let mut rng = Rng::new(seed * 7919 + n as u64 + 1);
+            let mut note = Note::new(base.text.as_str());
             let mut history = Vec::new();
             for _ in 0..40 {
                 let edits = match fence(&mut rng, note.text()).filter(|_| rng.below(5) == 0) {

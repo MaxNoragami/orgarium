@@ -86,18 +86,17 @@ Block structure does not depend on the TODO states, but every heading's state do
 ~Note::replace~ parses again only the blocks an edit touches, and gives the same blocks as a full parse.
 
 1. It drops the part of the edit that leaves the text alone at either end. Undo replaces the whole text, so this makes undo a small edit too.
-2. It starts at the last heading above the edited line. When an opener (see below) sits on the line right above that heading, it starts at the block that holds the opener, whether or not the opener has a closing line. Without a heading above, it starts at the top of the note.
+2. It starts at the last heading above the edited line, or at the top of the note when there is no heading above it.
 3. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
 4. It parses the whole note instead when the blocks it read again hold other ~#+TODO:~ style keywords than the blocks they replace, counting those inside dynamic blocks and drawers. ~org_syntax::todo_declarations~ collects them, for this check and for a full parse alike. Those keywords give the states that every heading reads with. A ~#+TODO:~ line inside a source or example block is not a keyword, as in Emacs, so editing it changes no heading.
 
 This gives the same blocks because of how far the parser looks:
 
-- Every lookahead stops at a heading line, but a ~#+begin_~ or ~#+begin:~ line looks for its closing line from the next line, and the parser never stops on the first line it checks. These openers are source, example, export, comment, verse, quote, center, special, and dynamic blocks. Such an opener right above a heading reads past it. It does that even when it has no closing line yet, because an edit below the heading can add one. ~org_syntax::opens_past_heading~ names these lines, and a test in ~crates/org/src/resume.rs~ checks it against the parser.
-- Drawers, property drawers, LaTeX environments, list items, footnotes, paragraphs, and tables stop at a heading on the next line.
-- So a block that does not start on an opener right above a heading reads nothing below that heading, and an edit below the heading cannot change it.
+- A heading ends the section above it. A block cannot look past the next heading for a closing fence, even when its opener is on the line directly above that heading.
+- An edit below a heading cannot change the blocks above it unless it changes the note's TODO declarations.
 - A block reads only the two blocks above it and whether every block so far is a comment, which decides where property drawers count.
 
-~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. Some edits put an opener right above a heading and then its closing line a few lines below. When the parser starts to look further, that test fails.
+~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. It also checks that adding a closer below a heading cannot close a block above it.
 
 ** What the page does per key
 

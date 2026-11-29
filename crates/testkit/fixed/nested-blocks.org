@@ -1,0 +1,22 @@
+* A
+#+begin_center
+* inside
+#+end_center
+#+begin_quote
+#+begin_quote
+nested
+#+end_quote
+#+end_quote
+
+* B
+\begin{equation}
+x
+\end{equation}
+#+begin: clocktable
+| x |
+#+end:
+CLOCK: [2026-11-01 Sun 10:00]
+%%(diary)
+1. one
+2) two
+   more

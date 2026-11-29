@@ -88,18 +88,9 @@ impl Note {
     fn restart(&self, line: usize) -> Option<usize> {
         let blocks = &self.doc.blocks;
         let above = self.lines.partition_point(|r| r.start < line);
-        let k = (0..above)
+        (0..above)
             .rev()
-            .find(|&k| matches!(blocks[k].kind, BlockKind::Heading(_)))?;
-        let heading = self.lines[k].start;
-        let Some(end) = heading.checked_sub(1) else {
-            return Some(k);
-        };
-        let start = self.text[..end].rfind('\n').map_or(0, |n| n + 1);
-        if org_syntax::opens_past_heading(&self.text[start..end]) {
-            return self.block_at(start);
-        }
-        Some(k)
+            .find(|&k| matches!(blocks[k].kind, BlockKind::Heading(_)))
     }
 
     /// Put the blocks read again in place of `old`, and move the rest by `delta`.

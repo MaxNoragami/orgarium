@@ -19,10 +19,11 @@ lines:
 	@git ls-files -co --exclude-standard '*.rs' '*.el' '*.toml' Makefile | \
 	  xargs awk 'FNR == 500 { print FILENAME ": 500+ lines"; bad = 1 } END { exit bad }'
 
-# Write and revise real notes (read from ~/notes and ~/uni at test time),
-# one test per note, in parallel. Fails until each comes back exactly.
+# Run the opt-in checks over the folders in NOTES_CORPUS.
 corpus:
-	cargo test -p note-page --all-features --test playbooks -- --ignored corpus_
+	@test -n "$$NOTES_CORPUS" || { echo 'Set NOTES_CORPUS to one or more folders of Org notes.' >&2; exit 1; }
+	cargo test -p org-syntax -p notebook -p note-page --test checks --test corpus --test playbooks \
+		--all-features --locked --no-fail-fast -- --ignored corpus_
 
 # Everything, including the notes that still fail.
 all: check corpus

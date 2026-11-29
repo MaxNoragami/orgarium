@@ -7,3 +7,6 @@ license.workspace = true
 [dependencies]
 org-model.workspace = true
 org-syntax.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
