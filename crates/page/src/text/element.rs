@@ -267,7 +267,9 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
         }
         v.update(cx, |v, cx| {
             window.focus(&v.focus, cx);
-            v.mouse_down(e.position, e.modifiers.shift, cx);
+            if (e.modifiers.shift && v.menu.is_none()) || !v.menu_press(e.position, window, cx) {
+                v.mouse_down(e.position, e.modifiers.shift, cx);
+            }
         });
     });
     let v = view.clone();

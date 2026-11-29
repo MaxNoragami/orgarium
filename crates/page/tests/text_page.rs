@@ -36,7 +36,7 @@ fn a_click_on_any_row_lands_in_it() {
     let (view, cx) = open_text(&mut cx, NOTE);
     let rows = view.read_with(cx, |v, _| v.rows().len());
     for n in 0..rows {
-        for x in [px(2.), px(120.), px(600.)] {
+        for x in [px(-24.), px(230.), px(600.)] {
             let p = view.read_with(cx, |v, _| v.row_point(n, x)).expect("row");
             cx.simulate_click(p, Modifiers::none());
             cx.run_until_parked();
@@ -59,6 +59,39 @@ fn left_from_a_title_enters_its_state_and_priority() {
     cx.simulate_keystrokes("end");
     let shown = view.read_with(cx, |v, _| v.shown_at(0));
     assert_eq!(shown, "Pack", "away from the prefix, chips again");
+}
+
+#[test]
+fn a_state_menu_edits_org_without_moving_the_rows_when_opened() {
+    let mut cx = app();
+    let org = "* NEXT Pack\n\nBody\n#+TODO: NEXT | DONE\n";
+    let (view, cx) = open_text(&mut cx, org);
+    cx.simulate_keystrokes("end");
+    let (p, rows) = view.read_with(cx, |v, _| (v.row_point(0, px(14.)).unwrap(), v.rows()));
+    cx.simulate_click(p, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.rows()), rows);
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), org);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), org);
+    cx.simulate_click(p, Modifiers::none());
+    cx.simulate_keystrokes("down enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert!(text.starts_with("* DONE Pack\nCLOSED: ["), "{text}");
+    assert!(text.ends_with("\n\nBody\n#+TODO: NEXT | DONE\n"), "{text}");
+}
+
+#[test]
+fn the_priority_menu_respects_the_notes_priority_range() {
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, "* [#C] Pack\n\n#+PRIORITIES: A D B\n");
+    cx.simulate_keystrokes("end");
+    let p = view.read_with(cx, |v, _| v.row_point(0, px(10.)).unwrap());
+    cx.simulate_click(p, Modifiers::none());
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        "* [#D] Pack\n\n#+PRIORITIES: A D B\n"
+    );
 }
 
 #[test]

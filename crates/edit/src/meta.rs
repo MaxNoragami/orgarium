@@ -105,16 +105,7 @@ impl Editor {
 
     /// Lowest priority: `#+PRIORITIES: A C B` if present, else C.
     pub fn lowest_priority(&self) -> char {
-        self.doc
-            .blocks
-            .iter()
-            .find_map(|b| match &b.kind {
-                BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("priorities") => {
-                    k.value.text.split_whitespace().nth(1)?.chars().next()
-                }
-                _ => None,
-            })
-            .unwrap_or('C')
+        org_syntax::lowest_priority(&self.doc)
     }
 
     /// None → A → … → lowest → none (or backwards).

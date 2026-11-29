@@ -14,6 +14,19 @@ mod write_rich;
 
 use org_model::{Document, Rich, Timestamp};
 
+/// Lowest priority given by `#+PRIORITIES: A C B`, or C by default.
+pub fn lowest_priority(doc: &Document) -> char {
+    doc.blocks
+        .iter()
+        .find_map(|b| match &b.kind {
+            org_model::BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("priorities") => {
+                k.value.text.split_whitespace().nth(1)?.chars().next()
+            }
+            _ => None,
+        })
+        .unwrap_or('C')
+}
+
 pub fn parse(src: &str) -> Document {
     let final_newline = src.is_empty() || src.ends_with('\n');
     let text = if final_newline {

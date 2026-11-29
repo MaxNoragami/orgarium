@@ -17,6 +17,7 @@ pub struct TextPage {
     pub(crate) scroll: Pixels,
     pub(crate) goal_x: Option<Pixels>,
     pub(crate) mouse_selection: Option<MouseSelection>,
+    pub(crate) menu: Option<crate::menu::Menu>,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
 }
@@ -43,6 +44,7 @@ impl TextPage {
             scroll: px(0.),
             goal_x: None,
             mouse_selection: None,
+            menu: None,
             marked: None,
             follow: true,
         }
@@ -130,7 +132,7 @@ impl TextPage {
         self.changed(true, cx);
     }
 
-    fn edit(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut TextEditor)) {
+    pub(crate) fn edit(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut TextEditor)) {
         f(&mut self.editor);
         self.marked = None;
         self.changed(false, cx);
@@ -178,6 +180,7 @@ impl Render for TextPage {
         let el = Self::moves(el, cx);
         let el = Self::edits(el, cx);
         el.child(super::element::TextElement::new(cx.entity()))
+            .children(self.menu_overlay(cx))
     }
 }
 
