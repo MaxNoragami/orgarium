@@ -29,9 +29,9 @@ A decoration covers a range of the text and says what the page shows there, how 
 
 * Speed
 
-A keystroke in a 5,000-line note takes well under one frame (16 ms). ~crates/page/tests/text_speed.rs~ checks it in ~make check~. The test types 40 letters at the start, the middle, and the end of a synthetic note of headings, paragraphs, lists, code, tables, quotes, dates, and links. It times each key from the key press until the page has edited the text, laid it out, and painted it again.
+~crates/page/tests/text_speed.rs~ holds typing in a 5,000-line note to a headless CPU budget of one frame (16 ms) in ~make check~. The test types 40 letters at the start, the middle, and the end of a synthetic note of headings, paragraphs, lists, code, tables, quotes, dates, and links. Each key goes through the page as typing does: the text is edited, laid out, and painted again.
 
-The test runs in GPUI's headless test window. Text is shaped by the real platform text system, but no GPU renderer draws the frame and nothing is presented to a screen. The numbers below leave out that part of a real frame.
+The test runs in GPUI's headless test window. Text is shaped by the real platform text system, but no GPU renderer draws the frame and nothing is presented to a screen. The numbers below leave out that part of a real frame. ~make check~ does not measure the real latency of a frame on a display.
 
 Wall-clock times per key on an idle machine:
 
@@ -44,13 +44,12 @@ Wall-clock times per key on an idle machine:
 
 Each range runs over the three places in the note. The 90th percentile is the nearest-rank one.
 
-** How the test holds keys to a frame
+** What the latency test checks
 
-The test fails when the mean time per key that the test thread spends on a CPU passes 16 ms at any of the three places. It reads that time from ~/proc/thread-self/schedstat~ before and after the 40 keys. It prints the wall-clock median and 90th percentile beside it.
+The test is a CPU regression budget, not a latency measurement. It fails when the mean CPU work per key passes 16 ms at any of the three places. It reads the test thread's ~CLOCK_THREAD_CPUTIME_ID~ clock once before and once after the 40 keys, so the mean also counts the test's check after each key that the page drew it. The thread's time covers the page's work, because GPUI's test dispatcher runs its tasks on the calling thread and text shaping on Linux is synchronous.
 
-- Wall-clock time measures the scheduler as much as the page. ~make check~ runs clippy and other test binaries beside this test. With 8 busy loops on 8 cores, the wall-clock 90th percentile rose to 19 to 26 ms, while the time on a CPU stayed at 6 to 7 ms a key.
-- Some kernels, such as WSL2's, count CPU time in ticks of about 4 ms. One key's CPU time is then useless, but the total over 40 keys is right to about 0.1 ms a key. That is why the test holds the mean, not a percentile, of the time on a CPU.
-- Where ~schedstat~ is missing, the test holds the wall-clock median to 16 ms.
+- Wall-clock time measures the scheduler as much as the page. ~make check~ runs clippy and other test binaries beside this test. With 8 busy loops on 8 cores, the wall-clock 90th percentile rose to 19 to 26 ms, while the CPU time stayed at 6 to 7 ms a key. The test prints the wall-clock median and 90th percentile as diagnostics only.
+- When the clock is missing or does not move, the test holds the wall-clock median to 16 ms instead.
 - A debug build meets the budget, so both builds use the same 16 ms. Parsing the whole note on every key costs 24 to 29 ms a key in a debug build, and the test fails on it.
 
 ** How an edit is read again
