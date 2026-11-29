@@ -196,7 +196,12 @@ fn paint_page(
                 .paint(at, b.line_height, TextAlign::Left, None, window, cx);
         }
         for chip in &b.chips {
-            chip.paint(chip.bounds + origin + point(px(0.), b.top), window, cx);
+            chip.paint(
+                chip.bounds + origin + point(px(0.), b.top),
+                false,
+                window,
+                cx,
+            );
         }
     }
     if let Some((p, h)) = caret {

@@ -211,25 +211,29 @@ fn side_chips(
     let mut out = Vec::new();
     let mut tags = Vec::new();
     for p in &shown.pieces {
-        let org_text::Piece::Widget { widget, .. } = p else {
+        let org_text::Piece::Widget { widget, source, .. } = p else {
             continue;
         };
         let (text, kind) = match widget {
             Widget::Todo(k) => (k.clone(), ChipKind::Todo),
             Widget::Priority(c) => (c.to_string(), ChipKind::Priority),
             Widget::Tag(t) => {
-                tags.push(t.clone());
+                tags.push((t.clone(), source.clone()));
                 continue;
             }
             _ => continue,
         };
-        let chip = Chip::new(window, text, kind, super::runs::colors(widget)).at(x, y);
+        let colors = super::runs::colors(widget);
+        let chip = Chip::new(window, text, kind, colors)
+            .at(x, y)
+            .of(source.clone());
         x += chip.width() + px(chips::GAP);
         out.push(chip);
     }
     let end = (!out.is_empty()).then_some(x + px(2.));
-    for (n, t) in tags.into_iter().enumerate() {
-        out.push(Chip::new(window, t, ChipKind::Tags(n), chips::neutral()).at(px(0.), y));
+    for (n, (t, source)) in tags.into_iter().enumerate() {
+        let chip = Chip::new(window, t, ChipKind::Tags(n), chips::neutral());
+        out.push(chip.at(px(0.), y).of(source));
     }
     (out, end)
 }

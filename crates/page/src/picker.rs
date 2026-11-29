@@ -9,8 +9,8 @@ use gpui::{
 };
 use org_edit::Pos;
 use org_model::{PlanningKind, Timestamp};
-use ui_kit::calendar::{CalendarEvent, CalendarState, Date};
-use ui_kit::clock::{ClockEvent, ClockState};
+use ui_kit::calendar::{CalendarState, Date};
+use ui_kit::clock::ClockState;
 
 /// What the picker edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +43,10 @@ pub struct Picker {
     pub fresh: bool,
     /// The stamp as edited so far.
     pub stamp: Timestamp,
+    /// The stamp as it was when the picker opened.
+    pub base: Timestamp,
+    /// The stamp was in the file; a new one is written even unchanged.
+    pub existed: bool,
     pub step: Step,
     pub(crate) calendar: Entity<CalendarState>,
     pub(crate) clock: Entity<ClockState>,
@@ -56,6 +60,12 @@ pub fn today() -> NaiveDate {
 }
 
 impl Picker {
+    /// Would writing `stamp` leave the date as it was? Then the text stays
+    /// exactly as written.
+    pub fn unchanged(&self, stamp: &Option<Timestamp>) -> bool {
+        self.existed && self.target == self.origin && stamp.as_ref() == Some(&self.base)
+    }
+
     /// What looks wrong with the stamp, in a few words.
     pub fn warning(&self) -> Option<&'static str> {
         let deadline = PlanningKind::Deadline;
@@ -73,7 +83,7 @@ impl Picker {
 
     /// Show the stamp in the calendar and the clock: the start, or the
     /// end while editing it, with a date range as a span.
-    fn sync(&self, cx: &mut gpui::App) {
+    pub(crate) fn sync(&self, cx: &mut gpui::App) {
         let t = &self.stamp;
         let start = date_of(t);
         let day = if self.end {
@@ -107,29 +117,19 @@ impl Picker {
 
     /// How far the start or end may go, the span, and the range's start
     /// while its end is picked; the shown month stays.
-    fn bounds(&self, cx: &mut gpui::App) {
+    pub(crate) fn bounds(&self, cx: &mut gpui::App) {
         let t = &self.stamp;
         let start = date_of(t);
-        let span = start.zip(end_date(t));
-        // Start and end move on their own; each may only go as far as the
-        // other: the end after the start, the start before the end.
-        let one_day = chrono::Days::new(1);
-        let (lo, hi) = if self.end {
-            (start.and_then(|d| d.checked_add_days(one_day)), None)
-        } else {
-            (None, end_date(t).and_then(|d| d.checked_sub_days(one_day)))
-        };
-        let same_day = end_date(t).is_none();
-        let minute = chrono::TimeDelta::minutes(1);
-        let (tlo, thi) = match (self.end, time_of(t), end_time(t)) {
-            (true, Some(start), _) if same_day => (Some(start + minute), None),
-            (false, _, Some(until)) if same_day => (None, Some(until - minute)),
-            _ => (None, None),
-        };
-        self.clock.update(cx, |c, _| c.set_limits(tlo, thi));
+        let l = crate::picker_limits::limits(t, self.end);
+        let (day, time) = crate::picker_limits::keeps(t, &self.base, self.end);
+        self.clock.update(cx, |c, _| {
+            c.set_limits(l.times.0, l.times.1);
+            c.also_allow(time);
+        });
         self.calendar.update(cx, |c, cx| {
-            c.set_limits(lo, hi);
-            c.set_span(span);
+            c.set_limits(l.days.0, l.days.1);
+            c.also_allow(day);
+            c.set_span(start.zip(end_date(t)));
             c.set_anchor(start.filter(|_| self.end));
             cx.notify();
         });
@@ -185,8 +185,12 @@ impl PageView {
             .planning(heading)
             .and_then(|p| p.items.iter().find(|it| it.kind == kind))
             .map(|it| it.stamp.clone());
+        let existed = existing.is_some();
         let base = existing.unwrap_or_else(|| new_stamp(kind != PlanningKind::Closed));
         self.open_picker(PickTarget::Planning { heading, kind }, base, window, cx);
+        if let Some(p) = self.picker.as_mut() {
+            p.existed = existed;
+        }
     }
 
     /// Alt+.: insert today's date at the caret and open the picker on it.
@@ -266,21 +270,24 @@ pub(crate) trait PickerHost: Sized + 'static {
             }
             c
         });
-        let subs = subscribe(&calendar, &clock, window, cx);
+        let subs = crate::picker_events::subscribe(&calendar, &clock, window, cx);
         let focus = calendar.read(cx).focus_handle.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        *self.picker_mut() = Some(Picker {
+        let picker = self.picker_mut().insert(Picker {
             target,
             origin: target,
             end: false,
             fresh: false,
-            stamp: base,
+            stamp: base.clone(),
+            base,
+            existed: true,
             step: Step::Date,
             focus: cx.focus_handle(),
             calendar,
             clock,
             _subs: subs,
         });
+        picker.sync(cx);
         cx.notify();
     }
 
@@ -376,51 +383,6 @@ pub(crate) trait PickerHost: Sized + 'static {
     }
 }
 
-fn subscribe<V: PickerHost>(
-    calendar: &Entity<CalendarState>,
-    clock: &Entity<ClockState>,
-    window: &mut Window,
-    cx: &mut Context<V>,
-) -> Vec<Subscription> {
-    vec![
-        cx.subscribe_in(calendar, window, |page, _, event, window, cx| {
-            let (CalendarEvent::Selected(date) | CalendarEvent::Confirmed(date)) = event;
-            let (Some(p), Some(day)) = (page.picker().as_ref(), date.start()) else {
-                return;
-            };
-            let stamp = match end_date(&p.stamp).or(date_of(&p.stamp)) {
-                Some(start) if p.end && day > date_of(&p.stamp).unwrap_or(start) => {
-                    with_end_date(&p.stamp, Some(day))
-                }
-                _ => with_date(&p.stamp, day),
-            };
-            page.set_stamp(stamp.clone(), cx);
-            if let Some(p) = page.picker_mut().as_mut() {
-                p.end = false;
-                p.bounds(cx);
-            }
-            if matches!(event, CalendarEvent::Confirmed(_)) {
-                page.apply_date(Some(stamp), window, cx);
-            }
-        }),
-        cx.subscribe_in(clock, window, |page, _, event, window, cx| {
-            let Some(p) = page.picker().as_ref() else {
-                return;
-            };
-            let (ClockEvent::Changed(t) | ClockEvent::Done(t)) = event;
-            let stamp = if p.end {
-                with_end_time(&p.stamp, Some(*t))
-            } else {
-                with_time(&p.stamp, Some(*t))
-            };
-            page.set_stamp(stamp.clone(), cx);
-            if matches!(event, ClockEvent::Done(_)) {
-                page.apply_date(Some(stamp), window, cx);
-            }
-        }),
-    ]
-}
-
 impl PickerHost for PageView {
     fn picker(&self) -> &Option<Picker> {
         &self.picker
@@ -471,6 +433,10 @@ impl PickerHost for PageView {
         cx: &mut Context<Self>,
     ) {
         let Some(p) = self.picker.take() else { return };
+        if p.unchanged(&stamp) {
+            window.focus(&self.focus, cx);
+            return cx.notify();
+        }
         let before = self.editor.version;
         if let (PickTarget::Planning { heading, kind }, PickTarget::Planning { kind: now, .. }) =
             (p.origin, p.target)

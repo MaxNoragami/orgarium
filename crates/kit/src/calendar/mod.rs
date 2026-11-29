@@ -3,4 +3,4 @@ mod state;
 mod view;
 
 pub use state::{CalendarEvent, CalendarState, CalendarView, Date, Nav, weeks};
-pub use view::{Calendar, halves};
+pub use view::{Calendar, halves, other_month};

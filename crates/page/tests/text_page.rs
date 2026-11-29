@@ -3,6 +3,7 @@
 mod common;
 use common::{app, open_text};
 use gpui::{Modifiers, MouseButton, px};
+use note_page::chips;
 use org_text::Selection;
 
 const NOTE: &str = "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack the boat :travel:outdoor:\nDEADLINE: <2026-12-04 Fri 09:00>\nMeet at the *boathouse* on <2026-11-28 Sat>, and read the long paragraph that wraps over more than one row of the column when it is laid out.\n\n- [ ] paddles\n- rope\n\n#+begin_quote\nNot all who wander are lost.\n#+end_quote\n\n#+begin_src python\nprint(\"hi\")\n#+end_src\n";
@@ -367,5 +368,111 @@ fn backspace_through_trailing_blank_lines() {
             assert!(at <= len, "caret past EOF after deleting from {original:?}");
         }
         assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), "");
+    }
+}
+
+/// Which chips the last frame painted with the selection's tint.
+fn tinted(
+    view: &gpui::Entity<note_page::text::TextPage>,
+    cx: &mut gpui::VisualTestContext,
+) -> Vec<(String, bool)> {
+    cx.run_until_parked();
+    let painted = view.read_with(cx, |v, _| v.chips_painted().to_vec());
+    assert!(!painted.is_empty(), "the chips were painted");
+    painted
+        .into_iter()
+        .map(|(label, _, bg)| {
+            let on = [
+                chips::todo("TODO", false),
+                chips::priority('A'),
+                chips::neutral(),
+            ]
+            .iter()
+            .any(|(_, base)| bg == chips::selected_bg(*base));
+            (label.to_string(), on)
+        })
+        .collect()
+}
+
+#[test]
+fn a_selection_paints_exactly_the_chips_it_takes_in() {
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, NOTE);
+    let none = view.read_with(cx, |v, _| v.chips_painted().is_empty());
+    assert!(none, "nothing is recorded until asked");
+    view.update(cx, |v, cx| {
+        v.record_chips();
+        cx.notify();
+    });
+    assert!(
+        tinted(&view, cx).iter().all(|(_, on)| !on),
+        "nothing selected yet"
+    );
+    cx.simulate_keystrokes("ctrl-a");
+    let all = tinted(&view, cx);
+    for label in ["TODO", "A", "travel", "outdoor"] {
+        assert!(all.contains(&(label.into(), true)), "{label} in {all:?}");
+    }
+    // Text typed above the heading moves it; its chips move with it.
+    view.update(cx, |v, cx| {
+        v.editor
+            .set_selection(Selection::caret("#+title: Trip".len()));
+        cx.notify();
+    });
+    cx.simulate_keystrokes("q w e r t y u i o p a s d f g h j k l z");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    let (from, to) = (text.find("TODO").unwrap(), text.find("Pack").unwrap() + 2);
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection {
+            anchor: from,
+            head: to,
+        });
+        cx.notify();
+    });
+    let some = tinted(&view, cx);
+    let on: Vec<_> = some
+        .iter()
+        .filter(|(_, on)| *on)
+        .map(|(l, _)| l.as_str())
+        .collect();
+    assert_eq!(on, ["TODO", "A"], "{some:?}");
+}
+
+#[test]
+fn a_date_picker_closed_without_a_change_leaves_the_text_byte_for_byte() {
+    let odd = [
+        "Trip <2026-11-25 Wed>--<2026-11-20 Fri> here\n",
+        "Trip <2026-11-20 Fri>--<2026-11-25 Wed +1w> here\n",
+        "Gym <2026-11-20 Fri 10:00 .+2d/3d> here\n",
+        "Due <2026-11-20 Fri --2d> here\n",
+        "Due <2026-11-20 Mon -3d> here\n",
+        "Call <2026-11-20  Fri   9:00> here\n",
+        "* Plan\nDEADLINE: <2026-11-20 Mon 9:00 -3d>\n",
+    ];
+    for org in odd {
+        for close in ["escape", "outside", "date-done", "enter"] {
+            let mut cx = app();
+            let (view, cx) = open_text(&mut cx, org);
+            let at = org.find('<').unwrap();
+            let p = view.read_with(cx, |v, _| v.point_of(at).unwrap());
+            cx.simulate_click(gpui::point(p.x + px(8.), p.y), Modifiers::none());
+            cx.run_until_parked();
+            assert!(view.read_with(cx, |v, _| v.is_picking()), "{org}");
+            match close {
+                "escape" | "enter" => cx.simulate_keystrokes(close),
+                "outside" => cx.simulate_click(gpui::point(px(850.), px(700.)), Modifiers::none()),
+                name => {
+                    let b = cx.update(|_, cx| ui_kit::Controls::get(cx, name)).unwrap();
+                    cx.simulate_click(b.center(), Modifiers::none());
+                }
+            }
+            cx.run_until_parked();
+            assert!(
+                !view.read_with(cx, |v, _| v.is_picking()),
+                "{close} closes it"
+            );
+            let now = view.read_with(cx, |v, _| v.text().to_owned());
+            assert_eq!(now, org, "closed by {close}");
+        }
     }
 }

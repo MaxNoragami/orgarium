@@ -12,6 +12,11 @@ use gpui::{
     Window, div, hsla, prelude::FluentBuilder, px, relative,
 };
 
+/// The days of the months before and after: muted beside this month's ink.
+pub fn other_month(p: &Palette) -> Hsla {
+    p.muted
+}
+
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -222,7 +227,9 @@ impl Calendar {
                 (false, true) => d.bg(p.hover),
                 _ => d,
             })
-            .when(day.month() != s.month() && !end, |d| d.text_color(p.faint))
+            .when(day.month() != s.month() && !end, |d| {
+                d.text_color(other_month(&p))
+            })
             .when(day == s.today() && !end, |d| {
                 d.text_color(p.accent).font_weight(FontWeight::BOLD)
             })

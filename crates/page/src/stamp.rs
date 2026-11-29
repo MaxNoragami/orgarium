@@ -88,9 +88,9 @@ pub fn with_end_date(t: &Timestamp, day: Option<NaiveDate>) -> Timestamp {
                 until: None,
             },
         ),
-        (When::Range(a, b), Some(day)) if day > a.date => When::Range(a, Moment { date: day, ..b }),
+        (When::Range(a, b), Some(day)) => When::Range(a, Moment { date: day, ..b }),
         (When::Range(a, b), _) => When::At(Moment {
-            until: b.time.filter(|_| a.time.is_some()),
+            until: b.time.filter(|e| a.time.is_some_and(|s| *e >= s)),
             ..a
         }),
         (when, _) => when,
@@ -206,5 +206,11 @@ mod tests {
             "<2026-11-27 Fri 10:00>--<2026-11-30 Mon 11:30>",
             "the start moves alone"
         );
+    }
+
+    #[test]
+    fn dropping_an_end_date_drops_an_end_time_before_the_start() {
+        let t = at("<2026-11-28 Sat 10:00>--<2026-11-30 Mon 09:00>");
+        assert_eq!(org(&with_end_date(&t, None)), "<2026-11-28 Sat 10:00>");
     }
 }

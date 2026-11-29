@@ -118,6 +118,38 @@ fn a_dropdown_opens_a_popover_and_picks_by_mouse(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "kind-b"), "picking closes it");
 }
 
+/// Rest the pointer on control `name` long enough for its tooltip.
+fn rest_on(cx: &mut VisualTestContext, name: &str) {
+    cx.run_until_parked();
+    let b = cx.update(|_, cx| Controls::get(cx, name)).unwrap();
+    cx.simulate_mouse_move(b.center(), None, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+}
+
+fn tip_shown(cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| Controls::shows(cx, "tooltip"))
+}
+
+#[gpui::test]
+fn a_tooltip_hides_while_its_dropdown_is_open(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx);
+    rest_on(cx, "kind");
+    assert!(tip_shown(cx), "resting on the button shows its tooltip");
+    assert!(!drawn(cx, "tooltip"), "a tooltip is no control to hit");
+    click(cx, "kind");
+    cx.simulate_keystrokes("escape");
+    rest_on(cx, "kind");
+    assert!(tip_shown(cx), "closed again, the tooltip is back");
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert!(drawn(cx, "kind-a"), "Down opened the list");
+    assert!(!tip_shown(cx), "the tooltip went at once");
+    rest_on(cx, "kind");
+    assert!(!tip_shown(cx), "and stays away while the list is open");
+}
+
 #[gpui::test]
 fn a_dropdown_works_by_keys(cx: &mut TestAppContext) {
     let (h, cx) = open(cx);

@@ -1,34 +1,18 @@
 //! The date picker driven by mouse: tabs, calendar, clock face, repeat.
 mod common;
+use common::pick::*;
 use common::{app, open};
-use gpui::{Entity, Modifiers, MouseButton, Point, VisualTestContext, point, px};
-use note_page::PageView;
+use gpui::{Modifiers, MouseButton, point, px};
 
-fn org(view: &Entity<PageView>, cx: &mut VisualTestContext) -> String {
-    view.read_with(cx, |v, _| v.editor.org())
-}
-
-fn picking(view: &Entity<PageView>, cx: &mut VisualTestContext) -> bool {
-    view.read_with(cx, |v, _| v.is_picking_date())
-}
-
-fn center(cx: &mut VisualTestContext, name: &'static str) -> Point<gpui::Pixels> {
-    bounds(cx, name)
-        .unwrap_or_else(|| panic!("{name} is not on screen"))
-        .center()
-}
-
-/// Where the control named `name` was drawn, as a playbook finds it.
-fn bounds(cx: &mut VisualTestContext, name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
-    cx.run_until_parked();
-    cx.update(|_, cx| ui_kit::Controls::get(cx, name))
-}
-
-fn click(cx: &mut VisualTestContext, name: &'static str) {
-    let p = center(cx, name);
-    cx.simulate_click(p, Modifiers::none());
-    cx.run_until_parked();
-}
+/// Dates the writer would spell differently from how they are written.
+const ODD: [&str; 6] = [
+    "Trip <2026-11-25 Wed>--<2026-11-20 Fri> here\n",
+    "Trip <2026-11-20 Fri>--<2026-11-25 Wed +1w> here\n",
+    "Gym <2026-11-20 Fri 10:00 .+2d/3d> here\n",
+    "Due <2026-11-20 Fri --2d> here\n",
+    "Due <2026-11-20 Mon -3d> here\n",
+    "Call <2026-11-20  Fri   9:00> here\n",
+];
 
 #[test]
 fn picking_a_day_keeps_the_picker_open_until_done() {
@@ -199,68 +183,6 @@ fn escape_takes_back_a_date_alt_dot_just_put_in() {
 }
 
 #[test]
-fn start_and_end_move_on_their_own_within_each_other() {
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, "Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n");
-    cx.run_until_parked();
-    let p = view
-        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
-        .unwrap();
-    cx.simulate_click(p, Modifiers::none());
-    cx.run_until_parked();
-    // A new start: the end stays.
-    click(cx, "day-2026-11-22");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-22 Sun>--<2026-11-25 Wed>"
-    );
-    // A start after the end can't be picked.
-    click(cx, "day-2026-11-27");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-22 Sun>--<2026-11-25 Wed>",
-        "days after the end are disabled for the start"
-    );
-    // The end: only days after the start.
-    click(cx, "edit-end");
-    click(cx, "day-2026-11-21");
-    click(cx, "edit-end");
-    click(cx, "day-2026-11-28");
-    click(cx, "date-done");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.editor.org()),
-        "Trip <2026-11-22 Sun>--<2026-11-28 Sat> here\n"
-    );
-}
-
-#[test]
-fn after_an_end_is_picked_the_start_stays_before_it() {
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, "Trip <2026-11-20 Fri> here\n");
-    cx.run_until_parked();
-    let p = view
-        .read_with(cx, |v, _| v.point_of(org_edit::Pos::new(0, 6)))
-        .unwrap();
-    cx.simulate_click(p, Modifiers::none());
-    cx.run_until_parked();
-    click(cx, "edit-end");
-    let preview = center(cx, "day-2026-11-26");
-    cx.simulate_mouse_move(preview, None, Modifiers::none());
-    click(cx, "day-2026-11-24");
-    click(cx, "day-2026-11-27");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-20 Fri>--<2026-11-24 Tue>",
-        "the next click moves the start, and not past the end"
-    );
-    click(cx, "day-2026-11-21");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-21 Sat>--<2026-11-24 Tue>"
-    );
-}
-
-#[test]
 fn the_picker_warns_of_odd_times_in_one_line() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat 00:00>\n");
@@ -278,4 +200,38 @@ fn the_picker_warns_of_odd_times_in_one_line() {
     cx.run_until_parked();
     let warning = view.read_with(cx, |v, _| v.picker_warning());
     assert_eq!(warning, Some("Ends before it starts"));
+}
+
+#[test]
+fn a_picker_closed_without_a_change_leaves_the_text_byte_for_byte() {
+    for org_text in ODD {
+        for close in ["escape", "outside", "date-done", "enter"] {
+            let mut cx = app();
+            let (view, cx) = open_on(&mut cx, org_text);
+            match close {
+                "escape" | "enter" => cx.simulate_keystrokes(close),
+                "outside" => cx.simulate_click(point(px(850.), px(700.)), Modifiers::none()),
+                name => click(cx, Box::leak(name.to_owned().into_boxed_str())),
+            }
+            cx.run_until_parked();
+            assert!(!picking(&view, cx), "{close} closes the picker");
+            assert_eq!(org(&view, cx), org_text, "closed by {close}");
+        }
+    }
+}
+
+#[test]
+fn a_new_planning_date_is_written_even_as_suggested() {
+    for close in ["date-done", "enter"] {
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, "* Report\n");
+        cx.simulate_keystrokes("alt-d");
+        assert!(picking(&view, cx));
+        match close {
+            "enter" => cx.simulate_keystrokes("enter"),
+            name => click(cx, Box::leak(name.to_owned().into_boxed_str())),
+        }
+        let text = org(&view, cx);
+        assert!(text.starts_with("* Report\nDEADLINE: <"), "{close}: {text}");
+    }
 }

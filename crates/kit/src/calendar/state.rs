@@ -50,10 +50,11 @@ pub enum CalendarView {
     Year,
 }
 
+/// One event per activation: a click picks, Enter picks and is done.
 pub enum CalendarEvent {
-    /// A complete date or range was picked, by click or Enter.
+    /// A complete date or range was picked by a click.
     Selected(Date),
-    /// Enter on a picked date: the person is done choosing.
+    /// A complete date or range was picked by Enter: the person is done.
     Confirmed(Date),
 }
 
@@ -89,6 +90,8 @@ pub struct CalendarState {
     /// Days that can be picked, inclusive; outside them days are shown but
     /// disabled (an end can't come before its start).
     limits: (Option<NaiveDate>, Option<NaiveDate>),
+    /// One day outside the limits that can still be picked.
+    also: Option<NaiveDate>,
     /// The day under the mouse.
     hover: Option<NaiveDate>,
     /// Picking the end of a range that starts on this day.
@@ -112,6 +115,7 @@ impl CalendarState {
             cursor: today,
             span: None,
             limits: (None, None),
+            also: None,
             hover: None,
             anchor: None,
         }
@@ -158,8 +162,13 @@ impl CalendarState {
     pub fn set_limits(&mut self, min: Option<NaiveDate>, max: Option<NaiveDate>) {
         self.limits = (min, max);
     }
+    /// `day` can be picked even outside the limits.
+    pub fn also_allow(&mut self, day: Option<NaiveDate>) {
+        self.also = day;
+    }
     pub fn allows(&self, d: NaiveDate) -> bool {
-        self.limits.0.is_none_or(|m| d >= m) && self.limits.1.is_none_or(|m| d <= m)
+        self.also == Some(d)
+            || self.limits.0.is_none_or(|m| d >= m) && self.limits.1.is_none_or(|m| d <= m)
     }
     /// Pick the end of a range starting on `start`: the band follows the
     /// mouse, or the cursor, until a day is picked.
@@ -245,15 +254,24 @@ impl CalendarState {
         self.date.is_complete()
     }
 
-    /// Pick `value` and emit [`CalendarEvent::Selected`] once complete:
-    /// the single path for clicks and Enter.
+    /// Pick `value` by a click and emit [`CalendarEvent::Selected`] once complete.
     pub fn activate_date(&mut self, value: NaiveDate, cx: &mut Context<Self>) -> bool {
+        self.activate(value, CalendarEvent::Selected, cx)
+    }
+
+    /// Pick `value` and emit `event` with the date once it is complete.
+    fn activate(
+        &mut self,
+        value: NaiveDate,
+        event: fn(Date) -> CalendarEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let complete = self.select_date(value);
         if value.month() != self.month || value.year() != self.year {
             self.show(value);
         }
         if complete {
-            cx.emit(CalendarEvent::Selected(self.date));
+            cx.emit(event(self.date));
         }
         cx.notify();
         complete
@@ -350,13 +368,7 @@ impl CalendarState {
             Nav::PageDown => c.checked_add_months(Months::new(1)),
             Nav::Home => c.checked_sub_days(Days::new(back.into())),
             Nav::End => c.checked_add_days(Days::new((6 - back).into())),
-            Nav::Pick => {
-                let done = self.activate_date(c, cx);
-                if done {
-                    cx.emit(CalendarEvent::Confirmed(self.date));
-                }
-                return done;
-            }
+            Nav::Pick => return self.activate(c, CalendarEvent::Confirmed, cx),
         };
         if let Some(d) = to {
             self.show(d);

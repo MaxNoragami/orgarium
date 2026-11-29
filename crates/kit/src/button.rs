@@ -139,7 +139,7 @@ impl Button {
         self
     }
 
-    /// For a button that opens a popover: whether it is open.
+    /// For a button that opens a popover: whether it is open; open, it shows no tooltip.
     pub fn expanded(mut self, open: bool) -> Self {
         self.expanded = Some(open);
         self
@@ -234,7 +234,9 @@ impl RenderOnce for Button {
             .when_some(self.focus, |b, f| b.track_focus(&f))
             .when_some(self.expanded, |b, open| b.aria_expanded(open))
             .when_some(self.about.clone(), |b, about| {
-                b.aria_description(about.clone()).tooltip(tip(about, p))
+                let open = self.expanded == Some(true);
+                b.aria_description(about.clone())
+                    .when(!open, |b| b.tooltip(tip(about, p)))
             })
             .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)));
         b = match self.role {

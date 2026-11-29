@@ -13,6 +13,8 @@ mod menu;
 mod motion;
 mod picker;
 mod picker_ends;
+mod picker_events;
+mod picker_limits;
 mod picker_view;
 pub mod play;
 mod prefix;

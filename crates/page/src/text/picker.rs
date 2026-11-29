@@ -85,6 +85,10 @@ impl PickerHost for TextPage {
         cx: &mut Context<Self>,
     ) {
         let Some(p) = self.picker.take() else { return };
+        if p.unchanged(&stamp) {
+            window.focus(&self.focus, cx);
+            return cx.notify();
+        }
         self.edit(cx, |e| match (p.origin, p.target) {
             (PickTarget::Source { start, end }, _) => e.set_date(start..end, stamp.as_ref()),
             (PickTarget::Planning { heading, kind }, PickTarget::Planning { kind: to, .. }) => {
