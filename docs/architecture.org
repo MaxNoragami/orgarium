@@ -29,4 +29,35 @@ A decoration covers a range of the text and says what the page shows there, how 
 
 * Speed
 
-A full parse of a 5,000-line note takes about 7 ms in a release build. The text core parses the whole note after every edit, which is too slow for typing in long notes. The fix is to parse again only the blocks an edit touches, and the page already reuses the layout of unchanged blocks. The [[file:./roadmap.org][roadmap]] tracks it.
+A keystroke in a 5,000-line note takes well under one frame (16 ms). ~crates/page/tests/text_speed.rs~ checks it in ~make check~. The test types 30 letters at the start, the middle, and the end of a synthetic note of headings, paragraphs, lists, code, tables, quotes, dates, and links. It times each key from the key press to the page laid out and painted again.
+
+| Build   | Parse          | Median           | 90th percentile |
+|---------+----------------+------------------+-----------------|
+| debug   | whole note     | 25 to 27 ms      | 29 to 34 ms     |
+| debug   | touched blocks | 4.5 to 6.2 ms    | 5.3 to 7 ms     |
+| release | whole note     | 3.4 to 3.8 ms    | 4.3 to 5.3 ms   |
+| release | touched blocks | 0.46 to 0.66 ms  | 0.51 to 0.79 ms |
+
+Each range runs over the three places in the note.
+
+The test holds the 90th percentile of each place to 16 ms. It ignores the slowest tenth because ~make check~ runs clippy beside the tests, and the machine delays a few keys. A debug build meets the budget, so the test uses the same 16 ms in both builds.
+
+** How an edit is read again
+
+~Note::replace~ parses again only the blocks an edit touches, and gives the same blocks as a full parse.
+
+1. It drops the part of the edit that leaves the text alone at either end. Undo replaces the whole text, so this makes undo a small edit too.
+2. It parses the whole note when the edit changes the words of a ~#+TODO:~ style line, because those words change how every heading reads.
+3. Otherwise it starts at the last heading above the edited line. When a ~#+begin_~ line sits right above that heading, it starts at that line. Without a heading above, it starts at the top of the note.
+4. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
+
+This gives the same blocks because of how far the parser looks:
+
+- No block looks ahead past a heading line, except that a ~#+begin_~ line right above a heading looks past it. So a block that starts two lines or more above a heading reads nothing below the heading, and an edit below it cannot change it.
+- A block reads only the two blocks above it and whether every block so far is a comment, which decides where property drawers count.
+
+~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. When the parser starts to look further, that test fails.
+
+** What the page does per key
+
+Each block has an id that it keeps while edits leave it alone. The page keeps a block's layout while its id stays the same, and shapes only the blocks that were parsed again with a change. It still walks every block and rebuilds the row list on each key, which takes about 2.5 ms of a debug keystroke on 5,000 lines. Painting takes about 1 ms. These grow with the note and are the next costs to cut.
