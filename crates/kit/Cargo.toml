@@ -3,11 +3,12 @@ name = "ui-kit"
 version.workspace = true
 edition.workspace = true
 license = "Apache-2.0"
-description = "Calendar and clock pickers, derived from GPUI Kit"
+description = "Controls: pickers, buttons, segmented controls, dropdowns, menus, tooltips"
 
 [dependencies]
 chrono.workspace = true
 gpui.workspace = true
+gpui_base.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

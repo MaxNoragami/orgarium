@@ -1,22 +1,16 @@
 //! An anchored list of choices with pastel tints for selected items.
+use crate::{Palette, button::Button};
 use gpui::{
     AnyElement, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Role,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, anchored, deferred, div,
-    prelude::FluentBuilder, px,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, anchored, deferred, px,
 };
 
-pub struct Colors {
-    pub paper: Hsla,
-    pub ink: Hsla,
-    pub edge: Hsla,
-    pub font: &'static str,
-}
-
+/// A popover at `at` holding `list`, the caller's focused list of choices.
 pub fn popover(
     list: Stateful<Div>,
     at: Point<Pixels>,
     name: &'static str,
-    colors: Colors,
+    palette: Palette,
 ) -> AnyElement {
     let list = list
         .role(Role::Menu)
@@ -26,14 +20,14 @@ pub fn popover(
         .gap(px(1.))
         .flex()
         .flex_col()
-        .bg(colors.paper)
+        .bg(palette.paper)
         .border_1()
-        .border_color(colors.edge)
+        .border_color(palette.faint)
         .rounded(px(8.))
         .shadow_lg()
-        .font_family(colors.font)
+        .font_family(palette.font)
         .text_size(px(13.))
-        .text_color(colors.ink);
+        .text_color(palette.ink);
     deferred(
         anchored()
             .position(at)
@@ -43,33 +37,20 @@ pub fn popover(
     .into_any_element()
 }
 
+/// A row of a menu: `on` is the current value, `pointed` the keyboard's.
 pub fn choice(
     label: SharedString,
-    (fg, tint): (Hsla, Hsla),
+    tint: (Hsla, Hsla),
     on: bool,
     pointed: bool,
-    hover: Hsla,
-) -> Stateful<Div> {
+    palette: Palette,
+) -> Button {
     let id = SharedString::from(format!("menu-{label}"));
-    div()
-        .id(id.clone())
-        .child(crate::probe(id))
+    Button::new(id, label, palette)
         .role(Role::MenuItemRadio)
-        .aria_label(label.clone())
-        .px_2()
-        .min_h(px(24.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .rounded(px(5.))
-        .cursor_pointer()
-        .text_size(px(12.))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(fg)
-        .when(on, |d| d.bg(tint))
-        .when(pointed && !on, |d| d.bg(hover))
-        .hover(move |d| d.bg(tint))
-        .child(label)
-        .child(div().w(px(10.)).child(if on { "✓" } else { "" }))
+        .focusable(false)
+        .tint(tint)
+        .on(on)
+        .pointed(pointed)
+        .detail(if on { "✓" } else { "" })
 }

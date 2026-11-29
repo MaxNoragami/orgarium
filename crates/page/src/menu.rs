@@ -3,7 +3,7 @@ use crate::chips::{self, ChipKind};
 use crate::{Cancel, Down, Enter, PageView, Up, style};
 use gpui::{
     AnyElement, Context, FocusHandle, Hsla, InteractiveElement, ParentElement, Pixels, Point,
-    StatefulInteractiveElement, Window, div, point, px,
+    Window, div, point, px,
 };
 use org_model::{BlockKind, Document};
 
@@ -117,17 +117,11 @@ impl Menu {
                 c.colors,
                 c.value == self.current,
                 n == self.at,
-                style::chip(),
+                style::palette(),
             );
             list = list.child(row.on_click(cx.listener(move |v, _, w, cx| v.choose(n, w, cx))));
         }
-        let colors = ui_kit::menu::Colors {
-            paper: style::paper(),
-            ink: style::ink(),
-            edge: style::faint(),
-            font: style::SANS,
-        };
-        ui_kit::menu::popover(list, at, self.kind.name(), colors)
+        ui_kit::menu::popover(list, at, self.kind.name(), style::palette())
     }
 }
 

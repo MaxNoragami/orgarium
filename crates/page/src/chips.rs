@@ -170,6 +170,11 @@ pub fn due_today() -> (Hsla, Hsla) {
     tint(0.09)
 }
 
+/// A chosen option in a control: the accent's hue, as a pastel.
+pub fn chosen() -> (Hsla, Hsla) {
+    tint(0.045)
+}
+
 pub fn date() -> (Hsla, Hsla) {
     (style::accent(), style::chip())
 }

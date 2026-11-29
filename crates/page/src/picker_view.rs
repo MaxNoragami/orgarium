@@ -11,20 +11,7 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 use org_model::{RepeatKind, Repeater, Timestamp, Unit, Warning};
-use ui_kit::{Palette, calendar::Calendar, clock::Clock};
-
-pub fn palette() -> Palette {
-    Palette {
-        ink: style::ink(),
-        muted: style::muted(),
-        faint: style::faint(),
-        accent: style::accent(),
-        on_accent: style::paper(),
-        hover: style::chip(),
-        range: style::accent().opacity(0.12),
-        font: style::SANS,
-    }
-}
+use ui_kit::{calendar::Calendar, clock::Clock};
 
 /// One segment of a choice row; `on` shows it picked.
 fn choice(id: SharedString, label: &str, about: String, on: bool) -> Stateful<Div> {
@@ -353,9 +340,9 @@ pub(crate) trait PickerOverlay: PickerHost {
         let at = self.picker_anchor()?;
         let body = match p.step {
             Step::Date => {
-                Calendar::new("picker-calendar", &p.calendar, palette()).into_any_element()
+                Calendar::new("picker-calendar", &p.calendar, style::palette()).into_any_element()
             }
-            Step::Time => Clock::new("picker-clock", &p.clock, palette()).into_any_element(),
+            Step::Time => Clock::new("picker-clock", &p.clock, style::palette()).into_any_element(),
             Step::Repeat => self.options(cx).into_any_element(),
         };
         let label: SharedString = crate::dates::label(&p.stamp, today()).into();
