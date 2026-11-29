@@ -1,6 +1,5 @@
 //! Measuring a line: each grapheme's width in reading order, from text shaped a piece at a time and kept between layouts; tab stops; style runs taken in order.
-use super::line::Cluster;
-use gpui::{LineLayout, Pixels, ShapedLine, SharedString, TextRun, Window, px};
+use gpui::{Hsla, LineLayout, Pixels, ShapedLine, SharedString, TextRun, Window, px};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -11,42 +10,75 @@ use unicode_segmentation::UnicodeSegmentation;
 /// The glyphs of one measured piece of text.
 pub type Glyphs = Arc<Vec<Glyph>>;
 
-/// The glyphs of text pieces measured by earlier layouts, kept while a layout uses them, so an edit measures again only the piece it is in.
-#[derive(Default)]
-pub struct Widths {
-    now: RefCell<HashMap<u64, Glyphs>>,
-    last: RefCell<HashMap<u64, Glyphs>>,
+/// Values made by earlier layouts, kept while a layout uses them, so an edit makes again only what it changed.
+pub struct Kept<T> {
+    now: RefCell<HashMap<u64, T>>,
+    last: RefCell<HashMap<u64, T>>,
 }
 
-impl Widths {
+impl<T> Default for Kept<T> {
+    fn default() -> Self {
+        Self {
+            now: RefCell::default(),
+            last: RefCell::default(),
+        }
+    }
+}
+
+impl<T: Clone> Kept<T> {
     /// Start a layout: what the last one did not use is dropped after this one.
     pub fn next_round(&self) {
         let now = std::mem::take(&mut *self.now.borrow_mut());
         *self.last.borrow_mut() = now;
     }
 
-    /// The glyphs of `text` in `runs` at `size`, measured with `measure` if no layout has.
-    pub(super) fn get(
-        &self,
-        text: &str,
-        runs: &[TextRun],
-        size: Pixels,
-        measure: impl FnOnce() -> Vec<Glyph>,
-    ) -> Glyphs {
-        let mut h = std::hash::DefaultHasher::new();
-        (text, f32::from(size).to_bits()).hash(&mut h);
-        for r in runs {
-            (r.len, &r.font).hash(&mut h);
-        }
-        let key = h.finish();
-        if let Some(g) = self.now.borrow().get(&key) {
-            return g.clone();
+    /// The value kept under `key`, made with `make` if no layout has.
+    pub(super) fn get(&self, key: u64, make: impl FnOnce() -> T) -> T {
+        if let Some(v) = self.now.borrow().get(&key) {
+            return v.clone();
         }
         let found = self.last.borrow_mut().remove(&key);
-        let g = found.unwrap_or_else(|| Arc::new(measure()));
-        self.now.borrow_mut().insert(key, g.clone());
-        g
+        let v = found.unwrap_or_else(make);
+        self.now.borrow_mut().insert(key, v.clone());
+        v
     }
+}
+
+/// What layouts keep: the glyphs of measured pieces, shaped rows, and each line's rows.
+#[derive(Default)]
+pub struct Caches {
+    pub widths: Kept<Glyphs>,
+    pub shapes: Kept<ShapedLine>,
+    pub lines: Kept<Arc<Vec<super::line::RowText>>>,
+}
+
+impl Caches {
+    /// Start a layout.
+    pub fn next_round(&self) {
+        self.widths.next_round();
+        self.shapes.next_round();
+        self.lines.next_round();
+    }
+}
+
+/// A key for `text` set in `runs` at `size`, with `extra` for anything else that changes the result.
+pub(super) fn key(text: &str, runs: &[TextRun], size: Pixels, extra: u32) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    (text, f32::from(size).to_bits(), extra).hash(&mut h);
+    let color = |c: Hsla| [c.h, c.s, c.l, c.a].map(f32::to_bits);
+    for r in runs {
+        (r.len, &r.font, color(r.color)).hash(&mut h);
+        r.background_color.map(color).hash(&mut h);
+        let u = r
+            .underline
+            .map(|u| (f32::from(u.thickness).to_bits(), u.color.map(color), u.wavy));
+        u.hash(&mut h);
+        let s = r
+            .strikethrough
+            .map(|s| (f32::from(s.thickness).to_bits(), s.color.map(color)));
+        s.hash(&mut h);
+    }
+    h.finish()
 }
 
 /// `text` shaped with `runs`, unwrapped.
@@ -122,6 +154,11 @@ impl Measure {
         Self { starts, before }
     }
 
+    /// Whether `i` is a grapheme boundary.
+    pub(super) fn is_boundary(&self, i: usize) -> bool {
+        self.starts.binary_search(&i).is_ok()
+    }
+
     /// The grapheme boundary at or after `i`, by index.
     pub(super) fn boundary(&self, i: usize) -> usize {
         self.starts.partition_point(|&s| s < i)
@@ -135,29 +172,6 @@ impl Measure {
     /// The width of the graphemes from `a` to `b`.
     pub(super) fn width(&self, a: usize, b: usize) -> Pixels {
         self.at(b) - self.at(a)
-    }
-
-    /// The graphemes of row `r`, left to right as measured; at a soft wrap the spaces it ends with take no width.
-    pub(super) fn clusters(&self, text: &str, r: Range<usize>, soft: bool) -> Vec<Cluster> {
-        let ink = r.start + text[r.clone()].trim_end().len();
-        let left = self.at(r.start);
-        let (first, last) = (self.boundary(r.start), self.boundary(r.end));
-        (first..last)
-            .map(|k| {
-                let range = self.starts[k]..self.starts[k + 1];
-                let w = if soft && range.start >= ink {
-                    px(0.)
-                } else {
-                    self.before[k + 1] - self.before[k]
-                };
-                Cluster {
-                    x: self.before[k] - left,
-                    w,
-                    rtl: false,
-                    range,
-                }
-            })
-            .collect()
     }
 }
 

@@ -124,3 +124,93 @@ fn a_crlf_line_ends_where_its_text_does() {
     let rows = view.read_with(cx, |v, _| v.row_texts());
     assert_eq!(rows[0], "line one\r");
 }
+
+#[test]
+fn the_caret_stands_on_the_glyph_boundaries_the_row_is_drawn_with() {
+    use gpui::{FontWeight, SharedString, TextRun};
+    let line = "AVATAR office ffi fl To. Wave Yo, LTA";
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, &format!("{line}\n\nEnd.\n"));
+    cx.simulate_keystrokes("ctrl-end");
+    cx.run_until_parked();
+    let shaped = cx.update(|window, _| {
+        let run = TextRun {
+            len: line.len(),
+            font: note_page::style::face(note_page::style::SERIF, FontWeight::NORMAL, false),
+            color: note_page::style::ink(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let size = px(note_page::style::BODY);
+        window
+            .text_system()
+            .shape_line(SharedString::from(line), size, &[run], None)
+    });
+    for (i, _) in line.char_indices().chain([(line.len(), ' ')]) {
+        let caret = page_x(&view, cx, i);
+        let drawn = shaped.x_for_index(i);
+        assert!(
+            (caret - drawn).abs() < px(0.01),
+            "at {i}: caret {caret:?}, glyph {drawn:?}"
+        );
+    }
+}
+
+#[test]
+fn a_date_in_right_to_left_text_draws_its_pill_and_opens_the_picker() {
+    let org = "שלום <2026-11-28 Sat> עולם\n";
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, org);
+    cx.simulate_keystrokes("ctrl-end");
+    cx.run_until_parked();
+    let pills = view.read_with(cx, |v, _| v.pills_drawn());
+    assert_eq!(pills.len(), 1, "{pills:?}");
+    assert!(
+        pills[0].size.width > px(30.),
+        "the pill has width: {pills:?}"
+    );
+    cx.simulate_click(pills[0].center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.is_picking()),
+        "the picker opens"
+    );
+    cx.simulate_keystrokes("escape");
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), org);
+}
+
+#[test]
+fn input_method_bounds_of_a_right_to_left_word_cover_where_it_is_drawn() {
+    use gpui::EntityInputHandler;
+    let org = "the river שלום עולם runs\n";
+    let (a, b) = (
+        org.find("שלום").unwrap(),
+        org.find("שלום").unwrap() + "שלום".len(),
+    );
+    let mut cx = app();
+    let (view, cx) = open_text(&mut cx, org);
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection { anchor: a, head: b });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let drawn = view.read_with(cx, |v, _| v.selection_boxes()[0]);
+    let left = view.read_with(cx, |v, _| v.row_point(0, drawn[0]).unwrap().x);
+    let utf16 = |o: usize| org[..o].encode_utf16().count();
+    let bounds = cx
+        .update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.bounds_for_range(utf16(a)..utf16(b), Default::default(), window, cx)
+            })
+        })
+        .unwrap();
+    assert!(
+        (bounds.left() - left).abs() < px(1.),
+        "{bounds:?} from {left:?}"
+    );
+    assert!(
+        (bounds.size.width - (drawn[2] - drawn[0])).abs() < px(1.),
+        "{bounds:?} as wide as {drawn:?}"
+    );
+}

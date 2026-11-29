@@ -100,7 +100,18 @@ impl Note {
             .collect()
     }
 
-    /// Decorations of block `i`, in text order.
+    /// The decorations over the whole of block `i`, which do not change with the caret: where it sits among the lists. They open [`Self::decorations`].
+    pub fn block_decorations(&self, i: usize) -> Vec<Deco> {
+        let Some((_, lines)) = self.block(i) else {
+            return Vec::new();
+        };
+        vec![Deco {
+            range: lines,
+            kind: DecoKind::Indent(self.indent(i)),
+        }]
+    }
+
+    /// Decorations of block `i`, in text order: its block decorations, then those over its text.
     pub fn decorations(&self, i: usize) -> Vec<Deco> {
         let Some((block, lines)) = self.block(i) else {
             return Vec::new();
@@ -108,10 +119,7 @@ impl Note {
         let text = &self.text()[lines.clone()];
         let at = lines.start;
         let indent = self.indent(i);
-        let mut out = vec![Deco {
-            range: lines.clone(),
-            kind: DecoKind::Indent(indent),
-        }];
+        let mut out = self.block_decorations(i);
         match &block.kind {
             BlockKind::Heading(h) => heading(text, at, h, &mut out),
             BlockKind::Paragraph(_) => {

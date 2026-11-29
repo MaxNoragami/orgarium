@@ -129,22 +129,18 @@ impl EntityInputHandler for TextPage {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let r = self.from16(&range);
-        let head = self.head();
-        let side = |at: usize, end: bool| {
-            if at == head.at {
-                head
+        if r.is_empty() {
+            let at = if r.start == self.head().at {
+                self.head()
             } else {
-                Spot { at, end }
-            }
-        };
-        let (a, h) = self.layout.caret_at(side(r.start, false))?;
-        let (b, _) = self.layout.caret_at(side(r.end, !r.is_empty()))?;
-        let width = if b.y == a.y {
-            (b.x - a.x).max(px(1.))
-        } else {
-            px(1.)
-        };
-        Some(Bounds::new(self.to_window(a), size(width, h)))
+                Spot::at(r.start)
+            };
+            let (p, h) = self.layout.caret_at(at)?;
+            return Some(Bounds::new(self.to_window(p), size(px(1.), h)));
+        }
+        let all = px(f32::MIN)..px(f32::MAX);
+        let first = self.layout.selection(r, &all).into_iter().next()?;
+        Some(Bounds::new(self.to_window(first.origin), first.size))
     }
 
     fn character_index_for_point(

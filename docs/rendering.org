@@ -24,10 +24,10 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 * Rows break where a line may break
 
 - The page breaks a line into rows itself, at the line-break opportunities of Unicode's line breaking rules. In code, a row breaks only after a space, so a path such as ~path/to/note.org~ or a setting such as ~#+filetags~ stays whole. A word longer than a row breaks at the last grapheme that fits.
-- A row never breaks inside a grapheme, such as a letter with combining marks or an emoji sequence, or inside a widget, such as a date pill. A widget wider than a row takes a row of its own.
+- A row breaks only at a line-break opportunity that is also a grapheme boundary. It never breaks inside a grapheme, such as a letter with combining marks or an emoji sequence, or inside a widget, such as a date pill. A widget wider than a row takes a row of its own.
 - The text after a hung prefix, such as a list item's marker, is broken as if the prefix were not there. Opening the prefix moves no word to another row.
-- Spaces that end a wrapped row take no width, so the caret and the selection stop where the row's last word ends.
-- Graphemes are measured in reading order. Each row is shaped on its own, so right-to-left and mixed text is drawn in visual order within its row. Clicks land on the grapheme drawn under the pointer, and a selection covers the graphemes it holds wherever they are drawn.
+- A row ends its ink before the spaces it ends with at a soft wrap. Those spaces are neither drawn nor given width, so End, the caret, and the selection stop where the row's last word ends.
+- Graphemes are measured in reading order to find where rows break. Each row is then shaped once, and those shaped glyphs are the only source for painting it, for the caret, for clicks, for the selection, and for widget pills. A hung prefix is shaped apart from the row's text, so it never reorders with right-to-left text after it. Right-to-left and mixed text is drawn in visual order within its row, clicks land on the grapheme drawn under the pointer, and a selection or a pill covers its graphemes wherever they are drawn.
 - Each row has its own range of text. The caret, clicks, Home, End, and the selection use that range, so the offset at a soft wrap belongs to the row the caret's side names. [[file:./architecture.org][About the architecture]] explains the side.
 - A carriage return before a newline takes no room.
 

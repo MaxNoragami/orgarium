@@ -104,11 +104,11 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
             ..body
         },
         BlockKind::ListItem(item) => BlockStyle {
-            indent: px(org_text::columns(&item.indent) as f32 * 9. + 26.),
+            indent: px(org_syntax::columns(&item.indent) as f32 * 9. + 26.),
             ..body
         },
         BlockKind::Paragraph(p) => BlockStyle {
-            indent: px(org_text::columns(&p.indent) as f32 * 9.),
+            indent: px(org_syntax::columns(&p.indent) as f32 * 9.),
             above: px(2.),
             ..body
         },

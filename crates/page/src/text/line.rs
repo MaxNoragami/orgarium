@@ -1,5 +1,5 @@
 //! A line of what a block shows, broken into rows; each row knows where every grapheme of its own range is drawn, in either direction.
-use gpui::{Pixels, TextRun, px};
+use gpui::{Pixels, ShapedLine, px};
 use std::ops::Range;
 
 /// A grapheme as drawn in its row: its range, its left edge and width.
@@ -7,7 +7,7 @@ use std::ops::Range;
 pub struct Cluster {
     /// Offsets in the line.
     pub range: Range<usize>,
-    /// Left edge, from the row's left.
+    /// Left edge, from the block's text column.
     pub x: Pixels,
     pub w: Pixels,
     /// Drawn right to left.
@@ -26,21 +26,30 @@ impl Cluster {
     }
 }
 
-/// A drawn row of a line: its range, its style runs and its graphemes; it is shaped when drawn.
-pub struct RowText {
-    /// Offsets in the line; the end is the next row's start.
+/// A piece of a row shaped on its own: a hung prefix, or the row's text.
+pub struct Segment {
+    /// Offsets in the line.
     pub range: Range<usize>,
     /// Left edge, from the block's text column.
     pub x: Pixels,
-    pub runs: Vec<TextRun>,
-    pub tabs: super::breaker::Tabs,
-    /// The row's graphemes in reading order.
+    pub shaped: ShapedLine,
+}
+
+/// A drawn row of a line: its range, the shaped segments that paint it, and its graphemes as those segments place them.
+pub struct RowText {
+    /// Offsets in the line; the end is the next row's start.
+    pub range: Range<usize>,
+    /// Where the drawn text ends: before the spaces a soft-wrapped row ends with, and before a carriage return.
+    pub ink: usize,
+    pub segments: Vec<Segment>,
+    /// The row's graphemes in reading order; those past `ink` take no width.
     pub clusters: Vec<Cluster>,
 }
 
 impl RowText {
-    /// Where the caret at line offset `i` stands, from the row's left.
+    /// Where the caret at line offset `i` stands, from the text column; past the ink, at the ink.
     fn caret_x(&self, i: usize) -> Pixels {
+        let i = i.min(self.ink);
         let k = self.clusters.partition_point(|c| c.range.start < i);
         match (
             self.clusters.get(k),
@@ -53,13 +62,13 @@ impl RowText {
         }
     }
 
-    /// The grapheme under `x`, from the row's left, if any.
+    /// The grapheme under `x`, from the text column, if any.
     fn under(&self, x: Pixels) -> Option<&Cluster> {
         let c = self.clusters.iter().filter(|c| c.w > px(0.));
         c.into_iter().find(|c| c.x <= x && x < c.x + c.w)
     }
 
-    /// The offset nearest `x`, from the row's left.
+    /// The offset nearest `x`, from the text column.
     fn nearest(&self, x: Pixels) -> usize {
         if let Some(c) = self.under(x) {
             let left = x < c.x + c.w / 2.;
@@ -69,23 +78,20 @@ impl RowText {
                 c.range.start
             };
         }
-        let drawn = self.clusters.iter().filter(|c| c.w > px(0.));
-        let edge = if x < px(0.) {
-            drawn
-                .min_by(|a, b| super::measure::cmp(a.x, b.x))
-                .map(|c| (c, true))
-        } else {
-            drawn
+        let drawn = || self.clusters.iter().filter(|c| c.w > px(0.));
+        let leftmost = drawn().min_by(|a, b| super::measure::cmp(a.x, b.x));
+        let edge = match leftmost {
+            Some(c) if x < c.x => Some((c, true)),
+            _ => drawn()
                 .max_by(|a, b| super::measure::cmp(a.x + a.w, b.x + b.w))
-                .map(|c| (c, false))
+                .map(|c| (c, false)),
         };
         match edge {
             Some((c, true)) if !c.rtl => self.range.start,
             Some((c, false)) if !c.rtl => self.range.end,
             Some((c, left)) if left == c.rtl => c.range.end,
             Some((c, _)) => c.range.start,
-            None if x < px(0.) => self.range.start,
-            None => self.range.end,
+            None => self.range.start,
         }
     }
 }
@@ -97,7 +103,7 @@ pub struct Line {
     pub len: usize,
     /// Top, from the block's top.
     pub top: Pixels,
-    pub rows: Vec<RowText>,
+    pub rows: std::sync::Arc<Vec<RowText>>,
 }
 
 impl Line {
@@ -115,19 +121,18 @@ impl Line {
     /// Where line offset `i` is drawn in row `r`, from the text column.
     pub fn x(&self, r: usize, i: usize) -> Pixels {
         let row = &self.rows[r];
-        row.x + row.caret_x(i.clamp(row.range.start, row.range.end))
+        row.caret_x(i.clamp(row.range.start, row.range.end))
     }
 
     /// The line offset in row `r` nearest to `x`.
     pub fn closest(&self, r: usize, x: Pixels) -> usize {
         let row = &self.rows[r];
-        row.nearest(x - row.x)
+        row.nearest(x)
     }
 
     /// The grapheme of row `r` under `x`, or the one drawn nearest it.
     pub fn grapheme_near(&self, r: usize, x: Pixels) -> Option<Range<usize>> {
         let row = &self.rows[r];
-        let x = x - row.x;
         let distance = |c: &&Cluster| {
             let d = if x < c.x { c.x - x } else { x - (c.x + c.w) };
             d.max(px(0.))
@@ -144,7 +149,7 @@ impl Line {
             .clusters
             .iter()
             .filter(|c| a <= c.range.start && c.range.end <= b && c.w > px(0.))
-            .map(|c| (row.x + c.x, row.x + c.x + c.w))
+            .map(|c| (c.x, c.x + c.w))
             .collect();
         parts.sort_by(|p, q| super::measure::cmp(p.0, q.0));
         let mut out: Vec<(Pixels, Pixels)> = Vec::new();

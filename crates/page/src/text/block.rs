@@ -1,5 +1,5 @@
 //! A block shaped from its shown text: lines wrapped to the column, chips beside a heading, its gutter marker, and the caret's metrics.
-use super::breaker::{self, Widths, Wrap};
+use super::breaker::{self, Caches, Wrap};
 use super::line::Line;
 use crate::chips::{self, Chip, ChipKind};
 use crate::layout::{Gutter, QUOTE_INDENT};
@@ -9,11 +9,11 @@ use org_model::BlockKind;
 use org_text::{Note, Piece, Reveal, Shown, Widget};
 use std::ops::Range;
 
-/// What every block of one layout is shaped with: the column's width, today, and the glyphs measured before.
+/// What every block of one layout is shaped with: the column's width, today, and what earlier layouts measured and shaped.
 pub struct Pass<'a> {
     pub width: Pixels,
     pub today: chrono::NaiveDate,
-    pub widths: &'a Widths,
+    pub caches: &'a Caches,
 }
 
 /// Where a block sits: inside how many quotes, and, under a list item, the x its text starts at.
@@ -101,7 +101,7 @@ pub(super) fn shape(
         &shown,
         &runs,
         &style,
-        (wrap, pass.widths),
+        (wrap, pass.caches),
         window,
     );
     place_tags(&mut chips, &lines, left, width, &style);
@@ -140,18 +140,18 @@ fn shape_lines(
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
-    (wrap, widths): (Pixels, &Widths),
+    (wrap, caches): (Pixels, &Caches),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
     if shown.text.is_empty() {
         return (Vec::new(), px(0.));
     }
     let space = space_width(style, window);
-    let code_ranges = super::runs::code_ranges(shown);
-    let code = |d: usize| super::runs::code_at(&code_ranges, d);
-    let hang = |d: usize| hang_end(shown, d) - d;
-    let hidden = |d: usize| space * hidden_columns(text, shown, d) as f32;
-    let atoms: Vec<std::ops::Range<usize>> = (shown.pieces.iter())
+    let code = super::runs::code_ranges(shown);
+    let mut hangs = shown.hangs.clone();
+    hangs.sort_by_key(|r| r.start);
+    let hidden = hidden_indents(text, shown, space);
+    let atoms: Vec<Range<usize>> = (shown.pieces.iter())
         .filter_map(|p| match p {
             Piece::Widget { shown, .. } if !shown.is_empty() => Some(shown.clone()),
             _ => None,
@@ -162,11 +162,11 @@ fn shape_lines(
         size: style.size,
         line_height: style.line_height,
         code: &code,
-        hang: &hang,
+        hangs: &hangs,
         hidden: &hidden,
         tab: space * 8.,
         atoms: &atoms,
-        widths,
+        caches,
     };
     breaker::shape(&shown.text, runs, &wrap, window)
 }
@@ -188,29 +188,24 @@ fn space_width(style: &BlockStyle, window: &Window) -> Pixels {
         .width()
 }
 
-/// Where the ranges that hang from shown offset `d` end.
-fn hang_end(shown: &Shown, d: usize) -> usize {
-    let mut end = d;
-    while let Some(r) = shown.hangs.iter().find(|r| r.start == end) {
-        end = r.end;
+/// Each shown offset where hidden indentation was cut, and how wide that indentation is, in order.
+fn hidden_indents(text: &str, shown: &Shown, space: Pixels) -> Vec<(usize, Pixels)> {
+    let mut out: Vec<(usize, Pixels)> = Vec::new();
+    for p in &shown.pieces {
+        let Piece::Hidden { source, shown } = p else {
+            continue;
+        };
+        let cut = &text[source.clone()];
+        if !shown.is_empty() || !cut.chars().all(|c| c == ' ' || c == '\t') {
+            continue;
+        }
+        let w = space * org_syntax::columns(cut) as f32;
+        match out.last_mut() {
+            Some(last) if last.0 == shown.start => last.1 += w,
+            _ => out.push((shown.start, w)),
+        }
     }
-    end
-}
-
-/// The columns of indentation hidden where the line at `d` starts.
-fn hidden_columns(text: &str, shown: &Shown, d: usize) -> usize {
-    shown
-        .pieces
-        .iter()
-        .filter_map(|p| match p {
-            Piece::Hidden { source, shown } if shown.start == d && shown.is_empty() => {
-                Some(&text[source.clone()])
-            }
-            _ => None,
-        })
-        .filter(|s| s.chars().all(|c| c == ' ' || c == '\t'))
-        .map(org_text::columns)
-        .sum()
+    out
 }
 
 /// A heading's state and priority before its title and its tags after it; a setting's key in the key column.

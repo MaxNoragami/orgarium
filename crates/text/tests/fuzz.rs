@@ -15,6 +15,13 @@ fn ranges(note: &Note) -> Vec<Option<Range<usize>>> {
         .collect()
 }
 
+/// Each block's block decorations: where it sits among the lists.
+fn placed(note: &Note) -> Vec<Vec<org_text::Deco>> {
+    (0..note.doc().blocks.len())
+        .map(|i| note.block_decorations(i))
+        .collect()
+}
+
 /// Why the note disagrees with a note read fresh from its text, or `None`.
 fn mismatch(note: &Note) -> Option<String> {
     let text = note.text();
@@ -25,6 +32,12 @@ fn mismatch(note: &Note) -> Option<String> {
     let (mine, theirs) = (ranges(note), ranges(&fresh));
     if mine != theirs {
         return Some(format!("block lines {mine:?}, fresh {theirs:?}"));
+    }
+    let (mine_at, theirs_at) = (placed(note), placed(&fresh));
+    if mine_at != theirs_at {
+        return Some(format!(
+            "block decorations {mine_at:?}, fresh {theirs_at:?}"
+        ));
     }
     let mut end = 0;
     for r in mine.iter().flatten() {

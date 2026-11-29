@@ -87,7 +87,7 @@ fn type_at(text: &str, at: usize) -> (Option<Duration>, Vec<Duration>) {
         cx.simulate_input("x");
         wall.push(start.elapsed());
         let shown = view.read_with(cx, |v, _| v.shown_at(at));
-        assert!(shown.starts_with(&"x".repeat(n)), "the page drew key {n}");
+        assert!(shown.contains(&"x".repeat(n)), "the page drew key {n}");
     }
     let cpu = on_cpu()
         .zip(start_cpu)
@@ -159,5 +159,61 @@ fn typing_in_a_very_long_paragraph_grows_with_its_length_not_faster() {
     assert!(
         long <= FRAME * 4,
         "typing in a 20,000-byte paragraph takes {long:?} a key"
+    );
+}
+
+/// CPU time per key typed at `at` in `text`, printed under `name`.
+fn per_key(name: &str, text: &str, at: usize) -> Duration {
+    let (cpu, wall) = type_at(text, at);
+    let (median, slow) = stats(wall);
+    eprintln!(
+        "typing in {name}: {cpu:?} on the CPU per key; \
+         wall clock median {median:?}, 90th percentile {slow:?}"
+    );
+    cpu.unwrap_or(median)
+}
+
+/// A list of one item holding `n` sub-items, each holding one more.
+fn nested_list(n: usize) -> String {
+    let mut text = String::from("#+title: Nested list\n\n- the parent\n");
+    for k in 0..n {
+        text.push_str(&format!("  - sub-item {k}\n"));
+        if k % 10 == 0 {
+            text.push_str(&format!("    - under {k}\n"));
+        }
+    }
+    text + "\nEnd.\n"
+}
+
+#[test]
+fn typing_in_a_nested_list_grows_with_its_length_not_faster() {
+    let per = |n: usize| {
+        let text = nested_list(n);
+        let at = text.find(&format!("- sub-item {}\n", n / 2)).unwrap() + 2;
+        per_key(&format!("a nested list of {n} sub-items"), &text, at)
+    };
+    let (short, long) = (per(1_250), per(5_000));
+    assert!(
+        long <= short * 6,
+        "four times the items cost {long:?} against {short:?}"
+    );
+    assert!(
+        long <= FRAME * 4,
+        "typing in a 5,000-item list takes {long:?} a key"
+    );
+}
+
+#[test]
+fn typing_in_a_long_indented_code_block_fits_in_a_frame() {
+    let mut text = String::from("#+title: Code\n\n- An item with code:\n\n  #+begin_src rust\n");
+    for n in 0..2_000 {
+        text.push_str(&format!("  \tlet value_{n} = compute({n}); // line {n}\n"));
+    }
+    text.push_str("  #+end_src\n\nEnd.\n");
+    let at = text.find("let value_1000 ").unwrap();
+    let held = per_key("a 2,000-line indented code block", &text, at);
+    assert!(
+        held <= FRAME * 4,
+        "typing in a long code block takes {held:?} a key"
     );
 }

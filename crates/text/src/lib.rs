@@ -10,7 +10,7 @@ mod shown;
 mod undo;
 pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
-pub use indent::{Indent, columns};
+pub use indent::Indent;
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};
 pub use shown::{Piece, Shown};
@@ -28,6 +28,8 @@ pub struct Note {
     lines: Vec<Range<usize>>,
     /// Each block's id, kept while edits leave the block alone.
     ids: Vec<u64>,
+    /// Where each block sits among the lists above it.
+    indents: Vec<Indent>,
     cx: org_syntax::Context,
 }
 
@@ -44,6 +46,7 @@ impl Note {
             revision: 0,
             lines: Vec::new(),
             ids: Vec::new(),
+            indents: Vec::new(),
             cx: org_syntax::Context::of(&Default::default()),
         };
         note.read();
@@ -116,6 +119,8 @@ impl Note {
             &mut self.lines,
         );
         self.ids = reparse::same_ids(&old.blocks, &self.doc.blocks, &self.ids);
+        self.indents.clear();
+        self.read_indents(0..self.doc.blocks.len());
     }
 }
 

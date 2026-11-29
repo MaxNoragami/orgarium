@@ -32,7 +32,7 @@ A decoration covers a range of the text and says what the page shows there, how 
 
 Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
 
-Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. ~Note::indent~ computes it from the blocks above, and the page places the block from it alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
+Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. The note keeps each block's indent, read forward with a stack of the open items. After an edit it reads them again only from the last block before the edit that ends every list, a block that is no item and not indented, to the next such block after it. The page reads a block's place only from its block decorations, which do not change with the caret, and places the block from them alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
 
 * Positions at a soft wrap
 
@@ -67,7 +67,7 @@ Wall-clock times per key on an idle machine:
 
 Each range runs over the three places in the note. The 90th percentile is the nearest-rank one.
 
-A second test types into a paragraph of 5,000 bytes and one of 20,000 bytes. A single block is laid out again on every key, so the cost grows with the paragraph. The test fails when the long paragraph costs more than six times the short one per key, where linear growth costs about four times, or more than four frames a key. In a debug build the long paragraph costs about 34 ms a key, most of it in the unoptimized shaping and Unicode crates. The page measures each line a piece at a time and keeps the measured pieces between layouts, so a key measures again only the piece it edits. It shapes only the rows it paints.
+More tests type into large blocks and long lists. A paragraph of 20,000 bytes may cost at most six times one of 5,000 bytes per key, and a list of 5,000 sub-items at most six times one of 1,250, where linear growth costs about four times. Each may cost at most four frames a key, as may a code block of 2,000 indented lines. A block is laid out again on every key, so its cost grows with its size. The page keeps between layouts the measured pieces of each line, the shaped rows, and each line's rows, so a key lays out again only the line it edits and the rows that move. The 20,000-byte paragraph still costs about 50 ms a key in a debug build, because typing near its start moves every row after it.
 
 ** What the latency test checks
 

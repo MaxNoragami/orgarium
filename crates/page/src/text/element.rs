@@ -184,16 +184,12 @@ fn paint(
                 y + lh >= visible.start && y <= visible.end
             });
             for (r, row) in shown {
-                let origin = at + point(row.x, line.top + lh * r as f32);
-                let text = &b.shown.text[line.start + row.range.start..line.start + row.range.end];
-                let text = text.strip_suffix('\r').unwrap_or(text);
-                let text = if line.wraps_after(r) {
-                    text.trim_end()
-                } else {
-                    text
-                };
-                let shaped = row.shape(text, b.style.size, window);
-                let _ = shaped.paint(origin, lh, TextAlign::Left, None, window, cx);
+                for seg in &row.segments {
+                    let origin = at + point(seg.x, line.top + lh * r as f32);
+                    let _ = seg
+                        .shaped
+                        .paint(origin, lh, TextAlign::Left, None, window, cx);
+                }
             }
         }
         let top = origin + point(px(0.), b.top);
@@ -249,22 +245,20 @@ fn paint_chips(
 /// A widget's pastel: its shown range, a little taller than its text.
 pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bounds<Pixels>> {
     let lh = b.style.line_height;
-    let pos = |d: usize, end: bool| {
-        let l = &b.lines[b.lines.iter().rposition(|l| l.start <= d)?];
-        let local = (d - l.start).min(l.len);
-        let r = l.row_of(local, end);
-        Some(point(b.left + l.x(r, local), b.top + l.top + lh * r as f32))
+    let Some(l) = b.lines.iter().rfind(|l| l.start <= r.start) else {
+        return Vec::new();
     };
-    match (pos(r.start, false), pos(r.end, true)) {
-        (Some(a), Some(z)) if a.y == z.y => {
-            let pad = b.style.line_height * 0.14;
-            vec![Bounds::from_corners(
-                point(a.x, a.y + pad),
-                point(z.x, z.y + b.style.line_height - pad),
-            )]
-        }
-        _ => Vec::new(),
-    }
+    let (a, z) = (r.start - l.start, (r.end - l.start).min(l.len));
+    let row = l.row_of(a, false);
+    let (top, pad) = (b.top + l.top + lh * row as f32, lh * 0.14);
+    (l.spans(row, a, z).into_iter())
+        .map(|(x0, x1)| {
+            Bounds::from_corners(
+                point(b.left + x0, top + pad),
+                point(b.left + x1, top + lh - pad),
+            )
+        })
+        .collect()
 }
 
 /// A press on the page: a right press opens the edit menu; a first press closes what is open or works a control; then it selects.
@@ -386,6 +380,19 @@ impl TextPage {
             Marker::Number(label) => label.text.to_string(),
         };
         Some((name, self.to_window(g.center + point(px(0.), b.top))))
+    }
+
+    /// The pastels drawn behind widgets, in window coordinates (for tests and tools).
+    pub fn pills_drawn(&self) -> Vec<Bounds<Pixels>> {
+        let blocks = self.layout.blocks.iter();
+        let rects = blocks.flat_map(|b| {
+            b.pills
+                .iter()
+                .flat_map(move |(r, _)| pill_rects(b, r.clone()))
+        });
+        rects
+            .map(|r| Bounds::new(self.to_window(r.origin), r.size))
+            .collect()
     }
 
     /// Each block's top and height in the page (for tests and tools).
