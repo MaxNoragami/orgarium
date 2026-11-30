@@ -347,5 +347,47 @@ fn a_key_wider_than_its_column_is_cut_with_an_ellipsis() {
     caret(&view, cx, KEYS.len());
     let labels = labels(&view, cx);
     assert_eq!(labels[..3], ["AUTHOR", "date", "indented"]);
-    assert!(labels[3].starts_with("a_") && labels[3].ends_with('\u{2026}'), "{labels:?}");
+    assert!(
+        labels[3].starts_with("a_") && labels[3].ends_with('\u{2026}'),
+        "{labels:?}"
+    );
+}
+
+#[test]
+fn a_right_to_left_title_never_runs_under_its_tags() {
+    for n in 1..40 {
+        let title = "שלום ".repeat(n);
+        let org = format!("* {}:work:\n", title);
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, &org);
+        let end = 2 + title.trim_end().len();
+        view.update(cx, |v, cx| {
+            v.editor.set_selection(Selection {
+                anchor: 2,
+                head: end,
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (drawn, chips) = view.read_with(cx, |v, _| (v.selection_boxes(), v.chip_boxes()));
+        let tag = chips[0];
+        for [left, top, right, bottom] in drawn {
+            let same_row = top < tag.bottom() && tag.top() < bottom;
+            assert!(
+                !same_row || right <= tag.left() || left >= tag.right(),
+                "{n} words: the title {:?} under the tag {tag:?}",
+                [left, top, right, bottom]
+            );
+        }
+    }
+}
+
+#[test]
+fn a_heading_of_tags_alone_has_them_in_the_tag_column() {
+    let org = "* :work:\n* Title :a:\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    caret(&view, cx, org.len());
+    let chips = view.read_with(cx, |v, _| v.chip_boxes());
+    assert_eq!(chips[0].right(), chips[1].right());
 }

@@ -126,6 +126,12 @@ impl Line {
         row.caret_x(i.clamp(row.range.start, row.range.end))
     }
 
+    /// Where the ink of row `r` ends on the right, from the text column, in whichever direction it runs.
+    pub fn drawn_right(&self, r: usize) -> Pixels {
+        let clusters = self.rows[r].clusters.iter();
+        clusters.map(|c| c.x + c.w).fold(px(0.), Pixels::max)
+    }
+
     /// The line offset in row `r` nearest to `x`.
     pub fn closest(&self, r: usize, x: Pixels) -> usize {
         let row = &self.rows[r];

@@ -321,7 +321,7 @@ fn place_tags(
         Some(l) => {
             let r = l.rows.len() - 1;
             let row_top = l.top + style.line_height * r as f32;
-            (left + l.x(r, l.len) + px(10.), row_top)
+            (left + l.drawn_right(r) + px(10.), row_top)
         }
         None => (left, px(0.)),
     };
@@ -330,10 +330,10 @@ fn place_tags(
         rows += 1;
         *y += style.line_height;
     };
-    let start = if lines.is_empty() {
+    let start = if lines.is_empty() && !(column && left + all <= width) {
         left
     } else if column && left + all <= width {
-        if end > width - all {
+        if !lines.is_empty() && end > width - all {
             below(&mut y);
         }
         width - all
