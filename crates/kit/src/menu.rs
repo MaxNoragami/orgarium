@@ -47,6 +47,7 @@ pub fn choice(
         .tint(tint)
         .on(on)
         .pointed(pointed)
+        .justify_start()
 }
 
 /// A command in a menu, named `menu-{label}`. A disabled one is drawn
@@ -58,4 +59,5 @@ pub fn command(label: SharedString, enabled: bool, pointed: bool, palette: Palet
         .focusable(false)
         .disabled(!enabled)
         .pointed(pointed && enabled)
+        .justify_start()
 }
