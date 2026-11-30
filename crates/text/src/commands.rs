@@ -213,15 +213,35 @@ impl TextEditor {
 
     /// One text edit as its own undo step, the selection kept on the text it was on: after the edit it moves with the text, inside the replaced range it goes to its start.
     pub(crate) fn edit(&mut self, range: Range<usize>, with: &str) {
+        self.edit_many(vec![(range, with.to_owned())]);
+    }
+
+    /// Edits that do not overlap as one text replacement and one undo step, the selection mapped through each as `edit` maps it.
+    pub(crate) fn edit_many(&mut self, mut edits: Vec<(Range<usize>, String)>) {
+        edits.sort_by_key(|(r, _)| r.start);
+        let (Some(first), Some(last)) = (edits.first(), edits.last()) else {
+            return;
+        };
+        let span = first.0.start..last.0.end;
+        let mut text = String::new();
+        let mut at = span.start;
+        for (r, with) in &edits {
+            text.push_str(&self.text()[at..r.start]);
+            text.push_str(with);
+            at = r.end;
+        }
         let sel = self.sel;
-        self.replace_text(range.clone(), with, Group::Other);
-        let delta = with.len() as isize - range.len() as isize;
+        self.replace_text(span, &text, Group::Other);
         let follow = |o: usize| {
-            if o >= range.end {
-                o.saturating_add_signed(delta)
-            } else {
-                o.min(range.start)
+            let mut delta = 0isize;
+            for (r, with) in &edits {
+                if o >= r.end {
+                    delta += with.len() as isize - r.len() as isize;
+                } else {
+                    return o.min(r.start).saturating_add_signed(delta);
+                }
             }
+            o.saturating_add_signed(delta)
         };
         self.sel = Selection {
             anchor: follow(sel.anchor),

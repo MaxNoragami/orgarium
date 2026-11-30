@@ -6,6 +6,7 @@ mod edit;
 mod heading;
 mod indent;
 mod links;
+mod lists;
 mod outline;
 mod reparse;
 mod select;

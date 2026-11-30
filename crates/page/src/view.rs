@@ -34,8 +34,11 @@ pub struct TextPage {
     pub(crate) picker_anchor: Point<Pixels>,
     /// The open picker's target and the note's revision, when it holds a new date that Done writes even as suggested.
     pub(crate) new_date: Option<(crate::picker::PickTarget, u64)>,
-    /// The last priority key, up or not, with the revision and selection it left.
-    pub(crate) last_priority_key: Option<(bool, u64, Selection)>,
+    /// The last priority key, up or not, and the input it came at.
+    pub(crate) last_priority_key: Option<(bool, u64)>,
+    /// Keystrokes and mouse presses so far, so a key knows whether anything came between it and the last.
+    pub(crate) inputs: u64,
+    _keystrokes: gpui::Subscription,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
     /// The caret stands at the end of its row, not the start of the next.
@@ -77,6 +80,8 @@ impl TextPage {
             picker_anchor: Point::default(),
             new_date: None,
             last_priority_key: None,
+            inputs: 0,
+            _keystrokes: cx.observe_keystrokes(|v, _, _, _| v.inputs += 1),
             marked: None,
             follow: true,
             affinity: false,
@@ -272,6 +277,7 @@ impl Render for TextPage {
         let el = div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
+            .capture_any_mouse_down(cx.listener(|v, _, _, _| v.inputs += 1))
             .size_full()
             .bg(style::paper());
         let el = Self::moves(el, cx);

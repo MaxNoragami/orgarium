@@ -22,6 +22,15 @@ pub fn columns(indent: &str) -> usize {
         .fold(0, |w, c| if c == '\t' { (w / 8 + 1) * 8 } else { w + 1 })
 }
 
+/// Width in columns as Emacs shows it, as `string-width` counts: tabs at 8, wide characters such as `進` two.
+pub fn width(text: &str) -> usize {
+    use unicode_width::UnicodeWidthChar;
+    text.chars().fold(0, |w, c| match c {
+        '\t' => (w / 8 + 1) * 8,
+        c => w + c.width().unwrap_or(0),
+    })
+}
+
 pub fn heading(line: &str) -> Option<usize> {
     let stars = line.bytes().take_while(|b| *b == b'*').count();
     (stars > 0 && line.as_bytes().get(stars) == Some(&b' ')).then_some(stars)

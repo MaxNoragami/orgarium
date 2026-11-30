@@ -3,9 +3,11 @@ use org_model::Moment;
 use org_text::{Selection, TextEditor};
 use std::path::Path;
 
-/// Org's `org-tags-column` of -77: a headline with tags that end at column 77.
+/// Org's `org-tags-column` of -77: a headline with tags that end at column 77, as `string-width` counts.
 fn aligned(head: &str, tags: &str) -> String {
-    let pad = 77usize.saturating_sub(head.len() + tags.len()).max(1);
+    let pad = 77usize
+        .saturating_sub(org_syntax::width(head) + tags.len())
+        .max(1);
     format!("{head}{}{tags}", " ".repeat(pad))
 }
 
@@ -59,6 +61,42 @@ fn heading_cases() -> Vec<Case> {
             "* x\nbody\n* y\n",
             "body",
             "ok ok ok",
+        ),
+        case(
+            "todo-right todo-right todo-right todo-right todo-right todo-right todo-right",
+            "#+SEQ_TODO: S1 | S2\n#+TODO: T1 | T2\n#+TYP_TODO: Y1 | Y2\n#+TODO: U | V\n* x\n",
+            "x",
+            "ok ok ok ok ok ok ok",
+        ),
+        case(
+            "todo-left todo-left todo-left",
+            "#+SEQ_TODO: S1 | S2\n#+TYP_TODO: Y1 | Y2\n* x\n",
+            "x",
+            "ok ok ok",
+        ),
+        case(
+            "todo-right",
+            "* x\nCLOSED: [2026-11-01 Sun 10:00]\n",
+            "x",
+            "ok",
+        ),
+        case(
+            "todo-left",
+            "* x\nCLOSED: [2026-11-01 Sun 10:00]\n",
+            "x",
+            "ok",
+        ),
+        case(
+            "todo-left",
+            "* TODO x\nCLOSED: [2026-11-01 Sun 10:00]\n",
+            "x",
+            "ok",
+        ),
+        case(
+            "todo-right",
+            "#+TODO: A B | C\n* A x\nCLOSED: [2026-11-01 Sun 10:00]\n",
+            "x",
+            "ok",
         ),
     ]
 }
@@ -156,6 +194,77 @@ fn checkbox_cases() -> Vec<Case> {
     ]
 }
 
+fn list_cases() -> Vec<Case> {
+    vec![
+        case(
+            "checkbox",
+            "* h [/]\n- [ ] parent\n\n\n  - [ ] child\n",
+            "] child",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n- [ ] parent\n\n  - [ ] child\n",
+            "] child",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n- [ ] a\n text\n- [ ] b\n",
+            "] b",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n  - [ ] a\n text\n  - [ ] b\n",
+            "] b",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n- [X] p [2/2]\n  - [X] a\n  - [X] b\n",
+            "] p",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n- [ ] a\n#+begin_quote\n- [ ] q\n#+end_quote\n- [ ] b\n",
+            "] b",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n:PROPERTIES:\n:ORDERED: t\n:END:\n- [ ] a\n- [ ] b\n",
+            "] b",
+            "error",
+        ),
+        case(
+            "checkbox checkbox",
+            "* h [/]\n:PROPERTIES:\n:ORDERED: t\n:END:\n- [ ] a\n- [ ] b\n",
+            "] a",
+            "ok ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n:PROPERTIES:\n:ORDERED: t\n:END:\n- [X] a\n- [X] b\n- [ ] c\n",
+            "] a",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n:PROPERTIES:\n:ORDERED: t\n:END:\n- [ ] a\n  - [X] a1\n- [ ] b\n",
+            "] b",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h\n:PROPERTIES:\n:ORDERED: nil\n:END:\n- [ ] a\n- [ ] b\n",
+            "] b",
+            "ok",
+        ),
+    ]
+}
+
 fn tag_cases() -> Vec<Case> {
     let tagged = format!("{}\n** b\n", aligned("* TODO a", ":t:"));
     let tabbed = format!("* TODO x{}:abc:\n", "\t".repeat(8));
@@ -201,6 +310,18 @@ fn tag_cases() -> Vec<Case> {
             "ok",
         ),
         case(
+            "todo-right",
+            &format!("{}\n", aligned("* 進行", ":a:")),
+            "行",
+            "ok",
+        ),
+        case(
+            "demote",
+            &format!("{}\n", aligned("* TODO 進行", ":a:")),
+            "行",
+            "ok",
+        ),
+        case(
             "checkbox",
             &format!("{}\n- [ ] a\n", aligned("* h [/]", ":t:")),
             "] a",
@@ -239,20 +360,24 @@ fn now() -> Moment {
     }
 }
 
-/// Run each command of `commands` as the page's key for it does, the same key again telling the priority keys so; each command's status, and the text.
+/// Whether the caret is in a list item with a checkbox.
+fn on_box(e: &TextEditor) -> bool {
+    let i = e.note.block_at(e.sel.head);
+    let item = i.and_then(|i| e.note.doc().blocks.get(i)).map(|b| &b.kind);
+    matches!(item, Some(org_model::BlockKind::ListItem(it)) if it.checkbox.is_some())
+}
+
+/// Run each command of `commands` as the page's key for it does, the same key again telling the priority keys so: after each, its status and the text, as `commands.el` writes them.
 fn run(commands: &str, text: &str, at: usize) -> String {
     let mut e = TextEditor::new(text);
     e.set_selection(Selection::caret(at));
-    let mut statuses = Vec::new();
+    let mut steps = Vec::new();
     let mut last = "";
     for command in commands.split(' ') {
         let h = e.heading_at_caret();
         let again = last == command;
         let ok = match (command, h) {
-            ("checkbox", _) => {
-                e.toggle_checkbox_at_caret();
-                true
-            }
+            ("checkbox", _) => !on_box(&e) || e.toggle_checkbox_at_caret(),
             ("todo-right", Some(h)) => {
                 e.cycle_todo(h, true, now());
                 true
@@ -269,10 +394,26 @@ fn run(commands: &str, text: &str, at: usize) -> String {
             ("promote-subtree", Some(h)) => e.shift_level(h, false, true),
             _ => panic!("{command} has no heading in {text:?}"),
         };
-        statuses.push(if ok { "ok" } else { "error" });
+        steps.push(format!("{}\n{}", if ok { "ok" } else { "error" }, e.text()));
         last = command;
     }
-    format!("{}\n{}", statuses.join(" "), e.text())
+    steps.join("\x1e")
+}
+
+/// The status of each step of what `run` or `commands.el` wrote.
+fn statuses(steps: &str) -> String {
+    let status = |s: &str| s.split('\n').next().unwrap_or_default().to_owned();
+    steps
+        .split('\x1e')
+        .map(status)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The text after the last step.
+fn last_text(steps: &str) -> &str {
+    let last = steps.rsplit('\x1e').next().unwrap_or_default();
+    last.split_once('\n').map_or("", |(_, t)| t)
 }
 
 #[test]
@@ -285,6 +426,7 @@ fn heading_and_checkbox_commands_write_what_org_writes() {
     cases.extend(priority_cases());
     cases.extend(level_cases());
     cases.extend(checkbox_cases());
+    cases.extend(list_cases());
     cases.extend(tag_cases());
     let named = cases.len();
     let odd = exceptions();
@@ -298,10 +440,10 @@ fn heading_and_checkbox_commands_write_what_org_writes() {
     let (_, theirs) = emacs.run(&script, &docs);
     let mut wrong = Vec::new();
     for ((cmd, text, at, status), org) in cases.iter().zip(&theirs) {
-        let org_status = org.split('\n').next().unwrap_or_default();
-        if org_status != *status {
+        if statuses(org) != *status {
+            let got = statuses(org);
             wrong.push(format!(
-                "{cmd} at {at:?} in {text:?}: Org's status {org_status:?}, expected {status:?}"
+                "{cmd} at {at:?} in {text:?}: Org's status {got:?}, expected {status:?}"
             ));
         }
     }
@@ -309,16 +451,18 @@ fn heading_and_checkbox_commands_write_what_org_writes() {
         let ours = run(cmd, text, text.find(at).unwrap());
         if ours != *org {
             wrong.push(format!(
-                "{cmd} at {at:?} in {text:?}:\n ours {ours:?}\n  org {org:?}"
+                "{cmd} at {at:?} in {text:?}, after each step:\n ours {ours:?}\n  org {org:?}"
             ));
         }
     }
-    for (((cmd, text, at, status), app, why), org) in odd.iter().zip(&theirs[named..]) {
-        let org_text = org.split_once('\n').map_or("", |(_, t)| t);
-        assert_ne!(app, &org_text, "{why}: Org now writes what the app does");
+    for (((cmd, text, at, _), app, why), org) in odd.iter().zip(&theirs[named..]) {
+        assert_ne!(
+            *app,
+            last_text(org),
+            "{why}: Org now writes what the app does"
+        );
         let ours = run(cmd, text, text.find(at).unwrap());
-        assert_eq!(ours.split_once('\n').map(|(_, t)| t), Some(*app), "{why}");
-        let _ = status;
+        assert_eq!(last_text(&ours), *app, "{why}");
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

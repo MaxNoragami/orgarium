@@ -15,7 +15,7 @@ mod todo;
 mod write;
 
 pub use heading::{HeadingParts, heading_parts, priority_text};
-pub use lines::columns;
+pub use lines::{columns, width};
 use org_model::{Document, Priority, Rich, Table, Timestamp};
 pub use parse::Context;
 pub use resume::{Above, Partial, parse_from};

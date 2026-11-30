@@ -247,3 +247,34 @@ fn the_state_key_from_a_task_body_keeps_the_caret_in_the_body() {
     }
     assert_eq!(org(&view, cx), "* a\nbody\n* b\n");
 }
+
+#[test]
+fn a_priority_key_after_any_other_input_starts_from_the_default() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Plan\n");
+    caret(&view, cx, 2);
+    cx.simulate_keystrokes("alt-p alt-p alt-p");
+    assert_eq!(org(&view, cx), "* Plan\n", "B, A, then none");
+    cx.simulate_keystrokes("alt-d escape");
+    assert_eq!(org(&view, cx), "* Plan\n", "the picker opened and closed");
+    cx.simulate_keystrokes("alt-p");
+    assert_eq!(
+        org(&view, cx),
+        "* [#B] Plan\n",
+        "the default, not the lowest"
+    );
+    cx.simulate_keystrokes("alt-p alt-p alt-p");
+    assert_eq!(
+        org(&view, cx),
+        "* [#C] Plan\n",
+        "pressed again from none: the lowest"
+    );
+    cx.simulate_keystrokes("alt-p alt-p alt-p");
+    cx.simulate_keystrokes("right left");
+    cx.simulate_keystrokes("alt-p");
+    assert_eq!(
+        org(&view, cx),
+        "* [#B] Plan\n",
+        "keys between, though the caret is back"
+    );
+}

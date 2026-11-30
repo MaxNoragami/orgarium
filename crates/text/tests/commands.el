@@ -1,7 +1,7 @@
 ;; -*- lexical-binding: t -*-
 ;; Print what Org does when it runs commands one after another at a point.
 ;; Usage: emacs -Q --batch -l commands.el IN OUT ORG-LISP-DIR ORG-VERSION, each input the command names separated by spaces, a newline, the point as a byte offset, a newline and the text, separated by NUL bytes.
-;; Each output is the status of each command, ok or error, separated by spaces, a newline, and the text.
+;; Each output is, for each command in turn, its status, ok or error, a newline, and the text after it, separated by record separators (byte 30).
 ;; Each command is the one interactive command after the one before, as `last-command' tells it.
 ;; The clock reads 2026-11-27 10:05, and marking a task done adds CLOSED:.
 (let* ((args command-line-args-left)
@@ -51,11 +51,11 @@
                           (unless command
                             (error "No command %s" name))
                           (setq this-command (intern name))
-                          (push (condition-case nil
-                                    (progn (funcall command) "ok")
-                                  (error "error"))
+                          (push (concat (condition-case nil
+                                            (progn (funcall command) "ok")
+                                          (error "error"))
+                                        "\n"
+                                        (buffer-substring-no-properties (point-min) (point-max)))
                                 statuses)
                           (setq last-command this-command))))
-                    (concat (mapconcat #'identity (nreverse statuses) " ")
-                            "\n"
-                            (buffer-substring-no-properties (point-min) (point-max))))))))))
+                    (mapconcat #'identity (nreverse statuses) "\x1e"))))))))

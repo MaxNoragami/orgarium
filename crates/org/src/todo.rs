@@ -75,7 +75,7 @@ fn inside(text: &str, out: &mut Vec<Keyword>) {
     out.extend(todo_declarations(&doc.blocks));
 }
 
-/// TODO states: the open ones, the done ones, and all of them in the order the declarations give them.
+/// TODO states: the open ones, the done ones, and all of them in the order Org reads the declarations: every `#+TYP_TODO:` line, then every `#+TODO:`, then every `#+SEQ_TODO:`, each in file order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TodoKeywords {
     pub open: Vec<String>,
@@ -100,6 +100,13 @@ impl TodoKeywords {
             return None;
         }
         let (mut open, mut done, mut order) = (Vec::new(), Vec::new(), Vec::new());
+        let rank = |k: &Keyword| match k.key.to_ascii_lowercase().as_str() {
+            "typ_todo" => 0,
+            "todo" => 1,
+            _ => 2,
+        };
+        let mut declarations = declarations;
+        declarations.sort_by_key(rank);
         for k in declarations {
             let (o, d) = todo_line(&k.value.text);
             order.extend(o.iter().chain(&d).cloned());

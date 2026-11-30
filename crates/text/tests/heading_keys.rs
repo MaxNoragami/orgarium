@@ -126,3 +126,45 @@ fn moving_a_planning_date_to_another_kind_is_one_undo_step() {
     e.undo();
     assert_eq!(e.text(), text);
 }
+
+#[test]
+fn a_toggle_that_changes_nothing_takes_no_undo_step() {
+    let text = "- [X] p\n  - [X] a\n  - [X] b\nend\n";
+    let mut e = TextEditor::new(text);
+    e.set_selection(Selection::caret(text.len()));
+    e.type_text("!");
+    e.undo();
+    assert_eq!(e.text(), text);
+    assert!(e.toggle_checkbox(0), "Org takes the toggle");
+    assert_eq!(e.text(), text, "the parent follows its ticked children");
+    assert!(e.redo(), "redo is still there");
+    assert_eq!(e.text(), "- [X] p\n  - [X] a\n  - [X] b\nend\n!");
+}
+
+/// The least time to tick the last box of a list of `n` items, each with a cookie that counts again, under a heading with a cookie.
+fn tick_time(n: usize) -> std::time::Duration {
+    let mut text = String::from("* h [/] [%]\n");
+    for k in 0..n {
+        text.push_str(&format!("- [ ] item {k} [/]\n  - [ ] sub\n"));
+    }
+    (0..3)
+        .map(|_| {
+            let mut e = TextEditor::new(text.as_str());
+            let last = e.note.doc().blocks.len() - 1;
+            let t = std::time::Instant::now();
+            e.toggle_checkbox(last);
+            t.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+#[test]
+fn ticking_a_box_grows_with_the_list_not_faster() {
+    let (small, large) = (tick_time(500), tick_time(2000));
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 8.,
+        "2,000 items take {ratio:.1} times 500: {large:?} against {small:?}"
+    );
+}

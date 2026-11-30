@@ -40,7 +40,7 @@ impl TextEditor {
         })
     }
 
-    /// Give heading `h` the state `keyword`, or none; becoming done adds `CLOSED:` with `now`, leaving done removes it.
+    /// Give heading `h` the state `keyword`, or none. Becoming done adds `CLOSED:` with `now`. Becoming none, or open from none or done, removes it, as `org-todo` does.
     pub fn set_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
         self.one_step(|e| e.keeping_tags(h, |e| e.write_todo(h, keyword, now)));
         self.keep_caret();
@@ -54,6 +54,8 @@ impl TextEditor {
         let current = l.parts.keyword.clone().map(|r| &self.text()[l.range(r)]);
         let was_done = current.is_some_and(|k| words.is_done(k));
         let now_done = keyword.is_some_and(|k| words.is_done(k));
+        let open = |k: Option<&str>| k.is_some_and(|k| words.open.iter().any(|o| o == k));
+        let reopened = keyword.is_none() || (open(keyword) && !open(current));
         match (l.parts.keyword.clone(), keyword) {
             (Some(r), Some(k)) => self.edit(l.range(r), k),
             (Some(r), None) => self.edit(l.at + r.start..l.at + l.after_keyword(), ""),
@@ -71,7 +73,7 @@ impl TextEditor {
                 warning: None,
             };
             self.set_planning(h, PlanningKind::Closed, Some(stamp));
-        } else if was_done && !now_done {
+        } else if reopened {
             self.set_planning(h, PlanningKind::Closed, None);
         }
     }
@@ -145,8 +147,8 @@ impl TextEditor {
             return;
         }
         if text[gap.clone()].contains('\t') {
-            let from = org_syntax::columns(&text[line..gap.start]);
-            let width = now - org_syntax::columns(&text[line..gap.end]);
+            let from = org_syntax::width(&text[line..gap.start]);
+            let width = now - org_syntax::width(&text[line..gap.end]);
             let spaces = (was.saturating_sub(width)).saturating_sub(from).max(1);
             self.edit(gap, &" ".repeat(spaces));
         } else if now > was {
@@ -161,7 +163,7 @@ impl TextEditor {
     fn tags_end(&self, h: usize) -> Option<usize> {
         let l = self.heading_line(h)?;
         let t = l.parts.tags?;
-        Some(org_syntax::columns(&self.text()[l.at..l.at + t.end]))
+        Some(org_syntax::width(&self.text()[l.at..l.at + t.end]))
     }
 
     /// The heading the caret is under: its own line, its planning line, or the text below it.

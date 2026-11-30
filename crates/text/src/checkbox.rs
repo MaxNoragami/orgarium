@@ -1,33 +1,55 @@
-//! A checkbox toggled as `org-toggle-checkbox` toggles it: the boxes of parent items follow their children, and the statistics cookies of the section count again, in one undo step.
+//! A checkbox toggled as `org-toggle-checkbox` toggles it: the boxes of parent items follow their children, `:ORDERED:` holds a box until the ones before it are ticked, and the statistics cookies of the section count again. The lists are read once, and only the marks and cookies that end up different are written, in one undo step.
 use crate::edit::TextEditor;
-use org_model::{AtomKind, BlockKind, ListItem};
+use crate::lists::{List, Lists};
+use org_model::{AtomKind, BlockKind, DrawerBody, ListItem};
 use org_syntax::spans::{SpanKind, spans};
+use std::collections::HashMap;
 use std::ops::Range;
 
+/// A range to replace, its new text, and the heading whose tags keep their column.
+type Edit = (Range<usize>, String, Option<usize>);
+
 impl TextEditor {
-    /// Tick or untick the checkbox of the list item the caret is in; false when it has none.
+    /// Tick or untick the checkbox of the list item the caret is in; false when it has none or `:ORDERED:` holds it.
     pub fn toggle_checkbox_at_caret(&mut self) -> bool {
         let Some(i) = self.note.block_at(self.sel.head) else {
             return false;
         };
-        let has_box = self.item(i).is_some_and(|it| it.checkbox.is_some());
-        if has_box {
-            self.toggle_checkbox(i);
-        }
-        has_box
+        self.item(i).is_some_and(|it| it.checkbox.is_some()) && self.toggle_checkbox(i)
     }
 
-    /// Tick or untick the checkbox of list item `i`: a ticked box goes empty, any other is ticked. Then each parent's box shows its children's, and the cookies count again.
-    pub fn toggle_checkbox(&mut self, i: usize) {
+    /// Tick or untick the checkbox of list item `i`, as Org does; false when it has none or `:ORDERED:` holds it, and then nothing changes.
+    pub fn toggle_checkbox(&mut self, i: usize) -> bool {
         let Some(c) = self.item(i).and_then(ListItem::checkbox) else {
-            return;
+            return false;
         };
+        let (heading, body) = self.section(i);
+        let lists = self.note.lists(body.clone());
+        let Some((list, _, at)) = lists.of(i) else {
+            return false;
+        };
+        let mut boxes: HashMap<usize, char> = self.boxes(list);
+        boxes.insert(i, if c == 'X' { ' ' } else { 'X' });
+        fix_parents(list, &mut boxes);
+        if self.ordered(heading) && !hold_order(list, &mut boxes, at) {
+            return false;
+        }
+        let mut edits = self.box_edits(&boxes);
+        let blocks = heading.into_iter().chain(body);
+        edits.extend(self.cookie_edits(blocks, &lists, &boxes));
+        if edits.is_empty() {
+            return true;
+        }
+        let (lines, body): (Vec<_>, Vec<_>) = edits.into_iter().partition(|(_, _, h)| h.is_some());
         self.one_step(|e| {
-            e.set_box(i, if c == 'X' { ' ' } else { 'X' });
-            e.fix_parent_boxes(i);
-            e.count_cookies(i);
+            e.edit_many(body.into_iter().map(|(r, t, _)| (r, t)).collect());
+            if let Some(h) = lines.first().and_then(|(_, _, h)| *h) {
+                let lines = lines.into_iter().map(|(r, t, _)| (r, t)).collect();
+                e.keeping_tags(h, |e| e.edit_many(lines));
+            }
         });
         self.keep_caret();
+        true
     }
 
     fn item(&self, i: usize) -> Option<&ListItem> {
@@ -37,120 +59,93 @@ impl TextEditor {
         }
     }
 
-    /// Give item `i`'s checkbox the mark `mark`, changing only that character.
-    fn set_box(&mut self, i: usize, mark: char) {
-        let Some((Some(box_at), Some(c))) = self.item(i).map(|it| (it.checkbox, it.checkbox()))
-        else {
-            return;
-        };
-        if c != mark {
-            let (_, lines) = self.note.block(i).expect("item");
-            let at = lines.start + self.item(i).expect("item").indent.len() + box_at + 1;
-            self.edit(at..at + c.len_utf8(), &mark.to_string());
-        }
+    /// The section around block `i`: its heading, if any, and the blocks below it up to the next heading.
+    fn section(&self, i: usize) -> (Option<usize>, Range<usize>) {
+        let blocks = &self.note.doc().blocks;
+        let heading = |j: &usize| matches!(blocks[*j].kind, BlockKind::Heading(_));
+        let start = (0..=i).rev().find(heading);
+        let end = (i + 1..blocks.len()).find(heading).unwrap_or(blocks.len());
+        (start, start.map_or(0, |h| h + 1)..end)
     }
 
-    /// The blocks of the list that holds block `i`: from the block after the last list break before it to the next list break.
-    fn list_of(&self, i: usize) -> Range<usize> {
-        let n = self.note.doc().blocks.len();
-        let start = (0..=i)
-            .rev()
-            .find(|&j| self.note.breaks_lists(j))
-            .map_or(0, |j| j + 1);
-        let end = (i + 1..n).find(|&j| self.note.breaks_lists(j)).unwrap_or(n);
-        start..end
+    /// Whether the entry of heading `h`, or the top of the note, has an `:ORDERED:` property that is not `nil`.
+    fn ordered(&self, h: Option<usize>) -> bool {
+        let blocks = &self.note.doc().blocks;
+        blocks
+            .iter()
+            .skip(h.unwrap_or(0))
+            .take(3)
+            .any(|b| match &b.kind {
+                BlockKind::Drawer(d) => match &d.body {
+                    DrawerBody::Properties(ps) => ps.iter().any(|p| {
+                        p.key.eq_ignore_ascii_case("ordered")
+                            && !matches!(p.value.trim(), "" | "nil")
+                    }),
+                    DrawerBody::Lines(_) => false,
+                },
+                _ => false,
+            })
     }
 
-    /// Each item of `list` with its parent item, if any.
-    fn parents(&self, list: Range<usize>) -> Vec<(usize, Option<usize>)> {
-        let mut open: Vec<usize> = Vec::new();
+    /// The box of each item in `list` that has one.
+    fn boxes(&self, list: &List) -> HashMap<usize, char> {
+        list.items
+            .iter()
+            .filter_map(|(b, _, _)| Some((*b, self.item(*b)?.checkbox()?)))
+            .collect()
+    }
+
+    /// The edits that give each item its box in `boxes`, where it differs.
+    fn box_edits(&self, boxes: &HashMap<usize, char>) -> Vec<Edit> {
         let mut out = Vec::new();
-        for j in list.filter(|&j| self.item(j).is_some()) {
-            let columns = self.note.indent(j).columns;
-            while open
-                .last()
-                .is_some_and(|&p| self.note.indent(p).columns >= columns)
-            {
-                open.pop();
+        for (&b, &mark) in boxes {
+            let Some(item) = self.item(b) else { continue };
+            let (Some(at), Some(c)) = (item.checkbox, item.checkbox()) else {
+                continue;
+            };
+            if c != mark {
+                let (_, lines) = self.note.block(b).expect("item");
+                let at = lines.start + item.indent.len() + at + 1;
+                out.push((at..at + c.len_utf8(), mark.to_string(), None));
             }
-            out.push((j, open.last().copied()));
-            open.push(j);
         }
         out
     }
 
-    /// The boxes of `p`'s children that have one.
-    fn child_boxes(&self, tree: &[(usize, Option<usize>)], p: Option<usize>) -> Vec<char> {
-        tree.iter()
-            .filter(|(_, parent)| *parent == p)
-            .filter_map(|(j, _)| self.item(*j).and_then(ListItem::checkbox))
-            .collect()
-    }
-
-    /// Every item with a box and boxed children in item `i`'s list gets the box its children give, deepest first, as `org-list-struct-fix-box` does.
-    fn fix_parent_boxes(&mut self, i: usize) {
-        let tree = self.parents(self.list_of(i));
-        let mut parents: Vec<usize> = tree.iter().filter_map(|(_, p)| *p).collect();
-        parents.dedup();
-        parents.retain(|&p| self.item(p).is_some_and(|it| it.checkbox.is_some()));
-        parents.sort_by_key(|&p| std::cmp::Reverse(self.note.indent(p).columns));
-        parents.dedup();
-        for p in parents {
-            let boxes = self.child_boxes(&tree, Some(p));
-            let (on, off) = (boxes.contains(&'X'), boxes.contains(&' '));
-            let mark = match () {
-                _ if (on && off) || boxes.contains(&'-') => '-',
-                _ if on => 'X',
-                _ if off => ' ',
-                _ => continue,
-            };
-            self.set_box(p, mark);
-        }
-    }
-
-    /// Checked and all boxes: under item `p`, its children's; with none, those of the top items of every list in `section`.
-    fn count(&self, p: Option<usize>, section: &Range<usize>) -> (usize, usize) {
-        let lists = match p {
-            Some(p) => vec![self.parents(self.list_of(p))],
-            None => {
-                let mut ranges: Vec<Range<usize>> = Vec::new();
-                for j in section.clone().filter(|&j| self.item(j).is_some()) {
-                    let l = self.list_of(j);
-                    let l = l.start.max(section.start)..l.end.min(section.end);
-                    if !ranges.contains(&l) {
-                        ranges.push(l);
-                    }
-                }
-                ranges.into_iter().map(|l| self.parents(l)).collect()
-            }
+    /// The edits that give every statistics cookie in `blocks`, a section, its new count, where it differs, as `org-update-checkbox-count` counts.
+    fn cookie_edits(
+        &self,
+        blocks: impl Iterator<Item = usize>,
+        lists: &Lists,
+        boxes: &HashMap<usize, char>,
+    ) -> Vec<Edit> {
+        let mark = |b: usize| boxes.get(&b).copied().or_else(|| self.item(b)?.checkbox());
+        let count = |list: &List, parent: Option<usize>| {
+            let marks: Vec<char> = list.children(parent).filter_map(mark).collect();
+            (marks.iter().filter(|c| **c == 'X').count(), marks.len())
         };
-        let boxes: Vec<char> = lists.iter().flat_map(|t| self.child_boxes(t, p)).collect();
-        (boxes.iter().filter(|c| **c == 'X').count(), boxes.len())
-    }
-
-    /// Every statistics cookie in the section around block `i` counts the boxes it stands for again, as `org-update-checkbox-count` does.
-    fn count_cookies(&mut self, i: usize) {
-        let n = self.note.doc().blocks.len();
-        let start = self.heading_of(i).unwrap_or(0);
-        let end = (i + 1..n)
-            .find(|&j| matches!(self.note.doc().blocks[j].kind, BlockKind::Heading(_)))
-            .unwrap_or(n);
-        let section = start..end;
-        for j in section.clone().rev() {
-            for (r, percent) in self.cookies(j).into_iter().rev() {
-                let p = self.item(j).map(|_| j);
-                let (on, all) = self.count(p, &section);
+        let mut whole = None;
+        let mut out = Vec::new();
+        for j in blocks {
+            let on_heading = matches!(self.note.doc().blocks[j].kind, BlockKind::Heading(_));
+            for (r, percent) in self.cookies(j) {
+                let (on, all) = match lists.of(j) {
+                    Some((list, _, k)) => count(list, Some(k)),
+                    None => *whole.get_or_insert_with(|| {
+                        let counts = lists.lists.iter().map(|l| count(l, None));
+                        counts.fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+                    }),
+                };
                 let text = match percent {
                     true => format!("[{}%]", 100 * on / all.max(1)),
                     false => format!("[{on}/{all}]"),
                 };
-                let heading = matches!(self.note.doc().blocks[j].kind, BlockKind::Heading(_));
-                match heading {
-                    true => self.keeping_tags(j, |e| e.edit(r, &text)),
-                    false => self.edit(r, &text),
+                if self.text()[r.clone()] != text {
+                    out.push((r, text, on_heading.then_some(j)));
                 }
             }
         }
+        out
     }
 
     /// Where block `j`'s statistics cookies are, and whether each is a percentage: in a heading's title, a paragraph, or a list item's text.
@@ -168,6 +163,9 @@ impl TextEditor {
             _ => return Vec::new(),
         };
         let text = &self.text()[within.clone()];
+        if !text.contains(['%', '/']) {
+            return Vec::new();
+        }
         spans(text)
             .into_iter()
             .filter_map(|s| match s.kind {
@@ -179,4 +177,53 @@ impl TextEditor {
             })
             .collect()
     }
+}
+
+/// Every item with a box and boxed children gets the box its children give, deepest first, as `org-list-struct-fix-box` does.
+fn fix_parents(list: &List, boxes: &mut HashMap<usize, char>) {
+    let mut parents: Vec<usize> = (0..list.items.len())
+        .filter(|&p| {
+            boxes.contains_key(&list.items[p].0) && list.children(Some(p)).next().is_some()
+        })
+        .collect();
+    parents.sort_by_key(|&p| std::cmp::Reverse(list.items[p].1));
+    for p in parents {
+        let marks: Vec<char> = list
+            .children(Some(p))
+            .filter_map(|b| boxes.get(&b).copied())
+            .collect();
+        let (on, off) = (marks.contains(&'X'), marks.contains(&' '));
+        let mark = match () {
+            _ if (on && off) || marks.contains(&'-') => '-',
+            _ if on => 'X',
+            _ if off => ' ',
+            _ => continue,
+        };
+        boxes.insert(list.items[p].0, mark);
+    }
+}
+
+/// With `:ORDERED:`, no box is ticked after an unticked one: the boxes after the first unticked one go empty and the parents follow. False when that holds back the box of item `toggled`, an index, as Org refuses it.
+fn hold_order(list: &List, boxes: &mut HashMap<usize, char>, toggled: usize) -> bool {
+    let order: Vec<(usize, usize)> = list
+        .items
+        .iter()
+        .enumerate()
+        .map(|(k, (b, _, _))| (k, *b))
+        .filter(|(_, b)| boxes.contains_key(b))
+        .collect();
+    let Some(first) = order.iter().position(|(_, b)| boxes[b] == ' ') else {
+        return true;
+    };
+    if !order[first..].iter().any(|(_, b)| boxes[b] == 'X') {
+        return true;
+    }
+    if toggled > order[first].0 {
+        return false;
+    }
+    for (_, b) in &order[first..] {
+        boxes.insert(*b, ' ');
+    }
+    fix_parents(list, boxes);
+    true
 }

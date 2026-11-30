@@ -71,12 +71,13 @@ impl TextPage {
         }
     }
 
-    /// A priority key: pressed again with nothing else between, a heading without a priority goes to the lowest or highest, as Org's repeated command does.
+    /// A priority key: pressed again with no other key or mouse press between, as the keystrokes observed count them, a heading without a priority goes to the lowest or highest, as Org's repeated command does.
     fn priority_key(&mut self, up: bool, cx: &mut Context<Self>) {
-        let again =
-            self.last_priority_key == Some((up, self.editor.note.revision(), self.editor.sel));
+        let again = self
+            .last_priority_key
+            .is_some_and(|(u, at)| u == up && at + 1 == self.inputs);
         self.on_heading(cx, |e, h| _ = e.shift_priority(h, up, again));
-        self.last_priority_key = Some((up, self.editor.note.revision(), self.editor.sel));
+        self.last_priority_key = Some((up, self.inputs));
     }
 
     /// One level deeper or higher for the heading on the caret's line, or its subtree; false off a heading line.
