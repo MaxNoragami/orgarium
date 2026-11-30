@@ -298,18 +298,7 @@ fn drawer(lines: &[&str], i: usize, properties_here: bool) -> Option<(BlockKind,
     let props = (properties_here && name.eq_ignore_ascii_case("properties")).then(|| {
         body_lines
             .iter()
-            .map(|l| {
-                let (ind, r) = split_indent(l);
-                let inner = r.strip_prefix(':')?;
-                let colon = inner.find(':')?;
-                let value_part = &inner[colon + 1..];
-                let value = value_part.trim_start_matches([' ', '\t']);
-                (ind == indent && colon > 0).then(|| Property {
-                    key: inner[..colon].into(),
-                    gap: value_part[..value_part.len() - value.len()].into(),
-                    value: value.into(),
-                })
-            })
+            .map(|l| property(l))
             .collect::<Option<Vec<_>>>()
     });
     let body = match props.flatten() {
@@ -323,6 +312,25 @@ fn drawer(lines: &[&str], i: usize, properties_here: bool) -> Option<(BlockKind,
         close: content(lines[end]).into(),
     };
     Some((BlockKind::Drawer(d), end - i + 1))
+}
+
+/// A node property line as `org-property-drawer-re` reads it: at any indentation, `:KEY:` with no space or tab in the key, then the end of the line or a space or tab and the value. The key is the shortest that fits, as `org-property-re` takes it.
+fn property(line: &str) -> Option<Property> {
+    let (_, rest) = split_indent(content(line));
+    let rest = rest.strip_suffix('\r').unwrap_or(rest);
+    let inner = rest.strip_prefix(':')?;
+    let blank = |c: char| c == ' ' || c == '\t';
+    let colon = (inner.match_indices(':'))
+        .map(|(p, _)| p)
+        .take_while(|&p| !inner[..p].contains(blank))
+        .find(|&p| p > 0 && inner[p + 1..].chars().next().is_none_or(blank))?;
+    let after = &inner[colon + 1..];
+    let value = after.trim_start_matches([' ', '\t']);
+    Some(Property {
+        key: inner[..colon].into(),
+        gap: after[..after.len() - value.len()].into(),
+        value: value.trim_end_matches([' ', '\t']).into(),
+    })
 }
 
 fn table(lines: &[&str], i: usize, indent: &str) -> (BlockKind, usize) {

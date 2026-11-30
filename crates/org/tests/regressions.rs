@@ -63,3 +63,46 @@ fn a_star_and_a_tab_at_the_margin_ends_a_paragraph() {
         assert_eq!(org_syntax::write(&doc), src);
     }
 }
+
+/// The drawer right under `* H`, and its properties' keys and values if Org reads it as a property drawer.
+fn drawer_under_heading(body: &str) -> Option<Vec<(String, String)>> {
+    let doc = org_syntax::parse(&format!("* H\n{body}"));
+    match &doc.blocks.get(1).map(|b| &b.kind) {
+        Some(BlockKind::Drawer(d)) => match &d.body {
+            org_model::DrawerBody::Properties(p) => {
+                Some(p.iter().map(|p| (p.key.clone(), p.value.clone())).collect())
+            }
+            org_model::DrawerBody::Lines(_) => None,
+        },
+        other => panic!("{body:?} read as {other:?}"),
+    }
+}
+
+/// `org-property-drawer-re`: each line is `:KEY:` with no whitespace in the key, at any indentation, then the end of the line or a space and a value.
+#[test]
+fn property_lines_are_read_as_org_property_drawer_re_reads_them() {
+    let pairs = |p: &[(&str, &str)]| -> Option<Vec<(String, String)>> {
+        Some(
+            p.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        )
+    };
+    let indented = ":PROPERTIES:\n  :ID: x\n\t:CREATED: today\n:END:\n";
+    assert_eq!(
+        drawer_under_heading(indented),
+        pairs(&[("ID", "x"), ("CREATED", "today")])
+    );
+    let spaced = ":PROPERTIES:\n:ID with space: x\n:END:\n";
+    assert_eq!(drawer_under_heading(spaced), None, "a key with a space");
+    let colons = ":PROPERTIES:\n:a:b: v\n:empty:\n:END:\n";
+    assert_eq!(
+        drawer_under_heading(colons),
+        pairs(&[("a:b", "v"), ("empty", "")])
+    );
+    assert_eq!(
+        drawer_under_heading(":PROPERTIES:\n:x:y\n:END:\n"),
+        None,
+        "no space after the key"
+    );
+}
