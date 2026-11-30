@@ -35,6 +35,7 @@ pub struct Gap {
 pub struct TextLayout {
     pub blocks: Vec<Block>,
     pub gaps: Vec<Gap>,
+    /// The quote bars, in the order of the blocks that open them.
     pub quotes: Vec<QuoteSpan>,
     pub height: Pixels,
     pub width: Pixels,

@@ -10,6 +10,7 @@ use testkit::{Rng, random};
 #[derive(Debug)]
 struct Drawn {
     rows: Vec<(Pixels, Pixels)>,
+    lefts: Vec<Pixels>,
     texts: Vec<String>,
     blocks: Vec<(Pixels, Pixels)>,
     quotes: Vec<[Pixels; 3]>,
@@ -23,6 +24,7 @@ fn drawn(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Drawn {
     cx.run_until_parked();
     view.read_with(cx, |v, _| Drawn {
         rows: v.rows(),
+        lefts: v.row_lefts(),
         texts: v.row_texts(),
         blocks: v.block_boxes(),
         quotes: v.quote_bars(),
@@ -67,7 +69,8 @@ fn in_page(v: &TextPage, drawn: Vec<Bounds<Pixels>>) -> Vec<Near> {
 impl PartialEq for Drawn {
     fn eq(&self, b: &Self) -> bool {
         let a = self;
-        (a.rows == b.rows && a.texts == b.texts && a.blocks == b.blocks && a.quotes == b.quotes)
+        (a.rows == b.rows && a.lefts == b.lefts && a.texts == b.texts)
+            && (a.blocks == b.blocks && a.quotes == b.quotes)
             && (a.pills == b.pills && a.selection == b.selection && a.caret == b.caret)
     }
 }
@@ -87,6 +90,7 @@ fn difference(a: &Drawn, b: &Drawn) -> String {
         })
     }
     first("row", &a.rows, &b.rows)
+        .or_else(|| first("row's left", &a.lefts, &b.lefts))
         .or_else(|| first("row text", &a.texts, &b.texts))
         .or_else(|| first("block", &a.blocks, &b.blocks))
         .or_else(|| first("quote", &a.quotes, &b.quotes))
@@ -188,4 +192,35 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
             );
         }
     }
+}
+
+/// `text` typed into at `at`, against a fresh page on the text it leaves, after each of `keys`.
+fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
+    let (mut a, mut b) = (app(), app());
+    let (view, cx) = open(&mut a, text);
+    let (fresh, fresh_cx) = open(&mut b, "");
+    view.update(cx, |v, cx| v.set_caret(at, cx));
+    for (n, key) in keys.iter().enumerate() {
+        cx.simulate_input(key);
+        let page = drawn(&view, cx);
+        let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
+        reopen(&fresh, fresh_cx, &text, sel);
+        let want = drawn(&fresh, fresh_cx);
+        assert!(
+            page == want,
+            "key {n}: {text:?}\n  {}",
+            difference(&page, &want)
+        );
+    }
+}
+
+#[test]
+fn text_that_a_blank_line_takes_out_of_a_list_moves_left() {
+    typed_as_fresh("- a\n\n  t1\n\n  t2\n- b\n", 4, &["\n"]);
+}
+
+#[test]
+fn typing_in_a_quote_inside_a_quote_keeps_both_bars() {
+    let text = "#+begin_quote\n#+begin_center\nbody\n#+end_center\n#+end_quote\n\nafter\n";
+    typed_as_fresh(text, text.find("body").unwrap() + 2, &["x", "\n", "y"]);
 }

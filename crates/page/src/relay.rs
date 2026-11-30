@@ -106,7 +106,7 @@ impl Part {
         }
     }
 
-    /// The page's quote bars with the part in place of `span`: those above it as they were, those below moved `dy`, and those open across its end closed where they were.
+    /// The page's quote bars with the part in place of `span`, in the order of the blocks that open them: those above it as they were, those below moved `dy`, and those open across its end closed where they were. `old` is in that order too, so the quotes open across the part come outermost first, as the part's open quotes do.
     pub fn quotes(&mut self, old: Vec<QuoteSpan>, span: &Span, dy: Pixels) -> Vec<QuoteSpan> {
         let moved = |i: usize| i + span.new - span.old;
         let mut out = Vec::with_capacity(old.len());
@@ -126,7 +126,6 @@ impl Part {
                 across.push(q);
             }
         }
-        across.sort_by_key(|q| q.begin);
         debug_assert_eq!(across.len(), self.open.len(), "quotes open across the part");
         out.append(&mut self.closed);
         for (&(top, begin), q) in self.open.iter().zip(across) {
@@ -138,6 +137,7 @@ impl Part {
                 end: moved(q.end),
             });
         }
+        out.sort_by_key(|q| q.begin);
         out
     }
 }
