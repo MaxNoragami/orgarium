@@ -114,5 +114,6 @@ impl Shell {
             self.history.forget(step);
             cx.notify();
         }
+        self.settle_focus(window, cx);
     }
 }

@@ -112,6 +112,13 @@ impl Shell {
         self.move_focus(0, 1, window, cx);
     }
 
+    /// After the history changed: a focused button that went disabled hands the focus to the next one that works.
+    pub fn settle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focused(window).is_some_and(|c| !self.enabled(c)) {
+            self.next_control(1, window, cx);
+        }
+    }
+
     pub fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.page.focus_handle(cx), cx);
         cx.notify();

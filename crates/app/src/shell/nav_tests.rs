@@ -327,3 +327,39 @@ fn back_and_the_link_bar_show_tooltips_with_their_keys() {
     follow(&shell, cx, "to b");
     assert!(tip_on(cx, "back"));
 }
+
+#[test]
+fn a_header_press_leaves_the_focus_on_the_page_or_the_next_button_that_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b, c, _] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    follow(&shell, cx, "to b");
+    follow(&shell, cx, "to c");
+    let page_focused = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let page = shell.read(cx).page.clone();
+            gpui::Focusable::focus_handle(page.read(cx), cx).is_focused(window)
+        })
+    };
+    cx.simulate_keystrokes("f6");
+    key(cx, "enter");
+    assert_eq!(path(&shell, cx), b);
+    assert!(
+        page_focused(cx),
+        "a step puts the focus on the page it opens"
+    );
+    fs::remove_file(&a).unwrap();
+    cx.simulate_keystrokes("f6");
+    assert_eq!(focused(&shell, cx), Some(Control::Back));
+    key(cx, "enter");
+    assert_eq!(path(&shell, cx), b, "a is gone");
+    assert_eq!(enabled(&shell, cx), (false, true));
+    assert_eq!(
+        focused(&shell, cx),
+        Some(Control::Forward),
+        "the focus moves on from the button that went disabled"
+    );
+    key(cx, "enter");
+    assert_eq!(path(&shell, cx), c);
+}
