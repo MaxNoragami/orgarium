@@ -38,10 +38,13 @@ pub fn hover(p: &Palette) -> Hsla {
 /// How far the chosen fill steps when the keyboard is on it.
 pub const DEEPER: f32 = 1.3;
 
-/// `fill` one step darker: the least ink over it that stands off it by [`DEEPER`].
+/// `fill` one step darker in its own hue: its HSL lightness lowered, hue and
+/// saturation held, by the least amount that stands off it by [`DEEPER`].
+/// Ink laid over a pastel greys it; a darker shade of the tint stays its color.
 pub fn deeper(fill: Hsla, p: &Palette) -> Hsla {
-    (1..=30)
-        .map(|n| crate::solid(p.ink.opacity(n as f32 * 0.025), fill))
+    let fill = crate::solid(fill, p.paper);
+    (1..=200)
+        .map(|n| gpui::hsla(fill.h, fill.s, (fill.l - n as f32 * 0.005).max(0.), 1.))
         .find(|c| contrast(*c, fill) >= DEEPER)
         .unwrap_or(p.ink)
 }

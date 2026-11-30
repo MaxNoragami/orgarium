@@ -217,6 +217,15 @@ fn the_cursor_on_a_chosen_item_is_its_fill_one_step_darker() {
                 && luminance(Rgba::from(deeper)) < luminance(Rgba::from(fill)),
             "{name}: {c:.2}"
         );
+        // A shade of the tint itself, not ink laid over it: hue and
+        // saturation hold, so the step does not grey.
+        let turn = (deeper.h - fill.h).abs();
+        let turn = turn.min(1. - turn);
+        let greys = fill.s - deeper.s;
+        assert!(
+            fill.s < 0.02 || (turn < 0.01 && greys < 0.02),
+            "{name} turns from {fill:?} to {deeper:?}"
+        );
     }
 }
 
