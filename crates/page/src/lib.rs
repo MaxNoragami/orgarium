@@ -9,6 +9,7 @@ mod dates;
 mod element;
 mod gutter;
 mod input;
+mod keys;
 mod layout;
 mod line;
 mod links;
@@ -89,6 +90,21 @@ actions!(
         EditLink,
         RemoveLink,
         OpenLink,
+        CycleTodo,
+        CycleTodoBack,
+        PriorityUp,
+        PriorityDown,
+        EditTags,
+        ScheduleDate,
+        DeadlineDate,
+        InsertDate,
+        ToggleCheckbox,
+        DemoteSubtree,
+        PromoteSubtree,
+        PageUp,
+        PageDown,
+        SelectPageUp,
+        SelectPageDown,
     ]
 );
 
@@ -138,6 +154,7 @@ pub fn bind_keys(cx: &mut App) {
         "ctrl"
     };
     ui_kit::bind_keys(cx);
+    bind_command_keys(cx);
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("left", Left, ctx),
@@ -187,5 +204,32 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{m}-shift-k"), RemoveLink, ctx),
         KeyBinding::new(&format!("{m}-enter"), OpenLink, ctx),
         KeyBinding::new("escape", Cancel, Some("DatePicker")),
+    ]);
+}
+
+/// Key bindings for the heading, checkbox, date, and page keys.
+fn bind_command_keys(cx: &mut App) {
+    let subtree = if cfg!(target_os = "macos") {
+        "ctrl-shift"
+    } else {
+        "alt-shift"
+    };
+    let ctx = Some(CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("alt-t", CycleTodo, ctx),
+        KeyBinding::new("alt-shift-t", CycleTodoBack, ctx),
+        KeyBinding::new("alt-p", PriorityUp, ctx),
+        KeyBinding::new("alt-shift-p", PriorityDown, ctx),
+        KeyBinding::new("alt-q", EditTags, ctx),
+        KeyBinding::new("alt-s", ScheduleDate, ctx),
+        KeyBinding::new("alt-d", DeadlineDate, ctx),
+        KeyBinding::new("alt-.", InsertDate, ctx),
+        KeyBinding::new("alt-x", ToggleCheckbox, ctx),
+        KeyBinding::new(&format!("{subtree}-right"), DemoteSubtree, ctx),
+        KeyBinding::new(&format!("{subtree}-left"), PromoteSubtree, ctx),
+        KeyBinding::new("pageup", PageUp, ctx),
+        KeyBinding::new("pagedown", PageDown, ctx),
+        KeyBinding::new("shift-pageup", SelectPageUp, ctx),
+        KeyBinding::new("shift-pagedown", SelectPageDown, ctx),
     ]);
 }

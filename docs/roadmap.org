@@ -22,7 +22,7 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 - [x] The exact-source corpus check is in ~crates/page/tests/corpus.rs~. The legacy playbooks drove the block editor's live formatting, which the text page does not have, and went with it.
 - [x] Note completion and cancellation, link creation and editing, and following links are covered on ~TextPage~ and in the app.
 - [x] The date picker's tests run on ~TextPage~, opened from date pills.
-- [ ] Keyboard date insertion, planning shortcuts, and TODO transitions with ~CLOSED:~ have no tests until the text page has their keys (see the known gaps).
+- [x] Keyboard date insertion, planning shortcuts, and TODO transitions with ~CLOSED:~ are tested on ~TextPage~ in ~crates/page/tests/text_commands.rs~, and the state, priority, checkbox, and level commands are compared with Org in ~crates/text/tests/command_parity.rs~.
 - [ ] Edits across block boundaries, list nesting, quote unwrapping, code fence edits, and title and setting removal have no tests of their own on the text editor. ~crates/text/tests/every_block.rs~ checks that every block takes an edit and goes when its text is deleted.
 - [x] The old writer's canonical tests went with the writer. Source fidelity and incremental parse equivalence keep their checks.
 
@@ -56,7 +56,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] A source block inside a list item loses the item's indent, and its own indent is not stripped.
 - [x] Inline code wraps before ~/~ and after ~#~.
 - [x] The gap between a nested bullet and its text grows with depth.
-- [ ] The text page has no keys for the state, the priority, tags, schedule, deadline, inserting a date, the checkbox, heading levels, or Page Up and Page Down. The block editor had them. The chips and pills open the same controls by mouse.
+- [x] The text page has keys for the state, the priority, tags, schedule, deadline, inserting a date, the checkbox, heading levels, and Page Up and Page Down.
 - [ ] A link to an ID that moved to another file finds it only after the app starts again, because the index is scanned once. The app reads the target file again, so an ID that moved within its file is found.
 - [ ] Buttons and menus use text characters such as triangles and arrows as icons.
 - [ ] The edit menu, dropdowns, and the date picker use heavy borders and large shadows.

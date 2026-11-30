@@ -81,6 +81,7 @@ impl TextPage {
 
     pub(crate) fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.picker = None;
+        self.new_date = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -92,7 +93,8 @@ impl TextPage {
         cx: &mut Context<Self>,
     ) {
         let Some(p) = self.picker.take() else { return };
-        if p.unchanged(&stamp) || p.revision != self.editor.note.revision() {
+        let new = self.new_date.take() == Some((p.origin, p.revision));
+        if (!new && p.unchanged(&stamp)) || p.revision != self.editor.note.revision() {
             window.focus(&self.focus, cx);
             return cx.notify();
         }

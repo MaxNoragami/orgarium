@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, Context, FocusHandle, Hsla, InteractiveElement, ParentElement, Pixels, Point,
     Window, div, point, px,
 };
-use org_model::{BlockKind, Document, Moment};
+use org_model::{BlockKind, Document};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuKind {
@@ -197,13 +197,7 @@ impl TextPage {
         let value = menu.value(n);
         match menu.kind {
             MenuKind::Todo => {
-                let now = chrono::Local::now().naive_local();
-                let now = Moment {
-                    date: now.date(),
-                    time: Some(now.time()),
-                    until: None,
-                };
-                self.edit(cx, |e| e.set_todo(menu.block, value, now));
+                self.edit(cx, |e| e.set_todo(menu.block, value, crate::keys::now()));
             }
             MenuKind::Priority => {
                 self.edit(cx, |e| {
