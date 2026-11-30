@@ -1,9 +1,9 @@
-//! A page laid out again after each edit draws what a page opened fresh on the same text draws: random keys, typing, undo and redo, against a fresh page each step.
+//! A page laid out again after each edit draws what a page opened fresh on the same text draws: random keys, typing, undo and redo, each made on the editor alone too, whose text and selection the fresh page opens with.
 mod common;
 use common::{app, open};
 use gpui::{Bounds, Entity, Focusable, Pixels, VisualTestContext, point, px};
 use note_page::TextPage;
-use org_text::Selection;
+use org_text::{Dir, Selection, TextEditor, Unit};
 use testkit::{Rng, random};
 
 /// What a page draws: rows, their texts, blocks, quote bars, pastels, the selection and where the caret's offset is.
@@ -90,7 +90,16 @@ fn difference(a: &Drawn, b: &Drawn) -> String {
         })
     }
     first("row", &a.rows, &b.rows)
-        .or_else(|| first("row's left", &a.lefts, &b.lefts))
+        .or_else(|| {
+            let n = a
+                .lefts
+                .iter()
+                .zip(&b.lefts)
+                .take_while(|(x, y)| x == y)
+                .count();
+            first("row's left", &a.lefts, &b.lefts)
+                .map(|d| format!("{d} in row {:?}", a.texts.get(n)))
+        })
         .or_else(|| first("row text", &a.texts, &b.texts))
         .or_else(|| first("block", &a.blocks, &b.blocks))
         .or_else(|| first("quote", &a.quotes, &b.quotes))
@@ -99,64 +108,152 @@ fn difference(a: &Drawn, b: &Drawn) -> String {
         .unwrap_or_else(|| format!("caret {:?} against fresh {:?}", a.caret, b.caret))
 }
 
-/// A new page on `text` in the window of `view`, with `sel`.
+/// A new page on `text` in the window of `view`, with the selection `sel` as it is.
 fn reopen(view: &Entity<TextPage>, cx: &mut VisualTestContext, text: &str, sel: Selection) {
     view.update(cx, |v, cx| {
         *v = TextPage::new(text, cx);
-        v.editor.set_selection(sel);
+        v.editor.sel = sel;
         cx.notify();
     });
     cx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
 }
 
-/// One random action on the page, as a person makes it.
+/// Text that moves blocks into and out of lists, opens and closes quotes, and adds blank lines.
+const INSERTIONS: [&str; 12] = [
+    "\n",
+    "\n\n",
+    "  ",
+    "- ",
+    "#+begin_quote\n",
+    "#+end_quote\n",
+    "#+begin_center\n",
+    "#+end_center\n",
+    "x",
+    " ",
+    "y z",
+    "  - item\n",
+];
+
+/// A note of pieces that put the page to work: lists with blank lines in them, nested quotes, long code blocks with rows of their own height, runs of short paragraphs that take a long code block thousands of pixels down, headings, wrapping paragraphs, and excerpts of real Org.
+fn document(rng: &mut Rng, seeds: &[String]) -> String {
+    let mut out = String::new();
+    for n in 0..2 + rng.below(5) {
+        let piece = match if n == 0 && rng.one_in(3) { 6 } else { rng.below(7) } {
+            6 => format!(
+                "{}#+begin_src text\n{}#+end_src\n",
+                "x\n\n".repeat(20 + rng.below(40)),
+                "x\n".repeat(150 + rng.below(150))
+            ),
+            0 => "- a\n\n  t1\n\n\n  t2\n- b\n  - c\n\n  more under b\n".to_owned(),
+            1 => "#+begin_quote\nq1\n#+begin_center\nc\n#+end_center\nq2\n#+end_quote\n".to_owned(),
+            2 => format!(
+                "#+begin_src text\n{}#+end_src\n",
+                "  a line of code\n".repeat(10 + rng.below(250))
+            ),
+            3 => "* A heading :tag:\nA paragraph that runs on long enough to wrap onto a second row of the column when it is laid out.\n".to_owned(),
+            4 => random::document(rng, 6),
+            _ => seeds[rng.below(seeds.len())].clone(),
+        };
+        out.push_str(&piece);
+        out.push_str(["", "\n", "\n\n"][rng.below(3)]);
+    }
+    out
+}
+
+/// `s` typed on `model` a character at a time, as input reaches the page.
+fn typed(model: &mut TextEditor, s: &str) {
+    for c in s.chars() {
+        model.type_text(c.encode_utf8(&mut [0; 4]));
+    }
+}
+
+/// One random action on the page, as a person makes it, and the same on `model`, the editor alone.
 fn act(
     rng: &mut Rng,
-    view: &Entity<TextPage>,
-    cx: &mut VisualTestContext,
+    (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
+    model: &mut TextEditor,
     seeds: &[String],
 ) -> String {
-    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    let text = model.text().to_owned();
+    let caret = |at: usize, cx: &mut VisualTestContext, model: &mut TextEditor| {
+        view.update(cx, |v, cx| v.set_caret(at, cx));
+        model.set_selection(Selection::caret(at));
+    };
     match rng.below(10) {
         0..=2 => {
             let s = ["x", " ", "*", "y z"][rng.below(4)];
             cx.simulate_input(s);
+            typed(model, s);
             format!("type {s:?}")
         }
         3 => {
-            let s = random::insertion(rng, seeds);
+            let s = match rng.below(3) {
+                0 => random::insertion(rng, seeds),
+                _ => INSERTIONS[rng.below(INSERTIONS.len())].to_owned(),
+            };
+            let (at, s) = match rng.below(4) {
+                0 => (0, "\n".repeat(1 + rng.below(3))),
+                _ => (random::boundary(rng, &text), s),
+            };
+            caret(at, cx, model);
             cx.simulate_input(&s);
-            format!("input {s:?}")
+            typed(model, &s);
+            format!("input {s:?} at {}", model.sel.head)
         }
-        4 => {
-            let keys = ["backspace", "delete", "enter", "tab", "shift-tab"][rng.below(5)];
-            cx.simulate_keystrokes(keys);
-            keys.into()
-        }
-        5 => {
-            let keys = ["ctrl-z", "ctrl-shift-z"][rng.below(2)];
-            cx.simulate_keystrokes(keys);
-            keys.into()
+        4 | 5 => {
+            let back = rng.one_in(2);
+            if rng.one_in(2) {
+                let starts: Vec<usize> = std::iter::once(0)
+                    .chain(text.match_indices('\n').map(|(n, _)| n + 1))
+                    .collect();
+                let at = starts[rng.below(starts.len())] + usize::from(back);
+                caret(at.min(text.len()), cx, model);
+            }
+            let (key, dir) = if back {
+                ("backspace", Dir::Back)
+            } else {
+                ("delete", Dir::Forward)
+            };
+            cx.simulate_keystrokes(key);
+            model.delete(dir, Unit::Grapheme);
+            format!("{key} at {}", model.sel.head)
         }
         6 => {
-            let keys = ["up", "down", "left", "right", "end", "home"][rng.below(6)];
-            cx.simulate_keystrokes(keys);
-            keys.into()
+            let undo = rng.one_in(2);
+            cx.simulate_keystrokes(if undo { "ctrl-z" } else { "ctrl-shift-z" });
+            if undo {
+                model.undo();
+            } else {
+                model.redo();
+            }
+            format!("undo {undo}")
         }
         7 => {
+            let back = rng.one_in(2);
+            cx.simulate_keystrokes(if back { "left" } else { "right" });
+            model.move_caret(
+                if back { Dir::Back } else { Dir::Forward },
+                Unit::Grapheme,
+                false,
+            );
+            format!("left {back}")
+        }
+        8 => {
             let r = random::range(rng, &text);
+            let sel = Selection {
+                anchor: r.start,
+                head: r.end,
+            };
             view.update(cx, |v, cx| {
-                v.editor.set_selection(Selection {
-                    anchor: r.start,
-                    head: r.end,
-                });
+                v.editor.set_selection(sel);
                 cx.notify();
             });
+            model.set_selection(sel);
             format!("select {r:?}")
         }
         _ => {
             let at = random::boundary(rng, &text);
-            view.update(cx, |v, cx| v.set_caret(at, cx));
+            caret(at, cx, model);
             format!("caret {at}")
         }
     }
@@ -169,46 +266,58 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
     let (mut a, mut b) = (app(), app());
     let (view, cx) = open(&mut a, "");
     let (fresh, fresh_cx) = open(&mut b, "");
-    for case in 0..testkit::cases(24) {
-        let parts = 2 + rng.below(6);
-        let start: String = (0..parts)
-            .map(|_| match rng.below(3) {
-                0 => random::document(&mut rng, 6),
-                _ => seeds[rng.below(seeds.len())].clone(),
-            })
-            .collect();
+    for case in 0..testkit::cases(48) {
+        let start = document(&mut rng, &seeds);
         reopen(&view, cx, &start, Selection::default());
+        let mut model = TextEditor::new(start.clone());
         let mut log = Vec::new();
         for step in 0..16 {
-            log.push(act(&mut rng, &view, cx, &seeds));
+            log.push(act(&mut rng, (&view, cx), &mut model, &seeds));
             let page = drawn(&view, cx);
             let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
-            reopen(&fresh, fresh_cx, &text, sel);
-            let want = drawn(&fresh, fresh_cx);
-            assert!(
-                page == want,
-                "case {case} step {step}: {log:?}\n  text: {text:?}\n  {}",
-                difference(&page, &want)
-            );
+            let why = if (text.as_str(), sel) != (model.text(), model.sel) {
+                Some(format!(
+                    "the page holds {sel:?}, the editor alone {:?}",
+                    model.sel
+                ))
+            } else {
+                reopen(&fresh, fresh_cx, model.text(), model.sel);
+                let want = drawn(&fresh, fresh_cx);
+                (page != want).then(|| difference(&page, &want))
+            };
+            if let Some(why) = why {
+                panic!(
+                    "case {case} step {step}: {log:?}\n  start: {start:?}\n  text: {text:?}\n  {why}"
+                );
+            }
         }
     }
 }
 
-/// `text` typed into at `at`, against a fresh page on the text it leaves, after each of `keys`.
+/// `text` typed into at `at`, against a fresh page on the text and selection the editor alone leaves, after each of `keys`.
 fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
     let (mut a, mut b) = (app(), app());
     let (view, cx) = open(&mut a, text);
     let (fresh, fresh_cx) = open(&mut b, "");
+    let mut model = TextEditor::new(text);
     view.update(cx, |v, cx| v.set_caret(at, cx));
+    model.set_selection(Selection::caret(at));
     for (n, key) in keys.iter().enumerate() {
         cx.simulate_input(key);
+        typed(&mut model, key);
         let page = drawn(&view, cx);
-        let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
-        reopen(&fresh, fresh_cx, &text, sel);
+        let held = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
+        assert_eq!(
+            (held.0.as_str(), held.1),
+            (model.text(), model.sel),
+            "key {n}"
+        );
+        reopen(&fresh, fresh_cx, model.text(), model.sel);
         let want = drawn(&fresh, fresh_cx);
         assert!(
             page == want,
-            "key {n}: {text:?}\n  {}",
+            "key {n}: {:?}\n  {}",
+            model.text(),
             difference(&page, &want)
         );
     }
