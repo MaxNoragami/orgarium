@@ -13,10 +13,10 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 1. Build the settings block, aligned heading tags, and collapsed property drawers as decorations. The page still reads block kinds for quote bars, code cards, and the heading widget's treatment. These become block decorations with the settings block.
 2. Open links and date pills as editable Org text while the caret is in them, closing them into a chip or pill when it leaves. A plain click edits a link and Ctrl+click follows it. Today both are widgets the caret steps over.
 3. Close the known gaps below.
-3. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
-4. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-5. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
-6. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
+4. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
+5. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+6. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+7. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
 
 * Tests to carry over to TextPage
 
