@@ -1,6 +1,8 @@
-#+title: Folio
+#+title: Georgic
 
-Folio is a native notes app that edits plain Org files. It draws Org as a page with chips, pickers, and toggles, and saves exactly the text you would get from Emacs. Folio is a working name.
+Georgic is a native notes app that edits plain Org files. It draws Org as a page with chips, pickers, and toggles, and saves exactly the text you would get from Emacs.
+
+The name comes from Virgil's /Georgics/, poems about tending the land, the way a notebook of Org notes is tended. It also has "org" in its middle.
 
 The app is in development. The note's Org text is the only document: the page draws it and every edit replaces a range of it. The [[file:./docs/roadmap.org][roadmap]] says where the work stands.
 
@@ -9,7 +11,7 @@ The app is in development. The note's Org text is the only document: the page dr
 You need Rust and a few system libraries. [[file:./docs/development.org][Set up a development machine]] lists them.
 
 #+begin_src sh
-cargo run --bin folio -- path/to/note.org
+cargo run --bin georgic -- path/to/note.org
 #+end_src
 
 To open the page on its own, without the window frame or links to other notes:
@@ -25,6 +27,6 @@ cargo run -p note-page --example text_page -- path/to/note.org
 
 * License
 
-Folio is free software under the GNU General Public License, version 3 or any later version. See [[file:./LICENSE][LICENSE]].
+Georgic is free software under the GNU General Public License, version 3 or any later version. See [[file:./LICENSE][LICENSE]].
 
 ~ui-kit~ (~crates/kit~) is under the Apache License 2.0, because parts of it come from GPUI Kit. Bundled fonts carry their own licenses next to the font files.
