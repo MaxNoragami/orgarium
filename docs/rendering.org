@@ -35,22 +35,27 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 * Colors
 
-- Text has at least 4.5:1 contrast with what it sits on: paper, a chip, code, or the selection. A control edge that is the only boundary has at least 3:1. ~crates/page/tests/contrast.rs~ checks both.
-- A chosen item keeps its pastel tint. When contrast is too low, the text on the tint gets darker, and the tint stays.
+- Text has at least 4.5:1 contrast with what it sits on: paper, a chip, code, a chosen fill, or the selection.
+- The focus ring and what marks a chosen item, its text or its check on the chosen fill, have at least 3:1 against what they sit on. A border at rest is quiet and needs no 3:1, because the fill, the text, or the shadow already sets the control apart.
+- A chosen item keeps its pastel tint, a fill darker than the paper. When contrast is too low, the text on the tint gets darker, and the tint stays.
+- ~crates/page/tests/contrast.rs~ checks these.
 - ~faint~ is for decoration and disabled items only, never for text.
 
 * Fonts and icons are bundled
 
 - Every font the app names ships in ~crates/page/fonts~ with its license. Text is set in ETbb, labels in Noto Sans, and code in IBM Plex Mono. The app never falls back to a system font for a face it names, so the page looks the same on every machine. Page code sets text through ~style::face~, which takes the shipped weight nearest the one asked for and italics only where the family ships them. ETbb ships regular and bold, so headings asked for at semibold are set in bold. ~crates/page/tests/fonts.rs~ checks that every family, weight, and slant the page can ask for is a shipped face, and that GPUI draws each shipped face from the bundled bytes.
 - Each weight ships as a static face, because variable fonts render every weight as regular here. ETbb and IBM Plex Mono ship as published. Noto Sans comes from the variable font in Google Fonts, cut into its regular, medium, semibold, and bold instances and to the Latin, Greek, and Cyrillic letters, with ~fonttools~.
-- Icons are drawn as SVG and ship with their license. Buttons and menus never use text characters such as arrows or triangles as icons, because those depend on the font.
+- Icons are SVG from Lucide 1.84.0 (https://lucide.dev), under the ISC license, with the icons Lucide took from Feather under the MIT license. They ship in ~crates/kit/icons~ with ~LICENSE-LUCIDE~, are built into the binary, and are drawn by GPUI's ~svg~ element in the color of the text beside them. ~ui_kit::Icon~ names each one, and ~crates/kit/tests/icons.rs~ checks that every icon loads and draws and that every file in the folder is one the kit names.
+- Buttons and menus never use text characters such as arrows, triangles, or ~×~ as icons, because those depend on the font. A button with only an icon keeps a text label for screen readers. ~crates/page/tests/controls.rs~ fails on such a character in the kit, page, or app sources, and ~control_problems~ fails when a drawn button shows one.
 
 * Controls come from the kit
 
 Every control is a ~ui-kit~ component in ~crates/kit~: ~Button~ (quiet or primary), ~Segmented~ (radio choices or tabs between views), ~Dropdown~ (a button that opens its choices as a popover under it), ~menu::popover~ with ~menu::choice~ and ~menu::command~ rows, ~tooltip::tip~, the calendar, and the clock.
 
 - Each control has a ~probe~ name, a role, and an accessible label. It is at least 24 px, takes Tab, Enter, and Space, and shows hover, press, and a focus ring.
-- A chosen item shows a soft pastel tint, either ~chosen~ from the palette or the item's own chip tint.
+- A border at rest is 1 px in the quiet ~edge~ color. Focus shows a thin ring in the ~ring~ color, 2 px around a control, or 1.5 px inside a calendar day, where the days touch.
+- A chosen item shows a fill, never an outline: ~chosen~ from the palette or the item's own chip tint, with a check at the right end in menus and dropdown lists. The calendar's picked day, month, and year take the band's tint with the text in the accent. The days inside a band keep their text color.
+- Popovers, menus, dropdown lists, and tooltips sit on ~ui_kit::raised~: the paper, a quiet 1 px edge, a 6 px radius, and a small soft shadow. The date picker's card has an 8 px radius.
 - The calendar and the clock draw the state their owner gives them and send each press, move, release, and key as one event. The calendar's days tile its grid with no gap between them.
 - A label is one or two words. What the control does goes in its tooltip (~about~), which is also its accessible description.
 - The type dropdown closes on a press outside its list. A press on its own button toggles it instead, so the press does not close it and the click reopen it.

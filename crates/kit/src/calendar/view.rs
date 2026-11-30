@@ -7,13 +7,13 @@
 //! styled facade (Apache-2.0); see NOTICE.
 use super::grid::{DOT, ROW, WIDTH, day_at, halves};
 use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
-use crate::{CONTEXT, Palette};
+use crate::{CONTEXT, Icon, Palette, ring_inside, solid};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
     AccessibleAction, Action, App, Bounds, Div, ElementId, FocusHandle, FontWeight, Hsla,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, Window, canvas, div, hsla, prelude::FluentBuilder, px, relative,
+    Styled, Window, canvas, div, prelude::FluentBuilder, px, relative,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -116,15 +116,18 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>, p: &Palette) -
         .items_center()
         .justify_center()
         .rounded(px(6.))
-        .border_2()
-        .border_color(gpui::transparent_black())
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
 }
 
-/// Ring the keyboard cursor while the calendar has focus.
-fn cursor_ring(d: Stateful<Div>, on: bool, p: &Palette) -> Stateful<Div> {
-    d.when(on, |d| d.border_color(p.ink.opacity(0.55)))
+/// Fill the chosen month or year, and ring the keyboard cursor while the calendar has focus.
+fn mark(d: Stateful<Div>, chosen: bool, cursor: bool, p: &Palette) -> Stateful<Div> {
+    d.when(chosen, |d| {
+        d.bg(solid(p.range, p.paper))
+            .text_color(p.accent)
+            .font_weight(FontWeight::SEMIBOLD)
+    })
+    .when(cursor, |d| d.shadow(ring_inside(p.ring)))
 }
 
 fn on<A: Action>(el: Stateful<Div>, f: &Handler, nav: Nav, shift: bool) -> Stateful<Div> {
@@ -137,14 +140,13 @@ impl Calendar {
         let s = &self.state;
         let p = &self.palette;
         let (view, month, year) = (s.view(), s.month(), s.year());
-        let arrow = |key: &'static str, glyph: &'static str, forward: bool| {
+        let arrow = |key: &'static str, icon: Icon, forward: bool| {
             let label = if forward { "Next" } else { "Previous" };
             let send = self.send(CalendarEvent::Page(forward));
             item(key, label, p)
                 .child(crate::probe(key))
                 .w(px(32.))
-                .text_color(p.muted)
-                .child(glyph)
+                .child(icon.draw(16., p.muted))
                 .on_click(move |_, w, cx| send(w, cx))
         };
         let toggle = |key: &'static str, text: String, to: CalendarView| {
@@ -161,7 +163,7 @@ impl Calendar {
             .flex()
             .items_center()
             .justify_between()
-            .child(arrow("calendar-prev", "‹", false))
+            .child(arrow("calendar-prev", Icon::ChevronLeft, false))
             .child(
                 div()
                     .flex()
@@ -176,7 +178,7 @@ impl Calendar {
                         CalendarView::Year,
                     )),
             )
-            .child(arrow("calendar-next", "›", true))
+            .child(arrow("calendar-next", Icon::ChevronRight, true))
     }
 
     fn days(&self, focused: bool) -> Div {
@@ -264,14 +266,15 @@ impl Calendar {
             })
     }
 
-    /// One day: a circle, filled when picked, over the band.
+    /// One day: a circle over the band; a picked one takes the band's tint, made opaque, and the accent.
     fn day(&self, day: NaiveDate, col: usize, focused: bool) -> Stateful<Div> {
         let s = &self.state;
         let p = self.palette;
         let end = self.marks.contains(&day);
         let (left, right) = halves(self.band, day, col);
+        // Days inside a band keep the ink, as on the paper.
+        let inside = self.band.is_some_and(|(a, b)| a < day && day < b);
         let allowed = !self.disabled.contains(&day);
-        let (tint, deep) = pastel(p.accent);
         let strip = (left || right).then(|| {
             div()
                 .absolute()
@@ -301,17 +304,15 @@ impl Calendar {
             .items_center()
             .justify_center()
             .rounded_full()
-            .border_2()
-            .border_color(gpui::transparent_black())
             .map(|d| match (end, allowed && s.hovered() == Some(day)) {
                 (true, _) => d
-                    .bg(tint)
-                    .text_color(deep)
+                    .bg(solid(p.range, p.paper))
+                    .text_color(p.accent)
                     .font_weight(FontWeight::SEMIBOLD),
                 (false, true) => d.bg(p.hover),
                 _ => d,
             })
-            .when(day.month() != s.month() && !end, |d| {
+            .when(day.month() != s.month() && !end && !inside, |d| {
                 d.text_color(other_month(&p))
             })
             .when(day == s.today() && !end, |d| {
@@ -319,7 +320,7 @@ impl Calendar {
             })
             .when(!allowed && !end, |d| d.opacity(0.35))
             .when(focused && day == s.cursor(), |d| {
-                d.border_color(p.ink.opacity(0.55))
+                d.shadow(ring_inside(p.ring))
             })
             .child(day.day().to_string());
         let activate = self.send(CalendarEvent::Activate(day));
@@ -359,7 +360,7 @@ impl Calendar {
                 .h(px(40.))
                 .child(MONTHS[m as usize - 1])
                 .on_click(move |_, w, cx| send(w, cx));
-                cursor_ring(d, focused && m == current, &p)
+                mark(d, m == current, focused && m == current, &p)
             }))
     }
 
@@ -379,14 +380,9 @@ impl Calendar {
                     .when(y == s.today().year(), |d| d.text_color(p.accent))
                     .child(y.to_string())
                     .on_click(move |_, w, cx| send(w, cx));
-                cursor_ring(d, focused && y == current, &p)
+                mark(d, y == current, focused && y == current, &p)
             }))
     }
-}
-
-/// A soft tint of `c`, and a deep shade of it for text on the tint.
-fn pastel(c: Hsla) -> (Hsla, Hsla) {
-    (hsla(c.h, 0.6, 0.86, 1.), hsla(c.h, 0.55, 0.28, 1.))
 }
 
 impl RenderOnce for Calendar {

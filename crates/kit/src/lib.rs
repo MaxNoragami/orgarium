@@ -20,8 +20,8 @@ pub use segmented::Segmented;
 pub use probe::{Controls, probe};
 
 use gpui::{
-    App, Div, Hsla, InteractiveElement, KeyBinding, ParentElement, Role, SharedString, Stateful,
-    StatefulInteractiveElement, actions, div,
+    App, BoxShadow, Div, Hsla, InteractiveElement, KeyBinding, ParentElement, Role, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, actions, div, point, px,
 };
 
 /// A popover card, named `id` and read out as a dialog called `label`.
@@ -41,8 +41,10 @@ pub struct Palette {
     pub faint: Hsla,
     pub accent: Hsla,
     pub paper: Hsla,
-    /// The border of a popover or a card: 3:1 against the paper.
+    /// The quiet 1 px border of a popover or a card at rest.
     pub edge: Hsla,
+    /// The focus ring: 3:1 against the paper.
+    pub ring: Hsla,
     /// Text on the accent color.
     pub on_accent: Hsla,
     /// Hovered items and the dial's face.
@@ -52,6 +54,60 @@ pub struct Palette {
     /// A chosen thing, text and background: a soft pastel, as the chips.
     pub chosen: (Hsla, Hsla),
     pub font: &'static str,
+}
+
+/// `c` laid over `under` by its alpha, as one opaque color.
+pub fn solid(c: Hsla, under: Hsla) -> Hsla {
+    let (f, b) = (gpui::Rgba::from(c), gpui::Rgba::from(under));
+    let mix = |x: f32, y: f32| x * f.a + y * (1. - f.a);
+    gpui::Rgba {
+        r: mix(f.r, b.r),
+        g: mix(f.g, b.g),
+        b: mix(f.b, b.b),
+        a: 1.,
+    }
+    .into()
+}
+
+/// The focus ring: a thin band of `color` around a control.
+pub fn ring(color: Hsla) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(2.),
+        inset: false,
+    }]
+}
+
+/// The focus ring drawn inside a control, where the controls touch, as a calendar's days.
+pub fn ring_inside(color: Hsla) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        inset: true,
+        spread_radius: px(1.5),
+        ..ring(color)[0].clone()
+    }]
+}
+
+/// A small soft shadow under a popover, a menu or a tooltip.
+pub fn lift(p: &Palette) -> Vec<BoxShadow> {
+    let shade = |a: f32, y: f32, blur: f32, spread: f32| BoxShadow {
+        color: p.ink.opacity(a),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    vec![shade(0.05, 1., 2., 0.), shade(0.07, 4., 10., -2.)]
+}
+
+/// Paper, a quiet 1 px edge, a 6 px radius and a small soft shadow: what a popover sits on.
+pub fn raised<E: Styled>(el: E, p: &Palette) -> E {
+    el.bg(p.paper)
+        .border_1()
+        .border_color(p.edge)
+        .rounded(px(6.))
+        .shadow(lift(p))
 }
 
 /// Transitions between a picker's views. Off by default: a view

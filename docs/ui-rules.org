@@ -10,7 +10,8 @@ Tests check each rule. A broken rule is a failing test.
 | A selection is drawn on every row it takes in, each row from its own range of text. | ~crates/page/tests/text_wrap.rs~ |
 | A list item's or heading's marker shows once, in the margin or as its text, wherever the caret is. | ~crates/page/tests/text_markers.rs~ |
 | Opening a popover, a menu, or a picker moves no block. Moving the caret changes only the blocks it leaves and enters. | ~crates/page/tests/text_shift.rs~ |
-| Text has at least 4.5:1 contrast with its background. A control edge that is the only boundary has at least 3:1. | ~crates/page/tests/contrast.rs~ |
+| Text has at least 4.5:1 contrast with its background. The focus ring and what marks a chosen item have at least 3:1. Borders at rest need no 3:1. | ~crates/page/tests/contrast.rs~ |
+| Controls draw icons as SVG, never text characters, and a button with only an icon has a label. | ~crates/page/tests/controls.rs~, ~control_problems~, and ~crates/kit/tests/icons.rs~ |
 | Controls have a name, sit inside the window, are at least 24 px, and do not cover each other. | ~control_problems~ in ~crates/page/tests/common/mod.rs~, run on every popover in ~text_shift.rs~ and before every picker click |
 | A control's tooltip hides while its dropdown or popover is open. | ~crates/kit/tests/controls.rs~ |
 | Every point of the calendar's grid of days is on a day, so the hover never falls back between days. | ~crates/kit/tests/kit.rs~ and ~crates/page/tests/picker_drag.rs~ |
@@ -20,4 +21,4 @@ These rules have no test yet:
 
 - Menus and dropdowns are popovers anchored to what opened them. A section expands in place only as a collapsible section with a labeled header and a chevron.
 - Labels are one or two words. Explanations go in tooltips and the accessible description.
-- Chosen items, such as a picked date or the current state, show a soft pastel tint.
+- Chosen items, such as a picked date or the current state, show a soft pastel tint as a fill, never an outline.

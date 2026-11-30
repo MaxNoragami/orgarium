@@ -32,7 +32,7 @@ pub fn open_with<'a>(
     (view, vcx)
 }
 
-/// What breaks the controls rule in the last frame: a control outside the window, under 24 px, or covering another beside it.
+/// What breaks the controls rule in the last frame: a control outside the window, under 24 px, covering another beside it, or showing a character as an icon.
 pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
     cx.run_until_parked();
     let window = cx.update(|window, _| window.viewport_size());
@@ -40,9 +40,10 @@ pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
         let c = cx.try_global::<ui_kit::Controls>();
         let all = c.map(|c| c.drawn.clone()).unwrap_or_default();
         let over = c.map(|c| c.over.clone()).unwrap_or_default();
-        (all, over)
+        let texts = c.map(|c| c.texts.clone()).unwrap_or_default();
+        (all, over, texts)
     });
-    let (all, over) = drawn;
+    let (all, over, texts) = drawn;
     let near = px(0.5);
     let inside = |x: &Bounds<Pixels>, y: &Bounds<Pixels>| {
         x.left() >= y.left() - near
@@ -51,7 +52,11 @@ pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
             && x.bottom() <= y.bottom() + near
     };
     let screen = Bounds::new(gpui::point(px(0.), px(0.)), window);
-    let mut out = Vec::new();
+    let mut out: Vec<String> = texts
+        .iter()
+        .filter(|(_, text)| ui_kit::icon::is_glyph(text))
+        .map(|(name, text)| format!("control {name} shows {text:?} as an icon"))
+        .collect();
     for (name, r) in &all {
         if !inside(r, &screen) {
             out.push(format!("control {name} outside the window: {r:?}"));

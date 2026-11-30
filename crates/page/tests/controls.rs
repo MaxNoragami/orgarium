@@ -88,3 +88,52 @@ fn a_hand_made_button_is_caught() {
     assert!(offences("page/src/element.rs", raw).is_empty());
     assert_eq!(offences("page/src/view.rs", raw).len(), 1);
 }
+
+/// Files whose text may hold such characters, and why: date pills are
+/// text in the page, not controls (a known gap in docs/roadmap.org), and
+/// the kit's icon module names the characters it catches.
+const GLYPHS_ALLOWED: [&str; 2] = ["page/src/dates.rs", "kit/src/icon.rs"];
+
+/// String literals in `src` holding an arrow, shape or sign, or starting with `+ `; the probes catch a lone mark on a drawn button.
+fn glyphs(path: &str, src: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for (n, line) in src.lines().enumerate() {
+        if line.trim_start().starts_with("//") || GLYPHS_ALLOWED.contains(&path) {
+            continue;
+        }
+        for literal in line.split('"').skip(1).step_by(2) {
+            if ui_kit::icon::has_symbol(literal) || literal.starts_with("+ ") {
+                found.push(format!("{path}:{}: {literal:?}", n + 1));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn no_control_shows_a_character_as_an_icon() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    for dir in ["kit/src", "page/src", "app/src"] {
+        sources(&root.join(dir), &mut files);
+    }
+    let mut found = Vec::new();
+    for file in files {
+        let rel = file.strip_prefix(&root).unwrap().to_string_lossy();
+        let rel = rel.replace('\\', "/");
+        found.extend(glyphs(&rel, &std::fs::read_to_string(&file).unwrap()));
+    }
+    assert!(
+        found.is_empty(),
+        "draw a ui_kit::Icon instead:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn a_glyph_label_is_caught() {
+    let src =
+        "Button::new(\"x\", \"×\", p)\nformat!(\"{shown}  ▾\")\n// \"‹\" in a comment is fine\n";
+    assert_eq!(glyphs("page/src/view.rs", src).len(), 2);
+    assert!(glyphs("page/src/dates.rs", "\"↻ {every}\"").is_empty());
+}

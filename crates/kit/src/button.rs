@@ -1,12 +1,11 @@
 //! A button: an action, or one choice among others shown in a pastel tint.
 //! Built on GPUI Kit's headless button, which brings focus, Enter and
 //! Space, and the accessible role.
-use crate::{Palette, probe, tooltip::tip};
+use crate::{Controls, Icon, Palette, probe, tooltip::tip};
 use gpui::{
-    App, BoxShadow, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Refineable, RenderOnce, Role, SharedString, StatefulInteractiveElement,
-    StyleRefinement, Styled, Window, accesskit::Toggled, div, prelude::FluentBuilder, px,
-    transparent_black,
+    App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
+    Refineable, RenderOnce, Role, SharedString, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, accesskit::Toggled, div, prelude::FluentBuilder, px, transparent_black,
 };
 use std::rc::Rc;
 
@@ -30,6 +29,8 @@ pub struct Button {
     label: Option<SharedString>,
     about: Option<SharedString>,
     detail: Option<SharedString>,
+    icon: Option<Icon>,
+    end_icon: Option<(Icon, bool)>,
     tone: Tone,
     pub(crate) on: bool,
     pointed: bool,
@@ -65,6 +66,8 @@ impl Button {
             label: None,
             about: None,
             detail: None,
+            icon: None,
+            end_icon: None,
             tone: Tone::Quiet,
             on: false,
             pointed: false,
@@ -110,7 +113,25 @@ impl Button {
         self
     }
 
-    /// The accessible name, when the text is a glyph or a value.
+    /// An icon before the text; with no text, give it a `label`.
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// An icon at the right end, such as a dropdown's chevron.
+    pub fn end_icon(mut self, icon: Icon) -> Self {
+        self.end_icon = Some((icon, true));
+        self
+    }
+
+    /// An icon at the right end drawn only when `shown`, such as a menu's check; its room is kept either way.
+    pub fn mark(mut self, icon: Icon, shown: bool) -> Self {
+        self.end_icon = Some((icon, shown));
+        self
+    }
+
+    /// The accessible name, when the button shows an icon or a value.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
@@ -184,23 +205,51 @@ impl Button {
     }
 }
 
-/// The focus ring: a 2 px band of `color` around the button.
-fn ring(color: Hsla) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color,
-        offset: gpui::point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(2.),
-        inset: false,
-    }]
+/// The button's chosen state, as its role reads it out.
+fn state(b: gpui_base::Button, role: Role, on: bool) -> gpui_base::Button {
+    match role {
+        Role::RadioButton | Role::MenuItemRadio => {
+            b.aria_toggled(if on { Toggled::True } else { Toggled::False })
+        }
+        Role::Tab | Role::ListBoxOption => b.aria_selected(on),
+        _ => b,
+    }
+}
+
+type Mark = Option<(Icon, bool)>;
+
+/// The icon and text, the detail, and the end icon, in `fg` with the detail `muted`.
+fn content(
+    text: SharedString,
+    (icon, end): (Option<Icon>, Mark),
+    detail: Option<SharedString>,
+    (fg, muted): (Hsla, Hsla),
+    size: f32,
+) -> (gpui::Div, Option<gpui::Div>, Option<gpui::Svg>) {
+    let main = div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .when_some(icon, |d, i| d.child(i.draw(size, fg)))
+        .when(!text.is_empty(), |d| d.child(text));
+    let detail = detail.map(|d| div().text_size(px(12.)).text_color(muted).child(d));
+    let end = end.map(|(i, shown)| i.draw(size, if shown { fg } else { transparent_black() }));
+    (main, detail, end)
 }
 
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.palette;
         let (fg, bg, hover) = self.colors();
         let strong = self.on || self.tone == Tone::Primary;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
+        if !self.text.is_empty() {
+            let shown = cx.default_global::<Controls>();
+            shown.texts.insert(self.id.clone(), self.text.clone());
+        }
+        let size = if self.grow { 13. } else { 14. };
+        let icons = (self.icon, self.end_icon);
+        let icon_only = self.text.is_empty() && self.detail.is_none();
         let mut b = gpui_base::Button::new(self.id.clone())
             .role(self.role)
             .accessibility_label(label)
@@ -211,8 +260,12 @@ impl RenderOnce for Button {
             .child(probe(self.id.clone()))
             .min_h(px(24.))
             .min_w(px(24.))
-            .px(px(if self.grow { 4. } else { 8. }))
-            .gap_3()
+            .px(px(match (self.grow, icon_only) {
+                (true, _) => 4.,
+                (false, true) => 5.,
+                (false, false) => 8.,
+            }))
+            .gap(px(6.))
             .rounded(px(6.))
             .font_family(p.font)
             .text_size(px(if self.grow { 12. } else { 13. }))
@@ -222,7 +275,7 @@ impl RenderOnce for Button {
             .when(!self.disabled, |b| {
                 b.hover(move |s| s.bg(hover))
                     .active(move |s| s.opacity(0.8))
-                    .focus_visible(move |s| s.shadow(ring(p.accent)))
+                    .focus_visible(move |s| s.shadow(crate::ring(p.ring)))
             })
             .when(self.grow, |b| {
                 b.flex_1()
@@ -239,22 +292,12 @@ impl RenderOnce for Button {
                     .when(!open, |b| b.tooltip(tip(about, p)))
             })
             .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)));
-        b = match self.role {
-            Role::RadioButton | Role::MenuItemRadio => b.aria_toggled(if self.on {
-                Toggled::True
-            } else {
-                Toggled::False
-            }),
-            Role::Tab | Role::ListBoxOption => b.aria_selected(self.on),
-            _ => b,
-        };
+        b = state(b, self.role, self.on);
         b.style().refine(&self.style);
-        match self.detail {
-            Some(detail) => b
-                .justify_between()
-                .child(self.text)
-                .child(div().text_size(px(12.)).text_color(p.muted).child(detail)),
-            None => b.child(self.text),
-        }
+        let (text, detail, end) = content(self.text, icons, self.detail, (fg, p.muted), size);
+        b.when(detail.is_some() || end.is_some(), |b| b.justify_between())
+            .child(text)
+            .children(detail)
+            .children(end)
     }
 }

@@ -1,5 +1,5 @@
 //! An anchored list of choices with pastel tints for selected items.
-use crate::{Palette, button::Button};
+use crate::{Icon, Palette, button::Button, raised};
 use gpui::{
     AnyElement, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Role,
     SharedString, Stateful, StatefulInteractiveElement, Styled, anchored, deferred, px,
@@ -12,7 +12,7 @@ pub fn popover(
     name: &'static str,
     palette: Palette,
 ) -> AnyElement {
-    let list = list
+    let list = raised(list, &palette)
         .role(Role::Menu)
         .aria_label(name)
         .min_w(px(112.))
@@ -20,11 +20,6 @@ pub fn popover(
         .gap(px(1.))
         .flex()
         .flex_col()
-        .bg(palette.paper)
-        .border_1()
-        .border_color(palette.edge)
-        .rounded(px(8.))
-        .shadow_lg()
         .font_family(palette.font)
         .text_size(px(13.))
         .text_color(palette.ink);
@@ -52,7 +47,7 @@ pub fn choice(
         .tint(tint)
         .on(on)
         .pointed(pointed)
-        .detail(if on { "✓" } else { "" })
+        .mark(Icon::Check, on)
 }
 
 /// A command in a menu, named `menu-{label}`. A disabled one is drawn

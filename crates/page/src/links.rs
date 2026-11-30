@@ -242,18 +242,21 @@ impl TextPage {
                     .child(link.target),
             )
             .child(
-                Button::new("link-open", "↗", style::palette())
+                Button::new("link-open", "", style::palette())
+                    .icon(ui_kit::Icon::ExternalLink)
                     .label("Open link")
                     .on_click(cx.listener(|v, _, _, cx| v.open_link(cx))),
             )
             .child(
-                Button::new("link-edit", "✎", style::palette())
+                Button::new("link-edit", "", style::palette())
+                    .icon(ui_kit::Icon::Pencil)
                     .label("Edit link")
                     .on_click(cx.listener(|v, _, w, cx| v.edit_link(w, cx))),
             )
             .when(!link.plain, |d| {
                 d.child(
-                    Button::new("link-remove", "⊘", style::palette())
+                    Button::new("link-remove", "", style::palette())
+                        .icon(ui_kit::Icon::Unlink)
                         .label("Remove link")
                         .on_click(cx.listener(|v, _, _, cx| v.edit(cx, |e| e.remove_link()))),
                 )

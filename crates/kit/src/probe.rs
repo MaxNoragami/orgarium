@@ -12,6 +12,8 @@ pub struct Controls {
     pub over: BTreeSet<SharedString>,
     /// Notes drawn for the eye only, such as a tooltip: no hit targets.
     pub shown: BTreeSet<SharedString>,
+    /// The text each button showed, by name.
+    pub texts: BTreeMap<SharedString, SharedString>,
 }
 
 impl Global for Controls {}
@@ -23,6 +25,7 @@ impl Controls {
         c.drawn.clear();
         c.over.clear();
         c.shown.clear();
+        c.texts.clear();
     }
 
     pub fn get(cx: &App, name: &str) -> Option<Bounds<Pixels>> {

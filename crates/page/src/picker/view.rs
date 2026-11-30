@@ -86,7 +86,7 @@ fn tab_labels(stamp: &Timestamp) -> [SharedString; 3] {
     });
     let time = time_of(stamp).map_or("Add time".into(), |t| t.format("%H:%M").to_string());
     let repeat = match stamp.repeater {
-        Some(r) => format!("↻ {}", short_repeat(&r)),
+        Some(r) => short_repeat(&r),
         None if stamp.warning.is_some() => "Remind".into(),
         None => "Repeat".into(),
     };
@@ -111,9 +111,12 @@ impl TextPage {
             ("picker-repeat", Tab::Repeat, "Repeat and remind  Tab"),
         ];
         let mut row = Segmented::new("picker-tabs", "View", pal).tabs();
+        let repeats = s.stamp.repeater.is_some();
         for ((id, tab, about), label) in tabs.into_iter().zip(tab_labels(&s.stamp)) {
+            let icon = (tab == Tab::Repeat && repeats).then_some(ui_kit::Icon::Repeat);
             row = row.item(
-                Button::new(id, label, pal)
+                Button::new(id, label.clone(), pal)
+                    .when_some(icon, |b, i| b.icon(i).label(format!("Repeats {label}")))
                     .on(s.tab == tab)
                     .about(about)
                     .on_click(self.act(Action::Tab(tab), cx)),
@@ -304,7 +307,7 @@ impl TextPage {
                 .text_color(style::warn())
                 .child(text)
         });
-        let card = ui_kit::dialog("picker", label)
+        let card = ui_kit::raised(ui_kit::dialog("picker", label), &style::palette())
             .key_context("DatePicker")
             .on_action(cx.listener(|v, _: &Cancel, window, cx| v.pick(Action::Escape, window, cx)))
             .track_focus(&p.focus)
@@ -324,11 +327,7 @@ impl TextPage {
             .flex()
             .flex_col()
             .gap_2()
-            .bg(style::paper())
-            .border_1()
-            .border_color(style::edge())
-            .rounded(px(10.))
-            .shadow_lg()
+            .rounded(px(8.))
             .font_family(style::SANS)
             .text_size(px(13.))
             .text_color(style::ink())

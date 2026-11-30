@@ -14,15 +14,14 @@ pub struct Tip {
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
-        div()
+        crate::raised(div(), &p)
             .id("tooltip")
             .role(Role::Tooltip)
             .max_w(px(260.))
             .px_2()
             .py_1()
-            .rounded(px(6.))
-            .bg(p.ink)
-            .text_color(p.paper)
+            .rounded(px(4.))
+            .text_color(p.ink)
             .font_family(p.font)
             .text_size(px(12.))
             .child(crate::probe::note("tooltip"))

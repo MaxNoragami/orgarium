@@ -18,9 +18,13 @@ pub fn muted() -> Hsla {
 pub fn faint() -> Hsla {
     rgb(0xc9c5bd).into()
 }
-/// The edge of a popover or card on the paper.
+/// The quiet 1 px edge of a popover or card at rest.
 pub fn edge() -> Hsla {
-    rgb(0x96928a).into()
+    rgb(0xe3dfd7).into()
+}
+/// The focus ring: the accent, softened, at 3:1 on the paper.
+pub fn ring() -> Hsla {
+    accent().opacity(0.8)
 }
 pub fn paper() -> Hsla {
     rgb(0xfdfcfa).into()
@@ -50,6 +54,7 @@ pub fn palette() -> ui_kit::Palette {
         accent: accent(),
         paper: paper(),
         edge: edge(),
+        ring: ring(),
         on_accent: paper(),
         hover: chip(),
         range: accent().opacity(0.12),
@@ -197,12 +202,7 @@ pub fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
 /// The card a popover sits on.
 pub(crate) fn card() -> gpui::Div {
     use gpui::Styled;
-    gpui::div()
-        .bg(paper())
-        .border_1()
-        .border_color(edge())
-        .rounded(gpui::px(8.))
-        .shadow_md()
+    ui_kit::raised(gpui::div(), &palette())
         .font_family(SANS)
         .text_size(gpui::px(13.))
         .text_color(ink())
