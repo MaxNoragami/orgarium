@@ -39,16 +39,24 @@ fn solid(c: Hsla) -> Rgba {
     over(c, style::paper())
 }
 
+/// The selection as painted over a quote's card inside `shade` others.
+fn on_quote(shade: usize) -> Rgba {
+    let fill = style::quote_fill(shade);
+    over(style::selection_over(fill), fill)
+}
+
 /// The grounds page text sits on: paper, a setting under the pointer, a quote's card and one inside it, code, chip and a selection.
 fn grounds() -> Vec<(&'static str, Rgba)> {
     vec![
         ("paper", solid(style::paper())),
         ("hovered setting", solid(style::hover())),
-        ("quote", solid(style::quote_bg())),
-        (
-            "quote in a quote",
-            over(style::quote_bg(), Hsla::from(solid(style::quote_bg()))),
-        ),
+        ("quote", solid(style::quote_fill(0))),
+        ("quote in a quote", solid(style::quote_fill(1))),
+        ("quote three deep", solid(style::quote_fill(2))),
+        ("quote seven deep", solid(style::quote_fill(6))),
+        ("selection on a quote", on_quote(0)),
+        ("selection on a quote in a quote", on_quote(1)),
+        ("selection on a deep quote", on_quote(6)),
         ("chip", solid(style::chip())),
         ("code", solid(style::code_bg())),
         ("selection", over(style::selection(), style::paper())),

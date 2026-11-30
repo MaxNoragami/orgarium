@@ -26,6 +26,15 @@ pub struct QuoteCard {
     pub(crate) end: usize,
 }
 
+impl TextLayout {
+    /// The innermost quote card under point `p` in the page.
+    pub(crate) fn quote_under(&self, p: gpui::Point<Pixels>) -> Option<&QuoteCard> {
+        (self.quotes.iter())
+            .filter(|q| q.top.px() <= p.y && p.y < q.bottom.px() && q.x <= p.x && p.x < q.right)
+            .max_by_key(|q| q.shade)
+    }
+}
+
 /// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
     pub source: usize,

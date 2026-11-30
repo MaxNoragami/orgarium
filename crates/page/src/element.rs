@@ -160,7 +160,11 @@ fn paint(
     }
     paint_backdrops(&layout, origin, &visible, window);
     for r in rects {
-        window.paint_quad(fill(r + origin, style::selection()));
+        let on = layout.quote_under(r.center());
+        let tint = on.map_or_else(style::selection, |q| {
+            style::selection_over(style::quote_fill(q.shade))
+        });
+        window.paint_quad(fill(r + origin, tint));
     }
     let mut painted = view.update(cx, |v, _| v.painted_chips.take());
     if let Some(p) = painted.as_mut() {

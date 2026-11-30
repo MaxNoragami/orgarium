@@ -84,6 +84,20 @@ pub fn selection() -> Hsla {
     hsla(0.08, 0.7, 0.55, 0.22)
 }
 
+/// The selection over the opaque `fill`: as strong as the selection on the paper, or less where that would leave muted, accent, or ink text on it under 4.5:1, as on a quote's card.
+pub fn selection_over(fill: Hsla) -> Hsla {
+    let base = selection();
+    let reads = |a: f32| {
+        let on = ui_kit::solid(base.opacity(a / base.a), fill);
+        [muted(), accent(), ink()]
+            .iter()
+            .all(|t| ui_kit::look::contrast(*t, on) >= 4.5)
+    };
+    let steps = (0..=22).map(|n| base.a - n as f32 * 0.01);
+    let a = steps.clone().find(|a| reads(*a)).unwrap_or(0.);
+    base.opacity(a / base.a)
+}
+
 /// Layout and face of a block.
 #[derive(Clone, Debug)]
 pub struct BlockStyle {
