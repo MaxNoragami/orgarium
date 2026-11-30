@@ -109,12 +109,12 @@ pub fn note(name: impl Into<SharedString>) -> impl IntoElement {
     )
 }
 
-/// A child that records `mark` drawn on the item `name`.
+/// A child that records `mark` on the item `name` when the item is painted: an item laid out but not painted records nothing.
 pub fn mark(name: impl Into<SharedString>, mark: Mark) -> impl IntoElement {
     let name = name.into();
     canvas(
-        move |_, _, cx| cx.default_global::<Controls>().marks.push((name, mark)),
-        |_, _, _, _| {},
+        |_, _, _| {},
+        move |_, _, _, cx| cx.default_global::<Controls>().marks.push((name, mark)),
     )
     .absolute()
     .top_0()

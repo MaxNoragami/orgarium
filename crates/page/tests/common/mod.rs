@@ -97,18 +97,13 @@ pub fn contrast(fg: gpui::Hsla, bg: gpui::Hsla) -> f32 {
     (a.max(c) + 0.05) / (a.min(c) + 0.05)
 }
 
-/// The marks drawn in the last frame: the item's name and the mark, each once.
+/// The marks painted in the last frame, in painting order: the item's name and the mark. A mark painted twice is there twice.
 pub fn drawn_marks(cx: &mut VisualTestContext) -> Vec<(gpui::SharedString, ui_kit::probe::Mark)> {
     cx.run_until_parked();
     cx.update(|_, cx| {
-        let mut out: Vec<_> = Vec::new();
-        let marks = cx.try_global::<ui_kit::Controls>().map(|c| c.marks.clone());
-        for m in marks.unwrap_or_default() {
-            if !out.contains(&m) {
-                out.push(m);
-            }
-        }
-        out
+        cx.try_global::<ui_kit::Controls>()
+            .map(|c| c.marks.clone())
+            .unwrap_or_default()
     })
 }
 
@@ -145,7 +140,7 @@ pub fn keyboard_step() -> f32 {
 /// What breaks the rules for marks in the last frame: text under 4.5:1 on
 /// its fill, a ring under 3:1, a keyboard fill under the band's step, a
 /// chosen fill that is not darker than its ground or has a border, or an
-/// item with two fills.
+/// item with two marks of any kind, rings included.
 pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
     use ui_kit::probe::Why;
     let marks = drawn_marks(cx);
@@ -170,9 +165,9 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
             }
             _ => {}
         }
-        let fills = marks.iter().filter(|(n, m)| n == name && !m.ring).count();
-        if fills > 1 {
-            out.push(format!("{name}: {fills} fills at once"));
+        let all = marks.iter().filter(|(n, _)| n == name).count();
+        if all > 1 {
+            out.push(format!("{name}: {all} marks at once"));
         }
     }
     out.dedup();
