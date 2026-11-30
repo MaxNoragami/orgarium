@@ -128,9 +128,10 @@ impl Shell {
             }
         };
         let page = Self::page(&path, text.clone(), &self.index, cx);
+        self.index.update(&path, page.read(cx).editor.note.doc());
         let at = match arrival {
             Arrival::Caret(at) => Some(at),
-            Arrival::Id(id) => match self.find(&page, &path, id.as_deref(), cx) {
+            Arrival::Id(id) => match find(&page, &path, id.as_deref(), cx) {
                 Ok(at) => at,
                 Err(e) => {
                     self.fail(e, cx);
@@ -153,24 +154,6 @@ impl Shell {
         self.error = None;
         cx.notify();
         true
-    }
-
-    /// Where `id` is on `page`, as just read from `path`; the index learns the note as it is now.
-    fn find(
-        &mut self,
-        page: &Entity<TextPage>,
-        path: &Path,
-        id: Option<&str>,
-        cx: &Context<Self>,
-    ) -> Result<Option<usize>, String> {
-        let note = &page.read(cx).editor.note;
-        self.index.update(path, note.doc());
-        let Some(id) = id else { return Ok(None) };
-        match notebook::locate(note.doc(), id) {
-            Some(Place::Note) => Ok(None),
-            Some(Place::Heading(i)) => Ok(note.block(i).map(|(_, r)| r.start)),
-            None => Err(format!("{}: no ID {id}", path.display())),
-        }
     }
 
     fn fail(&mut self, error: String, cx: &mut Context<Self>) {
@@ -362,6 +345,22 @@ impl Render for Shell {
                     })
             })
             .child(body)
+    }
+}
+
+/// Where `id` is on `page`, as just read from `path`.
+fn find(
+    page: &Entity<TextPage>,
+    path: &Path,
+    id: Option<&str>,
+    cx: &Context<Shell>,
+) -> Result<Option<usize>, String> {
+    let note = &page.read(cx).editor.note;
+    let Some(id) = id else { return Ok(None) };
+    match notebook::locate(note.doc(), id) {
+        Some(Place::Note) => Ok(None),
+        Some(Place::Heading(i)) => Ok(note.block(i).map(|(_, r)| r.start)),
+        None => Err(format!("{}: no ID {id}", path.display())),
     }
 }
 

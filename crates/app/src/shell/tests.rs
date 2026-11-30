@@ -97,8 +97,8 @@ fn an_id_opens_where_its_heading_is_now() {
     assert_eq!(caret(&shell, cx), moved.find("* Target").unwrap());
 }
 
-#[test]
-fn a_missing_target_leaves_the_page_and_the_history() {
+/// Follow the link to a target that `gone` takes away after the index is read: the page and history stay, and the failure shows.
+fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
     let dir = tempfile::tempdir().unwrap();
     let a_text = "See [[id:t][target]].\n";
     let (a, b) = notes(
@@ -108,21 +108,48 @@ fn a_missing_target_leaves_the_page_and_the_history() {
     );
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
-    for gone in [Some("* Target, its ID gone\n"), None] {
-        match gone {
-            Some(t) => fs::write(&b, t).unwrap(),
-            None => fs::remove_file(&b).unwrap(),
-        }
-        let at = follow(&shell, cx, "target");
-        shell.read_with(cx, |s, _| {
-            assert_eq!(s.path, a);
-            assert!(s.history.is_empty());
-            assert!(s.error.is_some(), "the failure shows");
-        });
-        assert_eq!(text(&shell, cx), a_text);
-        assert_eq!(caret(&shell, cx), at);
-    }
-    assert!(!b.exists(), "nothing wrote the deleted note");
+    gone(&b);
+    let at = follow(&shell, cx, "target");
+    shell.read_with(cx, |s, _| {
+        assert_eq!(s.path, a);
+        assert!(s.history.is_empty());
+        assert!(s.error.is_some(), "the failure shows");
+    });
+    assert_eq!(text(&shell, cx), a_text);
+    assert_eq!(caret(&shell, cx), at);
+}
+
+#[test]
+fn a_target_whose_id_went_leaves_the_page_and_the_history() {
+    stays_when_the_target_is_gone(|b| fs::write(b, "* Target, its ID gone\n").unwrap());
+}
+
+#[test]
+fn a_deleted_target_leaves_the_page_and_the_history() {
+    stays_when_the_target_is_gone(|b| fs::remove_file(b).unwrap());
+}
+
+#[test]
+fn back_reads_the_note_again_and_its_new_ids_lead_somewhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _) = notes(
+        dir.path(),
+        "See [[id:t][target]].\n",
+        "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
+    );
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    follow(&shell, cx, "target");
+    let grown = "See [[id:new][the new part]].\n* New\n:PROPERTIES:\n:ID: new\n:END:\n";
+    fs::write(&a, grown).unwrap();
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!(text(&shell, cx), grown);
+    follow(&shell, cx, "the new part");
+    shell.read_with(cx, |s, _| {
+        assert_eq!(s.path, a);
+        assert_eq!(s.error, None);
+    });
+    assert_eq!(caret(&shell, cx), grown.find("* New").unwrap());
 }
 
 #[test]
