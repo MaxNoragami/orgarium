@@ -211,3 +211,41 @@ fn an_edit_inside_a_quote_reads_from_the_opener() {
         assert_same(&note, &[(at..at, with.to_owned())]);
     }
 }
+
+/// Each edit at the text it names, then that edit undone: CRLF lines, a heading deleted, two paragraphs merged, a property drawer coming and going under a heading and a planning line, and a line turned into an opener.
+#[test]
+fn directed_edits_read_as_the_whole_note_reads() {
+    let crlf = "* H\r\nText\r\n\r\n- a\r\n  - b\r\n\r\nMore\r\n";
+    let planned = "* H\nSCHEDULED: <2026-11-28 Sat>\n:PROPERTIES:\n:ID: x\n:END:\nText\n";
+    let opener = "* H\n- a\n- b\nline\nText\n#+end_src\n\n- c\n";
+    let drawer = "* H\nText\n:PROPERTIES:\n:ID: x\n:END:\n";
+    let late = "* H\nSCHEDULED: <2026-11-28 Sat>\nText\n:PROPERTIES:\n:ID: x\n:END:\n";
+    let cases: [(&str, &str, &str, &str); 14] = [
+        (crlf, "Text", "Text", "Tex x"),
+        (crlf, "\r\n\r\n- a", "\r\n\r\n- a", "\r\n- a"),
+        (crlf, "  - b\r\n", "  - b\r\n", ""),
+        ("* A\nText\n* B\nMore\n* C\n", "* B\n", "* B\n", ""),
+        ("* A\n** B\n- x\n", "** B\n", "** B\n", ""),
+        ("One\n\nTwo\n", "\n\nTwo", "\n\n", "\n"),
+        ("- a\n\n\n- b\n", "\n\n\n- b", "\n\n\n", "\n\n"),
+        (planned, ":PROPERTIES:", ":PROPERTIES:\n:ID: x\n:END:\n", ""),
+        (planned, ":END:", ":END:\n", ""),
+        (planned, "SCHEDULED", "SCHEDULED: <2026-11-28 Sat>\n", ""),
+        (drawer, "Text", "Text\n", ""),
+        (late, "Text", "Text\n", ""),
+        (opener, "line", "line", "#+begin_src"),
+        (opener, "line", "line", ":LOGBOOK:"),
+    ];
+    for (text, find, old, with) in cases {
+        let at = text.find(find).expect("the place");
+        let range = at..at + old.len();
+        assert_eq!(&text[range.clone()], old);
+        let mut note = Note::new(text);
+        note.replace(range.clone(), with);
+        let history = vec![(range.clone(), with.to_owned())];
+        assert_same(&note, &history);
+        note.replace(at..at + with.len(), old);
+        assert_same(&note, &history);
+        assert_eq!(note.text(), text);
+    }
+}
