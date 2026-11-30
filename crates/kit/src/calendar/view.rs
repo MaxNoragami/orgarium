@@ -107,8 +107,7 @@ impl Calendar {
 }
 
 /// A pressable item with an accessible name.
-fn item(id: impl Into<ElementId>, label: impl Into<SharedString>, p: &Palette) -> Stateful<Div> {
-    let hover = look::hover(p);
+fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id.into())
         .role(Role::Button)
@@ -119,12 +118,11 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>, p: &Palette) -
         .justify_center()
         .rounded(px(6.))
         .cursor_pointer()
-        .hover(move |d| d.bg(hover))
 }
 
 /// Fill the chosen month or year, named `name`, as a picked day.
 fn mark(d: Stateful<Div>, name: String, chosen: bool, p: &Palette) -> Stateful<Div> {
-    d.when(chosen, |d| {
+    look::hoverable(d, chosen, p).when(chosen, |d| {
         let fill = (p.on_accent, shades(p).picked);
         look::fill(d, name, Why::Chosen, fill, p.paper, p).font_weight(FontWeight::SEMIBOLD)
     })
@@ -374,9 +372,9 @@ impl Calendar {
                 let d = item(
                     ("calendar-pick-month", m as usize),
                     FULL_MONTHS[m as usize - 1],
-                    &p,
                 )
                 .h(px(40.))
+                .child(crate::probe(format!("month-{m}")))
                 .child(MONTHS[m as usize - 1])
                 .on_click(move |_, w, cx| send(w, cx));
                 mark(d, format!("month-{m}"), m == current, &p)
@@ -393,7 +391,7 @@ impl Calendar {
             .gap(px(4.))
             .children(s.years_on_page().map(|y| {
                 let send = self.send(CalendarEvent::Year(y));
-                let d = item(("calendar-pick-year", y as usize), y.to_string(), &p)
+                let d = item(("calendar-pick-year", y as usize), y.to_string())
                     .h(px(36.))
                     .child(crate::probe(format!("year-{y}")))
                     .when(y == s.today().year() && y != current, |d| {

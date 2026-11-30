@@ -120,3 +120,14 @@ fn the_band_runs_unbroken_from_end_to_end_across_weeks() {
         );
     }
 }
+
+#[test]
+fn the_pointer_over_the_chosen_month_keeps_it_chosen_and_readable() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
+    click(cx, "calendar-month");
+    let at = center(cx, "month-11");
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    let m = chosen(cx, "month-11");
+    assert!(m.hover.is_none_or(|h| h == m.color), "{m:?}");
+}

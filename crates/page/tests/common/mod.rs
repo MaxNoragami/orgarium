@@ -153,6 +153,10 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
             if c < 4.5 {
                 out.push(format!("{name}: text on its {:?} fill at {c:.2}", m.why));
             }
+            let hovered = m.hover.map(|h| contrast(text, ui_kit::solid(h, m.ground)));
+            if let Some(c) = hovered.filter(|c| *c < 4.5) {
+                out.push(format!("{name}: text on its fill under the pointer at {c:.2}"));
+            }
         }
         let c = contrast(m.color, m.ground);
         match (m.why, m.ring) {

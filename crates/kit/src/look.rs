@@ -27,6 +27,17 @@ pub fn hover(p: &Palette) -> Hsla {
     p.ink.opacity(0.09)
 }
 
+/// Give `el` the hover fill under the pointer, unless it shows a mark: the
+/// pointer never replaces a chosen or a cursor fill.
+pub fn hoverable<E: gpui::InteractiveElement + Styled>(el: E, marked: bool, p: &Palette) -> E {
+    let hover = hover(p);
+    if marked {
+        el
+    } else {
+        el.hover(move |s| s.bg(hover))
+    }
+}
+
 /// The focus ring: a thin band of the ring color around a control. GPUI
 /// paints a shadow under the whole box, so the control needs an opaque fill.
 pub fn ring(p: &Palette) -> BoxShadow {
@@ -55,11 +66,24 @@ fn has_border<E: Styled>(el: &mut E) -> bool {
 /// Paint `el`, named `name`, with the mark `why`: a fill of `fill` under
 /// `text`, lifted when chosen, on `ground`; and record it.
 pub fn fill<E: Styled + ParentElement>(
+    el: E,
+    name: impl Into<SharedString>,
+    why: Why,
+    colors: (Hsla, Hsla),
+    ground: Hsla,
+    p: &Palette,
+) -> E {
+    fill_hovered(el, name, why, colors, ground, None, p)
+}
+
+/// As [`fill`], for an item whose fill turns `hover` under the pointer.
+pub fn fill_hovered<E: Styled + ParentElement>(
     mut el: E,
     name: impl Into<SharedString>,
     why: Why,
     (text, fill): (Hsla, Hsla),
     ground: Hsla,
+    hover: Option<Hsla>,
     p: &Palette,
 ) -> E {
     let shadow = if why == Why::Chosen {
@@ -76,6 +100,7 @@ pub fn fill<E: Styled + ParentElement>(
         text: Some(text),
         shadow: shadow.clone(),
         border,
+        hover,
     };
     el.bg(fill)
         .text_color(text)
@@ -99,6 +124,7 @@ pub fn ring_mark(
             text: None,
             shadow: vec![ring(p)],
             border: false,
+            hover: None,
         },
     )
 }

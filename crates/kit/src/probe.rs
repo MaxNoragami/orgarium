@@ -43,6 +43,8 @@ pub struct Mark {
     pub text: Option<Hsla>,
     pub shadow: Vec<BoxShadow>,
     pub border: bool,
+    /// The fill the item takes under the pointer, if it changes there.
+    pub hover: Option<Hsla>,
 }
 
 impl Global for Controls {}
