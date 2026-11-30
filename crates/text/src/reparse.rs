@@ -101,7 +101,7 @@ impl Note {
         while k > 0 && !matches!(blocks[k].kind, BlockKind::Heading(_)) {
             k -= 1;
             depth += nesting(&blocks[k]);
-            if org_syntax::open_ended(&blocks[k]) {
+            if self.open[k] {
                 until = k;
             }
         }
@@ -130,6 +130,9 @@ impl Note {
             &self.ids[old.clone()],
         );
         let n = part.blocks.len();
+        let shape = crate::lists::shape;
+        let same_lists =
+            (doc.blocks[old.clone()].iter().map(shape)).eq(part.blocks.iter().map(shape));
         doc.blocks.splice(old.clone(), part.blocks);
         let mut ranges = Vec::with_capacity(n);
         crate::block_lines(
@@ -143,6 +146,13 @@ impl Note {
         }
         self.lines.splice(old.clone(), ranges);
         self.ids.splice(old.clone(), ids);
+        let open = doc.blocks[old.start..old.start + n]
+            .iter()
+            .map(org_syntax::open_ended);
+        self.open.splice(old.clone(), open);
+        if same_lists {
+            return;
+        }
         let blank = std::iter::repeat_n(Indent::default(), n);
         self.indents.splice(old.clone(), blank);
         self.read_indents(old.start..old.start + n);

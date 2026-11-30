@@ -35,6 +35,8 @@ pub struct Note {
     ids: Vec<u64>,
     /// Where each block sits among the lists above it.
     indents: Vec<Indent>,
+    /// Whether each block opens a fence and finds no closer, as `org_syntax::open_ended` says.
+    open: Vec<bool>,
     cx: org_syntax::Context,
 }
 
@@ -52,6 +54,7 @@ impl Note {
             lines: Vec::new(),
             ids: Vec::new(),
             indents: Vec::new(),
+            open: Vec::new(),
             cx: org_syntax::Context::of(&Default::default()),
         };
         note.read();
@@ -126,6 +129,7 @@ impl Note {
             self.doc.leading.len(),
             &mut self.lines,
         );
+        self.open = self.doc.blocks.iter().map(org_syntax::open_ended).collect();
         let old_ids = std::mem::take(&mut self.ids);
         self.ids = reparse::same_ids(&old.blocks, &self.doc.blocks, &old_ids);
         let old_indents = std::mem::take(&mut self.indents);
