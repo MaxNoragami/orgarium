@@ -30,9 +30,13 @@ A check compares against a reference wherever one exists. A hand-written expecta
 |---+---|
 | Writing is lossless | The input itself |
 | Reading again after an edit | A full parse of the same text |
+| Undo and redo | A history of whole-text snapshots |
+| Laying the page out again after an edit | A page opened fresh on the same text |
 | Org syntax | Emacs |
 | Table alignment | Emacs's ~org-table-align~ |
 | Contrast | The colors as painted |
+
+~crates/text/tests/undo.rs~ types, deletes, pastes, marks, indents, moves the caret, and undoes and redoes at random. After each action, the text and the selection must be those a history of whole-text snapshots gives, and the blocks those of a fresh read. ~crates/page/tests/text_relayout.rs~ does the same on a page and compares its rows, blocks, quote bars, pastels, selection, and caret with a page opened fresh on the same text.
 
 * Random actions for controls with rules
 

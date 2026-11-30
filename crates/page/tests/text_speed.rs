@@ -44,7 +44,7 @@ fn holds(short: &Case, long: &Case, ratio: u32, ceiling: Duration) {
 #[test]
 fn typing_in_a_long_note_costs_about_what_it_costs_in_a_short_one() {
     for place in ["start", "middle", "end"] {
-        holds(&in_note(250, place), &in_note(5_000, place), 4, FRAME);
+        holds(&in_note(250, place), &in_note(5_000, place), 2, FRAME);
     }
 }
 
@@ -54,8 +54,8 @@ fn typing_in_a_very_long_paragraph_grows_with_its_length_not_faster() {
 }
 
 #[test]
-fn typing_in_a_nested_list_grows_with_its_length_not_faster() {
-    holds(&in_list(1_250), &in_list(5_000), 6, FRAME * 4);
+fn typing_in_a_long_nested_list_costs_less_than_its_length_grows() {
+    holds(&in_list(1_250), &in_list(5_000), 3, FRAME);
 }
 
 #[test]
