@@ -167,6 +167,32 @@ fn typed(model: &mut TextEditor, s: &str) {
     }
 }
 
+/// Backspace or Delete on the page and on `model`, half the time at the start of a line, where it takes indentation, markers, and blank lines.
+fn delete(
+    rng: &mut Rng,
+    (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
+    model: &mut TextEditor,
+) -> String {
+    let text = model.text().to_owned();
+    let back = rng.one_in(2);
+    if rng.one_in(2) {
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(n, _)| n + 1))
+            .collect();
+        let at = (starts[rng.below(starts.len())] + usize::from(back)).min(text.len());
+        view.update(cx, |v, cx| v.set_caret(at, cx));
+        model.set_selection(Selection::caret(at));
+    }
+    let (key, dir) = if back {
+        ("backspace", Dir::Back)
+    } else {
+        ("delete", Dir::Forward)
+    };
+    cx.simulate_keystrokes(key);
+    model.delete(dir, Unit::Grapheme);
+    format!("{key} at {}", model.sel.head)
+}
+
 /// One random action on the page, as a person makes it, and the same on `model`, the editor alone.
 fn act(
     rng: &mut Rng,
@@ -200,24 +226,7 @@ fn act(
             typed(model, &s);
             format!("input {s:?} at {}", model.sel.head)
         }
-        4 | 5 => {
-            let back = rng.one_in(2);
-            if rng.one_in(2) {
-                let starts: Vec<usize> = std::iter::once(0)
-                    .chain(text.match_indices('\n').map(|(n, _)| n + 1))
-                    .collect();
-                let at = starts[rng.below(starts.len())] + usize::from(back);
-                caret(at.min(text.len()), cx, model);
-            }
-            let (key, dir) = if back {
-                ("backspace", Dir::Back)
-            } else {
-                ("delete", Dir::Forward)
-            };
-            cx.simulate_keystrokes(key);
-            model.delete(dir, Unit::Grapheme);
-            format!("{key} at {}", model.sel.head)
-        }
+        4 | 5 => delete(rng, (view, cx), model),
         6 => {
             let undo = rng.one_in(2);
             cx.simulate_keystrokes(if undo { "ctrl-z" } else { "ctrl-shift-z" });
