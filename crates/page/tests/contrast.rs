@@ -197,6 +197,30 @@ fn each_fill_of_the_calendar_is_darker_than_the_one_under_it() {
 }
 
 #[test]
+fn the_cursor_on_a_chosen_item_is_its_fill_one_step_darker() {
+    let pal = style::palette();
+    let mut fills = vec![
+        ("chosen".to_owned(), pal.chosen.1),
+        (
+            "picked day".to_owned(),
+            ui_kit::calendar::shades(&pal).picked,
+        ),
+    ];
+    for (name, (_, bg)) in tints() {
+        fills.push((name, bg));
+    }
+    for (name, fill) in fills {
+        let deeper = ui_kit::look::deeper(fill, &pal);
+        let c = ui_kit::look::contrast(deeper, fill);
+        assert!(
+            c >= ui_kit::look::DEEPER
+                && luminance(Rgba::from(deeper)) < luminance(Rgba::from(fill)),
+            "{name}: {c:.2}"
+        );
+    }
+}
+
+#[test]
 fn chips_as_painted_meet_four_and_a_half_to_one_selected_or_not() {
     let note = "* TODO [#A] Pack :travel:\nDEADLINE: <2026-12-04 Fri>\n** DONE [#C] Go :x:\n";
     let mut cx = common::app();

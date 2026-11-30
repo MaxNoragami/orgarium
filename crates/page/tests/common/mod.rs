@@ -155,7 +155,9 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
             }
             let hovered = m.hover.map(|h| contrast(text, ui_kit::solid(h, m.ground)));
             if let Some(c) = hovered.filter(|c| *c < 4.5) {
-                out.push(format!("{name}: text on its fill under the pointer at {c:.2}"));
+                out.push(format!(
+                    "{name}: text on its fill under the pointer at {c:.2}"
+                ));
             }
         }
         let c = contrast(m.color, m.ground);
@@ -164,7 +166,9 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
             (Why::Keyboard, false) if c < least => {
                 out.push(format!("{name}: keyboard fill at {c:.2}"))
             }
-            (Why::Chosen, _) if luminance(fill) >= luminance(m.ground) || m.border => {
+            (Why::Chosen | Why::ChosenCursor, _)
+                if luminance(fill) >= luminance(m.ground) || m.border =>
+            {
                 out.push(format!("{name}: chosen fill not darker, or with a border"))
             }
             _ => {}

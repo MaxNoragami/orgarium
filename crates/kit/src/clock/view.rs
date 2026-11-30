@@ -3,14 +3,12 @@
 //! times its owner gives it, and sends every press, move, release, key and
 //! digit to the owner as one [`ClockEvent`].
 use super::state::*;
-use crate::probe::Why;
 use crate::{CONTEXT, Palette};
 use gpui::{
     AccessibleAction, Animation, AnimationExt, App, Bounds, Div, ElementId, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, PathBuilder, Pixels, Point, RenderOnce, Role, Stateful,
-    StatefulInteractiveElement, Styled, Window, canvas, div, ease_out_quint, point,
-    prelude::FluentBuilder, px,
+    StatefulInteractiveElement, Styled, Window, canvas, div, ease_out_quint, point, px,
 };
 use std::{cell::Cell, f32::consts::PI, rc::Rc};
 
@@ -91,14 +89,23 @@ impl Clock {
         let on = s.mode() == mode;
         let name = if mode == Mode::Hour { "Hour" } else { "Minute" };
         let ink = if s.is_chosen() { p.ink } else { p.muted };
-        let why = match (on, keyboard) {
-            (false, _) => None,
-            (true, true) => Some((Why::Keyboard, (ink, crate::calendar::shades(p).cursor))),
-            (true, false) if s.is_chosen() => Some((Why::Chosen, p.chosen)),
-            (true, false) => Some((Why::Chosen, (ink, p.hover))),
+        // A suggested time takes the track's grey as its chosen fill.
+        let chosen = if s.is_chosen() {
+            p.chosen
+        } else {
+            (p.muted, p.hover)
         };
-        let hover = crate::look::hover(p);
-        div()
+        let state = crate::look::State {
+            chosen: on,
+            cursor: on && keyboard,
+            hovered: false,
+        };
+        let fills = crate::look::Fills {
+            text: ink,
+            chosen,
+            cursor: crate::calendar::shades(p).cursor,
+        };
+        let d = div()
             .id(name)
             .child(crate::probe(name))
             .role(Role::SpinButton)
@@ -108,12 +115,8 @@ impl Clock {
             .rounded(px(8.))
             .cursor_pointer()
             .text_size(px(36.))
-            .line_height(px(44.))
-            .text_color(ink)
-            .when(!on, |d| d.hover(move |d| d.bg(hover)))
-            .when_some(why, |d, (why, fill)| {
-                crate::look::fill(d, name, why, fill, p.paper, p)
-            })
+            .line_height(px(44.));
+        crate::look::item(d, name, state, fills, p.paper, true, p)
             .child(text)
             .on_click(move |_, w, cx| send(w, cx))
     }
@@ -223,12 +226,19 @@ impl Clock {
                         label(text, spot(k, r), small(r)).text_color(color)
                     }),
             )
-            .child(
-                label(picked, at, small(r))
-                    .rounded_full()
-                    .bg(ink)
-                    .text_color(p.on_accent),
-            );
+            .child({
+                let state = crate::look::State {
+                    chosen: true,
+                    ..Default::default()
+                };
+                let fills = crate::look::Fills {
+                    text: p.on_accent,
+                    chosen: (p.on_accent, ink),
+                    cursor: ink,
+                };
+                let value = label(picked, at, small(r)).rounded_full();
+                crate::look::item(value, "dial-value", state, fills, p.hover, false, &p)
+            });
         let face = match self.motion.step {
             Some(d) => face
                 .with_animation(

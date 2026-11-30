@@ -5,7 +5,7 @@ mod grid;
 mod state;
 mod view;
 
-pub use day::{DayMark, SQUIRCLE, Shades, band_bars, day_mark, shades};
+pub use day::{SQUIRCLE, Shades, band_bars, shades};
 pub use grid::{DOT, ROW, WIDTH, cell_at, day_at};
 pub use state::{CalendarEvent, CalendarState, CalendarView, Nav, weeks};
 pub use view::{Calendar, other_month};

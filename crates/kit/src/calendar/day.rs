@@ -1,34 +1,15 @@
 //! What a day shows, and the band under the days.
 //!
-//! A day shows one mark at most. A picked day is a circle in the darkest
-//! shade, the keyboard cursor a rounded square in a middle shade, and the
-//! pointer's day a rounded square in the hover fill. The band is painted
+//! A day shows one mark at most, from `look`. A picked day is a circle in
+//! the darkest shade, the keyboard cursor a rounded square in a middle
+//! shade, and the pointer's day a rounded square in the hover fill. The
+//! cursor on a picked day is the picked fill one step darker. The band is painted
 //! once per week, under the days, as one bar with round ends, so nothing
 //! divides the days inside it.
 use super::grid::DOT;
 use crate::{Palette, solid};
 use chrono::NaiveDate;
 use gpui::{Bounds, Hsla, Pixels, point, px, size};
-
-/// The one mark a day shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DayMark {
-    Picked,
-    Cursor,
-    Hover,
-    None,
-}
-
-/// Which mark a day shows: picked wins over the keyboard's cursor, and the
-/// cursor shows only while the keyboard is in use, the hover only while not.
-pub fn day_mark(picked: bool, cursor: bool, hovered: bool, keyboard: bool) -> DayMark {
-    match (picked, cursor && keyboard, hovered && !keyboard) {
-        (true, ..) => DayMark::Picked,
-        (false, true, _) => DayMark::Cursor,
-        (false, false, true) => DayMark::Hover,
-        _ => DayMark::None,
-    }
-}
 
 /// The calendar's fills, from the lightest to the darkest.
 #[derive(Clone, Copy, Debug)]

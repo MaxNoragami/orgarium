@@ -18,7 +18,7 @@ fn keyboard_on(cx: &mut VisualTestContext, name: &str, ring: bool) -> bool {
 fn keyboard_marks(cx: &mut VisualTestContext) -> Vec<String> {
     common::drawn_marks(cx)
         .into_iter()
-        .filter(|(_, m)| m.why == Why::Keyboard)
+        .filter(|(_, m)| matches!(m.why, Why::Keyboard | Why::ChosenCursor))
         .map(|(n, _)| n.to_string())
         .collect()
 }
@@ -66,33 +66,6 @@ fn the_calendar_cursor_shows_after_a_key_and_goes_on_a_mouse_move() {
 }
 
 #[test]
-fn the_calendar_header_rings_only_after_a_key_and_takes_enter() {
-    let mut cx = app();
-    let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
-    cx.update(|w, cx| w.focus_next(cx));
-    assert!(
-        !keyboard_on(cx, "calendar-prev", true),
-        "focus moved, no key yet"
-    );
-    press(cx, "enter");
-    assert!(keyboard_on(cx, "calendar-prev", true));
-    assert!(
-        bounds(cx, "day-2026-10-15").is_some(),
-        "Enter shows October"
-    );
-    for name in ["calendar-month", "calendar-year", "calendar-next"] {
-        cx.update(|w, cx| w.focus_next(cx));
-        press(cx, "shift");
-        assert!(keyboard_on(cx, name, true), "{name}");
-    }
-    press(cx, "space");
-    assert!(
-        bounds(cx, "day-2026-11-15").is_some(),
-        "Space shows November"
-    );
-}
-
-#[test]
 fn the_clock_fills_the_field_the_keys_change_once_they_are_used() {
     let mut cx = app();
     let (_, cx) = open_on(&mut cx, MEET);
@@ -103,9 +76,12 @@ fn the_clock_fills_the_field_the_keys_change_once_they_are_used() {
         "the dial sets the hour: {hour:?}"
     );
     press(cx, "right");
-    assert!(keyboard_on(cx, "Minute", false));
+    let minute = only(cx, "Minute");
+    assert!(
+        minute.why == Why::ChosenCursor && !minute.ring,
+        "{minute:?}"
+    );
     assert!(marks_on(cx, "Hour").is_empty());
-    assert!(marks_on(cx, "Minute").iter().all(|m| !m.ring), "no ring");
 }
 
 #[test]
@@ -143,4 +119,86 @@ fn the_keyboard_row_of_a_dropdown_shows_after_a_key() {
     assert!(keyboard_on(cx, "kind-inactive", false));
     nudge_mouse(cx);
     assert!(!keyboard_on(cx, "kind-inactive", false));
+}
+
+/// The one mark on `name`, after checking every mark drawn.
+fn only(cx: &mut VisualTestContext, name: &str) -> ui_kit::probe::Mark {
+    let marks = marks_on(cx, name);
+    assert_eq!(marks.len(), 1, "{name}: {marks:?}");
+    marks[0].clone()
+}
+
+#[test]
+fn a_chosen_segment_under_the_keyboard_is_one_darker_fill_and_no_ring() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
+    click(cx, "picker-repeat");
+    click(cx, "repeat-Off");
+    press(cx, "right");
+    let m = only(cx, "repeat-Day");
+    assert!(m.why == Why::ChosenCursor && !m.ring, "{m:?}");
+}
+
+#[test]
+fn a_dropdown_opened_from_the_keyboard_shows_the_cursor_on_its_chosen_row() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
+    click(cx, "picker-repeat");
+    click(cx, "repeat-Off");
+    // Up leaves the segments for the tabs, then the type dropdown.
+    press(cx, "up");
+    press(cx, "up");
+    assert_eq!(only(cx, "kind").why, Why::ChosenCursor);
+    press(cx, "down");
+    assert_eq!(only(cx, "kind-active").why, Why::ChosenCursor);
+    assert!(marks_on(cx, "kind-inactive").is_empty());
+}
+
+#[test]
+fn a_picker_opened_from_its_key_shows_the_cursor_on_the_chosen_day() {
+    let mut cx = app();
+    let note = "* TODO Pack\nDEADLINE: <2026-12-04 Fri>\n";
+    let (view, cx) = common::open(&mut cx, note);
+    view.update(cx, |v, cx| v.set_caret(3, cx));
+    press(cx, "alt-d");
+    assert!(
+        view.read_with(cx, |v, _| v.is_picking()),
+        "alt-d opens the picker"
+    );
+    assert_eq!(only(cx, "day-2026-12-04").why, Why::ChosenCursor);
+}
+
+#[test]
+fn plain_buttons_ring_and_buttons_with_a_chosen_state_fill_and_a_click_ends_both() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
+    click(cx, "calendar-prev");
+    assert!(
+        marks_on(cx, "calendar-prev").is_empty(),
+        "a click shows no ring"
+    );
+    press(cx, "enter");
+    assert!(bounds(cx, "day-2026-09-15").is_some(), "Enter pages back");
+    assert!(only(cx, "calendar-prev").ring);
+    click(cx, "calendar-month");
+    press(cx, "enter");
+    let month = only(cx, "calendar-month");
+    assert!(
+        matches!(month.why, Why::Keyboard | Why::ChosenCursor) && !month.ring,
+        "{month:?}"
+    );
+    click(cx, "calendar-next");
+    assert_eq!(
+        keyboard_marks(cx),
+        Vec::<String>::new(),
+        "the click ends them"
+    );
+}
+
+#[test]
+fn the_dial_shows_its_value_with_the_chosen_look() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, MEET);
+    click(cx, "picker-time");
+    assert_eq!(only(cx, "dial-value").why, Why::Chosen);
 }

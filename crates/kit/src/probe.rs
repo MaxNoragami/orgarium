@@ -29,6 +29,8 @@ pub enum Why {
     Chosen,
     /// The keyboard is on it: keyboard focus, a list's row, or the calendar's cursor.
     Keyboard,
+    /// The keyboard is on the chosen item: the chosen fill one step darker.
+    ChosenCursor,
     /// The pointer is over it.
     Hover,
 }

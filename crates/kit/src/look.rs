@@ -1,12 +1,20 @@
-//! The one look for an item's state, used by every control. Chosen is a
-//! darker fill lifted by a soft small shadow, with no border. The pointer
-//! and the keyboard's row in a list show a lighter fill. Keyboard focus on
-//! a button is a thin ring. The keyboard's marks show only while the
-//! keyboard is in use. Each mark is recorded as painted, for the tests.
+//! The one look for an item's state, used by every control. An item shows
+//! one mark at most:
+//!
+//! - chosen: a darker fill lifted by a soft small shadow, with no border;
+//! - chosen with the keyboard on it: the chosen fill one step darker;
+//! - the keyboard on it: the cursor fill;
+//! - the pointer on it: the lighter hover fill.
+//!
+//! A plain button, which has no chosen state, shows keyboard focus as a
+//! thin ring instead. The keyboard's marks show only while the keyboard is
+//! in use. Text on any fill is made dark or light enough to read. Each mark
+//! is recorded as painted, for the tests.
 use crate::Palette;
 use crate::probe::{Mark, Why, mark};
 use gpui::{
-    AbsoluteLength, BoxShadow, Hsla, ParentElement, SharedString, Styled, Window, point, px,
+    AbsoluteLength, BoxShadow, Hsla, InteractiveElement, ParentElement, SharedString, Styled,
+    Window, point, px,
 };
 
 /// The soft small shadow that lifts a chosen item off what it sits on.
@@ -27,19 +35,56 @@ pub fn hover(p: &Palette) -> Hsla {
     p.ink.opacity(0.09)
 }
 
-/// Give `el` the hover fill under the pointer, unless it shows a mark: the
-/// pointer never replaces a chosen or a cursor fill.
-pub fn hoverable<E: gpui::InteractiveElement + Styled>(el: E, marked: bool, p: &Palette) -> E {
-    let hover = hover(p);
-    if marked {
-        el
-    } else {
-        el.hover(move |s| s.bg(hover))
-    }
+/// How far the chosen fill steps when the keyboard is on it.
+pub const DEEPER: f32 = 1.3;
+
+/// `fill` one step darker: the least ink over it that stands off it by [`DEEPER`].
+pub fn deeper(fill: Hsla, p: &Palette) -> Hsla {
+    (1..=30)
+        .map(|n| crate::solid(p.ink.opacity(n as f32 * 0.025), fill))
+        .find(|c| contrast(*c, fill) >= DEEPER)
+        .unwrap_or(p.ink)
 }
 
-/// The focus ring: a thin band of the ring color around a control. GPUI
-/// paints a shadow under the whole box, so the control needs an opaque fill.
+/// WCAG relative luminance of an opaque color.
+pub fn luminance(c: Hsla) -> f32 {
+    let c = gpui::Rgba::from(c);
+    let lin = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// WCAG contrast of `fg`, laid over the opaque `bg` by its alpha, against `bg`.
+pub fn contrast(fg: Hsla, bg: Hsla) -> f32 {
+    let (a, b) = (luminance(crate::solid(fg, bg)), luminance(bg));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// `text` on the opaque `fill`, moved toward the ink or the paper, whichever
+/// reads better there, until it has 4.5:1; the fill stays.
+pub fn readable(text: Hsla, fill: Hsla, p: &Palette) -> Hsla {
+    if contrast(text, fill) >= 4.5 {
+        return text;
+    }
+    let to = if contrast(p.ink, fill) >= contrast(p.paper, fill) {
+        p.ink
+    } else {
+        p.paper
+    };
+    let solid = crate::solid(text, fill);
+    (1..=10)
+        .map(|n| crate::solid(to.opacity(n as f32 / 10.), solid))
+        .find(|c| contrast(*c, fill) >= 4.5)
+        .unwrap_or(to)
+}
+
+/// The focus ring of a plain button: a thin band of the ring color. GPUI
+/// paints a shadow under the whole box, so the button needs an opaque fill.
 pub fn ring(p: &Palette) -> BoxShadow {
     BoxShadow {
         color: p.ring,
@@ -55,6 +100,39 @@ pub fn keyboard(window: &Window) -> bool {
     window.last_input_was_keyboard()
 }
 
+/// What an item is in its group, for its one mark.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    /// The chosen one of its group.
+    pub chosen: bool,
+    /// Under the keyboard's cursor or focus, while the keyboard is in use.
+    pub cursor: bool,
+    /// Under the pointer, for an item that tracks the pointer itself.
+    pub hovered: bool,
+}
+
+impl State {
+    /// The one mark the item shows, if any.
+    pub fn why(self) -> Option<Why> {
+        match (self.chosen, self.cursor, self.hovered) {
+            (true, true, _) => Some(Why::ChosenCursor),
+            (true, false, _) => Some(Why::Chosen),
+            (false, true, _) => Some(Why::Keyboard),
+            (false, false, true) => Some(Why::Hover),
+            _ => None,
+        }
+    }
+}
+
+/// The colors an item takes: its text, its chosen text and fill, and the
+/// cursor's fill when it is not chosen.
+#[derive(Clone, Copy, Debug)]
+pub struct Fills {
+    pub text: Hsla,
+    pub chosen: (Hsla, Hsla),
+    pub cursor: Hsla,
+}
+
 fn has_border<E: Styled>(el: &mut E) -> bool {
     let b = &el.style().border_widths;
     [b.top, b.right, b.bottom, b.left]
@@ -63,33 +141,42 @@ fn has_border<E: Styled>(el: &mut E) -> bool {
         .any(|w| !matches!(w, AbsoluteLength::Pixels(p) if *p == px(0.)))
 }
 
-/// Paint `el`, named `name`, with the mark `why`: a fill of `fill` under
-/// `text`, lifted when chosen, on `ground`; and record it.
-pub fn fill<E: Styled + ParentElement>(
-    el: E,
-    name: impl Into<SharedString>,
-    why: Why,
-    colors: (Hsla, Hsla),
-    ground: Hsla,
-    p: &Palette,
-) -> E {
-    fill_hovered(el, name, why, colors, ground, None, p)
+/// The mark for `state`, with the text and the fill it shows on `ground`.
+pub fn shown(state: State, fills: Fills, ground: Hsla, p: &Palette) -> Option<(Why, Hsla, Hsla)> {
+    let why = state.why()?;
+    let (text, fill) = match why {
+        Why::ChosenCursor => (fills.chosen.0, deeper(fills.chosen.1, p)),
+        Why::Chosen => fills.chosen,
+        Why::Keyboard => (fills.text, fills.cursor),
+        Why::Hover => (fills.text, hover(p)),
+    };
+    Some((why, readable(text, crate::solid(fill, ground), p), fill))
 }
 
-/// As [`fill`], for an item whose fill turns `hover` under the pointer.
-pub fn fill_hovered<E: Styled + ParentElement>(
+/// Paint `el`, named `name`, on `ground` with the one mark its `state`
+/// calls for, and record it. Without a mark, an item that `pointer` allows
+/// takes the hover fill under the pointer; a marked one never does.
+pub fn item<E: Styled + ParentElement + InteractiveElement>(
     mut el: E,
     name: impl Into<SharedString>,
-    why: Why,
-    (text, fill): (Hsla, Hsla),
+    state: State,
+    fills: Fills,
     ground: Hsla,
-    hover: Option<Hsla>,
+    pointer: bool,
     p: &Palette,
 ) -> E {
-    let shadow = if why == Why::Chosen {
-        raise(p)
-    } else {
-        Vec::new()
+    let Some((why, text, fill)) = shown(state, fills, ground, p) else {
+        let el = el.text_color(fills.text);
+        let hover = hover(p);
+        return if pointer {
+            el.hover(move |s| s.bg(hover))
+        } else {
+            el
+        };
+    };
+    let shadow = match why {
+        Why::Chosen | Why::ChosenCursor => raise(p),
+        _ => Vec::new(),
     };
     let border = has_border(&mut el);
     let m = Mark {
@@ -100,7 +187,7 @@ pub fn fill_hovered<E: Styled + ParentElement>(
         text: Some(text),
         shadow: shadow.clone(),
         border,
-        hover,
+        hover: None,
     };
     el.bg(fill)
         .text_color(text)
@@ -108,23 +195,22 @@ pub fn fill_hovered<E: Styled + ParentElement>(
         .child(mark(name, m))
 }
 
-/// Record the keyboard's focus ring around `name`, on `ground`.
-pub fn ring_mark(
+/// Give the plain button `el`, named `name`, the keyboard's focus ring on `ground`, and record it.
+pub fn ringed<E: Styled + ParentElement>(
+    el: E,
     name: impl Into<SharedString>,
     ground: Hsla,
     p: &Palette,
-) -> impl gpui::IntoElement {
-    mark(
-        name,
-        Mark {
-            why: Why::Keyboard,
-            ring: true,
-            color: p.ring,
-            ground,
-            text: None,
-            shadow: vec![ring(p)],
-            border: false,
-            hover: None,
-        },
-    )
+) -> E {
+    let m = Mark {
+        why: Why::Keyboard,
+        ring: true,
+        color: p.ring,
+        ground,
+        text: None,
+        shadow: vec![ring(p)],
+        border: false,
+        hover: None,
+    };
+    el.shadow(vec![ring(p)]).child(mark(name, m))
 }

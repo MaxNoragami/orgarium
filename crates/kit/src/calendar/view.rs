@@ -5,10 +5,9 @@
 //!
 //! Derived from GPUI Kit's `gpui-base` calendar and the `gpui-component`
 //! styled facade (Apache-2.0); see NOTICE.
-use super::day::{DayMark, SQUIRCLE, band_bars, day_mark, shades};
+use super::day::{SQUIRCLE, band_bars, shades};
 use super::grid::{DOT, ROW, WIDTH, day_at};
 use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
-use crate::probe::Why;
 use crate::{Button, CONTEXT, Icon, Palette, look};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
@@ -120,12 +119,26 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Di
         .cursor_pointer()
 }
 
-/// Fill the chosen month or year, named `name`, as a picked day.
-fn mark(d: Stateful<Div>, name: String, chosen: bool, p: &Palette) -> Stateful<Div> {
-    look::hoverable(d, chosen, p).when(chosen, |d| {
-        let fill = (p.on_accent, shades(p).picked);
-        look::fill(d, name, Why::Chosen, fill, p.paper, p).font_weight(FontWeight::SEMIBOLD)
-    })
+/// Fill the chosen month or year, named `name`, as a picked day; with the keyboard in use, the cursor is on it.
+fn mark(
+    d: Stateful<Div>,
+    name: String,
+    (chosen, keyboard): (bool, bool),
+    text: Hsla,
+    p: &Palette,
+) -> Stateful<Div> {
+    let state = look::State {
+        chosen,
+        cursor: chosen && keyboard,
+        hovered: false,
+    };
+    let fills = look::Fills {
+        text,
+        chosen: (p.on_accent, shades(p).picked),
+        cursor: shades(p).cursor,
+    };
+    look::item(d, name, state, fills, p.paper, true, p)
+        .when(chosen, |d| d.font_weight(FontWeight::SEMIBOLD))
 }
 
 fn on<A: Action>(el: Stateful<Div>, f: &Handler, nav: Nav, shift: bool) -> Stateful<Div> {
@@ -287,53 +300,37 @@ impl Calendar {
             .is_some_and(|(a, b)| a < b && a <= day && day <= b);
         let ground = if banded { shade.band } else { p.paper };
         let hovered = allowed && s.hovered() == Some(day);
-        let mark = day_mark(picked, day == s.cursor(), hovered, keyboard);
+        let state = look::State {
+            chosen: picked,
+            cursor: keyboard && day == s.cursor(),
+            hovered: hovered && !keyboard,
+        };
         let name = format!("day-{day}");
         // Days inside a band keep the ink, as on the paper.
-        let text = match mark {
-            DayMark::Picked => p.on_accent,
-            DayMark::Cursor => p.ink,
+        let text = match () {
             _ if day == s.today() => p.accent,
             _ if day.month() != s.month() && !banded => other_month(&p),
             _ => p.ink,
+        };
+        let fills = look::Fills {
+            text,
+            chosen: (p.on_accent, shade.picked),
+            cursor: shade.cursor,
         };
         let face = div()
             .size(px(DOT))
             .flex()
             .items_center()
             .justify_center()
-            .text_color(text)
-            .map(|d| match mark {
-                DayMark::Picked => look::fill(
-                    d,
-                    name.clone(),
-                    Why::Chosen,
-                    (text, shade.picked),
-                    ground,
-                    &p,
-                )
-                .rounded_full()
-                .font_weight(FontWeight::SEMIBOLD),
-                DayMark::Cursor => look::fill(
-                    d,
-                    name.clone(),
-                    Why::Keyboard,
-                    (text, shade.cursor),
-                    ground,
-                    &p,
-                )
-                .rounded(px(SQUIRCLE)),
-                DayMark::Hover => look::fill(
-                    d,
-                    name.clone(),
-                    Why::Hover,
-                    (text, look::hover(&p)),
-                    ground,
-                    &p,
-                )
-                .rounded(px(SQUIRCLE)),
-                DayMark::None => d,
+            .map(|d| {
+                if picked {
+                    d.rounded_full()
+                } else {
+                    d.rounded(px(SQUIRCLE))
+                }
             })
+            .map(|d| look::item(d, name.clone(), state, fills, ground, false, &p))
+            .when(picked, |d| d.font_weight(FontWeight::SEMIBOLD))
             .when(day == s.today(), |d| d.font_weight(FontWeight::BOLD))
             // A disabled day fades its number, never its mark.
             .child(
@@ -360,7 +357,7 @@ impl Calendar {
             .child(face)
     }
 
-    fn months(&self) -> Div {
+    fn months(&self, keyboard: bool) -> Div {
         let p = self.palette;
         let current = self.state.month();
         div()
@@ -377,11 +374,11 @@ impl Calendar {
                 .child(crate::probe(format!("month-{m}")))
                 .child(MONTHS[m as usize - 1])
                 .on_click(move |_, w, cx| send(w, cx));
-                mark(d, format!("month-{m}"), m == current, &p)
+                mark(d, format!("month-{m}"), (m == current, keyboard), p.ink, &p)
             }))
     }
 
-    fn years(&self) -> Div {
+    fn years(&self, keyboard: bool) -> Div {
         let s = &self.state;
         let p = self.palette;
         let current = s.year();
@@ -394,12 +391,14 @@ impl Calendar {
                 let d = item(("calendar-pick-year", y as usize), y.to_string())
                     .h(px(36.))
                     .child(crate::probe(format!("year-{y}")))
-                    .when(y == s.today().year() && y != current, |d| {
-                        d.text_color(p.accent)
-                    })
                     .child(y.to_string())
                     .on_click(move |_, w, cx| send(w, cx));
-                mark(d, format!("year-{y}"), y == current, &p)
+                let text = if y == s.today().year() {
+                    p.accent
+                } else {
+                    p.ink
+                };
+                mark(d, format!("year-{y}"), (y == current, keyboard), text, &p)
             }))
     }
 }
@@ -409,8 +408,8 @@ impl RenderOnce for Calendar {
         let keyboard = self.focus.is_focused(window) && look::keyboard(window);
         let body = match self.state.view() {
             CalendarView::Day => self.days(keyboard),
-            CalendarView::Month => self.months(),
-            CalendarView::Year => self.years(),
+            CalendarView::Month => self.months(keyboard),
+            CalendarView::Year => self.years(keyboard),
         };
         let p = self.palette;
         let el = div()

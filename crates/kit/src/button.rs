@@ -1,7 +1,6 @@
 //! A button: an action, or one choice among others shown in a pastel tint.
 //! Built on GPUI Kit's headless button, which brings focus, Enter and
 //! Space, and the accessible role.
-use crate::probe::Why;
 use crate::{Controls, Icon, Palette, look, probe, solid, tooltip::tip};
 use gpui::{
     App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
@@ -35,6 +34,8 @@ pub struct Button {
     tone: Tone,
     pub(crate) on: bool,
     pointed: bool,
+    /// Given a chosen state or a list row: keyboard focus shows as a fill, not a ring.
+    choice: bool,
     disabled: bool,
     grow: bool,
     expanded: Option<bool>,
@@ -74,6 +75,7 @@ impl Button {
             tone: Tone::Quiet,
             on: false,
             pointed: false,
+            choice: false,
             disabled: false,
             grow: false,
             expanded: None,
@@ -97,12 +99,14 @@ impl Button {
     /// Show it chosen: the current state, a picked option, the open tab.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
+        self.choice = true;
         self
     }
 
     /// Highlighted by the keyboard in a list.
     pub fn pointed(mut self, pointed: bool) -> Self {
         self.pointed = pointed;
+        self.choice = true;
         self
     }
 
@@ -126,12 +130,6 @@ impl Button {
     /// An icon at the right end, such as a dropdown's chevron.
     pub fn end_icon(mut self, icon: Icon) -> Self {
         self.end_icon = Some((icon, true));
-        self
-    }
-
-    /// An icon at the right end drawn only when `shown`, such as a menu's check; its room is kept either way.
-    pub fn mark(mut self, icon: Icon, shown: bool) -> Self {
-        self.end_icon = Some((icon, shown));
         self
     }
 
@@ -193,25 +191,37 @@ impl Button {
         self
     }
 
-    /// Text, background and hover background for the button's state; the keyboard's row shows only while the keyboard is in use.
-    fn colors(&self, keyboard: bool) -> (Hsla, Hsla, Hsla) {
+    /// The button's mark from the one look, given whether the keyboard is in use and the button has focus.
+    fn state(&self, keyboard: bool, focused: bool) -> look::State {
+        let quiet = self.tone == Tone::Quiet && !self.disabled;
+        look::State {
+            chosen: quiet && self.on,
+            cursor: quiet && ((self.choice && focused) || (self.pointed && keyboard)),
+            hovered: false,
+        }
+    }
+
+    /// Its text, its chosen text and fill, and the cursor's fill: the hover's, as a list's row.
+    fn fills(&self) -> look::Fills {
         let p = self.palette;
-        let (fg, tint) = self.tint.unwrap_or(p.chosen);
+        let chosen = self.tint.unwrap_or(p.chosen);
         // A choice with its own tint keeps its color when not chosen.
-        let ink = if self.tint.is_some() { fg } else { p.ink };
-        let hover = crate::look::hover(&p);
-        match (self.tone, self.on, self.pointed && keyboard) {
-            _ if self.disabled => (p.faint, transparent_black(), transparent_black()),
-            (Tone::Primary, ..) => (p.on_accent, p.accent, p.accent.opacity(0.85)),
-            (_, true, _) => (fg, tint, tint),
-            (_, false, true) => (ink, hover, hover),
-            (_, false, false) => (ink, transparent_black(), hover),
+        let text = match (self.tone, self.disabled) {
+            (_, true) => p.faint,
+            (Tone::Primary, _) => p.on_accent,
+            _ if self.tint.is_some() => chosen.0,
+            _ => p.ink,
+        };
+        look::Fills {
+            text,
+            chosen,
+            cursor: look::hover(&p),
         }
     }
 }
 
 /// The button's chosen state, as its role reads it out.
-fn state(b: gpui_base::Button, role: Role, on: bool) -> gpui_base::Button {
+fn aria_state(b: gpui_base::Button, role: Role, on: bool) -> gpui_base::Button {
     match role {
         Role::RadioButton | Role::MenuItemRadio => {
             b.aria_toggled(if on { Toggled::True } else { Toggled::False })
@@ -242,28 +252,26 @@ fn content(
     (main, detail, end)
 }
 
-/// The one mark a button shows for its state, if any: chosen, or the keyboard's row in a list.
-fn mark_of(b: &Button, keyboard: bool) -> Option<Why> {
-    match (b.disabled, b.tone, b.on, b.pointed && keyboard) {
-        (true, ..) | (_, Tone::Primary, ..) => None,
-        (_, _, true, _) => Some(Why::Chosen),
-        (_, _, false, true) => Some(Why::Keyboard),
-        _ => None,
-    }
-}
-
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.palette;
         let keyboard = look::keyboard(window);
-        let (fg, bg, hover) = self.colors(keyboard);
         let focus = self.focus.clone().unwrap_or_else(|| {
             let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle());
             state.read(cx).clone()
         });
         let ground = self.ground.unwrap_or(p.paper);
-        let ring = !self.disabled && self.focusable && keyboard && focus.is_focused(window);
-        let mark = mark_of(&self, keyboard);
+        let focused = !self.disabled && self.focusable && keyboard && focus.is_focused(window);
+        let (state, fills) = (self.state(keyboard, focused), self.fills());
+        let fg = look::shown(state, fills, ground, &p).map_or(fills.text, |(_, t, _)| t);
+        let primary = self.tone == Tone::Primary && !self.disabled;
+        let bg = if primary {
+            p.accent
+        } else {
+            transparent_black()
+        };
+        // A plain button has no chosen state, so keyboard focus is its ring.
+        let ring = focused && !self.choice;
         let strong = self.on || self.tone == Tone::Primary;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
         if !self.text.is_empty() {
@@ -295,10 +303,11 @@ impl RenderOnce for Button {
             .text_color(fg)
             .bg(bg)
             .when(strong, |b| b.font_weight(FontWeight::MEDIUM))
-            .when(!self.disabled, |b| {
+            .when(primary, |b| {
+                let hover = p.accent.opacity(0.85);
                 b.hover(move |s| s.bg(hover))
-                    .active(move |s| s.opacity(0.8))
             })
+            .when(!self.disabled, |b| b.active(|s| s.opacity(0.8)))
             .when(self.grow, |b| {
                 b.flex_1()
                     .flex_basis(px(0.))
@@ -314,21 +323,14 @@ impl RenderOnce for Button {
                     .when(!open, |b| b.tooltip(tip(about, p)))
             })
             .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)));
-        b = state(b, self.role, self.on);
+        b = aria_state(b, self.role, self.on);
         b.style().refine(&self.style);
-        if let Some(why) = mark {
-            b = look::fill(b, self.id.clone(), why, (fg, bg), ground, &p);
+        let quiet = self.tone == Tone::Quiet && !self.disabled;
+        if quiet {
+            b = look::item(b, self.id.clone(), state, fills, ground, true, &p);
         }
         if ring {
-            let lifted = if mark == Some(Why::Chosen) {
-                look::raise(&p)
-            } else {
-                Vec::new()
-            };
-            b = b
-                .bg(solid(bg, ground))
-                .shadow([lifted, vec![look::ring(&p)]].concat())
-                .child(look::ring_mark(self.id.clone(), ground, &p));
+            b = look::ringed(b.bg(solid(bg, ground)), self.id.clone(), ground, &p);
         }
         let (text, detail, end) = content(self.text, icons, self.detail, (fg, p.muted), size);
         b.when(detail.is_some() || end.is_some(), |b| b.justify_between())
