@@ -1,5 +1,7 @@
 //! Window shell: client-side frame, draggable header, autosave.
 #[cfg(test)]
+mod alias_tests;
+#[cfg(test)]
 mod guard_tests;
 pub mod header;
 mod history;
@@ -40,6 +42,18 @@ pub struct Shell {
     _events: Subscription,
 }
 
+/// The file `path` names, with symbolic links resolved, so an alias and its note are one note and a save writes the note; for a file not there yet, its folder resolved.
+fn real(path: &Path) -> PathBuf {
+    if let Ok(p) = std::fs::canonicalize(path) {
+        return p;
+    }
+    let dir = path.parent().and_then(|d| std::fs::canonicalize(d).ok());
+    match (dir, path.file_name()) {
+        (Some(dir), Some(name)) => dir.join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// The note at `path`, empty when it does not exist yet.
 fn read(path: &Path) -> std::io::Result<String> {
     match std::fs::read_to_string(path) {
@@ -55,7 +69,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::io::Result<Self> {
-        let path = std::path::absolute(path)?;
+        let path = real(&std::path::absolute(path)?);
         let saved = read(&path)?;
         let index = Index::scan(&notebook::root_for(&path));
         let page = Self::page(&path, saved.clone(), &index, cx);
@@ -105,6 +119,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), Miss> {
+        let path = real(&path);
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) => {

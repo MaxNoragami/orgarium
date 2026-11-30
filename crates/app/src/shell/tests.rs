@@ -21,6 +21,11 @@ pub(super) fn step_key(step: Step) -> &'static str {
     }
 }
 
+/// The temporary folder `dir`, with symbolic links resolved, as the app names the notes in it.
+pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
+    dir.path().canonicalize().unwrap()
+}
+
 pub(super) fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
     TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
@@ -64,7 +69,7 @@ pub(super) fn notes(dir: &Path, a: &str, b: &str) -> (PathBuf, PathBuf) {
 #[test]
 fn saves_exact_source_and_autosaves_edits() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("note.org");
+    let path = real(&dir).join("note.org");
     let source = "\n#+TiTlE: Sample  \n\nText with *bold* and λ";
     fs::write(&path, source).unwrap();
     let mut app = app();
@@ -86,7 +91,7 @@ fn saves_exact_source_and_autosaves_edits() {
 #[test]
 fn follows_a_saved_heading_id_and_restores_the_caret_on_back() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("note.org");
+    let path = real(&dir).join("note.org");
     let source = "Jump to [[id:new][there]].\n\n* Target\n:PROPERTIES:\n:ID: old\n:END:\n";
     fs::write(&path, source).unwrap();
     let mut app = app();
@@ -109,7 +114,7 @@ fn follows_a_saved_heading_id_and_restores_the_caret_on_back() {
 fn an_id_opens_where_its_heading_is_now() {
     let dir = tempfile::tempdir().unwrap();
     let target = "* Other\n* Target\n:PROPERTIES:\n:ID: t\n:END:\n";
-    let (a, b) = notes(dir.path(), "See [[id:t][target]].\n", target);
+    let (a, b) = notes(&real(&dir), "See [[id:t][target]].\n", target);
     let mut app = app();
     let (shell, cx) = open(&mut app, a);
     let moved = format!("* New first\nText\n{target}");
@@ -124,7 +129,7 @@ fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
     let dir = tempfile::tempdir().unwrap();
     let a_text = "See [[id:t][target]].\n";
     let (a, b) = notes(
-        dir.path(),
+        &real(&dir),
         a_text,
         "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
     );
@@ -155,7 +160,7 @@ fn a_deleted_target_leaves_the_page_and_the_history() {
 fn back_reads_the_note_again_and_its_new_ids_lead_somewhere() {
     let dir = tempfile::tempdir().unwrap();
     let (a, _) = notes(
-        dir.path(),
+        &real(&dir),
         "See [[id:t][target]].\n",
         "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
     );
@@ -181,7 +186,7 @@ fn edits_in_two_notes_save_across_a_link_and_back() {
         "See [[id:t][target]].\n",
         "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
     );
-    let (a, b) = notes(dir.path(), a_text, b_text);
+    let (a, b) = notes(&real(&dir), a_text, b_text);
     let mut app = app();
     let clock = app.executor();
     let (shell, cx) = open(&mut app, a.clone());

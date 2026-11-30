@@ -1,6 +1,6 @@
 use super::header::{Control, about, shortcut, step_keys};
 use super::history::{Step, Visit};
-use super::tests::{app, caret, follow, open, step_key};
+use super::tests::{app, caret, follow, open, real, step_key};
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, NavigationDirection, Pixels, VisualTestContext,
 };
@@ -61,7 +61,7 @@ use super::Shell;
 #[test]
 fn back_and_forward_walk_both_stacks_and_put_the_caret_back() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, c, _] = chain(dir.path());
+    let [a, b, c, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     assert_eq!(enabled(&shell, cx), (false, false));
@@ -95,7 +95,7 @@ fn back_and_forward_walk_both_stacks_and_put_the_caret_back() {
 #[test]
 fn a_new_jump_from_the_middle_drops_what_was_ahead() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, _, d] = chain(dir.path());
+    let [a, b, _, d] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
@@ -110,7 +110,7 @@ fn a_new_jump_from_the_middle_drops_what_was_ahead() {
 #[test]
 fn a_note_gone_from_the_history_shows_why_and_is_skipped() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, c, _] = chain(dir.path());
+    let [a, b, c, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     let in_a = follow(&shell, cx, "to b");
@@ -135,7 +135,7 @@ fn a_note_gone_from_the_history_shows_why_and_is_skipped() {
 #[test]
 fn a_note_that_cannot_be_read_stays_in_the_history() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, _, _] = chain(dir.path());
+    let [a, b, _, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
@@ -152,7 +152,7 @@ fn a_note_that_cannot_be_read_stays_in_the_history() {
 #[test]
 fn the_header_buttons_step_and_are_disabled_with_nothing_to_go_to() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, _, _] = chain(dir.path());
+    let [a, b, _, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     let (back, forward, minimize) = (
@@ -178,7 +178,7 @@ fn the_header_buttons_step_and_are_disabled_with_nothing_to_go_to() {
 #[test]
 fn the_mouse_side_buttons_go_back_and_forward() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, _, _] = chain(dir.path());
+    let [a, b, _, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
@@ -257,7 +257,7 @@ pub(super) fn focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Opti
 #[test]
 fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, _, _] = chain(dir.path());
+    let [a, b, _, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     cx.simulate_keystrokes("f6");
@@ -317,7 +317,7 @@ fn tip_on(cx: &mut VisualTestContext, name: &str) -> bool {
 #[test]
 fn back_and_the_link_bar_show_tooltips_with_their_keys() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, _, _, _] = chain(dir.path());
+    let [a, _, _, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a);
     let page = shell.read_with(cx, |s, _| s.page.clone());
@@ -331,7 +331,7 @@ fn back_and_the_link_bar_show_tooltips_with_their_keys() {
 #[test]
 fn a_header_press_leaves_the_focus_on_the_page_or_the_next_button_that_works() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, c, _] = chain(dir.path());
+    let [a, b, c, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
@@ -369,12 +369,12 @@ fn a_header_press_leaves_the_focus_on_the_page_or_the_next_button_that_works() {
 fn a_note_behind_a_closed_folder_stays_in_the_history() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join(".orgarium"), "").unwrap();
-    let sub = dir.path().join("sub");
+    fs::write(real(&dir).join(".orgarium"), "").unwrap();
+    let sub = real(&dir).join("sub");
     fs::create_dir(&sub).unwrap();
     let a = sub.join("a.org");
     fs::write(&a, A).unwrap();
-    let b = dir.path().join("b.org");
+    let b = real(&dir).join("b.org");
     fs::write(&b, B).unwrap();
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
@@ -406,8 +406,8 @@ fn a_note_behind_a_closed_folder_stays_in_the_history() {
 #[test]
 fn a_link_to_where_the_caret_is_changes_no_history() {
     let dir = tempfile::tempdir().unwrap();
-    let [_, b, _, _] = chain(dir.path());
-    let s = dir.path().join("s.org");
+    let [_, b, _, _] = chain(&real(&dir));
+    let s = real(&dir).join("s.org");
     let own =
         "[[file:s.org][me]] [[id:h][head]] [[id:b][to b]].\n* H\n:PROPERTIES:\n:ID: h\n:END:\n";
     fs::write(&s, own).unwrap();

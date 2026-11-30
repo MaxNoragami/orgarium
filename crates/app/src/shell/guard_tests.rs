@@ -2,7 +2,7 @@
 use super::Shell;
 use super::history::Step;
 use super::nav_tests::{B, chain, focused, path};
-use super::tests::{app, cmd, follow, open, step_key};
+use super::tests::{app, cmd, follow, open, real, step_key};
 use gpui::{Entity, Focusable, Modifiers, MouseButton, NavigationDirection, VisualTestContext};
 
 /// The platform's key for inserting a date: Alt on Linux, Ctrl on macOS.
@@ -59,7 +59,7 @@ fn stays_while_open(shell: &Entity<Shell>, cx: &mut VisualTestContext, b: &std::
 #[test]
 fn back_waits_while_the_link_field_holds_a_draft() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, a, b) = at_b(dir.path());
+    let (mut app, a, b) = at_b(&real(&dir));
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
     let page = shell.read_with(cx, |s, _| s.page.clone());
@@ -75,7 +75,7 @@ fn back_waits_while_the_link_field_holds_a_draft() {
 #[test]
 fn back_waits_while_the_date_picker_is_open() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, a, b) = at_b(dir.path());
+    let (mut app, a, b) = at_b(&real(&dir));
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
     cx.simulate_keystrokes(date_key());
@@ -87,7 +87,7 @@ fn back_waits_while_the_date_picker_is_open() {
 #[test]
 fn f6_leaves_an_open_picker_where_it_is() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, a, _) = at_b(dir.path());
+    let (mut app, a, _) = at_b(&real(&dir));
     let (shell, cx) = open(&mut app, a);
     cx.simulate_keystrokes(date_key());
     cx.run_until_parked();
