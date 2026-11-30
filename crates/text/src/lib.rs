@@ -31,7 +31,7 @@ pub struct Note {
     revision: u64,
     /// Where each block's lines are in the text, without the newline that ends its last line.
     lines: Vec<Range<usize>>,
-    /// Each block's id, kept while edits leave the block alone.
+    /// Each block's id, kept while edits leave the block, the blank lines after it, and where it sits among the lists alone.
     ids: Vec<u64>,
     /// Where each block sits among the lists above it.
     indents: Vec<Indent>,
@@ -72,7 +72,7 @@ impl Note {
         &self.doc
     }
 
-    /// Each block's id: a block keeps its id while edits leave it alone.
+    /// Each block's id: a block keeps its id while edits leave it, the blank lines after it, and where it sits among the lists alone.
     pub fn ids(&self) -> &[u64] {
         &self.ids
     }
@@ -126,9 +126,32 @@ impl Note {
             self.doc.leading.len(),
             &mut self.lines,
         );
-        self.ids = reparse::same_ids(&old.blocks, &self.doc.blocks, &self.ids);
-        self.indents.clear();
+        let old_ids = std::mem::take(&mut self.ids);
+        self.ids = reparse::same_ids(&old.blocks, &self.doc.blocks, &old_ids);
+        let old_indents = std::mem::take(&mut self.indents);
         self.read_indents(0..self.doc.blocks.len());
+        self.renew_moved(&old_ids, &old_indents);
+    }
+
+    /// A new id for each block that kept its id from `old_ids` but not its indent from `old_indents`.
+    fn renew_moved(&mut self, old_ids: &[u64], old_indents: &[Indent]) {
+        let (n, m) = (self.ids.len(), old_ids.len());
+        let front = self
+            .ids
+            .iter()
+            .zip(old_ids)
+            .take_while(|(a, b)| a == b)
+            .count();
+        for j in 0..n {
+            let old = (j < front).then_some(j).or_else(|| {
+                (j + m)
+                    .checked_sub(n)
+                    .filter(|&k| old_ids.get(k) == Some(&self.ids[j]))
+            });
+            if old.is_some_and(|k| old_indents.get(k) != Some(&self.indents[j])) {
+                self.ids[j] = next_id();
+            }
+        }
     }
 }
 

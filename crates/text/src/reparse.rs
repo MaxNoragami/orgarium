@@ -165,9 +165,9 @@ impl Cursor {
     }
 }
 
-/// Ids for `new` blocks, keeping the old id of each block equal from either end.
+/// Ids for `new` blocks, keeping the old id of each block equal from either end, with the blank lines after it.
 pub(crate) fn same_ids(old: &[Block], new: &[Block], ids: &[u64]) -> Vec<u64> {
-    let same = |a: &Block, b: &Block| a.source == b.source && a.kind == b.kind;
+    let same = |a: &Block, b: &Block| a == b;
     let front = old.iter().zip(new).take_while(|(a, b)| same(a, b)).count();
     let back = old[front..]
         .iter()
