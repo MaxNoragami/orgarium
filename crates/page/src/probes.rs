@@ -220,3 +220,17 @@ impl TextPage {
         self.layout.width
     }
 }
+
+impl TextPage {
+    /// How far the page is scrolled (for tests and tools).
+    pub fn scrolled(&self) -> Pixels {
+        self.scroll
+    }
+
+    /// Scroll the page to `y`, as the wheel does: the caret is not brought back into view (for tests and tools).
+    pub fn scroll_to(&mut self, y: Pixels, cx: &mut gpui::Context<Self>) {
+        self.scroll = y;
+        self.follow = false;
+        cx.notify();
+    }
+}

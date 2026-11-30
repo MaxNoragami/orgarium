@@ -148,10 +148,15 @@ impl Note {
         self.ids = vec![0; self.doc.blocks.len()];
         self.read_indents(0..self.doc.blocks.len());
         let found = settings::run(&self.doc.blocks);
-        (self.settings_reach, self.settings_title) = (found.reach, found.title);
+        let was_title = std::mem::replace(&mut self.settings_title, found.title);
+        self.settings_reach = found.reach;
         let was = std::mem::replace(&mut self.settings, found.run);
         let n = self.doc.blocks.len();
-        self.ids = self.same_ids((&old.blocks, &old_indents, &old_ids), was, 0..n);
+        self.ids = self.same_ids(
+            (&old.blocks, &old_indents, &old_ids),
+            (was, was_title),
+            0..n,
+        );
     }
 }
 

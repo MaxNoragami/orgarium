@@ -185,6 +185,17 @@ fn a_title_line_that_becomes_the_page_title_gets_a_new_id() {
     assert_eq!(note.ids()[2..4], before[2..4]);
 }
 
+/// A `#+title:` prepended above the page title takes its place, and the old one becomes a title row: both are set otherwise.
+#[test]
+fn a_title_prepended_above_the_page_title_takes_its_place() {
+    let mut note = Note::new("#+title: A\n#+author: me\n\nBody\n");
+    let before = note.ids().to_vec();
+    note.replace(0..0, "#+title: B\n");
+    assert_same(&note, &[]);
+    assert!(!before.contains(&note.ids()[1]), "A is a title row now");
+    assert_eq!(note.ids()[2], before[1], "the author is where it was");
+}
+
 /// A second blank line above an item's text ends the list: the text after it leaves the list, so it is no longer the same block for whoever drew it, even where the edit read it again and found it equal.
 #[test]
 fn text_that_leaves_a_list_gets_new_ids() {

@@ -218,14 +218,14 @@ fn act(
     rng: &mut Rng,
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
     model: &mut TextEditor,
-    seeds: &[String],
+    (seeds, oracle): (&[String], Oracle),
 ) -> String {
     let text = model.text().to_owned();
     let caret = |at: usize, cx: &mut VisualTestContext, model: &mut TextEditor| {
         view.update(cx, |v, cx| v.set_caret(at, cx));
         model.set_selection(Selection::caret(at));
     };
-    match rng.below(13) {
+    match rng.below(14) {
         0..=2 => {
             let s = ["x", " ", "*", "y z"][rng.below(4)];
             cx.simulate_input(s);
@@ -277,14 +277,10 @@ fn act(
             model.set_selection(sel);
             format!("select {r:?}")
         }
-        10 => {
-            let key = ["up", "down"][rng.below(2)];
-            cx.simulate_keystrokes(key);
-            follow(view, cx, model);
-            format!("{key} to {}", model.sel.head)
-        }
-        11 => click(rng, (view, cx), model),
-        12 => scroll(rng, (view, cx)),
+        10 => vertical(rng, (view, cx), model, oracle),
+        11 => click(rng, (view, cx), model, oracle.0),
+        12 => scroll(rng, cx),
+        13 => keywords_above(rng, (view, cx), model),
         _ => {
             let at = random::boundary(rng, &text);
             caret(at, cx, model);
@@ -293,12 +289,49 @@ fn act(
     }
 }
 
-/// A turn of the wheel over the page, up or down: it moves no text.
-fn scroll(rng: &mut Rng, (view, cx): (&Entity<TextPage>, &mut VisualTestContext)) -> String {
+/// Keyword lines put in at the top of the note or between its first lines in one edit, as a paste puts them, while the caret stays where it was, as another edit, such as undo, leaves it: settings and titles that change their role without the caret near them.
+fn keywords_above(
+    rng: &mut Rng,
+    (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
+    model: &mut TextEditor,
+) -> String {
+    const LINES: [&str; 5] = [
+        "#+title: B\n",
+        "#+author: x\n",
+        "#+name: n\n",
+        "#+title: C\n#+date: today\n",
+        "#+caption[a short one]: c\n",
+    ];
+    let s = LINES[rng.below(LINES.len())];
+    let text = model.text().to_owned();
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(n, _)| n + 1))
+        .take(4)
+        .filter(|&n| n <= text.len())
+        .collect();
+    let at = starts[rng.below(starts.len())];
+    let keep = model.sel;
+    let moved = |o: usize| if o >= at { o + s.len() } else { o };
+    let after = Selection {
+        anchor: moved(keep.anchor),
+        head: moved(keep.head),
+    };
+    model.set_selection(Selection::caret(at));
+    model.type_text(s);
+    model.set_selection(after);
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection::caret(at));
+        v.editor.type_text(s);
+        v.select(after, cx);
+    });
+    format!("{s:?} at {at}, the caret kept at {}", after.head)
+}
+
+/// A turn of the wheel over the middle of the window, up or down: it moves no text.
+fn scroll(rng: &mut Rng, cx: &mut VisualTestContext) -> String {
     let dy = px(rng.below(1200) as f32 - 600.);
-    let at = view.read_with(cx, |v, _| v.row_point(0, px(10.)).unwrap());
     cx.simulate_event(gpui::ScrollWheelEvent {
-        position: at,
+        position: point(px(450.), px(400.)),
         delta: gpui::ScrollDelta::Pixels(point(px(0.), dy)),
         modifiers: Modifiers::none(),
         touch_phase: gpui::TouchPhase::Moved,
@@ -306,19 +339,68 @@ fn scroll(rng: &mut Rng, (view, cx): (&Entity<TextPage>, &mut VisualTestContext)
     format!("scroll {dy:?}")
 }
 
-/// The editor alone takes the selection the page moved to, as no edit came with it.
-fn follow(view: &Entity<TextPage>, cx: &mut VisualTestContext, model: &mut TextEditor) {
+/// A fresh page in its own window, and whether the last action was Up or Down, which a fresh page cannot repeat: it keeps no column from the keys before.
+type Oracle<'a> = ((&'a Entity<TextPage>, &'a mut VisualTestContext), bool);
+
+/// The window point of the top left of the page's text column.
+fn origin(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> gpui::Point<Pixels> {
+    view.read_with(cx, |v, _| {
+        let (top, h) = v.rows()[0];
+        v.row_point(0, px(0.)).expect("a row") - point(px(0.), top + h / 2.)
+    })
+}
+
+/// Where the same press or keys take the caret on a fresh page on the editor alone's text and selection: the destination the page must reach, found apart from its layout. `act` presses at `at`, a point in the page.
+fn destination(
+    (fresh, cx): (&Entity<TextPage>, &mut VisualTestContext),
+    (model, scroll): (&TextEditor, Pixels),
+    act: impl FnOnce(&mut VisualTestContext, gpui::Point<Pixels>),
+) -> Selection {
+    reopen(fresh, cx, model.text(), model.sel);
+    cx.run_until_parked();
+    fresh.update(cx, |v, cx| v.scroll_to(scroll, cx));
+    cx.run_until_parked();
+    let at = origin(fresh, cx);
+    act(cx, at);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    fresh.read_with(cx, |v, _| v.editor.sel)
+}
+
+/// Up or Down: the caret goes where it goes on a fresh page, unless the last action was Up or Down too, whose column only the page keeps.
+fn vertical(
+    rng: &mut Rng,
+    (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
+    model: &mut TextEditor,
+    (fresh, after_vertical): Oracle,
+) -> String {
+    let key = ["up", "down"][rng.below(2)];
+    let scroll = view.read_with(cx, |v, _| v.scrolled());
+    let want = (!after_vertical)
+        .then(|| destination(fresh, (model, scroll), |cx, _| cx.simulate_keystrokes(key)));
+    cx.simulate_keystrokes(key);
+    let got = follow(view, cx, model);
+    if let Some(want) = want {
+        assert_eq!(got, want, "{key} from {:?}", model.sel);
+    }
+    model.set_selection(got);
+    format!("{key} to {}", got.head)
+}
+
+/// What the page holds after a key or a click that only moves: the same text as the editor alone, and the selection.
+fn follow(view: &Entity<TextPage>, cx: &mut VisualTestContext, model: &TextEditor) -> Selection {
     cx.run_until_parked();
     let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
     assert_eq!(text, model.text(), "a key or a click that only moves wrote");
-    model.set_selection(sel);
+    sel
 }
 
-/// A click on a random row in view, on its text, chips, keys, or pills, then Escape to close a menu or picker it opened: nothing is written, and the editor alone takes the caret.
+/// A click on a random row in view, on its text, chips, keys, or pills, then Escape to close a menu or picker it opened. Nothing is written, and the caret lands where the same click lands on a fresh page. The page is then left with the caret's reveal, not the one the click kept, so a fresh page can draw it.
 fn click(
     rng: &mut Rng,
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
     model: &mut TextEditor,
+    fresh: (&Entity<TextPage>, &mut VisualTestContext),
 ) -> String {
     let x = px(rng.below(700) as f32);
     let shown: Vec<_> = view.read_with(cx, |v, _| {
@@ -330,9 +412,17 @@ fn click(
         return "no row in view".into();
     }
     let (n, p) = shown[rng.below(shown.len())];
+    let in_page = p - origin(view, cx);
+    let scroll = view.read_with(cx, |v, _| v.scrolled());
+    let want = destination(fresh, (model, scroll), |cx, at| {
+        cx.simulate_click(at + in_page, Modifiers::none())
+    });
     cx.simulate_click(p, Modifiers::none());
     cx.simulate_keystrokes("escape");
-    follow(view, cx, model);
+    let got = follow(view, cx, model);
+    assert_eq!(got, want, "click on row {n} at {x:?} from {:?}", model.sel);
+    view.update(cx, |v, cx| v.select(got, cx));
+    model.set_selection(got);
     format!("click row {n} at {x:?}")
 }
 
@@ -362,7 +452,11 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
         let mut model = TextEditor::new(start.clone());
         let mut log = Vec::new();
         for step in 0..16 {
-            log.push(act(&mut rng, (&view, cx), &mut model, &seeds));
+            let after_vertical = log
+                .last()
+                .is_some_and(|l: &String| l.starts_with("up") || l.starts_with("down"));
+            let oracle = ((&fresh, &mut *fresh_cx), after_vertical);
+            log.push(act(&mut rng, (&view, cx), &mut model, (&seeds, oracle)));
             let page = drawn(&view, cx);
             let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
             let why = if let Some(why) = misplaced(&view, cx) {
@@ -458,4 +552,26 @@ fn the_title_after_a_deleted_one_becomes_the_page_title() {
     typed_as_fresh(text, "#+title: A\n".len(), &["backspace", "backspace", "x"]);
     let text = "x\n#+title: A\n#+title: B\n\nBody\n";
     typed_as_fresh(text, 1, &["backspace", "x"]);
+}
+
+#[test]
+fn a_title_put_in_above_the_page_title_with_the_caret_below_is_drawn_as_fresh() {
+    let text = "#+title: A\n#+author: me\n\nBody\n";
+    let (mut a, mut b) = (app(), app());
+    let (view, cx) = open(&mut a, text);
+    let (fresh, fresh_cx) = open(&mut b, "");
+    let body = text.find("Body").unwrap() + 2;
+    view.update(cx, |v, cx| v.set_caret(body, cx));
+    cx.run_until_parked();
+    let put = "#+title: B\n";
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection::caret(0));
+        v.editor.type_text(put);
+        v.select(Selection::caret(body + put.len()), cx);
+    });
+    let page = drawn(&view, cx);
+    let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
+    reopen(&fresh, fresh_cx, &text, sel);
+    let want = drawn(&fresh, fresh_cx);
+    assert!(page == want, "{}", difference(&page, &want));
 }

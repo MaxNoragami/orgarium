@@ -163,11 +163,16 @@ impl Note {
             self.settings_title = found.title;
         }
         let rel = was.start.saturating_sub(old.start)..was.end.saturating_sub(old.start);
-        let ids = self.same_ids((&old_blocks, &old_indents, &old_ids), rel, new.clone());
+        let rel_title = was_title.and_then(|t| t.checked_sub(old.start));
+        let ids = self.same_ids(
+            (&old_blocks, &old_indents, &old_ids),
+            (rel, rel_title),
+            new.clone(),
+        );
         self.ids.splice(new.clone(), ids);
         if !settled {
             self.settings_moved(was, old.clone(), new.clone());
-            self.title_moved(was_title, &old_blocks, (&old, &new));
+            self.title_moved(was_title, (&old, &new));
         }
     }
 
@@ -207,46 +212,40 @@ impl Note {
         }
     }
 
-    /// New ids for the blocks that stopped or started being the page title, where `was` was the page title before `old` blocks became `new`.
-    fn title_moved(
-        &mut self,
-        was: Option<usize>,
-        old_blocks: &[Block],
-        (old, new): (&Range<usize>, &Range<usize>),
-    ) {
-        let same = |k: usize| {
-            let j = new.start + k - old.start;
-            (new.contains(&j) && old_blocks[k - old.start] == self.doc.blocks[j]).then_some(j)
-        };
+    /// New ids for the blocks outside `new` that stopped or started being the page title, where `was` was the page title before `old` blocks became `new`. Those in `new` are [`Self::same_ids`]'s to tell.
+    fn title_moved(&mut self, was: Option<usize>, (old, new): (&Range<usize>, &Range<usize>)) {
         let was = was.and_then(|k| match k {
             k if k < old.start => Some(k),
             k if k >= old.end => Some(k + new.len() - old.len()),
-            k => same(k),
+            _ => None,
         });
         if was == self.settings_title {
             return;
         }
-        for j in [was, self.settings_title].into_iter().flatten() {
+        let outside = [was, self.settings_title].into_iter().flatten();
+        for j in outside.filter(|j| !new.contains(j)) {
             if let Some(id) = self.ids.get_mut(j) {
                 *id = crate::next_id();
             }
         }
     }
 
-    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists, and in the settings block where it was, as `settings` held the old blocks. Every other block gets a new id.
+    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists, and in the settings block where it was and the page title or not as it was, as `settings` and `title` held the old blocks. Every other block gets a new id.
     pub(crate) fn same_ids(
         &self,
         (old, indents, ids): (&[Block], &[Indent], &[u64]),
-        settings: Range<usize>,
+        (settings, title): (Range<usize>, Option<usize>),
         new: Range<usize>,
     ) -> Vec<u64> {
         let blocks = &self.doc.blocks[new.clone()];
         let now = &self.indents[new.clone()];
         let member = |j: usize| self.settings.contains(&(new.start + j));
+        let titled = |j: usize| self.settings_title == Some(new.start + j);
         let same = |k: usize, j: usize| {
             old[k] == blocks[j]
                 && indents.get(k) == now.get(j)
                 && settings.contains(&k) == member(j)
+                && (title == Some(k)) == titled(j)
         };
         let (m, n) = (old.len(), blocks.len());
         let front = (0..m.min(n)).take_while(|&k| same(k, k)).count();
