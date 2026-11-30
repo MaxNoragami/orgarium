@@ -132,7 +132,7 @@ fn block(b: &Block, out: &mut Vec<String>) {
             out.push(format!(
                 "headline\t{}\t{}\t{}\t{}",
                 h.keyword.as_deref().unwrap_or("-"),
-                h.priority.map_or("-".into(), String::from),
+                h.priority.map_or("-".into(), |p| p.to_string()),
                 &line[parts.title.clone()],
                 h.tags.join(":")
             ));

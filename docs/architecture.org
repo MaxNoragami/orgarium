@@ -53,6 +53,10 @@ The caret, the arrow keys, the selection, a click or right click, scrolling to t
 
 Some controls enforce rules across several inputs. The date picker has two ends, limits between them, a calendar, a clock, keys, and clicks. Such a control keeps one plain state and one function that applies an action to it. All of its rules live in that function, and the view only draws the state and sends actions.
 
+The date picker's state is ~PickState~ in ~crates/page/src/picker/state.rs~, and ~PickState::apply~ takes an ~Action~ and returns an ~Outcome~: stay open, close, or write a date. ~limits.rs~ beside it says which days and times each end may take. The card in ~view.rs~ and ~rows.rs~ draws the state, and ~mod.rs~ opens the picker and writes what ~apply~ returns.
+
+The kit's calendar and clock are reusable controls without rules of their own. Each draws a plain state that its owner keeps, ~CalendarState~ or ~ClockState~, with the marks, band, and disabled values the owner gives it. Each sends one event per press, move, release, or key. The kit's ~apply~ on that state only moves through months or between the hour and the minute and reads typed digits. The owner decides what a day or a time picks.
+
 A property test runs random sequences of actions and checks every rule after every step. [[file:./testing.org][About the tests]] explains why.
 
 * Planning lines

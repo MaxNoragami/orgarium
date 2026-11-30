@@ -9,6 +9,7 @@ mod dates;
 mod element;
 mod gutter;
 mod input;
+mod keys;
 mod layout;
 mod line;
 mod links;
@@ -19,15 +20,10 @@ mod menu;
 mod mouse;
 mod notes;
 mod picker;
-mod picker_ends;
-mod picker_events;
-mod picker_limits;
-mod picker_view;
 mod pills;
 mod reuse;
 mod rows;
 mod runs;
-mod stamp;
 pub mod style;
 mod view;
 
@@ -89,6 +85,21 @@ actions!(
         EditLink,
         RemoveLink,
         OpenLink,
+        CycleTodo,
+        CycleTodoBack,
+        PriorityUp,
+        PriorityDown,
+        EditTags,
+        ScheduleDate,
+        DeadlineDate,
+        InsertDate,
+        ToggleCheckbox,
+        DemoteSubtree,
+        PromoteSubtree,
+        PageUp,
+        PageDown,
+        SelectPageUp,
+        SelectPageDown,
     ]
 );
 
@@ -96,9 +107,14 @@ pub const CONTEXT: &str = "Page";
 
 /// Everything the page needs once per app: GPUI Kit, fonts, key bindings.
 pub fn init(cx: &mut App) {
+    init_for(cx, cfg!(target_os = "macos"));
+}
+
+/// As [`init`], with the key bindings of macOS or of Linux.
+pub fn init_for(cx: &mut App, mac: bool) {
     gpui_base::init(cx);
     load_fonts(cx);
-    bind_keys(cx);
+    bind_keys_for(cx, mac);
 }
 
 /// Every face the page names, as shipped in `fonts/`.
@@ -127,17 +143,18 @@ pub fn load_fonts(cx: &mut App) {
 
 /// Key bindings for the page; `ctrl` on Linux, `cmd` on macOS.
 pub fn bind_keys(cx: &mut App) {
-    let m = if cfg!(target_os = "macos") {
-        "cmd"
+    bind_keys_for(cx, cfg!(target_os = "macos"));
+}
+
+/// The key bindings of macOS or of Linux.
+pub fn bind_keys_for(cx: &mut App, mac: bool) {
+    let (m, word) = if mac {
+        ("cmd", "alt")
     } else {
-        "ctrl"
-    };
-    let word = if cfg!(target_os = "macos") {
-        "alt"
-    } else {
-        "ctrl"
+        ("ctrl", "ctrl")
     };
     ui_kit::bind_keys(cx);
+    bind_command_keys(cx, mac);
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("left", Left, ctx),
@@ -187,5 +204,30 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{m}-shift-k"), RemoveLink, ctx),
         KeyBinding::new(&format!("{m}-enter"), OpenLink, ctx),
         KeyBinding::new("escape", Cancel, Some("DatePicker")),
+    ]);
+}
+
+/// Key bindings for the heading, checkbox, date, and page keys: with Alt on Linux, and with Ctrl on macOS, where Option types a character.
+fn bind_command_keys(cx: &mut App, mac: bool) {
+    let k = if mac { "ctrl" } else { "alt" };
+    let ctx = Some(CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new(&format!("{k}-t"), CycleTodo, ctx),
+        KeyBinding::new(&format!("{k}-shift-t"), CycleTodoBack, ctx),
+        KeyBinding::new(&format!("{k}-p"), PriorityUp, ctx),
+        KeyBinding::new(&format!("{k}-shift-p"), PriorityDown, ctx),
+        KeyBinding::new(&format!("{k}-q"), EditTags, ctx),
+        KeyBinding::new(&format!("{k}-s"), ScheduleDate, ctx),
+        KeyBinding::new(&format!("{k}-d"), DeadlineDate, ctx),
+        KeyBinding::new(&format!("{k}-."), InsertDate, ctx),
+        KeyBinding::new(&format!("{k}-x"), ToggleCheckbox, ctx),
+        KeyBinding::new(&format!("{k}-shift-right"), DemoteSubtree, ctx),
+        KeyBinding::new(&format!("{k}-shift-left"), PromoteSubtree, ctx),
+    ]);
+    cx.bind_keys([
+        KeyBinding::new("pageup", PageUp, ctx),
+        KeyBinding::new("pagedown", PageDown, ctx),
+        KeyBinding::new("shift-pageup", SelectPageUp, ctx),
+        KeyBinding::new("shift-pagedown", SelectPageDown, ctx),
     ]);
 }

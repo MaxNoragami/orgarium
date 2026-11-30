@@ -59,7 +59,7 @@ pub enum Face {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Widget {
     Todo(String),
-    Priority(char),
+    Priority(org_model::Priority),
     Tag(String),
     Date(Timestamp),
     Planning(PlanningKind, Timestamp),

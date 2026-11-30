@@ -1,14 +1,19 @@
 //! The clock face: a dial of hours (1–12 outside, 13–00 inside) or
-//! minutes, with the time above it.
+//! minutes, with the time above it. It draws the state and the disabled
+//! times its owner gives it, and sends every press, move, release, key and
+//! digit to the owner as one [`ClockEvent`].
 use super::state::*;
 use crate::{CONTEXT, Palette};
 use gpui::{
-    Animation, AnimationExt, App, Bounds, Div, ElementId, Entity, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
-    PathBuilder, RenderOnce, Role, Stateful, StatefulInteractiveElement, Styled, Window, canvas,
-    div, ease_out_quint, point, prelude::FluentBuilder, px,
+    AccessibleAction, Animation, AnimationExt, App, Bounds, Div, ElementId, FocusHandle,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, PathBuilder, Pixels, Point, RenderOnce, Role, Stateful,
+    StatefulInteractiveElement, Styled, Window, canvas, div, ease_out_quint, point,
+    prelude::FluentBuilder, px,
 };
-use std::f32::consts::PI;
+use std::{cell::Cell, f32::consts::PI, rc::Rc};
+
+type Handler = Rc<dyn Fn(&ClockEvent, &mut Window, &mut App)>;
 
 const LABEL: f32 = 32.;
 
@@ -25,19 +30,49 @@ fn spot(m: u32, r: f32) -> (f32, f32) {
 #[derive(IntoElement)]
 pub struct Clock {
     id: ElementId,
-    state: Entity<ClockState>,
+    state: ClockState,
+    focus: FocusHandle,
     palette: Palette,
     motion: crate::Motion,
+    hours: Vec<u32>,
+    minutes: Vec<u32>,
+    on_event: Handler,
 }
 
 impl Clock {
-    pub fn new(id: impl Into<ElementId>, state: &Entity<ClockState>, palette: Palette) -> Self {
+    pub fn new(
+        id: impl Into<ElementId>,
+        state: &ClockState,
+        focus: &FocusHandle,
+        palette: Palette,
+    ) -> Self {
         Self {
             id: id.into(),
             state: state.clone(),
+            focus: focus.clone(),
             palette,
             motion: crate::Motion::default(),
+            hours: Vec::new(),
+            minutes: Vec::new(),
+            on_event: Rc::new(|_, _, _| {}),
         }
+    }
+
+    /// Hours drawn as not pickable, and minutes of the shown hour.
+    pub fn disabled(mut self, hours: Vec<u32>, minutes: Vec<u32>) -> Self {
+        (self.hours, self.minutes) = (hours, minutes);
+        self
+    }
+
+    /// What the owner does with each event.
+    pub fn on_event(mut self, f: impl Fn(&ClockEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_event = Rc::new(f);
+        self
+    }
+
+    fn send(&self, e: ClockEvent) -> impl Fn(&mut Window, &mut App) + 'static {
+        let f = self.on_event.clone();
+        move |w, cx| f(&e, w, cx)
     }
 
     pub fn motion(mut self, motion: crate::Motion) -> Self {
@@ -46,10 +81,11 @@ impl Clock {
     }
 
     /// The hour or minute in the header; pressing it picks that field.
-    fn field(&self, mode: Mode, text: String, s: &ClockState) -> Stateful<Div> {
+    fn field(&self, mode: Mode, text: String) -> Stateful<Div> {
         let p = &self.palette;
-        let state = self.state.clone();
-        let on = s.mode == mode;
+        let s = &self.state;
+        let send = self.send(ClockEvent::Mode(mode));
+        let on = s.mode() == mode;
         let name = if mode == Mode::Hour { "Hour" } else { "Minute" };
         div()
             .id(name)
@@ -60,52 +96,61 @@ impl Clock {
             .rounded(px(8.))
             .cursor_pointer()
             .text_size(px(40.))
-            .text_color(match (s.chosen, on) {
+            .text_color(match (s.is_chosen(), on) {
                 (false, _) => p.faint,
                 (true, true) => p.accent,
                 (true, false) => p.ink,
             })
-            .when(on && s.chosen, |d| d.bg(p.range))
-            .when(on && !s.chosen, |d| d.bg(p.hover))
+            .when(on && s.is_chosen(), |d| d.bg(p.range))
+            .when(on && !s.is_chosen(), |d| d.bg(p.hover))
             .child(text)
-            .on_click(move |_, _, cx| state.update(cx, |s, cx| s.set_mode(mode, cx)))
+            .on_click(move |_, w, cx| send(w, cx))
     }
 
-    fn dial(&self, s: &ClockState) -> Stateful<Div> {
+    fn dial(&self) -> Stateful<Div> {
+        let s = &self.state;
+        let (hour, minute, mode) = (s.hour(), s.minute(), s.mode());
         let p = self.palette;
         // The selected spot: which label and at what radius.
-        let (k, r) = match s.mode {
-            Mode::Hour => match s.hour {
+        let (k, r) = match mode {
+            Mode::Hour => match hour {
                 0 => (0, INNER),
                 12 => (0, OUTER),
                 h if h > 12 => (h - 12, INNER),
                 h => (h, OUTER),
             },
-            Mode::Minute => (s.minute, OUTER),
+            Mode::Minute => (minute, OUTER),
         };
-        let labels: Vec<(String, u32, f32)> = match s.mode {
+        let labels: Vec<(String, u32, f32)> = match mode {
             Mode::Hour => (0..12)
                 .map(|k| (if k == 0 { 12 } else { k }, k, OUTER))
                 .chain((0..12).map(|k| (if k == 0 { 0 } else { k + 12 }, k, INNER)))
-                .filter(|&(h, _, _)| h != s.hour)
+                .filter(|&(h, _, _)| h != hour)
                 .map(|(h, k, r)| (hour_label(h), k * 5, r))
                 .collect(),
             Mode::Minute => (0..12)
-                .filter(|&k| k * 5 != s.minute)
+                .filter(|&k| k * 5 != minute)
                 .map(|k| (format!("{:02}", k * 5), k * 5, OUTER))
                 .collect(),
         };
         // The picked value sits in a filled circle on its own spot, so
         // nothing is drawn over the other numbers.
-        let (picked, at) = match s.mode {
-            Mode::Hour => (hour_label(s.hour), spot(k * 5, r)),
-            Mode::Minute => (format!("{:02}", s.minute), spot(s.minute, OUTER)),
+        let (picked, at) = match mode {
+            Mode::Hour => (hour_label(hour), spot(k * 5, r)),
+            Mode::Minute => (format!("{:02}", minute), spot(minute, OUTER)),
         };
-        let bounds = s.dial.clone();
+        let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let value = {
+            let bounds = bounds.clone();
+            move |at: Point<Pixels>| {
+                let c = bounds.get().center();
+                dial_value(f32::from(at.x - c.x), f32::from(at.y - c.y), mode)
+            }
+        };
         // The hand: from the centre to the edge of the picked circle, under
         // the numbers.
-        let ink = if s.chosen { p.accent } else { p.muted };
-        let probe = canvas(
+        let ink = if s.is_chosen() { p.accent } else { p.muted };
+        let hand = canvas(
             move |b, _, _| bounds.set(b),
             move |b, _, window, _| {
                 let c = b.center();
@@ -153,9 +198,9 @@ impl Clock {
                     .filter(|(_, k, r)| clear(spot(*k, *r)))
                     .map(|(text, k, r)| {
                         let n: u32 = text.parse().unwrap_or(0);
-                        let allowed = match s.mode {
-                            Mode::Hour => s.allows(n, None),
-                            Mode::Minute => s.allows(s.hour, Some(n)),
+                        let allowed = match mode {
+                            Mode::Hour => !self.hours.contains(&n),
+                            Mode::Minute => !self.minutes.contains(&n),
                         };
                         let color = if !allowed {
                             p.faint
@@ -176,82 +221,90 @@ impl Clock {
         let face = match self.motion.step {
             Some(d) => face
                 .with_animation(
-                    ("dial-face", s.mode as usize),
+                    ("dial-face", mode as usize),
                     Animation::new(d).with_easing(ease_out_quint()),
                     |d, t| d.opacity(0.4 + 0.6 * t),
                 )
                 .into_any_element(),
             None => face.into_any_element(),
         };
-        let down = self.state.clone();
-        let moved = self.state.clone();
-        let up = self.state.clone();
-        let out = self.state.clone();
+        let (f1, f2, f3, f4) = (
+            self.on_event.clone(),
+            self.on_event.clone(),
+            self.on_event.clone(),
+            self.on_event.clone(),
+        );
+        let v2 = value.clone();
         div()
             .id("dial")
             .child(crate::probe("dial"))
             .role(Role::Slider)
-            .aria_label(if s.mode == Mode::Hour {
+            .aria_label(if mode == Mode::Hour {
                 "Hour dial"
             } else {
                 "Minute dial"
+            })
+            .aria_numeric_value(f64::from(if mode == Mode::Hour { hour } else { minute }))
+            .aria_min_numeric_value(0.)
+            .aria_max_numeric_value(if mode == Mode::Hour { 23. } else { 59. })
+            .aria_numeric_value_step(1.)
+            .on_a11y_action(AccessibleAction::Increment, {
+                let more = self.send(ClockEvent::Step(1));
+                move |_, w, cx| more(w, cx)
+            })
+            .on_a11y_action(AccessibleAction::Decrement, {
+                let less = self.send(ClockEvent::Step(-1));
+                move |_, w, cx| less(w, cx)
             })
             .relative()
             .size(px(DIAL))
             .rounded_full()
             .bg(p.hover)
             .cursor_pointer()
-            .child(probe)
+            .child(hand)
             .child(face)
-            .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| {
-                down.update(cx, |s, cx| {
-                    s.dragging = true;
-                    s.typed.clear();
-                    s.pick_at(e.position, cx);
-                })
+            .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, w, cx| {
+                f1(&ClockEvent::Press(value(e.position)), w, cx)
             })
-            .on_mouse_move(move |e: &MouseMoveEvent, _, cx| {
-                moved.update(cx, |s, cx| {
-                    if s.dragging && e.pressed_button == Some(MouseButton::Left) {
-                        s.pick_at(e.position, cx);
-                    }
-                })
+            .on_mouse_move(move |e: &MouseMoveEvent, w, cx| {
+                if e.pressed_button == Some(MouseButton::Left) {
+                    f2(&ClockEvent::Drag(v2(e.position)), w, cx)
+                }
             })
-            .on_mouse_up(MouseButton::Left, move |_: &MouseUpEvent, _, cx| {
-                up.update(cx, |s, cx| s.release(cx))
+            .on_mouse_up(MouseButton::Left, move |_: &MouseUpEvent, w, cx| {
+                f3(&ClockEvent::Release, w, cx)
             })
-            .on_mouse_up_out(MouseButton::Left, move |_: &MouseUpEvent, _, cx| {
-                out.update(cx, |s, cx| s.release(cx))
+            .on_mouse_up_out(MouseButton::Left, move |_: &MouseUpEvent, w, cx| {
+                f4(&ClockEvent::Release, w, cx)
             })
     }
 }
 
 impl RenderOnce for Clock {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let s = self.state.read(cx);
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let s = &self.state;
         let p = self.palette;
         let header = div()
             .flex()
             .items_center()
             .justify_center()
             .gap_1()
-            .child(self.field(Mode::Hour, format!("{:02}", s.hour), s))
+            .child(self.field(Mode::Hour, format!("{:02}", s.hour())))
             .child(div().text_size(px(40.)).text_color(p.muted).child(":"))
-            .child(self.field(Mode::Minute, format!("{:02}", s.minute), s));
-        let dial = self.dial(s);
-        let focus = s.focus_handle.clone();
-        let (up, down, left, right, pick, keys) = (
-            self.state.clone(),
-            self.state.clone(),
-            self.state.clone(),
-            self.state.clone(),
-            self.state.clone(),
-            self.state.clone(),
+            .child(self.field(Mode::Minute, format!("{:02}", s.minute())));
+        let dial = self.dial();
+        let (up, down) = (
+            self.send(ClockEvent::Step(1)),
+            self.send(ClockEvent::Step(-1)),
         );
+        let left = self.send(ClockEvent::Mode(Mode::Hour));
+        let right = self.send(ClockEvent::Mode(Mode::Minute));
+        let pick = self.send(ClockEvent::Enter);
+        let keys = self.on_event.clone();
         div()
             .id(self.id)
             .key_context(CONTEXT)
-            .track_focus(&focus)
+            .track_focus(&self.focus)
             .role(Role::Group)
             .aria_label("Time")
             .w(px(266.))
@@ -263,16 +316,12 @@ impl RenderOnce for Clock {
             .text_color(p.ink)
             .child(header)
             .child(dial)
-            .on_action(move |_: &crate::Up, _, cx| up.update(cx, |s, cx| s.step(1, cx)))
-            .on_action(move |_: &crate::Down, _, cx| down.update(cx, |s, cx| s.step(-1, cx)))
-            .on_action(move |_: &crate::Left, _, cx| {
-                left.update(cx, |s, cx| s.set_mode(Mode::Hour, cx))
-            })
-            .on_action(move |_: &crate::Right, _, cx| {
-                right.update(cx, |s, cx| s.set_mode(Mode::Minute, cx))
-            })
-            .on_action(move |_: &crate::Pick, _, cx| pick.update(cx, |s, cx| s.confirm(cx)))
-            .on_key_down(move |e: &KeyDownEvent, _, cx| {
+            .on_action(move |_: &crate::Up, w, cx| up(w, cx))
+            .on_action(move |_: &crate::Down, w, cx| down(w, cx))
+            .on_action(move |_: &crate::Left, w, cx| left(w, cx))
+            .on_action(move |_: &crate::Right, w, cx| right(w, cx))
+            .on_action(move |_: &crate::Pick, w, cx| pick(w, cx))
+            .on_key_down(move |e: &KeyDownEvent, w, cx| {
                 let k = &e.keystroke;
                 if k.modifiers.modified() {
                     return;
@@ -280,7 +329,7 @@ impl RenderOnce for Clock {
                 if let Some(d) = k.key.chars().next().and_then(|c| c.to_digit(10))
                     && k.key.len() == 1
                 {
-                    keys.update(cx, |s, cx| s.digit(d, cx));
+                    keys(&ClockEvent::Digit(d), w, cx);
                     cx.stop_propagation();
                 }
             })

@@ -31,6 +31,8 @@ pub struct Dropdown {
     palette: Palette,
     items: Vec<Item>,
     current: usize,
+    /// Items shown but not pickable; their `about` says why.
+    off: Vec<usize>,
     on_pick: Option<PickHandler>,
 }
 
@@ -54,6 +56,7 @@ impl Dropdown {
             palette,
             items: Vec::new(),
             current: 0,
+            off: Vec::new(),
             on_pick: None,
         }
     }
@@ -66,6 +69,12 @@ impl Dropdown {
     /// Which item is the current choice.
     pub fn current(mut self, n: usize) -> Self {
         self.current = n;
+        self
+    }
+
+    /// Show item `n` but let nothing pick it.
+    pub fn disable(mut self, n: usize) -> Self {
+        self.off.push(n);
         self
     }
 
@@ -113,6 +122,7 @@ impl Dropdown {
                 .role(Role::MenuItemRadio)
                 .focusable(false)
                 .on(i == self.current)
+                .disabled(self.off.contains(&i))
                 .pointed(i == at)
                 .when_some(item.tint, |b, t| b.tint(t))
                 .when_some(item.about.clone(), |b, a| b.about(a))
@@ -120,6 +130,7 @@ impl Dropdown {
         });
         let (s1, s2, s3, s4) = (state.clone(), state.clone(), state.clone(), state.clone());
         let f = self.on_pick.clone();
+        let off = self.off.clone();
         let button = self.id.clone();
         let names = self.items.iter().map(|i| i.id.clone()).collect();
         let list = div()
@@ -132,7 +143,9 @@ impl Dropdown {
             .on_action(move |_: &Down, _, cx| point(&s2, 1, n, cx))
             .on_action(move |_: &Pick, w: &mut Window, cx: &mut App| {
                 let at = s3.read(cx).at;
-                pick(&s3, &f, at, w, cx)
+                if !off.contains(&at) {
+                    pick(&s3, &f, at, w, cx)
+                }
             })
             .on_action(move |_: &Close, w, cx| open(&s4, false, at, w, cx))
             .on_mouse_down_out({

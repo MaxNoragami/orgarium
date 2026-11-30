@@ -24,11 +24,53 @@ pub enum BlockKind {
     Literal(Literal),
 }
 
+/// A priority as Org holds it: a number from 0 to 64, or a letter's code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Priority(pub u8);
+
+impl Priority {
+    /// The priority `[#text]` holds: a letter in either case, or a number from 0 to 64 without a leading zero, as `org-priority-value-regexp` reads it with case folding.
+    pub fn parse(text: &str) -> Option<Self> {
+        let b = text.as_bytes();
+        match b {
+            [c] if c.is_ascii_alphabetic() || c.is_ascii_digit() => Some(Self::of_byte(*c)),
+            [b'1'..=b'5', b'0'..=b'9'] | [b'6', b'0'..=b'4'] => text.parse().ok().map(Self),
+            _ => None,
+        }
+    }
+
+    fn of_byte(c: u8) -> Self {
+        match c {
+            b'0'..=b'9' => Self(c - b'0'),
+            _ => Self(c),
+        }
+    }
+
+    /// A number, not a letter.
+    pub fn is_number(self) -> bool {
+        self.0 <= 64
+    }
+
+    /// Whether Org's commands can set it: a number or a capital letter.
+    pub fn settable(self) -> bool {
+        self.is_number() || self.0.is_ascii_uppercase()
+    }
+}
+
+impl std::fmt::Display for Priority {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.is_number() {
+            true => write!(f, "{}", self.0),
+            false => write!(f, "{}", self.0 as char),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Heading {
     pub level: usize,
     pub keyword: Option<String>,
-    pub priority: Option<char>,
+    pub priority: Option<Priority>,
     pub title: Rich,
     pub tags: Vec<String>,
     /// Whitespace between the title and the tags.

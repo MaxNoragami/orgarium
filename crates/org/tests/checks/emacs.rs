@@ -134,7 +134,7 @@ fn same_alignment(source: &str, ours: &str, emacs: &str) -> bool {
     }
     let unusual_width = source
         .lines()
-        .any(|line| line.contains(['\t', '\r', '\u{200b}', '\u{feff}']));
+        .any(|line| line.contains(['\t', '\r', '\u{200b}', '\u{feff}']) || crowded_marks(line));
     let has_cells = source.lines().any(|line| {
         let line = line.trim();
         line.starts_with('|') && line != "|" && !line.starts_with("|-")
@@ -150,7 +150,14 @@ fn same_alignment(source: &str, ours: &str, emacs: &str) -> bool {
         }
         let line = line.trim();
         let (ours, emacs) = (ours.trim(), emacs.trim());
-        if line == "|" && ours == "|   |" && emacs == "||" {
+        let blank_row = |row: &str| {
+            row == "|"
+                || row.len() >= 2
+                    && row.starts_with('|')
+                    && row.ends_with('|')
+                    && row[1..row.len() - 1].chars().all(|c| c == ' ' || c == '|')
+        };
+        if blank_row(line) && blank_row(ours) && blank_row(emacs) {
             return true;
         }
         let ours_rule = org_syntax::separator_columns(ours);
@@ -166,6 +173,15 @@ fn same_alignment(source: &str, ours: &str, emacs: &str) -> bool {
             }
     }) && ours.next().is_none()
         && emacs.next().is_none()
+}
+
+/// Whether a cell holds one emphasis character three or more times, as `~m ~t~`, where Org's display and its parser disagree on what is hidden.
+fn crowded_marks(line: &str) -> bool {
+    line.split('|').any(|cell| {
+        ['*', '/', '_', '+', '~', '=']
+            .iter()
+            .any(|&m| cell.matches(m).count() >= 3)
+    })
 }
 
 fn same_cell_text(ours: &str, emacs: &str) -> bool {
@@ -211,6 +227,42 @@ mod tests {
         assert!(same_alignment(source, "| a  | b |\n", "| a | b |\n"));
         assert!(!same_alignment(source, "| a |\n", "| a | b |\n"));
         assert!(!same_alignment("|---+---|\n", "|---|\n", "|---+---|\n"));
+    }
+
+    #[test]
+    fn a_bare_row_may_be_padded_differently_but_stays_empty() {
+        let source = "|\n| ~s~ |\n";
+        assert!(same_alignment(
+            source,
+            "|   |\n| ~s~ |\n",
+            "|     |\n| ~s~ |\n"
+        ));
+        assert!(!same_alignment(
+            source,
+            "| x |\n| ~s~ |\n",
+            "|     |\n| ~s~ |\n"
+        ));
+        let empty_cell = "||\n| ~m ~t~ |\n";
+        assert!(same_alignment(
+            empty_cell,
+            "|      |\n| ~m ~t~ |\n",
+            "|     |\n| ~m ~t~ |\n"
+        ));
+    }
+
+    #[test]
+    fn crowded_marks_may_change_padding_but_not_cell_text() {
+        let source = "|~\n| ~m ~t~\n";
+        assert!(same_alignment(
+            source,
+            "| ~      |\n| ~m ~t~ |\n",
+            "| ~     |\n| ~m ~t~ |\n"
+        ));
+        assert!(!same_alignment(
+            source,
+            "| ~      |\n| ~m t~ |\n",
+            "| ~     |\n| ~m ~t~ |\n"
+        ));
     }
 
     #[test]

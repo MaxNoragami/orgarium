@@ -76,7 +76,7 @@ fn heading_line(b: &Block, source: &str) -> Option<(String, org_syntax::HeadingP
     Some((line, parts))
 }
 
-/// Org 9.8 finds `[#A]` anywhere in a title and drops the text before it; numbers from 10 to 64 are a known gap.
+/// Org 9.8 finds `[#A]` anywhere in a title and drops the text before it.
 fn unread_priority(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     let (line, parts) = heading_line(b, source)?;
     let ours = parts.priority.map(|p| p.start);

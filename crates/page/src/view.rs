@@ -32,6 +32,11 @@ pub struct TextPage {
     /// The chips as the last frame painted them, once asked to record.
     pub(crate) painted_chips: Option<Painted>,
     pub(crate) picker_anchor: Point<Pixels>,
+    /// The last priority key, up or not, and the input it came at.
+    pub(crate) last_priority_key: Option<(bool, u64)>,
+    /// Keystrokes and mouse presses so far, so a key knows whether anything came between it and the last.
+    pub(crate) inputs: u64,
+    _keystrokes: gpui::Subscription,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
     /// The caret stands at the end of its row, not the start of the next.
@@ -71,6 +76,9 @@ impl TextPage {
             picker: None,
             painted_chips: None,
             picker_anchor: Point::default(),
+            last_priority_key: None,
+            inputs: 0,
+            _keystrokes: cx.observe_keystrokes(|v, _, _, _| v.inputs += 1),
             marked: None,
             follow: true,
             affinity: false,
@@ -157,7 +165,13 @@ impl TextPage {
     }
 
     /// Put the head at `to`, keeping the anchor with `extend`.
-    fn move_to(&mut self, to: Spot, extend: bool, keep_goal: bool, cx: &mut Context<Self>) {
+    pub(crate) fn move_to(
+        &mut self,
+        to: Spot,
+        extend: bool,
+        keep_goal: bool,
+        cx: &mut Context<Self>,
+    ) {
         let anchor = if extend {
             self.editor.sel.anchor
         } else {
@@ -260,10 +274,12 @@ impl Render for TextPage {
         let el = div()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
+            .capture_any_mouse_down(cx.listener(|v, _, _, _| v.inputs += 1))
             .size_full()
             .bg(style::paper());
         let el = Self::moves(el, cx);
         let el = Self::link_actions(Self::edits(el, cx), cx);
+        let el = Self::command_keys(el, cx);
         el.child(super::element::TextElement::new(cx.entity()))
             .children(self.menu_overlay(cx))
             .children(self.picker_overlay(cx))
@@ -345,13 +361,19 @@ impl TextPage {
             if v.completion_accept(c) {
                 return;
             }
-            v.edit(c, |e| {
-                if !e.indent_items(false) {
-                    e.type_text("  ");
-                }
-            })
+            if !v.shift_level(true, false, c) {
+                v.edit(c, |e| {
+                    if !e.indent_items(false) {
+                        e.type_text("  ");
+                    }
+                })
+            }
         });
-        let el = bind::<Outdent>(el, cx, |v, c| v.edit(c, |e| _ = e.indent_items(true)));
+        let el = bind::<Outdent>(el, cx, |v, c| {
+            if !v.shift_level(false, false, c) {
+                v.edit(c, |e| _ = e.indent_items(true))
+            }
+        });
         let el = bind::<Undo>(el, cx, |v, c| v.edit(c, |e| _ = e.undo()));
         let el = bind::<Redo>(el, cx, |v, c| v.edit(c, |e| _ = e.redo()));
         let el = bind::<Bold>(el, cx, |v, c| v.edit(c, |e| e.toggle_mark('*')));

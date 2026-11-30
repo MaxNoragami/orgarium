@@ -63,7 +63,20 @@ pub struct Motion {
 actions!(
     ui_kit,
     [
-        Left, Right, Up, Down, PageUp, PageDown, Home, End, Pick, Close
+        Left,
+        Right,
+        Up,
+        Down,
+        SelectLeft,
+        SelectRight,
+        SelectUp,
+        SelectDown,
+        PageUp,
+        PageDown,
+        Home,
+        End,
+        Pick,
+        Close
     ]
 );
 
@@ -77,6 +90,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("right", Right, ctx),
         KeyBinding::new("up", Up, ctx),
         KeyBinding::new("down", Down, ctx),
+        KeyBinding::new("shift-left", SelectLeft, ctx),
+        KeyBinding::new("shift-right", SelectRight, ctx),
+        KeyBinding::new("shift-up", SelectUp, ctx),
+        KeyBinding::new("shift-down", SelectDown, ctx),
         KeyBinding::new("pageup", PageUp, ctx),
         KeyBinding::new("pagedown", PageDown, ctx),
         KeyBinding::new("home", Home, ctx),

@@ -14,25 +14,61 @@ mod time;
 mod todo;
 mod write;
 
-pub use heading::{HeadingParts, heading_parts, priority_value};
-pub use lines::columns;
-use org_model::{Document, Rich, Table, Timestamp};
+pub use heading::{HeadingParts, heading_parts, priority_text};
+pub use lines::{columns, width};
+use org_model::{Document, Priority, Rich, Table, Timestamp};
 pub use parse::Context;
 pub use resume::{Above, Partial, open_ended, parse_from};
 pub use table::separator_columns;
 pub use todo::{TodoKeywords, todo_declarations, todo_line, todo_name};
 
-/// Lowest priority given by `#+PRIORITIES: A C B`, or C by default.
-pub fn lowest_priority(doc: &Document) -> char {
-    doc.blocks
-        .iter()
-        .find_map(|b| match &b.kind {
-            org_model::BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("priorities") => {
-                k.value.text.split_whitespace().nth(1)?.chars().next()
+/// The priorities a note uses: highest, lowest, and the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Priorities {
+    pub highest: Priority,
+    pub lowest: Priority,
+    pub default: Priority,
+}
+
+impl Priorities {
+    /// Whether Org's commands take `p` here: a number or a capital letter, from the highest to the lowest.
+    pub fn allow(&self, p: Priority) -> bool {
+        p.settable() && (self.highest..=self.lowest).contains(&p)
+    }
+}
+
+/// The priorities `#+PRIORITIES: A C B` gives, or Org's own, A, C and B, unless it names all three. Each is read as `org-priority-to-value` reads it: a number in it, or its first character.
+pub fn priorities(doc: &Document) -> Priorities {
+    let value = |w: &str| {
+        let digits: String = w
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
+        match digits.is_empty() {
+            false => digits.parse::<u8>().ok().map(Priority),
+            true => w.bytes().next().map(Priority),
+        }
+    };
+    let given = doc.blocks.iter().find_map(|b| match &b.kind {
+        org_model::BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("priorities") => {
+            let words: Vec<Option<Priority>> = k.value.text.split_whitespace().map(value).collect();
+            match words[..] {
+                [Some(highest), Some(lowest), Some(default), ..] => Some(Priorities {
+                    highest,
+                    lowest,
+                    default,
+                }),
+                _ => None,
             }
-            _ => None,
-        })
-        .unwrap_or('C')
+        }
+        _ => None,
+    });
+    given.unwrap_or(Priorities {
+        highest: Priority(b'A'),
+        lowest: Priority(b'C'),
+        default: Priority(b'B'),
+    })
 }
 
 pub fn parse(src: &str) -> Document {

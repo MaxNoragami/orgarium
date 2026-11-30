@@ -15,7 +15,16 @@ pub fn open<'a>(
     cx: &'a mut TestAppContext,
     org: &str,
 ) -> (Entity<note_page::TextPage>, &'a mut VisualTestContext) {
-    cx.update(note_page::init);
+    open_with(cx, org, cfg!(target_os = "macos"))
+}
+
+/// A page with the key bindings of macOS, or of Linux.
+pub fn open_with<'a>(
+    cx: &'a mut TestAppContext,
+    org: &str,
+    mac: bool,
+) -> (Entity<note_page::TextPage>, &'a mut VisualTestContext) {
+    cx.update(|cx| note_page::init_for(cx, mac));
     let org = org.to_owned();
     let (view, vcx) = cx.add_window_view(move |_, cx| note_page::TextPage::new(org, cx));
     vcx.simulate_resize(size(px(900.), px(800.)));
