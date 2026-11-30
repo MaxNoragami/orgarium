@@ -158,3 +158,57 @@ fn a_quote_in_a_list_item_is_a_card_under_the_item_text() {
         "the card starts under the item's text: {cards:?} {lefts:?}"
     );
 }
+
+#[test]
+fn the_fences_of_an_empty_quote_are_rows_to_reach_and_click() {
+    let org = "Before\n\n#+begin_quote\n#+end_quote\n\nAfter\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    put_caret(&view, cx, 0);
+    for line in [1, 2, 3, 4] {
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        assert_eq!(common::caret_line(&view, cx, org), line, "Down");
+    }
+    put_caret(&view, cx, 0);
+    let card = view.read_with(cx, |v, _| v.quote_cards()[0]);
+    let p = view.read_with(cx, |v, _| {
+        let (top, h) = v.rows()[0];
+        v.row_point(0, px(200.)).unwrap()
+            + gpui::point(px(0.), (card[0] + card[1]) / 2. - top - h / 2.)
+    });
+    cx.simulate_click(p, gpui::Modifiers::none());
+    cx.run_until_parked();
+    let line = common::caret_line(&view, cx, org);
+    assert!(
+        line == 2 || line == 3,
+        "a click in the card lands on a fence: {line}"
+    );
+    let at = view.read_with(cx, |v, _| v.editor.sel.head);
+    assert!(
+        view.read_with(cx, |v, _| v.shown_at(at)).starts_with("#+"),
+        "and opens it"
+    );
+}
+
+#[test]
+fn a_revealed_fence_wider_than_its_row_wraps_within_its_block() {
+    let args = ":class wide ".repeat(12);
+    let org = format!("#+begin_quote {args}\nOne line.\n#+end_quote\n\nAfter.\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    put_caret(&view, cx, org.len());
+    let closed = view.read_with(cx, |v, _| v.block_boxes());
+    put_caret(&view, cx, 3);
+    let open = view.read_with(cx, |v, _| v.block_boxes());
+    let grew = open[0].1 - closed[0].1;
+    assert!(grew > px(0.), "the fence wraps onto rows of its own");
+    assert_eq!(open[0].0, closed[0].0, "nothing above moves");
+    for (a, b) in closed.iter().zip(&open).skip(1) {
+        assert_eq!(
+            b.0 - a.0,
+            grew,
+            "the blocks below move by the rows it grew, no more"
+        );
+    }
+}

@@ -7,7 +7,7 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 - A link and a date pill open as their Org text while the caret is in them, as a heading's stars do. The arrow keys move into them, and you type in them like any text. An open link keeps its link style on its label and shows its brackets and target muted. When the caret leaves, they close into a chip or a pill again.
 - The caret never rests inside any other widget, such as a checkbox drawn in the margin. The arrow keys step over it, and Backspace deletes it whole.
 - A heading's stars, state, and priority show as text while the caret is on them, so you can edit them like any text. The same holds for a heading's tags.
-- The settings block at the top of a note opens as Org text while the caret is on any of its lines, and a property drawer while the caret is in it. The arrow keys move into them like any text, and stop on every setting, also one with nothing to show.
+- The settings block at the top of a note opens as Org text while the caret is on any of its lines, and a property drawer while the caret is in it. The arrow keys move into them like any text, and stop on every setting, also one with nothing to show, and on a quote's fences.
 - A list item's marker, with its indent and checkbox, shows as text while the caret is on it. A click on a checkbox drawn in the margin ticks it. While the marker shows as text, edit the mark like any text.
 - A mouse selection shows the Org syntax inside the selected range. Dragging back hides the elements that leave the range.
 - A plain click keeps an open reveal when it stays on the same Org line, unless it opens another element.

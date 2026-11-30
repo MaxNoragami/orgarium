@@ -110,7 +110,7 @@ pub(super) fn shape(
         &shown,
         &runs,
         &style,
-        (wrap, pass.caches, in_settings(place.look)),
+        (wrap, pass.caches, place.look),
         window,
     );
     let tag_rows = place_tags(&mut chips, &lines, (left, width, heading), &style);
@@ -196,7 +196,12 @@ impl Block {
     }
 }
 
-/// Whether a block of `look` is in the settings block: a setting or the title. Its key and value can all be hidden, so it keeps a row with nothing to show, where the arrow keys stop and a click lands.
+/// Whether a block of `look` keeps a row with nothing to show, where the arrow keys stop and a click lands: a setting or the title, whose key and value can all be hidden, and a quote's fence, its card's padding.
+fn keeps_row(look: Look) -> bool {
+    in_settings(look) || matches!(look, Look::QuoteOpen | Look::QuoteClose)
+}
+
+/// Whether a block of `look` is in the settings block: a setting or the title.
 fn in_settings(look: Look) -> bool {
     matches!(look, Look::Setting | Look::Title)
 }
@@ -207,10 +212,10 @@ fn shape_lines(
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
-    (wrap, caches, keep): (Pixels, &Caches, bool),
+    (wrap, caches, look): (Pixels, &Caches, Look),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
-    if shown.text.is_empty() && !keep {
+    if shown.text.is_empty() && !keeps_row(look) {
         return (Vec::new(), px(0.));
     }
     let space = space_width(style, window);
@@ -232,7 +237,11 @@ fn shape_lines(
         hangs: &hangs,
         hidden: &hidden,
         tab: space * 8.,
-        reach: if keep { style.indent } else { px(0.) },
+        reach: if in_settings(look) {
+            style.indent
+        } else {
+            px(0.)
+        },
         code_size: code_size(style),
         atoms: &atoms,
         caches,
