@@ -297,12 +297,13 @@ impl RenderOnce for Button {
                     .active(move |s| s.opacity(0.8))
             })
             .when_some(ring, |b, (outside, ground)| {
-                b.shadow(if outside {
-                    crate::ring(p.ring)
-                } else {
-                    crate::ring_inside(p.ring)
-                })
-                .child(crate::probe::ring(self.id.clone(), p.ring, ground))
+                b.when(outside, |b| b.bg(solid(bg, ground)))
+                    .shadow(if outside {
+                        crate::ring(p.ring)
+                    } else {
+                        crate::ring_inside(p.ring)
+                    })
+                    .child(crate::probe::ring(self.id.clone(), p.ring, ground))
             })
             .when(self.grow, |b| {
                 b.flex_1()

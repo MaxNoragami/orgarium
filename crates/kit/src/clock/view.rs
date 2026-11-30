@@ -101,7 +101,9 @@ impl Clock {
                 (true, true) => p.accent,
                 (true, false) => p.ink,
             })
-            .when(on && s.is_chosen(), |d| d.bg(p.range))
+            .when(on && s.is_chosen(), |d| {
+                d.bg(crate::solid(p.range, p.paper))
+            })
             .when(on && !s.is_chosen(), |d| d.bg(p.hover))
             .child(text)
             .when(focused && on, |d| {

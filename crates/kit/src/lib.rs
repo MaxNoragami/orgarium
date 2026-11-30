@@ -69,7 +69,7 @@ pub fn solid(c: Hsla, under: Hsla) -> Hsla {
     .into()
 }
 
-/// The focus ring: a thin band of `color` around a control.
+/// The focus ring: a thin band of `color` around a control, which needs an opaque fill: GPUI paints a shadow under the whole box.
 pub fn ring(color: Hsla) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color,
