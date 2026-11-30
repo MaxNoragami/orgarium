@@ -146,8 +146,8 @@ impl TextPage {
         chips.collect()
     }
 
-    /// The tint behind the setting under the pointer, in the page (for tests and tools).
+    /// The tint behind the setting under the pointer as the last frame painted it, in the page (for tests and tools).
     pub fn hover_tint(&self) -> Option<Bounds<Pixels>> {
-        self.hover_box()
+        self.painted_hover
     }
 }

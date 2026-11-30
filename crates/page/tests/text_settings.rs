@@ -391,3 +391,51 @@ fn a_heading_of_tags_alone_has_them_in_the_tag_column() {
     let chips = view.read_with(cx, |v, _| v.chip_boxes());
     assert_eq!(chips[0].right(), chips[1].right());
 }
+
+fn wheel(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, dy: f32) {
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(dy))),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+    });
+    cx.run_until_parked();
+}
+
+#[test]
+fn the_tint_follows_the_page_under_a_still_pointer() {
+    let org = format!(
+        "#+title: T\n#+author: me\n\n{}",
+        "Body line.\n\n".repeat(80)
+    );
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    caret(&view, cx, org.len());
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection::caret(org.len()));
+        cx.notify();
+    });
+    wheel(cx, gpui::point(px(450.), px(400.)), 10000.);
+    let me = view.read_with(cx, |v, _| v.point_of(org.find("me").unwrap()).unwrap());
+    let body = view.read_with(cx, |v, _| v.point_of(org.find("Body").unwrap()).unwrap());
+    wheel(cx, me, -400.);
+    cx.simulate_mouse_move(me, None, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.hover_tint()),
+        None,
+        "a body line under the pointer"
+    );
+    wheel(cx, me, 400.);
+    assert!(
+        view.read_with(cx, |v, _| v.hover_tint()).is_some(),
+        "the setting came under it"
+    );
+    cx.simulate_mouse_move(body, None, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.hover_tint()),
+        None,
+        "and left it"
+    );
+}

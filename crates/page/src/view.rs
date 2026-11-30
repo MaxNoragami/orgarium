@@ -50,6 +50,8 @@ pub struct TextPage {
     /// Where the pointer is in the window while it is over the page, and the setting under it.
     pub(crate) pointer: Option<Point<Pixels>>,
     pub(crate) hovered: Option<usize>,
+    /// The tint the last frame painted, in the page.
+    pub(crate) painted_hover: Option<Bounds<Pixels>>,
     revision: u64,
     edited_at: Option<Instant>,
 }
@@ -92,6 +94,7 @@ impl TextPage {
             links: Links::default(),
             pointer: None,
             hovered: None,
+            painted_hover: None,
             edited_at: None,
         };
         Blink::pause(&mut page, cx);

@@ -150,7 +150,8 @@ fn paint(
             .then(|| v.layout.caret_at(v.head()))
             .flatten();
         let sel = v.editor.sel.range();
-        let hover = v.hover_box();
+        v.painted_hover = None;
+        let hover = v.paint_hover();
         let layout = std::mem::take(&mut v.layout);
         (origin, visible, rects, caret, sel, hover, layout)
     });
