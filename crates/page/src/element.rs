@@ -225,10 +225,14 @@ fn paint_backdrops(
     window: &mut Window,
 ) {
     let shown = |top: Pixels, bottom: Pixels| bottom >= visible.start && top <= visible.end;
-    for q in layout.quotes.iter().filter(|q| shown(q.top, q.bottom)) {
+    for q in layout.quotes.iter() {
+        let (top, bottom) = (q.top.px(), q.bottom.px());
+        if !shown(top, bottom) {
+            continue;
+        }
         let bar = Bounds::from_corners(
-            origin + point(q.x + px(4.), q.top - px(2.)),
-            origin + point(q.x + px(7.), q.bottom - px(6.)),
+            origin + point(q.x + px(4.), top - px(2.)),
+            origin + point(q.x + px(7.), bottom - px(6.)),
         );
         window.paint_quad(fill(bar, style::faint()).corner_radii(px(1.5)));
     }
@@ -437,7 +441,7 @@ impl TextPage {
     /// Each quote bar's top, bottom and left in the page, top to bottom (for tests and tools).
     pub fn quote_bars(&self) -> Vec<[Pixels; 3]> {
         let mut bars: Vec<[Pixels; 3]> = (self.layout.quotes.iter())
-            .map(|q| [q.top, q.bottom, q.x])
+            .map(|q| [q.top.px(), q.bottom.px(), q.x])
             .collect();
         bars.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         bars

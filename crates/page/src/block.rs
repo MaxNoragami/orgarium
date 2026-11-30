@@ -26,7 +26,9 @@ pub struct Place {
 
 pub struct Block {
     pub source: Range<usize>,
+    /// Where the block starts down the page, as drawn: always `down` in pixels.
     pub top: Pixels,
+    pub(crate) down: super::down::Down,
     pub height: Pixels,
     /// Left of the text, in the column.
     pub left: Pixels,
@@ -124,6 +126,7 @@ pub(super) fn shape(
     Block {
         source,
         top: px(0.),
+        down: Default::default(),
         height,
         left,
         boxed: matches!(block.kind, BlockKind::Verbatim(_)),
@@ -156,6 +159,12 @@ fn from_start(mut shown: Shown, mut chips: Vec<Chip>, start: usize) -> (Shown, V
 }
 
 impl Block {
+    /// Put the block at `down` on the page.
+    pub(crate) fn set_down(&mut self, down: super::down::Down) {
+        self.down = down;
+        self.top = down.px();
+    }
+
     /// Where text offset `at` shows in the block.
     pub fn to_shown(&self, at: usize) -> usize {
         self.shown.to_shown(at.saturating_sub(self.source.start))

@@ -1,5 +1,6 @@
 //! The part of the page an edit lays out again: its blocks, the blank lines among them, and the quote bars they close, from the state the blocks above leave.
 use super::block::{Pass, Place};
+use super::down::Down;
 use super::layout::{
     Block, Gap, QUOTE_INDENT, QuoteSpan, Span, blank_lines, block_at, body_line, indent_x,
 };
@@ -7,15 +8,10 @@ use gpui::{Pixels, Window, px};
 use org_model::BlockKind;
 use org_text::{Note, Reveal};
 
-/// `by` below `y`, on a grid of a sixteenth of a pixel, so that moving a place by the difference of two such places is exact and a page laid out again puts every row where a fresh page puts it.
-pub fn down(y: Pixels, by: Pixels) -> Pixels {
-    px(((f32::from(y) + f32::from(by)) * 16.).round() / 16.)
-}
-
 /// Where the page goes on below block `b`.
-pub fn below(b: &Block) -> Pixels {
-    let y = down(b.top, b.height);
-    if b.boxed { down(y, px(12.)) } else { y }
+pub fn below(b: &Block) -> Down {
+    let y = b.down + Down::of(b.height);
+    if b.boxed { y + Down::of(px(12.)) } else { y }
 }
 
 /// Where row `row` of `line` of block `b` starts down the page.
@@ -27,10 +23,10 @@ pub struct Part {
     /// The offset after the block above the part.
     pub from: usize,
     /// How far down the page the part reaches, and the offset it has read to.
-    pub y: Pixels,
+    pub y: Down,
     read: usize,
     /// The quotes open here: where each one's body starts, and its first block.
-    open: Vec<(Pixels, usize)>,
+    open: Vec<(Down, usize)>,
     pub blocks: Vec<Block>,
     pub gaps: Vec<Gap>,
     closed: Vec<QuoteSpan>,
@@ -38,7 +34,7 @@ pub struct Part {
 }
 
 impl Part {
-    pub fn new(top: Pixels, from: usize, open: Vec<(Pixels, usize)>) -> Self {
+    pub fn new(top: Down, from: usize, open: Vec<(Down, usize)>) -> Self {
         Self {
             from,
             y: top,
@@ -79,14 +75,11 @@ impl Part {
             indent: indent_x(&note.block_decorations(i)),
         };
         let mut b = block_at(note, i, old, place, reveals, pass, window);
-        self.y = down(self.y, b.style.above);
-        b.top = self.y;
-        self.y = down(self.y, b.height);
+        self.y = self.y + Down::of(b.style.above);
+        b.set_down(self.y);
+        self.y = below(&b);
         if let BlockKind::Begin(_) = block.kind {
             self.open.push((self.y, i));
-        }
-        if b.boxed {
-            self.y = down(self.y, px(12.));
         }
         self.read = (source.end + 1).min(note.text().len());
         self.blocks.push(b);
@@ -98,16 +91,17 @@ impl Part {
         for source in blank_lines(text, self.read, to).chain(eof) {
             self.gaps.push(Gap {
                 source,
-                top: self.y,
+                top: self.y.px(),
+                down: self.y,
                 height,
                 glyph,
             });
-            self.y = down(self.y, height);
+            self.y = self.y + Down::of(height);
         }
     }
 
     /// The page's quote bars with the part in place of `span`, in the order of the blocks that open them: those above it as they were, those below moved `dy`, and those open across its end closed where they were. `old` is in that order too, so the quotes open across the part come outermost first, as the part's open quotes do.
-    pub fn quotes(&mut self, old: Vec<QuoteSpan>, span: &Span, dy: Pixels) -> Vec<QuoteSpan> {
+    pub fn quotes(&mut self, old: Vec<QuoteSpan>, span: &Span, dy: Down) -> Vec<QuoteSpan> {
         let moved = |i: usize| i + span.new - span.old;
         let mut out = Vec::with_capacity(old.len());
         let mut across = Vec::new();

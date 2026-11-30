@@ -2,6 +2,7 @@
 pub use super::block::Block;
 use super::block::{Pass, Place, glyph, shape};
 use super::breaker::Caches;
+use super::down::Down;
 use crate::style;
 use gpui::{Pixels, Window, px};
 use org_model::BlockKind;
@@ -14,8 +15,8 @@ pub const PAD_TOP: f32 = 40.;
 
 /// The vertical extent of a quote, for its bar.
 pub struct QuoteSpan {
-    pub top: Pixels,
-    pub bottom: Pixels,
+    pub top: Down,
+    pub bottom: Down,
     /// Left edge, relative to the text column.
     pub x: Pixels,
     /// The blocks that open and close it.
@@ -26,7 +27,9 @@ pub struct QuoteSpan {
 /// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
     pub source: usize,
+    /// Where it starts down the page, as drawn: always `down` in pixels.
     pub top: Pixels,
+    pub(crate) down: Down,
     pub height: Pixels,
     pub glyph: (Pixels, Pixels),
 }
@@ -38,6 +41,8 @@ pub struct TextLayout {
     /// The quote bars, in the order of the blocks that open them.
     pub quotes: Vec<QuoteSpan>,
     pub height: Pixels,
+    /// Where the page ends, below its last row.
+    end: Down,
     pub width: Pixels,
     pub revealed: Reveal,
     revision: u64,
@@ -185,10 +190,10 @@ impl TextLayout {
     fn relay(&mut self, note: &Note, reveal: &Reveal, span: &Span, pass: &Pass, window: &Window) {
         let text = note.text();
         let (y0, from) = match span.start.checked_sub(1).map(|k| &self.blocks[k]) {
-            None => (px(PAD_TOP), 0),
+            None => (Down::of(px(PAD_TOP)), 0),
             Some(b) => (super::relay::below(b), (b.source.end + 1).min(text.len())),
         };
-        let open: Vec<(Pixels, usize)> = (self.quotes.iter())
+        let open: Vec<(Down, usize)> = (self.quotes.iter())
             .filter(|q| q.begin < span.start && q.end >= span.start)
             .map(|q| (q.top, q.begin))
             .collect();
@@ -232,27 +237,29 @@ impl TextLayout {
         let (gap1, dy) = match next {
             Some(_) => {
                 let b = &self.blocks[span.start];
-                let new_top = super::relay::down(part.y, b.style.above);
+                let new_top = part.y + Down::of(b.style.above);
                 (
                     self.gaps.partition_point(|g| g.source < b.source.start),
-                    new_top - b.top,
+                    new_top - b.down,
                 )
             }
-            None => (self.gaps.len(), px(0.)),
+            None => (self.gaps.len(), Down::default()),
         };
         for b in &mut self.blocks[span.start..] {
-            b.top += dy;
+            b.set_down(b.down + dy);
             b.source = b.source.start.wrapping_add_signed(by_text)
                 ..b.source.end.wrapping_add_signed(by_text);
         }
         for g in &mut self.gaps[gap1..] {
-            g.top += dy;
+            g.down = g.down + dy;
+            g.top = g.down.px();
             g.source = g.source.wrapping_add_signed(by_text);
         }
-        self.height = match next {
-            Some(_) => self.height + dy,
-            None => part.y + px(160.),
+        self.end = match next {
+            Some(_) => self.end + dy,
+            None => part.y + Down::of(px(160.)),
         };
+        self.height = self.end.px();
         self.quotes = part.quotes(std::mem::take(&mut self.quotes), span, dy);
         self.blocks.splice(span.start..span.start, part.blocks);
         self.gaps.splice(gap0..gap1, part.gaps);

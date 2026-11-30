@@ -224,3 +224,13 @@ fn typing_in_a_quote_inside_a_quote_keeps_both_bars() {
     let text = "#+begin_quote\n#+begin_center\nbody\n#+end_center\n#+end_quote\n\nafter\n";
     typed_as_fresh(text, text.find("body").unwrap() + 2, &["x", "\n", "y"]);
 }
+
+#[test]
+fn a_line_added_above_a_long_code_block_moves_it_where_a_fresh_page_puts_it() {
+    let text = format!(
+        "{}#+begin_src text\n{}#+end_src\n\nafter\n",
+        "x\n\n".repeat(47),
+        "x\n".repeat(250)
+    );
+    typed_as_fresh(&text, 0, &["\n", "\n"]);
+}

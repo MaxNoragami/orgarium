@@ -136,7 +136,7 @@ This gives the same blocks because of how far the parser looks:
 Each block has an id that it keeps while edits leave it, the blank lines after it, and where it sits among the lists alone. A layout compares the ids with those it last laid out, from either end, a run at a time. The blocks between, and those the reveal opened or closes, are laid out again. Those before stay as they were, and those after move by the change in the text's length and the change in height.
 
 - Moving a block changes its place down the page and its range in the text, and nothing else. What it shows, its chips, and its rows are kept relative to its start.
-- Places down the page lie on a grid of a sixteenth of a pixel, so moving a block by the difference of two places is exact. A page laid out again therefore puts every row where a page opened fresh on the same text puts it.
+- Places down the page are whole sixteenths of a pixel, kept as integers in ~crates/page/src/down.rs~. A layout rounds each block's height and the space above and below it to sixteenths once and adds them as integers. Moving a block adds an integer, so a page laid out again puts every row where a page opened fresh on the same text puts it, bit for bit.
 - The page keeps no list of rows. It finds a row from the blocks and blank lines by their places, a row below or above another from its block, and what to paint from the blocks in view.
 - The blocks and blank lines below an edit still move, two numbers each, and the text after it moves in its string. On 5,000 lines this takes under a tenth of a millisecond of a debug key.
 
