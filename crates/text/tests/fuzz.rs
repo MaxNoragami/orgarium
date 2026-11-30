@@ -106,7 +106,8 @@ fn command(rng: &mut Rng, e: &mut TextEditor, seeds: &[String]) -> String {
             format!("set_todo on block {h}")
         }
         (3, Some(h)) => {
-            e.set_priority(h, [None, Some('A'), Some('字')][rng.below(3)]);
+            let p = [None, Some(b'A'), Some(12)][rng.below(3)].map(org_model::Priority);
+            e.set_priority(h, p);
             format!("set_priority on block {h}")
         }
         (4, Some(h)) => {

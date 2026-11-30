@@ -22,6 +22,15 @@ pub fn columns(indent: &str) -> usize {
         .fold(0, |w, c| if c == '\t' { (w / 8 + 1) * 8 } else { w + 1 })
 }
 
+/// Width in columns as Emacs shows it, as `string-width` counts: tabs at 8, wide characters such as `進` two.
+pub fn width(text: &str) -> usize {
+    use unicode_width::UnicodeWidthChar;
+    text.chars().fold(0, |w, c| match c {
+        '\t' => (w / 8 + 1) * 8,
+        c => w + c.width().unwrap_or(0),
+    })
+}
+
 pub fn heading(line: &str) -> Option<usize> {
     let stars = line.bytes().take_while(|b| *b == b'*').count();
     (stars > 0 && line.as_bytes().get(stars) == Some(&b' ')).then_some(stars)
@@ -141,4 +150,11 @@ pub fn starts_element(line: &str) -> bool {
         || lower.starts_with("#+end")
         || keyword(rest).is_some()
         || list_marker(indent, rest).is_some()
+        || star_bullet(rest)
+}
+
+/// A star and a tab or the line's end: no heading and, at the margin, no item, but it ends a paragraph, as `org-element-paragraph-separate` reads it.
+fn star_bullet(rest: &str) -> bool {
+    let rest = rest.strip_suffix('\r').unwrap_or(rest);
+    rest == "*" || rest.starts_with("*\t")
 }

@@ -28,6 +28,8 @@ pub(crate) struct History {
     undo: Vec<(String, Selection)>,
     redo: Vec<(String, Selection)>,
     run: Option<Run>,
+    /// Inside one command: its edits are one step, recorded at the first.
+    command: Option<bool>,
 }
 
 impl History {
@@ -41,6 +43,15 @@ impl History {
         with: &str,
         group: Group,
     ) {
+        if let Some(recorded) = self.command.as_mut() {
+            if !*recorded {
+                *recorded = true;
+                self.undo.push((text.to_owned(), sel));
+                self.redo.clear();
+            }
+            self.run = None;
+            return;
+        }
         if !self.continues(range, with, group) {
             self.undo.push((text.to_owned(), sel));
             self.redo.clear();
@@ -78,6 +89,16 @@ impl History {
     /// The next edit starts a step of its own.
     pub fn close(&mut self) {
         self.run = None;
+    }
+
+    /// Start or end one command: its edits make one step.
+    pub fn command(&mut self, open: bool) {
+        self.run = None;
+        self.command = open.then_some(false);
+    }
+
+    pub fn in_command(&self) -> bool {
+        self.command.is_some()
     }
 
     pub fn undo(&mut self, text: &str, sel: Selection) -> Option<(String, Selection)> {

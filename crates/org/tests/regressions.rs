@@ -49,3 +49,17 @@ fn rich_text_drops_the_zero_width_spaces_that_emacs_keeps() {
     let spans = org_syntax::spans::spans(s);
     assert_eq!(&s[spans[0].range.clone()], "*bc*");
 }
+
+#[test]
+fn a_star_and_a_tab_at_the_margin_ends_a_paragraph() {
+    for src in ["a ~x\nb\n*\t- c ~y~ d\n", "a ~x\n*\nc ~y~\n"] {
+        let doc = org_syntax::parse(src);
+        let kinds: Vec<_> = doc
+            .blocks
+            .iter()
+            .map(|b| matches!(b.kind, BlockKind::Paragraph(_)))
+            .collect();
+        assert_eq!(kinds, [true, true], "two paragraphs in {src:?}");
+        assert_eq!(org_syntax::write(&doc), src);
+    }
+}

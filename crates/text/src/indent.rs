@@ -26,7 +26,7 @@ impl Note {
     }
 
     /// Whether block `j` ends every list above it: no item, not indented.
-    fn breaks_lists(&self, j: usize) -> bool {
+    pub(crate) fn breaks_lists(&self, j: usize) -> bool {
         self.own_indent(j) == (0, false)
     }
 

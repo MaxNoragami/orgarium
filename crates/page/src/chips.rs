@@ -168,11 +168,11 @@ pub fn todo(keyword: &str, done: bool) -> (Hsla, Hsla) {
     }
 }
 
-pub fn priority(p: char) -> (Hsla, Hsla) {
-    match p {
-        'A' => tint(0.0),
-        'B' => tint(0.08),
-        'C' => tint(0.14),
+pub fn priority(p: org_model::Priority) -> (Hsla, Hsla) {
+    match p.0 {
+        b'A' | 1 => tint(0.0),
+        b'B' | 2 => tint(0.08),
+        b'C' | 3 => tint(0.14),
         _ => neutral(),
     }
 }

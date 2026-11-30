@@ -1,4 +1,4 @@
-//! Commands as text edits: a heading's planning line, a date anywhere, a checkbox, emphasis, list indent.
+//! Commands as text edits: a heading's planning line, a date anywhere, emphasis, list indent.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
 use org_model::{Block, BlockKind, PlanningKind, Timestamp};
@@ -17,6 +17,10 @@ impl TextEditor {
 
     /// Set, add or remove one item of heading `h`'s planning line, changing only that item's text. The line is under the headline, as in Org; it is made or dropped as needed.
     pub fn set_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
+        self.one_step(|e| e.write_planning(h, kind, stamp));
+    }
+
+    fn write_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
         let line = match self.note.block(h + 1) {
             Some((b, r)) => match &b.kind {
                 BlockKind::Planning(p) => Some((p.items.clone(), r.start)),
@@ -35,6 +39,10 @@ impl TextEditor {
         };
         let at = |r: &Range<usize>| start + r.start..start + r.end;
         match (items.iter().position(|it| it.kind == kind), stamp) {
+            (Some(n), Some(s)) if kind == PlanningKind::Closed && n > 0 => {
+                self.write_planning(h, kind, None);
+                self.write_planning(h, kind, Some(s));
+            }
             (Some(n), Some(s)) => self.edit(at(&items[n].date), &org_syntax::write_timestamp(&s)),
             (Some(_), None) if items.len() == 1 => {
                 let (_, r) = self.note.block(h + 1).expect("planning");
@@ -90,27 +98,6 @@ impl TextEditor {
         self.edit(range, &text);
     }
 
-    /// Tick or untick the checkbox of list item `i`.
-    pub fn toggle_checkbox(&mut self, i: usize) {
-        let Some((
-            Block {
-                kind: BlockKind::ListItem(item),
-                ..
-            },
-            lines,
-        )) = self.note.block(i)
-        else {
-            return;
-        };
-        let (Some(box_at), Some(c)) = (item.checkbox, item.checkbox()) else {
-            return;
-        };
-        let mark = if c == ' ' { "X" } else { " " };
-        let at = lines.start + item.indent.len() + box_at + 1;
-        self.edit(at..at + 1, mark);
-        self.keep_caret();
-    }
-
     /// Emphasis on the selection: delimiters around it, or taken away if
     /// it is already exactly that. With no selection, a pair to type in.
     pub fn toggle_mark(&mut self, delimiter: char) {
@@ -138,8 +125,14 @@ impl TextEditor {
         };
     }
 
-    /// Tab and Shift+Tab on list items: two spaces more or less.
+    /// Tab and Shift+Tab on list items: two spaces more or less, as one undo step.
     pub fn indent_items(&mut self, outdent: bool) -> bool {
+        let mut done = false;
+        self.one_step(|e| done = e.indent_lines(outdent));
+        done
+    }
+
+    fn indent_lines(&mut self, outdent: bool) -> bool {
         let first = self.note.block_at(self.sel.range().start);
         let last = self.note.block_at(self.sel.range().end);
         let (Some(a), Some(b)) = (first, last) else {
@@ -176,17 +169,87 @@ impl TextEditor {
         true
     }
 
+    /// Backspace at the start of the first line in a quote, center, or special block: both fence lines go and the lines between stay, as one step.
+    pub(crate) fn unwrap_fence(&mut self, at: usize) -> bool {
+        let Some(i) = self.note.block_at(at) else {
+            return false;
+        };
+        let blocks = &self.note.doc().blocks;
+        let Some(b) = i.checked_sub(1) else {
+            return false;
+        };
+        let (
+            Some((_, first)),
+            Some((
+                Block {
+                    kind: BlockKind::Begin(_),
+                    ..
+                },
+                open,
+            )),
+        ) = (self.note.block(i), self.note.block(b))
+        else {
+            return false;
+        };
+        if first.start != at || open.end + 1 != at {
+            return false;
+        }
+        let mut depth = 0usize;
+        let close = (i..blocks.len()).find(|&j| match blocks[j].kind {
+            BlockKind::Begin(_) => {
+                depth += 1;
+                false
+            }
+            BlockKind::End(_) if depth == 0 => true,
+            BlockKind::End(_) => {
+                depth -= 1;
+                false
+            }
+            _ => false,
+        });
+        let Some((_, close)) = close.and_then(|j| self.note.block(j)) else {
+            return false;
+        };
+        let line_end = (close.end + 1).min(self.text().len());
+        self.one_step(|e| {
+            e.edit(close.start..line_end, "");
+            e.edit(open.start..at, "");
+        });
+        self.sel = Selection::caret(open.start);
+        true
+    }
+
     /// One text edit as its own undo step, the selection kept on the text it was on: after the edit it moves with the text, inside the replaced range it goes to its start.
     pub(crate) fn edit(&mut self, range: Range<usize>, with: &str) {
+        self.edit_many(vec![(range, with.to_owned())]);
+    }
+
+    /// Edits that do not overlap as one text replacement and one undo step, the selection mapped through each as `edit` maps it.
+    pub(crate) fn edit_many(&mut self, mut edits: Vec<(Range<usize>, String)>) {
+        edits.sort_by_key(|(r, _)| r.start);
+        let (Some(first), Some(last)) = (edits.first(), edits.last()) else {
+            return;
+        };
+        let span = first.0.start..last.0.end;
+        let mut text = String::new();
+        let mut at = span.start;
+        for (r, with) in &edits {
+            text.push_str(&self.text()[at..r.start]);
+            text.push_str(with);
+            at = r.end;
+        }
         let sel = self.sel;
-        self.replace_text(range.clone(), with, Group::Other);
-        let delta = with.len() as isize - range.len() as isize;
+        self.replace_text(span, &text, Group::Other);
         let follow = |o: usize| {
-            if o >= range.end {
-                o.saturating_add_signed(delta)
-            } else {
-                o.min(range.start)
+            let mut delta = 0isize;
+            for (r, with) in &edits {
+                if o >= r.end {
+                    delta += with.len() as isize - r.len() as isize;
+                } else {
+                    return o.min(r.start).saturating_add_signed(delta);
+                }
             }
+            o.saturating_add_signed(delta)
         };
         self.sel = Selection {
             anchor: follow(sel.anchor),
@@ -226,23 +289,30 @@ mod tests {
 
     #[test]
     fn state_priority_and_tags_change_only_their_text() {
-        let mut e = TextEditor::new("* Plan   :x:\nBody\n");
+        let mut e = TextEditor::new("* Plan            :x:\nBody\n");
         e.set_todo(0, Some("TODO"), now());
-        assert_eq!(e.text(), "* TODO Plan   :x:\nBody\n");
-        e.set_priority(0, Some('A'));
-        assert_eq!(e.text(), "* TODO [#A] Plan   :x:\nBody\n");
+        assert_eq!(
+            e.text(),
+            "* TODO Plan       :x:\nBody\n",
+            "the tags keep their column"
+        );
+        e.set_priority(0, Some(org_model::Priority(b'A')));
+        assert_eq!(e.text(), "* TODO [#A] Plan  :x:\nBody\n");
         e.set_tags(0, &["x".into(), "y".into()]);
-        assert_eq!(e.text(), "* TODO [#A] Plan   :x:y:\nBody\n");
+        assert_eq!(e.text(), "* TODO [#A] Plan  :x:y:\nBody\n");
         e.set_todo(0, Some("DONE"), now());
         assert_eq!(
             e.text(),
-            "* DONE [#A] Plan   :x:y:\nCLOSED: [2026-11-27 Fri 10:05]\nBody\n"
+            "* DONE [#A] Plan  :x:y:\nCLOSED: [2026-11-27 Fri 10:05]\nBody\n"
         );
         e.set_todo(0, None, now());
-        assert_eq!(e.text(), "* [#A] Plan   :x:y:\nBody\n");
+        assert_eq!(e.text(), "* [#A] Plan       :x:y:\nBody\n");
         e.set_priority(0, None);
         e.set_tags(0, &[]);
         assert_eq!(e.text(), "* Plan\nBody\n");
+        let mut e = TextEditor::new("* Plan :x:\n");
+        e.set_todo(0, Some("TODO"), now());
+        assert_eq!(e.text(), "* TODO Plan :x:\n", "one space always stays");
     }
 
     #[test]

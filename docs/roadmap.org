@@ -22,8 +22,8 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 - [x] The exact-source corpus check is in ~crates/page/tests/corpus.rs~. The legacy playbooks drove the block editor's live formatting, which the text page does not have, and went with it.
 - [x] Note completion and cancellation, link creation and editing, and following links are covered on ~TextPage~ and in the app.
 - [x] The date picker's tests run on ~TextPage~, opened from date pills.
-- [ ] Keyboard date insertion, planning shortcuts, and TODO transitions with ~CLOSED:~ have no tests until the text page has their keys (see the known gaps).
-- [ ] Edits across block boundaries, list nesting, quote unwrapping, code fence edits, and title and setting removal have no tests of their own on the text editor. ~crates/text/tests/every_block.rs~ checks that every block takes an edit and goes when its text is deleted.
+- [x] Keyboard date insertion, planning shortcuts, and TODO transitions with ~CLOSED:~ are tested on ~TextPage~ in ~crates/page/tests/text_commands.rs~, and the state, priority, checkbox, and level commands are compared with Org in ~crates/text/tests/command_parity.rs~.
+- [x] Edits across block boundaries, list nesting, quote unwrapping, code fence edits, and title and setting removal are tested on the text editor in ~crates/text/tests/structure.rs~. ~crates/text/tests/every_block.rs~ checks that every block takes an edit and goes when its text is deleted.
 - [x] The old writer's canonical tests went with the writer. Source fidelity and incremental parse equivalence keep their checks.
 
 Give the parser explicit state at block boundaries and one list structure shared by parsing, rendering, and list commands. Compare item boundaries and parents with Org. Add focused command comparisons before expanding them to more inputs.
@@ -55,7 +55,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] A source block inside a list item loses the item's indent, and its own indent is not stripped.
 - [x] Inline code wraps before ~/~ and after ~#~.
 - [x] The gap between a nested bullet and its text grows with depth.
-- [ ] The text page has no keys for the state, the priority, tags, schedule, deadline, inserting a date, the checkbox, heading levels, or Page Up and Page Down. The block editor had them. The chips and pills open the same controls by mouse.
+- [x] The text page has keys for the state, the priority, tags, schedule, deadline, inserting a date, the checkbox, heading levels, and Page Up and Page Down.
 - [ ] A link to an ID that moved to another file finds it only after the app starts again, because the index is scanned once. The app reads the target file again, so an ID that moved within its file is found.
 - [ ] Screen-reader activation of a calendar day, the dial's value with Increment and Decrement, and the calendar cursor as the active descendant have no test, because GPUI's test window builds no accessibility tree. The picker's state handles the activation and is tested.
 - [ ] Buttons and menus use text characters such as triangles and arrows as icons.
@@ -70,11 +70,17 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Radio targets do not turn occurrences of their text into links.
 - [ ] A plain URL inside emphasis in a link label has no separate link span.
 - [ ] Table alignment differs from Org for bare rows, malformed separators, and some invisible characters or tabs.
+- [ ] A ~#+end_~ line with no block open above it ends a paragraph and is a paragraph of its own. Org reads it as a line of the paragraph around it.
 - [ ] Dynamic blocks draw as the list they hold.
+- [ ] Typing ~> ~, three backticks, or ~$$~ at the start of a line leaves it as typed. It should start a quote, a source block, or display math.
 - [ ] The ~@~ menu inserts a date, a deadline, a scheduled date, a table chosen with a size grid, a quote, code, or a link.
 - [ ] Dates in text draw as two-part pills, like heading dates.
 - [ ] Property drawers, tables, and LaTeX environments get their own editors. They open as editable Org text today.
-- [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does.
+- [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does. Today it becomes DONE with ~CLOSED:~. Org 9.8.13 moves every repeating date in the entry, drops a ~SCHEDULED:~ date without a repeat, sets ~:LAST_REPEAT:~ in the property drawer, and adds a ~- State "DONE" from "TODO" [time]~ line under it, inside ~:LOGBOOK:~ only when the file has ~#+STARTUP: logdrawer~. ~crates/text/tests/commands.el~ can compare it once the command exists.
+- [x] Ticking a checkbox updates the parent boxes and the statistics cookies, such as ~[1/2]~, as Org does.
+- [ ] A cookie inside a drawer or a quote counts the boxes of the whole section, where Org counts only those in its container, and ~:COOKIE_DATA:~ is not read. State changes do not count TODO cookies again.
+- [ ] ~#+STARTUP: odd~ is not read, so promoting and demoting step by one star, where Org steps by two.
+- [ ] Tags are not aligned to Org's tags column. A command keeps them in the column they were in, and a heading whose tags were not aligned stays that way, where Org aligns them.
 - [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
 - [x] The parser survives random input.
 - [x] The parser parses again only what an edit touches, and typing in a 5,000-line note meets the typing-latency test.

@@ -14,7 +14,7 @@ impl TextPage {
                 && (local.x - g.center.x).abs() <= px(12.)
                 && (local.y - g.center.y).abs() <= px(12.)
             {
-                self.edit(cx, |e| e.toggle_checkbox(i));
+                self.edit(cx, |e| _ = e.toggle_checkbox(i));
                 return true;
             }
             let tag = b.chips.iter().find_map(|c| match c.kind {
