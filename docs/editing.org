@@ -86,6 +86,7 @@ The app keeps a history of the notes that links led to, as a browser does. The B
 - On Linux, the mouse's back and forward side buttons also go back and forward.
 - While a menu, the date picker, the edit menu, or the link field is open, Back, Forward, and following a link do nothing, so a draft in them is never lost. Close it first, with Escape or by finishing it.
 - On macOS, Alt with an arrow moves by words, so Back and Forward use ~Cmd+[~ and ~Cmd+]~, as in Safari.
+- F6 does nothing while a menu, the date picker, the edit menu, or the link field is open. It keeps the keys until it closes.
 - In the header, Tab, Shift+Tab, Left, and Right move between the buttons and skip disabled ones. Enter or Space presses a button. Escape returns to the page.
 - The tooltips of Back and Forward name their keys.
 

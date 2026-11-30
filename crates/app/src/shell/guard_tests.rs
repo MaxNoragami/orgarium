@@ -1,7 +1,7 @@
 //! Back, Forward, and F6 leave no open picker, menu, or link field behind.
 use super::Shell;
 use super::history::Step;
-use super::nav_tests::{B, chain, path};
+use super::nav_tests::{B, chain, focused, path};
 use super::tests::{app, cmd, follow, open, step_key};
 use gpui::{Entity, Focusable, Modifiers, MouseButton, NavigationDirection, VisualTestContext};
 
@@ -83,4 +83,29 @@ fn back_waits_while_the_date_picker_is_open() {
     stays_while_open(&shell, cx, &b);
     cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(path(&shell, cx), a);
+}
+#[test]
+fn f6_leaves_an_open_picker_where_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, a, _) = at_b(dir.path());
+    let (shell, cx) = open(&mut app, a);
+    cx.simulate_keystrokes(date_key());
+    cx.run_until_parked();
+    assert!(open_overlay(&shell, cx));
+    let on_page = page_focused(&shell, cx);
+    for keys in ["f6", "f6", "f6 escape"] {
+        cx.simulate_keystrokes(keys);
+        if keys == "f6 escape" {
+            assert!(!open_overlay(&shell, cx), "Escape still reaches the picker");
+            break;
+        }
+        assert!(open_overlay(&shell, cx));
+        assert_eq!(focused(&shell, cx), None, "the header takes no focus");
+        assert_eq!(page_focused(&shell, cx), on_page, "the focus stays");
+    }
+    cx.simulate_keystrokes("f6");
+    assert!(
+        focused(&shell, cx).is_some(),
+        "with nothing open, F6 reaches the header"
+    );
 }

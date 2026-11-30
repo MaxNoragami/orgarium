@@ -101,8 +101,11 @@ impl Shell {
             .find(|c| self.focus_of(*c).is_focused(window))
     }
 
-    /// F6: from the page to the header's first button that works, and from the header back to the page.
+    /// F6: from the page to the header's first button that works, and from the header back to the page; nothing while the page has a menu, the picker, or the link field open, which keep the keys.
     pub fn switch_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page.read(cx).has_overlay() {
+            return;
+        }
         if self.focused(window).is_some() {
             return self.focus_page(window, cx);
         }
