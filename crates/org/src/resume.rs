@@ -7,6 +7,23 @@ fn comment(b: &Block) -> bool {
     matches!(&b.kind, BlockKind::Literal(l) if l.kind == LiteralKind::Comment)
 }
 
+/// Whether a line below `block` can change how it reads: it opens a fence that looks ahead for its closer and found none.
+pub fn open_ended(block: &Block) -> bool {
+    let closed = match &block.kind {
+        BlockKind::Begin(_) | BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
+        BlockKind::Literal(l) => matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv),
+        _ => false,
+    };
+    let first = block.source.split('\n').next().unwrap_or("");
+    let (_, rest) = crate::lines::split_indent(crate::lines::content(first));
+    let opens = rest
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("#+begin"))
+        || rest.starts_with("\\begin{")
+        || crate::lines::drawer_name(rest).is_some();
+    opens && !closed
+}
+
 /// What the parser carries from the blocks above a line into it.
 #[derive(Debug, PartialEq)]
 pub struct Above<'a> {

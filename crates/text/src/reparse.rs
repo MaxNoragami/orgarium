@@ -87,10 +87,30 @@ impl Note {
     /// The first block to read again for an edit to `line`: see "Speed" in `docs/architecture.org`.
     fn restart(&self, line: usize) -> Option<usize> {
         let blocks = &self.doc.blocks;
-        let above = self.lines.partition_point(|r| r.start < line);
-        (0..above)
-            .rev()
-            .find(|&k| matches!(blocks[k].kind, BlockKind::Heading(_)))
+        let last = self
+            .lines
+            .partition_point(|r| r.start < line)
+            .checked_sub(1)?;
+        let nesting = |b: &Block| match b.kind {
+            BlockKind::Begin(_) => 1,
+            BlockKind::End(_) => -1,
+            _ => 0,
+        };
+        let (mut depth, mut until) = (0, last);
+        let mut k = last;
+        while k > 0 && !matches!(blocks[k].kind, BlockKind::Heading(_)) {
+            k -= 1;
+            depth += nesting(&blocks[k]);
+            if org_syntax::open_ended(&blocks[k]) {
+                until = k;
+            }
+        }
+        let mut at = last;
+        while at > until || depth != 0 {
+            at -= 1;
+            depth -= nesting(&blocks[at]);
+        }
+        (at > 0).then_some(at)
     }
 
     /// Put the blocks read again in place of `old`, and move the rest by `delta`.

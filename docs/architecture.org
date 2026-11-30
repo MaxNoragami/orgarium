@@ -95,17 +95,19 @@ Block structure does not depend on the TODO states, but every heading's state do
 ~Note::replace~ parses again only the blocks an edit touches, and gives the same blocks as a full parse.
 
 1. It drops the part of the edit that leaves the text alone at either end. Undo replaces the whole text, so this makes undo a small edit too.
-2. It starts at the last heading above the edited line, or at the top of the note when there is no heading above it.
+2. It starts at the last block that starts above the edited line. When that block is inside a quote, center, or special block, it starts at the block's opener. When a block between the last heading above and that block opens a fence that found no closer, it starts at the first such block, or at the opener that holds it.
 3. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
 4. It parses the whole note instead when the blocks it read again hold other ~#+TODO:~ style keywords than the blocks they replace, counting those inside dynamic blocks and drawers. ~org_syntax::todo_declarations~ collects them, for this check and for a full parse alike. Those keywords give the states that every heading reads with. A ~#+TODO:~ line inside a source or example block is not a keyword, as in Emacs, so editing it changes no heading.
 
 This gives the same blocks because of how far the parser looks:
 
+- A block reads its own lines and the first line of the block after it, which tells it where it ends. Only an opener looks further: ~#+begin_~, ~#+begin:~, ~\begin{~, and a drawer's ~:NAME:~ look ahead for their closer. ~org_syntax::open_ended~ says whether a block opened such a fence and found no closer. An opener that found its closer keeps it, because a fence closes at the first closer.
 - A heading ends the section above it. A block cannot look past the next heading for a closing fence, even when its opener is on the line directly above that heading.
 - An edit below a heading cannot change the blocks above it unless it changes the note's TODO declarations.
+- An edit cannot change a block that ends before the block that starts above the edited line, unless an opener above it still looks for its closer. A long list or section without headings is therefore read again from the edited item, not from its top.
 - A block reads only the two blocks above it and whether every block so far is a comment, which decides where property drawers count.
 
-~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. It also checks that adding a closer below a heading cannot close a block above it.
+~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. Some edits put an opener at a line's start and its closer a few lines below. Others check that adding a closer below a heading cannot close a block above it, and that closing an opener far above an edit in a list reads the opener again.
 
 ** What the page does per key
 
