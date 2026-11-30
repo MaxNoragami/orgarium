@@ -137,7 +137,7 @@ Each block has an id that it keeps while edits leave it, the blank lines after i
 
 - Moving a block changes its place down the page and its range in the text, and nothing else. What it shows, its chips, and its rows are kept relative to its start.
 - Places down the page are whole sixteenths of a pixel, kept as integers in ~crates/page/src/down.rs~. A layout rounds each block's height and the space above and below it to sixteenths once and adds them as integers. Moving a block adds an integer, so a page laid out again puts every row where a page opened fresh on the same text puts it, bit for bit.
-- The page keeps no list of rows. It finds a row from the blocks and blank lines by their places, a row below or above another from its block, and what to paint from the blocks in view.
+- The page keeps no list of rows. It finds a row from the blocks and blank lines by their places, and the rows of a block by halving, since they lie in order down the page. A row below or above another comes from its block, and what to paint from the rows in view, so a key above a long block looks at the rows in view, not every row of the block.
 - The blocks and blank lines below an edit still move, two numbers each, and the text after it moves in its string. On 5,000 lines this takes under a tenth of a millisecond of a debug key.
 
 A block is laid out again on every key that changes it, so its cost grows with its size. The page keeps between layouts the measured pieces of each line, the shaped rows, and each line's rows, so a key lays out again only the line it edits.

@@ -36,7 +36,9 @@ A check compares against a reference wherever one exists. A hand-written expecta
 | Table alignment | Emacs's ~org-table-align~ |
 | Contrast | The colors as painted |
 
-~crates/text/tests/undo.rs~ types, deletes, pastes, marks, indents, moves the caret, and undoes and redoes at random. After each action, the text and the selection must be those a history of whole-text snapshots gives, and the blocks those of a fresh read. ~crates/page/tests/text_relayout.rs~ does the same on a page and compares its rows, blocks, quote bars, pastels, selection, and caret with a page opened fresh on the same text.
+~crates/text/tests/undo.rs~ types, deletes, pastes, marks, indents, moves the caret, and undoes and redoes at random. A reference keeps whole-text snapshots and groups steps by the rule in [[file:./editing.org][Editing]] on its own. After each action, what undo and redo return, the text, and the selection must be the reference's, and the blocks those of a fresh read.
+
+~crates/page/tests/text_relayout.rs~ types, deletes, undoes, and moves the caret on a page and on the editor alone. Its notes hold lists with blank lines in them, nested quotes, and long code blocks thousands of pixels down, and it adds blank lines, list markers, and fence lines that move blocks into and out of lists and quotes. After each action, the page must hold the editor's text and selection, and draw the rows, where each row starts across the column, the blocks, quote bars, pastels, selection, and caret that a page opened fresh on them draws.
 
 * Random actions for controls with rules
 
