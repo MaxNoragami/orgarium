@@ -211,7 +211,7 @@ fn paint(
     });
 }
 
-/// Quote bars and the cards behind code, under everything else.
+/// The cards behind quotes and code, under everything else: outer quotes first, so a nested one lies over its own.
 fn paint_backdrops(
     layout: &TextLayout,
     origin: Point<Pixels>,
@@ -224,11 +224,11 @@ fn paint_backdrops(
         if !shown(top, bottom) {
             continue;
         }
-        let bar = Bounds::from_corners(
-            origin + point(q.x + px(4.), top - px(2.)),
-            origin + point(q.x + px(7.), bottom - px(6.)),
+        let card = Bounds::from_corners(
+            origin + point(q.x, top),
+            origin + point(layout.width + px(10.) - q.x / 2., bottom),
         );
-        window.paint_quad(fill(bar, style::faint()).corner_radii(px(1.5)));
+        window.paint_quad(fill(card, style::quote_bg()).corner_radii(px(8.)));
     }
     for b in layout.blocks_in(visible).iter().filter(|b| b.boxed()) {
         let r = Bounds::from_corners(

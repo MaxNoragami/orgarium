@@ -6,7 +6,7 @@ use note_page::TextPage;
 use org_text::{Dir, Selection, TextEditor, Unit};
 use testkit::{Rng, random};
 
-/// What a page draws: rows, their texts, blocks, quote bars, pastels, the selection and where the caret's offset is.
+/// What a page draws: rows, their texts, blocks, quote cards, pastels, the selection and where the caret's offset is.
 #[derive(Debug)]
 struct Drawn {
     rows: Vec<(Pixels, Pixels)>,
@@ -29,7 +29,7 @@ fn drawn(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Drawn {
         lefts: v.row_lefts(),
         texts: v.row_texts(),
         blocks: v.block_boxes(),
-        quotes: v.quote_bars(),
+        quotes: v.quote_cards(),
         pills: in_page(v, v.pills_drawn()),
         chips: v.chip_boxes(),
         selection: v.selection_boxes(),

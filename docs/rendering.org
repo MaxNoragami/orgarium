@@ -6,7 +6,7 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 - A setting's ~#+key:~ opens in the key column, starting where its label started, at the column's left edge. The value stays where it was drawn while the caret was away, and every row keeps its height. A ~#+key:~ wider than the key column ends at the value and starts left of the column, as a list item's marker does, and a narrow window can clip it at the page's edge.
 - The title's ~#+title:~ opens in front of the title, on the title's own row, and moves only the title. A long title can wrap onto another row of its own block.
-- A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below.
+- A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below. A quote's fences are the short top and bottom rows of its card, and open as text inside them.
 - Menus and pickers draw over the page and change no block.
 - A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn. A prefix wider than the margin is clipped at the page's left edge rather than moving the text. The caret still moves through it, and the keys still edit it.
 - The only growth allowed is a revealed line wrapping onto another row of its own block, such as file tags opening into their text, and a property drawer opening. A closed property drawer is one row. Open, it shows a row for each of its lines, and the blocks below it move down. It opens only while the caret is in it or beside it, so the rows above the caret never move.
@@ -34,6 +34,14 @@ While the caret is away, the settings block draws as a page title and rows of se
 - The row under the pointer has a tint behind it.
 
 While the caret is on any line of the settings block, or beside it, the whole block shows as its Org text. ~crates/page/tests/text_settings.rs~ checks the settings block.
+
+* Quotes are cards
+
+- A quote, center, or special block is a tinted card with rounded corners, as a code block is, in the body face. Its card runs from the top of its opening fence to the bottom of its closing fence, from its left edge to 10 px past the text column, as a code card does.
+- Its fences are the card's padding: rows 16 px tall, in which ~#+begin_quote~ and ~#+end_quote~ open as muted code while the caret is on them. A one-line quote is a card one text row and two short rows tall. Revealing a fence moves nothing.
+- Its text sits 16 px inside the card. A block nested in it is a card 16 px further in, and 8 px in from the right, on the same tint laid over the outer one, so each level is a shade deeper.
+- The tint is a warm wash laid over what is below, ~style::quote_bg~. Text on it, and on a quote inside a quote, has 4.5:1 contrast. It has no bar at its side: the serif face and the card set it apart from code, whose card holds monospace text and its language.
+- ~crates/page/tests/text_quotes.rs~ checks the cards, and ~crates/page/tests/text_relayout.rs~ compares them with a page opened fresh.
 
 * Tags and drawers
 
@@ -67,7 +75,7 @@ While the caret is on any line of the settings block, or beside it, the whole bl
 
 * Colors
 
-- Text has at least 4.5:1 contrast with what it sits on: paper, a setting under the pointer, a chip, code, a chosen fill, or the selection.
+- Text has at least 4.5:1 contrast with what it sits on: paper, a setting under the pointer, a quote's card and a card inside it, a chip, code, a chosen fill, or the selection.
 - The focus ring and what marks a chosen item, its text or its check on the chosen fill, have at least 3:1 against what they sit on. A border at rest is quiet and needs no 3:1, because the fill, the text, or the shadow already sets the control apart.
 - A chosen item keeps its pastel tint, a fill darker than the paper. When contrast is too low, the text on the tint gets darker, and the tint stays.
 - ~crates/page/tests/contrast.rs~ checks these.

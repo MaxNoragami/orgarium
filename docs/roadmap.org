@@ -47,6 +47,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] An open property drawer shows its Org text in the code face, not rows of keys and values with the keys in a column, as settings show.
 - [ ] A property drawer opens taller than its closed row, so the blocks below it move while the caret is in it. Every other reveal keeps its rows.
 - [ ] Headings have no chevron to fold them on hover.
+- [ ] A quote that starts with ~[!type]~ is not drawn as a callout. It shows on the same card as any quote.
 - [x] A bold word at the start of a list item hides the item's bullet when its marks show.
 - [x] A list item shows both its bullet and its raw marker while the caret is at its start.
 - [x] Numbered list items draw a bullet instead of their number.

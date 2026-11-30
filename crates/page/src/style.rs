@@ -41,6 +41,10 @@ pub fn warn() -> Hsla {
 pub fn hover() -> Hsla {
     rgb(0xf5f2ec).into()
 }
+/// Behind a quote: a warm tint laid over what is below it, so a nested quote's card is a shade deeper.
+pub fn quote_bg() -> Hsla {
+    hsla(0.09, 0.5, 0.45, 0.075)
+}
 pub fn chip() -> Hsla {
     rgb(0xefece6).into()
 }
@@ -145,7 +149,16 @@ pub fn block_style(look: Look) -> BlockStyle {
             indent: px(12.),
             ..body
         },
-        Look::QuoteOpen | Look::QuoteClose | Look::Literal => BlockStyle {
+        // A quote's fences are its card's padding: short rows, in which they open as text.
+        Look::QuoteOpen | Look::QuoteClose => BlockStyle {
+            size: px(12.),
+            line_height: px(16.),
+            family: MONO,
+            color: muted(),
+            above: px(if look == Look::QuoteOpen { 10. } else { 0. }),
+            ..body
+        },
+        Look::Literal => BlockStyle {
             size: px(13.5),
             line_height: px(13.5 * 1.5),
             family: MONO,

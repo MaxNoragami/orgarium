@@ -10,7 +10,7 @@ Tests check each rule. A broken rule is a failing test.
 | A selection is drawn on every row it takes in, each row from its own range of text. | ~crates/page/tests/text_wrap.rs~ |
 | A list item's or heading's marker shows once, in the margin or as its text, wherever the caret is. | ~crates/page/tests/text_markers.rs~ |
 | Opening a popover, a menu, or a picker moves no block. Moving the caret changes only the blocks it leaves and enters. | ~crates/page/tests/text_shift.rs~ |
-| Text has at least 4.5:1 contrast with its background. The focus ring and what marks a chosen item have at least 3:1. Borders at rest need no 3:1. | ~crates/page/tests/contrast.rs~ |
+| Text has at least 4.5:1 contrast with its background, a quote's card and a card inside it included. The focus ring and what marks a chosen item have at least 3:1. Borders at rest need no 3:1. | ~crates/page/tests/contrast.rs~ |
 | Controls draw icons as SVG, never text characters, and a button with only an icon has a label. | ~crates/page/tests/glyphs.rs~, ~control_problems~, and ~crates/kit/tests/icons.rs~ |
 | Keyboard focus, the keyboard's row in a list, and the calendar cursor show a ring of 3:1, and a picked day has a mark of 3:1 that range days and today lack. | ~crates/page/tests/focus.rs~ |
 | Every bundled license and notice ships in the binary and prints with ~orgarium --licenses~. | ~crates/app/src/licenses.rs~ |

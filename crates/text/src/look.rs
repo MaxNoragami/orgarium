@@ -22,9 +22,9 @@ pub enum Look {
     Properties,
     /// A source, example, export, comment, or verse block: on a card in the code face.
     Code,
-    /// The opening line of a quote, center, or special block: a quote bar starts below it.
+    /// The opening line of a quote, center, or special block: the top row of its card.
     QuoteOpen,
-    /// The closing line of a quote, center, or special block: the quote bar ends above it.
+    /// The closing line of a quote, center, or special block: the bottom row of its card.
     QuoteClose,
     /// Org text in the code face: tables, drawers, comments and other literal lines, and keyword lines outside the settings block.
     Literal,

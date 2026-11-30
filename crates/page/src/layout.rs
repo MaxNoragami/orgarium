@@ -7,13 +7,13 @@ use crate::style;
 use gpui::{Pixels, Window, px};
 use org_text::{Deco, DecoKind, Indent, Look, Note, Reveal};
 
-/// Indent per level of quote nesting.
-pub const QUOTE_INDENT: f32 = 22.;
+/// How far a quote's text sits inside its card, and a nested card inside its own.
+pub const QUOTE_INDENT: f32 = 16.;
 
 pub const PAD_TOP: f32 = 40.;
 
-/// The vertical extent of a quote, for its bar.
-pub struct QuoteSpan {
+/// The card behind a quote, center, or special block: from the top of its opening fence to the bottom of its closing fence, whose rows are its padding.
+pub struct QuoteCard {
     pub top: Down,
     pub bottom: Down,
     /// Left edge, relative to the text column.
@@ -37,8 +37,8 @@ pub struct Gap {
 pub struct TextLayout {
     pub blocks: Vec<Block>,
     pub gaps: Vec<Gap>,
-    /// The quote bars, in the order of the blocks that open them.
-    pub quotes: Vec<QuoteSpan>,
+    /// The quote cards, in the order of the blocks that open them.
+    pub quotes: Vec<QuoteCard>,
     pub height: Pixels,
     /// Where the page ends, below its last row.
     end: Down,
@@ -249,7 +249,7 @@ impl TextLayout {
         self.place(part, span, note, next);
     }
 
-    /// Put the blocks laid out again in place, and move the blocks, blank lines and quote bars after them.
+    /// Put the blocks laid out again in place, and move the blocks, blank lines and quote cards after them.
     fn place(
         &mut self,
         mut part: super::relay::Part,

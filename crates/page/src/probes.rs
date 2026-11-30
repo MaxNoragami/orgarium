@@ -1,4 +1,4 @@
-//! What the page draws, read back for tests and tools: rows, blocks, chips, pastels, quote bars, and the points to press.
+//! What the page draws, read back for tests and tools: rows, blocks, chips, pastels, quote cards, and the points to press.
 use super::element::pill_rects;
 use super::view::TextPage;
 use gpui::{Bounds, Pixels, Point, point, px};
@@ -80,8 +80,8 @@ impl TextPage {
             .collect()
     }
 
-    /// Each quote bar's top, bottom and left in the page, top to bottom (for tests and tools).
-    pub fn quote_bars(&self) -> Vec<[Pixels; 3]> {
+    /// Each quote card's top, bottom and left in the page, top to bottom (for tests and tools).
+    pub fn quote_cards(&self) -> Vec<[Pixels; 3]> {
         let mut bars: Vec<[Pixels; 3]> = (self.layout.quotes.iter())
             .map(|q| [q.top.px(), q.bottom.px(), q.x])
             .collect();

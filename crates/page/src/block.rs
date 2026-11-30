@@ -69,7 +69,8 @@ fn block_style(place: Place) -> BlockStyle {
         };
         s.indent = x + pad;
     }
-    s.indent += px(QUOTE_INDENT * place.depth as f32);
+    let fence = matches!(place.look, Look::QuoteOpen | Look::QuoteClose);
+    s.indent += px(QUOTE_INDENT * (place.depth + usize::from(fence)) as f32);
     s
 }
 
