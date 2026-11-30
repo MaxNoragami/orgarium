@@ -20,7 +20,7 @@ The input sources:
 - Random Org-like documents, and random cuts and splices of the files above.
 - Real notes in the folders that ~NOTES_CORPUS~ names.
 
-~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy through ~TextPage~.
+~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy on the page.
 
 * Compare with a reference
 

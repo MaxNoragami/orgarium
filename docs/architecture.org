@@ -16,9 +16,18 @@ Fix such a bug by removing one of the two mechanisms. Making them agree in one m
 
 * How the parts fit
 
-- ~org-syntax~ (~crates/org~) parses Org into blocks and inline objects, each with its byte range in the source. The same parser reads files and reads the text after an edit.
-- ~org-text~ (~crates/text~) holds the note as text. ~Note~ keeps the parsed blocks with their line ranges. ~TextEditor~ keeps the selection as byte offsets and turns every command into a text replacement. ~deco.rs~ computes decorations from the parsed blocks.
-- ~note-page~ (~crates/page/src/text~) lays out what each block shows, draws it, and maps clicks and arrow keys back to byte offsets.
+- ~org-syntax~ (~crates/org~) parses Org into blocks and inline objects, each with its byte range in the source. The same parser reads files and reads the text after an edit. Every block, inline object, and table cell keeps the source it was read from, so writing a note joins its sources. The only Org it writes from structure is a planning line and an aligned table.
+- ~org-model~ (~crates/doc~) is what the parser reads: blocks, rich text, and dates.
+- ~org-text~ (~crates/text~) holds the note as text. ~Note~ keeps the parsed blocks with their line ranges. ~TextEditor~ keeps the selection as byte offsets and turns every command into a text replacement, links included. ~deco.rs~ computes decorations from the parsed blocks.
+- ~note-page~ (~crates/page~) is ~TextPage~. It lays out what each block shows, draws it, maps clicks and arrow keys back to byte offsets, and opens the menus, the date picker, and the link controls.
+- ~notebook~ (~crates/notes~) indexes the notes in a folder by title and ~:ID:~, and resolves link targets.
+- ~app~ (~crates/app~) is the window: it opens one note in a ~TextPage~, saves it, and follows links to other notes and back.
+
+* Saving and following links
+
+The app saves the text exactly as the page holds it, so a note that was not edited is written back byte for byte. It saves half a second after the last edit, on Ctrl+S, before it follows a link or goes back, and when the window closes. A save writes a temporary file and renames it over the note.
+
+A link to a note names a file or an ~:ID:~. The index says which file holds an ID. The app reads that file again and looks for the ID in what it read, so a heading that moved is still found. When the file is gone or no longer holds the ID, the app stays on the current note, keeps its history, and shows why. Back returns to the note left and puts the caret where it was.
 
 * Decorations
 

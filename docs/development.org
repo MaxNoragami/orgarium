@@ -6,7 +6,7 @@
 cargo run --bin folio -- path/to/note.org
 #+end_src
 
-- Run ~cargo run -p note-page --example text_page -- path/to/note.org~ to open ~TextPage~ directly.
+- Run ~cargo run -p note-page --example text_page -- path/to/note.org~ to open the page on its own.
 - Use ~make look~ to render the notes listed in ~crates/page/look/shots~ to ~target/look/~.
 
 * Run the checks
@@ -20,12 +20,6 @@ FUZZ_CASES=1000000 cargo test --release -p org-syntax --test checks random_docum
 #+end_src
 
 See [[file:./testing.org][About the tests]] for what each check covers.
-
-To run the old page's write-and-revise comparison separately:
-
-#+begin_src sh
-NOTES_CORPUS=/path/to/notes cargo test -p note-page --test playbooks -- --ignored legacy_page_writes_and_revises_notes
-#+end_src
 
 * Run the Emacs comparisons
 
