@@ -312,11 +312,17 @@ impl Calendar {
             hovered: hovered && !keyboard,
         };
         let name = format!("day-{day}");
-        // Days inside a band keep the ink, as on the paper.
+        // Days inside a band keep the ink, as on the paper. A disabled day
+        // fades its number; the fade is in the color the look paints and records.
         let text = match () {
             _ if day == s.today() => p.accent,
             _ if day.month() != s.month() && !banded => other_month(&p),
             _ => p.ink,
+        };
+        let text = if allowed || picked {
+            text
+        } else {
+            text.opacity(0.35)
         };
         let fills = look::Fills {
             text,
@@ -337,12 +343,7 @@ impl Calendar {
             .map(|d| look::item(d, name.clone(), state, fills, ground, false, &p))
             .when(picked, |d| d.font_weight(FontWeight::SEMIBOLD))
             .when(day == s.today(), |d| d.font_weight(FontWeight::BOLD))
-            // A disabled day fades its number, never its mark.
-            .child(
-                div()
-                    .when(!allowed && !picked, |d| d.opacity(0.35))
-                    .child(day.day().to_string()),
-            );
+            .child(day.day().to_string());
         let activate = self.send(CalendarEvent::Activate(day));
         div()
             .id(("calendar-day", day.num_days_from_ce() as usize))

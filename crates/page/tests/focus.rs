@@ -202,3 +202,25 @@ fn the_dial_shows_its_value_with_the_chosen_look() {
     click(cx, "picker-time");
     assert_eq!(only(cx, "dial-value").why, Why::Chosen);
 }
+
+#[test]
+fn a_disabled_day_under_the_cursor_reads_and_records_the_ink_it_paints() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, MEET);
+    // Days after the end are disabled while the start is picked.
+    press(cx, "right");
+    let m = only(cx, "day-2026-12-02");
+    assert_eq!(m.why, Why::Keyboard);
+    let fill = ui_kit::solid(m.color, m.ground);
+    assert!(common::contrast(m.text.unwrap(), fill) >= 4.5, "{m:?}");
+}
+
+#[test]
+fn a_suggested_time_under_the_keyboard_reads() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
+    click(cx, "picker-time");
+    press(cx, "right");
+    // marks_on checks every mark's text, the suggested minute's included.
+    assert_eq!(only(cx, "Minute").why, Why::ChosenCursor);
+}
