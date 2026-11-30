@@ -48,5 +48,6 @@
 
 * Links
 
-- A click follows a link. Back and forward restore the note and the caret.
+- A link stays editable. While the caret is in it, it opens as its Org text with the label still styled as a link, and it closes into a chip when the caret leaves. A plain click edits it. Ctrl+click follows it. Back and forward restore the note and the caret.
+- Date pills open the same way, so a date can be typed as well as picked.
 - Each note lists its backlinks at the bottom.

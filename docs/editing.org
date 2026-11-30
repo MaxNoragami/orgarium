@@ -4,7 +4,8 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 
 * Caret and selection
 
-- The caret never rests inside a widget, such as a chip or a date pill. The arrow keys step over a widget, and Backspace deletes it whole.
+- A link and a date pill open as their Org text while the caret is in them, as a heading's stars do. The arrow keys move into them, and you type in them like any text. An open link keeps its link style on its label and shows its brackets and target muted. When the caret leaves, they close into a chip or a pill again.
+- The caret never rests inside any other widget, such as a checkbox drawn in the margin. The arrow keys step over it, and Backspace deletes it whole.
 - A heading's stars, state, and priority show as text while the caret is on them, so you can edit them like any text. The same holds for a heading's tags.
 - A list item's marker, with its indent and checkbox, shows as text while the caret is on it. A click on a checkbox drawn in the margin ticks it. While the marker shows as text, edit the mark like any text.
 - A mouse selection shows the Org syntax inside the selected range. Dragging back hides the elements that leave the range.
@@ -59,7 +60,7 @@ Each key is one command and one undo step. On macOS, Option types a character, s
 
 - A command changes the least text it can. Setting a state, a priority, tags, or a date edits only that part of the line, and the rest stays as written. A heading's tags keep their column, so the spaces before them shrink or grow.
 - State and priority chips open a menu. Tag chips open their source for editing. A checkbox click changes only its mark.
-- Date pills open the date picker. A planning date stays on the planning line under the heading.
+- A click on a date pill opens its text and the date picker. Moving into a pill with the arrow keys opens only its text. A planning date stays on the planning line under the heading.
 - While a menu or the date picker is open, it has the keys, and keys that would edit the text, Undo included, do nothing. If the text changes anyway, the menu or picker closes without writing.
 
 * Links
@@ -67,7 +68,8 @@ Each key is one command and one undo step. On macOS, Option types a character, s
 - Typing ~[[~ offers the notes of the notebook whose titles match what follows. Up and Down choose, Enter or Tab writes the link, and Escape leaves the text as typed. No list shows while an input method is composing, and the keys reach the list only while it shows.
 - A note whose title holds ~]~ is written as Org's ~org-link-make-string~ writes it, with a zero-width space after each ~]~ that would end the link. A note whose target a link cannot hold is not offered.
 - Ctrl+K on a link edits its target. On a selection inside one link's label it edits that link's target. On a selection without links it makes the selection the label of a new link. A selection that takes in part of a link does nothing.
-- Ctrl+Shift+K removes a link and keeps its label. Ctrl+Enter or Ctrl+click follows it, and Alt+Left goes back.
+- A plain click on a link places the caret in it and opens its text. Ctrl+Enter or Ctrl+click follows it, and Alt+Left goes back.
+- Ctrl+Shift+K removes a link and keeps its label.
 
 * Date picker
 
