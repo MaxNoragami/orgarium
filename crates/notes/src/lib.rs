@@ -35,11 +35,11 @@ pub enum Place {
 }
 
 /// The notes folder for `file`: the nearest ancestor holding `.git` or
-/// `.folio`, else the file's own folder.
+/// `.georgic`, else the file's own folder.
 pub fn root_for(file: &Path) -> PathBuf {
     let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
     dir.ancestors()
-        .find(|d| d.join(".git").exists() || d.join(".folio").exists())
+        .find(|d| d.join(".git").exists() || d.join(".georgic").exists())
         .map(Path::to_path_buf)
         .unwrap_or(dir)
 }

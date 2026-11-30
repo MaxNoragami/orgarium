@@ -123,7 +123,7 @@ fn diagnostics(stderr: &[u8], private: bool) -> Cow<'_, str> {
 
 fn input_dir() -> std::io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
-    builder.prefix("folio-org-check-");
+    builder.prefix("georgic-org-check-");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

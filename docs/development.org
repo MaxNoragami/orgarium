@@ -3,7 +3,7 @@
 * Run the app
 
 #+begin_src sh
-cargo run --bin folio -- path/to/note.org
+cargo run --bin georgic -- path/to/note.org
 #+end_src
 
 - Run ~cargo run -p note-page --example text_page -- path/to/note.org~ to open the page on its own.
@@ -23,7 +23,7 @@ See [[file:./testing.org][About the tests]] for what each check covers.
 
 * Run the Emacs comparisons
 
-Check out the pinned Org release outside the Folio repository:
+Check out the pinned Org release outside this repository:
 
 #+begin_src sh
 git clone --depth 1 --branch release_9.8.13 https://git.savannah.gnu.org/git/emacs/org-mode.git

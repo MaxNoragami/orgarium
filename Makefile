@@ -9,7 +9,7 @@ fmt:
 	cargo fmt --all -- --check
 
 clippy:
-	CARGO_TARGET_DIR=target/clippy cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+	CARGO_TARGET_DIR=$${CARGO_TARGET_DIR:-target}/clippy cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 test:
 	cargo test --workspace --all-features --locked
