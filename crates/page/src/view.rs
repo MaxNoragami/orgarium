@@ -135,7 +135,12 @@ impl TextPage {
     }
 
     pub fn set_caret(&mut self, at: usize, cx: &mut Context<Self>) {
-        self.editor.set_selection(Selection::caret(at));
+        self.select(Selection::caret(at), cx);
+    }
+
+    /// Select `sel` as a key would, revealing at it rather than where the mouse last pressed.
+    pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
+        self.editor.set_selection(sel);
         self.changed(false, cx);
     }
 

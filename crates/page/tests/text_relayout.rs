@@ -1,7 +1,7 @@
 //! A page laid out again after each edit draws what a page opened fresh on the same text draws: random keys, typing, undo and redo, each made on the editor alone too, whose text and selection the fresh page opens with.
 mod common;
 use common::{app, open};
-use gpui::{Bounds, Entity, Focusable, Pixels, VisualTestContext, point, px};
+use gpui::{Bounds, Entity, Focusable, Modifiers, Pixels, VisualTestContext, point, px};
 use note_page::TextPage;
 use org_text::{Dir, Selection, TextEditor, Unit};
 use testkit::{Rng, random};
@@ -225,7 +225,7 @@ fn act(
         view.update(cx, |v, cx| v.set_caret(at, cx));
         model.set_selection(Selection::caret(at));
     };
-    match rng.below(10) {
+    match rng.below(13) {
         0..=2 => {
             let s = ["x", " ", "*", "y z"][rng.below(4)];
             cx.simulate_input(s);
@@ -273,12 +273,27 @@ fn act(
                 anchor: r.start,
                 head: r.end,
             };
-            view.update(cx, |v, cx| {
-                v.editor.set_selection(sel);
-                cx.notify();
-            });
+            view.update(cx, |v, cx| v.select(sel, cx));
             model.set_selection(sel);
             format!("select {r:?}")
+        }
+        10 => {
+            let key = ["up", "down"][rng.below(2)];
+            cx.simulate_keystrokes(key);
+            follow(view, cx, model);
+            format!("{key} to {}", model.sel.head)
+        }
+        11 => click(rng, (view, cx), model),
+        12 => {
+            let dy = px(rng.below(1200) as f32 - 600.);
+            let at = view.read_with(cx, |v, _| v.row_point(0, px(10.)).unwrap());
+            cx.simulate_event(gpui::ScrollWheelEvent {
+                position: at,
+                delta: gpui::ScrollDelta::Pixels(point(px(0.), dy)),
+                modifiers: Modifiers::none(),
+                touch_phase: gpui::TouchPhase::Moved,
+            });
+            format!("scroll {dy:?}")
         }
         _ => {
             let at = random::boundary(rng, &text);
@@ -286,6 +301,49 @@ fn act(
             format!("caret {at}")
         }
     }
+}
+
+/// The editor alone takes the selection the page moved to, as no edit came with it.
+fn follow(view: &Entity<TextPage>, cx: &mut VisualTestContext, model: &mut TextEditor) {
+    cx.run_until_parked();
+    let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
+    assert_eq!(text, model.text(), "a key or a click that only moves wrote");
+    model.set_selection(sel);
+}
+
+/// A click on a random row in view, on its text, chips, keys, or pills, then Escape to close a menu or picker it opened: nothing is written, and the editor alone takes the caret.
+fn click(
+    rng: &mut Rng,
+    (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
+    model: &mut TextEditor,
+) -> String {
+    let x = px(rng.below(700) as f32);
+    let shown: Vec<_> = view.read_with(cx, |v, _| {
+        let rows = (0..v.rows().len()).filter_map(|n| Some((n, v.row_point(n, x)?)));
+        rows.filter(|(_, p)| p.y > px(0.) && p.y < px(800.))
+            .collect()
+    });
+    if shown.is_empty() {
+        return "no row in view".into();
+    }
+    let (n, p) = shown[rng.below(shown.len())];
+    cx.simulate_click(p, Modifiers::none());
+    cx.simulate_keystrokes("escape");
+    follow(view, cx, model);
+    format!("click row {n} at {x:?}")
+}
+
+/// What is wrong with the page's layout whatever a fresh page draws: a setting's value outside the value column, or heading tags that do not end at the column's edge.
+fn misplaced(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Option<String> {
+    let (values, tags, width) = view.read_with(cx, |v, _| {
+        (v.setting_value_xs(), v.heading_tag_ends(), v.column_width())
+    });
+    let column = px(note_page::style::SETTING_KEYS);
+    if let Some(x) = values.iter().find(|x| **x != column) {
+        return Some(format!("a setting's value at {x:?}, not {column:?}"));
+    }
+    (tags.iter().find(|x| **x != width))
+        .map(|x| format!("heading tags end at {x:?}, not {width:?}"))
 }
 
 #[test]
@@ -304,7 +362,9 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
             log.push(act(&mut rng, (&view, cx), &mut model, &seeds));
             let page = drawn(&view, cx);
             let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
-            let why = if (text.as_str(), sel) != (model.text(), model.sel) {
+            let why = if let Some(why) = misplaced(&view, cx) {
+                Some(why)
+            } else if (text.as_str(), sel) != (model.text(), model.sel) {
                 Some(format!(
                     "the page holds {sel:?}, the editor alone {:?}",
                     model.sel

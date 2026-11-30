@@ -166,3 +166,53 @@ impl TextPage {
         Some((run.font.family.to_string(), b.style.size))
     }
 }
+
+impl TextPage {
+    /// Where each setting's value starts across the column, the key column's width when it is in place (for tests and tools).
+    pub fn setting_value_xs(&self) -> Vec<Pixels> {
+        let settings =
+            (self.layout.blocks.iter()).filter(|b| b.place.look == org_text::Look::Setting);
+        settings
+            .filter_map(|b| {
+                let key = b.shown.pieces.iter().find_map(|p| match p {
+                    org_text::Piece::Widget {
+                        widget: org_text::Widget::Key(_),
+                        shown,
+                        ..
+                    } => Some(shown.end),
+                    _ => None,
+                });
+                let d = b.shown.hangs.first().map(|h| h.end).or(key)?;
+                let l = b.lines.iter().rfind(|l| l.start <= d)?;
+                Some(b.left + l.x(l.row_of(d - l.start, false), d - l.start))
+            })
+            .collect()
+    }
+
+    /// Where each heading's tags end across the column, for the headings whose tags fit in one row (for tests and tools).
+    pub fn heading_tag_ends(&self) -> Vec<Pixels> {
+        let headings = (self.layout.blocks.iter())
+            .filter(|b| matches!(b.place.look, org_text::Look::Heading(_)));
+        headings
+            .filter_map(|b| {
+                let tags: Vec<_> = (b.chips.iter())
+                    .filter(|c| matches!(c.kind, crate::chips::ChipKind::Tags(_)))
+                    .collect();
+                let first = tags.first()?;
+                let one_row = tags
+                    .iter()
+                    .all(|c| c.bounds.origin.y == first.bounds.origin.y);
+                one_row.then(|| {
+                    tags.iter()
+                        .map(|c| c.bounds.right())
+                        .fold(px(0.), Pixels::max)
+                })
+            })
+            .collect()
+    }
+
+    /// How wide the text column is (for tests and tools).
+    pub fn column_width(&self) -> Pixels {
+        self.layout.width
+    }
+}
