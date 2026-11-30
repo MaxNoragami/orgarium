@@ -133,6 +133,16 @@ pub struct Fills {
     pub cursor: Hsla,
 }
 
+/// The corner radii set on `el`, in pixels: top left, top right, bottom right, bottom left.
+fn corners<E: Styled>(el: &mut E) -> [f32; 4] {
+    let c = &el.style().corner_radii;
+    [c.top_left, c.top_right, c.bottom_right, c.bottom_left].map(|r| match r {
+        Some(AbsoluteLength::Pixels(p)) => f32::from(p),
+        Some(AbsoluteLength::Rems(r)) => r.0 * 16.,
+        None => 0.,
+    })
+}
+
 fn has_border<E: Styled>(el: &mut E) -> bool {
     let b = &el.style().border_widths;
     [b.top, b.right, b.bottom, b.left]
@@ -179,6 +189,7 @@ pub fn item<E: Styled + ParentElement + InteractiveElement>(
         _ => Vec::new(),
     };
     let border = has_border(&mut el);
+    let corners = corners(&mut el);
     let m = Mark {
         why,
         ring: false,
@@ -188,6 +199,7 @@ pub fn item<E: Styled + ParentElement + InteractiveElement>(
         shadow: shadow.clone(),
         border,
         hover: None,
+        corners,
     };
     el.bg(fill)
         .text_color(text)
@@ -195,9 +207,24 @@ pub fn item<E: Styled + ParentElement + InteractiveElement>(
         .child(mark(name, m))
 }
 
+/// Paint `quad` and record it as a bar of the calendar's band: the record is made from the quad painted.
+pub fn paint_bar(quad: gpui::PaintQuad, window: &mut Window, cx: &mut gpui::App) {
+    let r = &quad.corner_radii;
+    let bar = crate::probe::Bar {
+        bounds: quad.bounds,
+        corners: [r.top_left, r.top_right, r.bottom_right, r.bottom_left].map(f32::from),
+        color: quad
+            .background
+            .as_solid()
+            .unwrap_or(gpui::transparent_black()),
+    };
+    cx.default_global::<crate::Controls>().band.push(bar);
+    window.paint_quad(quad);
+}
+
 /// Give the plain button `el`, named `name`, the keyboard's focus ring on `ground`, and record it.
 pub fn ringed<E: Styled + ParentElement>(
-    el: E,
+    mut el: E,
     name: impl Into<SharedString>,
     ground: Hsla,
     p: &Palette,
@@ -211,6 +238,7 @@ pub fn ringed<E: Styled + ParentElement>(
         shadow: vec![ring(p)],
         border: false,
         hover: None,
+        corners: corners(&mut el),
     };
     el.shadow(vec![ring(p)]).child(mark(name, m))
 }

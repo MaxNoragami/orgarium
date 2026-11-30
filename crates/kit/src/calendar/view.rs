@@ -5,7 +5,7 @@
 //!
 //! Derived from GPUI Kit's `gpui-base` calendar and the `gpui-component`
 //! styled facade (Apache-2.0); see NOTICE.
-use super::day::{SQUIRCLE, band_bars, shades};
+use super::day::{SQUIRCLE, band_bars, cap, shades};
 use super::grid::{DOT, ROW, WIDTH, day_at};
 use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
 use crate::{Button, CONTEXT, Icon, Palette, look};
@@ -250,12 +250,18 @@ impl Calendar {
                 canvas(
                     move |b, _, _| bounds.set(b),
                     move |b, _, window, cx| {
-                        let bars = band_bars(b, &painted, band);
-                        for bar in &bars {
-                            let round = bar.size.height / 2.;
-                            window.paint_quad(gpui::fill(*bar, fill).corner_radii(round));
+                        for bar in band_bars(b, &painted, band) {
+                            let r = |round| if round { px(DOT / 2.) } else { px(0.) };
+                            let (left, right) = (r(bar.round_left), r(bar.round_right));
+                            let corners = gpui::Corners {
+                                top_left: left,
+                                bottom_left: left,
+                                top_right: right,
+                                bottom_right: right,
+                            };
+                            let quad = gpui::fill(bar.bounds, fill).corner_radii(corners);
+                            look::paint_bar(quad, window, cx);
                         }
-                        cx.default_global::<crate::Controls>().band.extend(bars);
                     },
                 )
                 .absolute()
@@ -322,12 +328,11 @@ impl Calendar {
             .flex()
             .items_center()
             .justify_center()
-            .map(|d| {
-                if picked {
-                    d.rounded_full()
-                } else {
-                    d.rounded(px(SQUIRCLE))
-                }
+            .map(|d| match (picked, cap(day, self.band)) {
+                (false, _) => d.rounded(px(SQUIRCLE)),
+                (true, (true, true)) => d.rounded_full(),
+                (true, (true, false)) => d.rounded_l(px(DOT / 2.)),
+                (true, _) => d.rounded_r(px(DOT / 2.)),
             })
             .map(|d| look::item(d, name.clone(), state, fills, ground, false, &p))
             .when(picked, |d| d.font_weight(FontWeight::SEMIBOLD))

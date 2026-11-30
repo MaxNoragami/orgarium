@@ -108,7 +108,7 @@ pub fn drawn_marks(cx: &mut VisualTestContext) -> Vec<(gpui::SharedString, ui_ki
 }
 
 /// The bars of the calendar's band painted in the last frame.
-pub fn drawn_band(cx: &mut VisualTestContext) -> Vec<Bounds<Pixels>> {
+pub fn drawn_band(cx: &mut VisualTestContext) -> Vec<ui_kit::probe::Bar> {
     cx.run_until_parked();
     cx.update(|_, cx| {
         cx.try_global::<ui_kit::Controls>()

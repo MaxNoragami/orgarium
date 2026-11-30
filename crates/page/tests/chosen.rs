@@ -87,6 +87,8 @@ fn the_band_runs_unbroken_from_end_to_end_across_weeks() {
     let (_, cx) = open_on(&mut cx, org);
     let bars = drawn_band(cx);
     assert_eq!(bars.len(), 3, "one bar a week: {bars:?}");
+    let band = ui_kit::calendar::shades(&style::palette()).band;
+    assert!(bars.iter().all(|b| b.color == band), "{bars:?}");
     let first = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
     let days: Vec<_> = (0..15).map(|n| first + Days::new(n)).collect();
     let center = |cx: &mut gpui::VisualTestContext, d: &NaiveDate| {
@@ -102,6 +104,7 @@ fn the_band_runs_unbroken_from_end_to_end_across_weeks() {
         // One bar covers both days and everything between their centres.
         let covered = bars
             .iter()
+            .map(|b| b.bounds)
             .any(|b| b.left() <= p.x && q.x <= b.right() && b.top() < p.y && p.y < b.bottom());
         assert!(
             covered,
@@ -130,4 +133,105 @@ fn the_pointer_over_the_chosen_month_keeps_it_chosen_and_readable() {
     cx.simulate_mouse_move(at, None, Modifiers::none());
     let m = chosen(cx, "month-11");
     assert!(m.hover.is_none_or(|h| h == m.color), "{m:?}");
+}
+
+/// Round corners as `[top left, top right, bottom right, bottom left]`.
+fn round(corners: [f32; 4]) -> [bool; 4] {
+    corners.map(|r| r >= ui_kit::calendar::DOT / 2. - 0.01)
+}
+
+const LEFT: [bool; 4] = [true, false, false, true];
+const RIGHT: [bool; 4] = [false, true, true, false];
+const ALL: [bool; 4] = [true; 4];
+
+#[test]
+fn a_range_ends_in_caps_that_face_the_band_and_a_lone_day_is_a_circle() {
+    // Sun 6 ends one week and Tue 8 is in the next: the band wraps.
+    for (org, start, end, a, b) in [
+        (
+            "Trip <2026-12-03 Thu>--<2026-12-09 Wed> here\n",
+            "2026-12-03",
+            "2026-12-09",
+            LEFT,
+            RIGHT,
+        ),
+        (
+            "Trip <2026-12-06 Sun>--<2026-12-08 Tue> here\n",
+            "2026-12-06",
+            "2026-12-08",
+            LEFT,
+            RIGHT,
+        ),
+        (
+            "Trip <2026-12-10 Thu>--<2026-12-10 Thu> here\n",
+            "2026-12-10",
+            "2026-12-10",
+            ALL,
+            ALL,
+        ),
+        (
+            "Trip <2026-12-10 Thu> here\n",
+            "2026-12-10",
+            "2026-12-10",
+            ALL,
+            ALL,
+        ),
+    ] {
+        let mut cx = app();
+        let (_, cx) = open_on(&mut cx, org);
+        assert_eq!(
+            round(chosen(cx, &format!("day-{start}")).corners),
+            a,
+            "{org}"
+        );
+        assert_eq!(round(chosen(cx, &format!("day-{end}")).corners), b, "{org}");
+    }
+}
+
+#[test]
+fn a_band_that_wraps_runs_flat_off_the_week_edge_and_rounds_at_its_ends() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Trip <2026-12-06 Sun>--<2026-12-08 Tue> here\n");
+    let mut bars = drawn_band(cx);
+    bars.sort_by(|x, y| x.bounds.top().partial_cmp(&y.bounds.top()).unwrap());
+    let shapes: Vec<_> = bars.iter().map(|b| round(b.corners)).collect();
+    assert_eq!(shapes, vec![LEFT, RIGHT], "{bars:?}");
+}
+
+#[test]
+fn the_cursor_on_a_range_end_darkens_its_cap() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Trip <2026-12-03 Thu>--<2026-12-09 Wed> here\n");
+    for key in ["right", "left"] {
+        let k = gpui::Keystroke::parse(key).unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: k.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: k });
+    }
+    let marks = marks_on(cx, "day-2026-12-03");
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    assert_eq!(marks[0].why, Why::ChosenCursor);
+    assert_eq!(round(marks[0].corners), LEFT);
+}
+
+#[test]
+fn while_the_keys_pick_an_end_the_previewed_end_shows_the_cursor_in_its_cap() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Trip <2026-12-03 Thu>--<2026-12-09 Wed> here\n");
+    click(cx, "edit-end");
+    let k = gpui::Keystroke::parse("right").unwrap();
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: k.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: k });
+    let marks = marks_on(cx, "day-2026-12-10");
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    assert_eq!(marks[0].why, Why::ChosenCursor);
+    assert_eq!(round(marks[0].corners), RIGHT);
+    assert_eq!(round(chosen(cx, "day-2026-12-03").corners), LEFT);
 }

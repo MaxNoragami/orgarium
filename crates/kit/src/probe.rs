@@ -19,7 +19,7 @@ pub struct Controls {
     /// The marks drawn on items, in drawing order, with the item's name.
     pub marks: Vec<(SharedString, Mark)>,
     /// The bars of a calendar's band, as painted.
-    pub band: Vec<Bounds<Pixels>>,
+    pub band: Vec<Bar>,
 }
 
 /// Why an item shows a mark.
@@ -47,6 +47,16 @@ pub struct Mark {
     pub border: bool,
     /// The fill the item takes under the pointer, if it changes there.
     pub hover: Option<Hsla>,
+    /// The radii of its corners in pixels: top left, top right, bottom right, bottom left.
+    pub corners: [f32; 4],
+}
+
+/// A quad painted for a calendar's band: where, its corners as in [`Mark`], and its color.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bar {
+    pub bounds: Bounds<Pixels>,
+    pub corners: [f32; 4],
+    pub color: Hsla,
 }
 
 impl Global for Controls {}
