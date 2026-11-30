@@ -197,3 +197,24 @@ fn heading_tags_end_in_one_column_at_the_right() {
         "the block holds its tags' row"
     );
 }
+
+#[test]
+fn a_click_on_a_file_tag_lands_at_the_start_of_its_name() {
+    for (org, name, chip) in [
+        ("#+filetags: :a: b\n\nBody\n", "b", 2),
+        ("#+filetags: ::foo::\n\nBody\n", "foo", 1),
+    ] {
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, org);
+        caret(&view, cx, org.len());
+        let p = view.read_with(cx, |v, _| v.chip_point(0, chip).unwrap());
+        cx.simulate_click(p, Modifiers::none());
+        cx.run_until_parked();
+        let at = org.find(name).unwrap();
+        assert_eq!(
+            view.read_with(cx, |v, _| v.editor.sel),
+            Selection::caret(at),
+            "{org:?}"
+        );
+    }
+}

@@ -54,18 +54,17 @@ fn key_name(key: std::ops::Range<usize>, text: &str, base: usize) -> usize {
     key.start + line.len() - line.trim_start_matches([' ', '\t']).len() + 2
 }
 
+/// Where the name of tag `n` of `block` starts: past the colons before it in its chip's text.
 fn tag_start(note: &org_text::Note, block: usize, n: usize) -> Option<usize> {
-    note.decorations(block)
-        .into_iter()
-        .filter(|d| {
-            matches!(
-                d.kind,
-                DecoKind::Widget {
-                    widget: Widget::Tag(_),
-                    ..
-                }
-            )
+    let decos = note.decorations(block).into_iter();
+    let (range, name) = decos
+        .filter_map(|d| match d.kind {
+            DecoKind::Widget {
+                widget: Widget::Tag(name),
+                ..
+            } => Some((d.range, name)),
+            _ => None,
         })
-        .nth(n)
-        .map(|d| d.range.start + 1)
+        .nth(n)?;
+    Some(range.start + note.text()[range].find(name.as_str())?)
 }

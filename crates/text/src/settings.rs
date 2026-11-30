@@ -221,12 +221,15 @@ fn value(range: Range<usize>, text: &str, parsed: bool, out: &mut Vec<Deco>) {
     }
 }
 
-/// `#+filetags:` as Org reads it: words split at spaces, each split at colons, every piece a tag. Each tag is a chip over its text and the colons before it; the last in a word takes the colons after it too. The spaces between words are hidden.
+/// The characters `split-string` splits at by default: ASCII spaces, tabs, and line and page breaks, not a non-breaking space.
+const ORG_SPACE: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
+
+/// `#+filetags:` as Org reads it: words split at spaces, each split at colons, every piece a tag. Org also reads the empty pieces of `::` as empty tags, which draw nothing. Each tag is a chip over its text and the colons before it; the last in a word takes the colons after it too. The spaces between words are hidden.
 fn tags(range: Range<usize>, text: &str, out: &mut Vec<Deco>) {
     let value = &text[range.clone()];
     let mut at = 0;
-    for word in value.split_inclusive(char::is_whitespace) {
-        let body = word.trim_end();
+    for word in value.split_inclusive(ORG_SPACE) {
+        let body = word.trim_end_matches(ORG_SPACE);
         let start = range.start + at;
         let pieces = tag_pieces(body);
         if pieces.is_empty() && !body.is_empty() {
@@ -289,11 +292,23 @@ mod tests {
     fn affiliated_keywords_are_read_as_org_element_reads_them() {
         assert_eq!(settings("#+title: T\n#+name: t\n| a |\n"), ["#+title: T"]);
         let caption = "#+title: T\n#+name: t\n#+caption: c\n| a |\n";
-        assert_eq!(settings(caption), ["#+title: T"], "both belong to the table");
+        assert_eq!(
+            settings(caption),
+            ["#+title: T"],
+            "both belong to the table"
+        );
         let orphan = "#+title: T\n#+name: t\n\n| a |\n";
-        assert_eq!(settings(orphan), ["#+title: T", "#+name: t"], "a keyword of its own");
+        assert_eq!(
+            settings(orphan),
+            ["#+title: T", "#+name: t"],
+            "a keyword of its own"
+        );
         let comment = "#+title: T\n#+name: t\n# c\n";
-        assert_eq!(settings(comment), ["#+title: T", "#+name: t"], "none before a comment");
+        assert_eq!(
+            settings(comment),
+            ["#+title: T", "#+name: t"],
+            "none before a comment"
+        );
         let on_keyword = "#+name: x\n#+author: y\n";
         assert_eq!(
             settings(on_keyword),
@@ -323,6 +338,35 @@ mod tests {
         let want = [("a", ":a"), ("b", ":b:"), ("c", "c")];
         let want: Vec<_> = want.map(|(a, b)| (a.to_owned(), b.to_owned())).into();
         assert_eq!(chips, want);
+    }
+
+    fn tag_names(text: &str) -> Vec<String> {
+        let note = Note::new(text);
+        (note.decorations(0).into_iter())
+            .filter_map(|d| match d.kind {
+                DecoKind::Widget {
+                    widget: Widget::Tag(t),
+                    ..
+                } => Some(t),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn filetags_split_only_where_org_splits_them() {
+        let nbsp = "#+filetags: :two\u{a0}words:\n";
+        assert_eq!(
+            tag_names(nbsp),
+            ["two\u{a0}words"],
+            "a non-breaking space is no break"
+        );
+        assert_eq!(
+            tag_names("#+filetags: ::foo::\n"),
+            ["foo"],
+            "empty tags are not drawn"
+        );
+        assert_eq!(tag_names("#+filetags: a\u{2003}b\n"), ["a\u{2003}b"]);
     }
 
     #[test]
