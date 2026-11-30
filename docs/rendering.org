@@ -4,13 +4,39 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 * Layout holds still
 
-- A setting's or the title's ~#+key:~ opens to the left of its value, in the key column of the settings or in the margin for the title. The value stays where it was drawn while the caret was away. The title's key is about 130 px wide at 32 px, so a very narrow window can clip it at the page edge.
+- A setting's ~#+key:~ opens to the left of its value, in the key column of the settings. The value stays where it was drawn while the caret was away, and every row keeps its height.
+- The title's ~#+title:~ opens in front of the title, on the title's own row, and moves only the title. A long title can wrap onto another row of its own block.
 - A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below.
 - Menus and pickers draw over the page and change no block.
 - A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn. A prefix wider than the margin is clipped at the page's left edge rather than moving the text. The caret still moves through it, and the keys still edit it.
-- The only growth allowed is a revealed line wrapping onto another row of its own block.
+- The only growth allowed is a revealed line wrapping onto another row of its own block, and a property drawer opening. A closed property drawer is one row. Open, it shows a row for each of its lines, and the blocks below it move down. It opens only while the caret is in it or beside it, so the rows above the caret never move.
 
-~crates/page/tests/text_shift.rs~ and ~crates/page/tests/text_markers.rs~ check these.
+~crates/page/tests/text_shift.rs~, ~crates/page/tests/text_markers.rs~, ~crates/page/tests/text_keys.rs~, and ~crates/page/tests/text_settings.rs~ check these.
+
+* The settings block
+
+The settings block is the note's first run of keyword lines, ~#+key: value~, as Org reads the start of a note.
+
+- Only blank lines, comments, and the file's property drawer may come before it. Any other block first means the note has no settings block.
+- Blank lines between keyword lines belong to it. Any other block ends it, a comment included.
+- An affiliated keyword, such as ~#+name:~, ~#+caption:~, or ~#+attr_html:~, belongs to the element right below it, as in Org, and ends the settings block. When a blank line or another keyword follows it, Org reads it as a keyword, and it is a setting. ~org-element-affiliated-keywords~ and any ~ATTR_~ key are affiliated.
+- Keyword lines outside the settings block show as their Org text in the code face.
+
+While the caret is away, the settings block draws as a page title and rows of settings.
+
+- ~#+title:~ is the large page title, at the body's left edge. A note without ~#+title:~ shows no title.
+- Every other setting is a row at least 28 px tall. Its key, as written in the file, such as ~author~ or ~AUTHOR~, is a muted label in the key column, and its value sits beside it.
+- The values of ~title~, ~author~, and ~date~, which Org reads as Org text, show their links, emphasis, and dates. Any other value that is one date alone is a date pill. ~#+filetags:~ shows tag chips, split as Org splits them: at spaces, then at colons. Every other value shows as written.
+- The row under the pointer has a tint behind it.
+
+While the caret is on any line of the settings block, or beside it, the whole block shows as its Org text. ~crates/page/tests/text_settings.rs~ checks the settings block.
+
+* Tags and drawers
+
+- A heading's tags are chips that end at the right edge of the text column, so the tags of every heading end in one column, as Org's tag column puts them. When the title's last row reaches them, they take a row of their own below it, still ending at the edge.
+- A setting's tags follow its key, and wrap onto rows of their own when they do not fit.
+- A property drawer, ~:PROPERTIES:~ in any letter case where Org reads one, is a pill that counts its properties, such as ~2 properties~. While the caret is in it or beside it, it shows as its Org text, a row for each line.
+- Other drawers, such as ~:LOGBOOK:~, show as their Org text in the code face.
 
 * Lists and indentation
 
@@ -35,7 +61,7 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 * Colors
 
-- Text has at least 4.5:1 contrast with what it sits on: paper, a chip, code, a chosen fill, or the selection.
+- Text has at least 4.5:1 contrast with what it sits on: paper, a setting under the pointer, a chip, code, a chosen fill, or the selection.
 - The focus ring and what marks a chosen item, its text or its check on the chosen fill, have at least 3:1 against what they sit on. A border at rest is quiet and needs no 3:1, because the fill, the text, or the shadow already sets the control apart.
 - A chosen item keeps its pastel tint, a fill darker than the paper. When contrast is too low, the text on the tint gets darker, and the tint stays.
 - ~crates/page/tests/contrast.rs~ checks these.
