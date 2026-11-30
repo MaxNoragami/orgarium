@@ -11,6 +11,9 @@ const AFFILIATED: [&str; 13] = [
     "results", "source", "srcname", "tblname",
 ];
 
+/// The affiliated keywords that may carry a second value in brackets, `org-element-dual-keywords`; any other key with a bracket is a plain keyword's.
+const DUAL: [&str; 2] = ["caption", "results"];
+
 /// Keys whose values Org reads as Org text, `org-element-document-properties`: their links, emphasis, and dates are drawn.
 const PARSED: [&str; 3] = ["title", "author", "date"];
 
@@ -37,8 +40,8 @@ pub(crate) enum Role {
     Keyword,
     /// A `#+title:` line.
     Title,
-    /// An affiliated keyword, such as `#+name:`, which belongs to the element below it.
-    Affiliated,
+    /// An affiliated keyword, such as `#+name:`, which belongs to the element below it, and whether it can stand alone as a keyword: not a dual keyword whose bracketed value holds a space, as `#+caption[a b]:`, which Org reads as a paragraph when nothing takes it.
+    Affiliated(bool),
     /// A clock line or a heading: affiliated keywords right above it are keywords of their own.
     Orphans,
     /// Anything else, `#+call:` and an unclosed `#+begin:` included.
@@ -62,9 +65,14 @@ pub(crate) fn role(b: &Block) -> (Role, bool) {
 
 /// A keyword line's role by its key. Org reads `#+call:` as a Babel call, and `#+begin:` and `#+begin_NAME:` as the start of a block, which the parser leaves a keyword when no closer follows and Org reads as a paragraph.
 fn keyword_role(key: &str) -> Role {
-    let name = key.split('[').next().unwrap_or(key).to_ascii_lowercase();
-    if AFFILIATED.contains(&name.as_str()) || name.starts_with("attr_") {
-        Role::Affiliated
+    let lower = key.to_ascii_lowercase();
+    let name = match lower.split_once('[') {
+        Some((dual, _)) if DUAL.contains(&dual) => dual,
+        Some(_) => return Role::Keyword,
+        None => lower.as_str(),
+    };
+    if AFFILIATED.contains(&name) || name.starts_with("attr_") {
+        Role::Affiliated(!key.contains(char::is_whitespace))
     } else if name == "call" || name == "begin" || name.starts_with("begin_") {
         Role::Other
     } else {
@@ -98,24 +106,28 @@ pub(crate) fn run(blocks: &[Block]) -> Found {
                 i += 1;
             }
             Role::Keyword => i += 1,
-            Role::Affiliated => {
+            Role::Affiliated(_) => {
                 let mut next = i + 1;
                 while !blank && next < n {
                     let (r, b) = role(&blocks[next]);
-                    if r != Role::Affiliated {
+                    if !matches!(r, Role::Affiliated(_)) {
                         break;
                     }
                     (next, blank) = (next + 1, b);
                 }
                 let after = (next < n).then(|| role(&blocks[next]).0);
-                let stays = blank
-                    || matches!(
-                        after,
-                        None | Some(Role::Comment | Role::Orphans | Role::Keyword | Role::Title)
-                    );
-                if !stays {
+                let taken = matches!(after, Some(Role::Keyword | Role::Title)) && !blank;
+                let alone = blank || matches!(after, None | Some(Role::Comment | Role::Orphans));
+                let end = match (taken, alone) {
+                    (true, _) => next,
+                    (false, true) => (i..next)
+                        .find(|&k| role(&blocks[k]).0 == Role::Affiliated(false))
+                        .unwrap_or(next),
+                    (false, false) => i,
+                };
+                if end < next {
                     return Found {
-                        run: start..i,
+                        run: start..end,
                         reach: next,
                         title,
                     };

@@ -23,7 +23,11 @@ fn settings_lines(text: &str) -> String {
         .join(" ")
 }
 
-const CASES: [&str; 14] = [
+const CASES: [&str; 18] = [
+    "#+title: T\n#+NAME[x]: n\n| a |\n",
+    "#+title: T\n#+caption[short caption]: Long\n#+author: Me\n",
+    "#+title: T\n#+caption[short caption]: Long\n| a |\n",
+    "#+title: T\n#+results[a b]: r\n\n#+author: Me\n",
     "#+title: T\n#+author: me\n\nBody\n",
     "#+name: n\n#+author: a\n",
     "#+title: T\n#+name: n\n# comment\n",
@@ -42,7 +46,10 @@ const CASES: [&str; 14] = [
 
 /// A top of a note from pieces that Org reads as keywords or ties to what follows.
 fn random_top(rng: &mut Rng) -> String {
-    const PIECES: [&str; 14] = [
+    const PIECES: [&str; 17] = [
+        "#+NAME[x]: n\n",
+        "#+caption[short caption]: c\n",
+        "#+RESULTS[a b]:\n",
         "#+title: T\n",
         "#+author: me\n",
         "#+name: n\n",

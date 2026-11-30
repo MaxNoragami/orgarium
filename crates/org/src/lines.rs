@@ -97,12 +97,26 @@ pub fn drawer_end(line: &str) -> bool {
     content(line).trim().eq_ignore_ascii_case(":end:")
 }
 
-/// `(key, gap, value)` of a `#+KEY: value` line.
+/// The keywords Org lets carry a second value in brackets, `org-element-dual-keywords`: `#+caption[short]: long`.
+const DUAL: [&str; 2] = ["caption", "results"];
+
+/// `(key, gap, value)` of a `#+KEY: value` line. A dual keyword's key takes its bracketed value, which may hold spaces, up to the last `]:`, as `org-element--affiliated-re` reads it.
 pub fn keyword(rest: &str) -> Option<(&str, &str, &str)> {
     let body = rest.strip_prefix("#+")?;
-    let colon = body.find(':')?;
+    let dual = (DUAL.iter())
+        .find(|d| {
+            body.get(..d.len())
+                .is_some_and(|k| k.eq_ignore_ascii_case(d))
+        })
+        .filter(|d| body[d.len()..].starts_with('['))
+        .and_then(|_| body.rfind("]:"))
+        .map(|close| close + 1);
+    let colon = match dual {
+        Some(at) => at,
+        None => body.find(':')?,
+    };
     let key = &body[..colon];
-    if key.is_empty() || key.contains(char::is_whitespace) {
+    if key.is_empty() || (dual.is_none() && key.contains(char::is_whitespace)) {
         return None;
     }
     let after = &body[colon + 1..];
