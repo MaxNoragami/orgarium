@@ -32,15 +32,22 @@ pub fn with_date(t: &Timestamp, day: NaiveDate) -> Timestamp {
     t
 }
 
-/// `t` starting at `time`, or all day (and then no end time either); an
-/// end time stays where it is.
-pub fn with_time(t: &Timestamp, time: Option<NaiveTime>) -> Timestamp {
+/// `t` starting at `time`; an end time stays where it is.
+pub fn with_time(t: &Timestamp, time: NaiveTime) -> Timestamp {
     let mut t = t.clone();
     if let When::At(m) | When::Range(m, _) = &mut t.when {
-        if time.is_none() {
-            m.until = None;
-        }
-        m.time = time;
+        m.time = Some(time);
+    }
+    t
+}
+
+/// `t` all day: no time at either end.
+pub fn all_day(t: &Timestamp) -> Timestamp {
+    let mut t = t.clone();
+    match &mut t.when {
+        When::At(m) => (m.time, m.until) = (None, None),
+        When::Range(a, b) => (a.time, a.until, b.time, b.until) = (None, None, None, None),
+        When::Diary(_) => {}
     }
     t
 }

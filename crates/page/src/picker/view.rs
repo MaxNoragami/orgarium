@@ -1,11 +1,11 @@
 //! The picker's card: the type, Date / Time / Repeat tabs, the calendar,
 //! the clock or the repeat and reminder choices, and Remove / Done. Every
 //! control is a kit component; what each does is in its tooltip.
-use crate::picker::{Step, today};
-use crate::stamp::*;
+use super::stamp::*;
+use super::{Action, PickState, Tab, today};
 use crate::view::TextPage;
 use crate::{Cancel, style};
-use chrono::Datelike;
+use chrono::{Datelike, NaiveTime};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, InteractiveElement, IntoElement, ParentElement,
     SharedString, Styled, Window, anchored, deferred, div, prelude::FluentBuilder, px,
@@ -94,55 +94,38 @@ fn tab_labels(stamp: &Timestamp) -> [SharedString; 3] {
 }
 
 impl TextPage {
-    /// Change the stamp with `f` from a control in the card.
-    pub(crate) fn tweak(
+    /// A click that sends `a` to the picker.
+    pub(crate) fn act(
         &self,
-        f: impl Fn(&mut Timestamp) + 'static,
+        a: Action,
         cx: &mut Context<Self>,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
-        cx.listener(move |v, _: &ClickEvent, _, cx| {
-            let Some(p) = v.picker.as_ref() else { return };
-            let mut stamp = p.stamp.clone();
-            f(&mut stamp);
-            v.set_stamp(stamp, cx);
-        })
+        cx.listener(move |v, _: &ClickEvent, window, cx| v.pick(a, window, cx))
     }
 
-    pub(crate) fn tabs(&self, cx: &mut Context<Self>) -> Option<Segmented> {
-        let p = self.picker.as_ref()?;
+    pub(crate) fn tabs(&self, s: &PickState, cx: &mut Context<Self>) -> Segmented {
         let pal = style::palette();
         let tabs = [
-            ("picker-date", Step::Date, "Pick the day  Tab"),
-            ("picker-time", Step::Time, "Pick the time  Tab"),
-            ("picker-repeat", Step::Repeat, "Repeat and remind  Tab"),
+            ("picker-date", Tab::Date, "Pick the day  Tab"),
+            ("picker-time", Tab::Time, "Pick the time  Tab"),
+            ("picker-repeat", Tab::Repeat, "Repeat and remind  Tab"),
         ];
         let mut row = Segmented::new("picker-tabs", "View", pal).tabs();
-        for ((id, step, about), label) in tabs.into_iter().zip(tab_labels(&p.stamp)) {
+        for ((id, tab, about), label) in tabs.into_iter().zip(tab_labels(&s.stamp)) {
             row = row.item(
                 Button::new(id, label, pal)
-                    .on(p.step == step)
+                    .on(s.tab == tab)
                     .about(about)
-                    .on_click(cx.listener(move |v, _, window, cx| v.show_step(step, window, cx))),
+                    .on_click(self.act(Action::Tab(tab), cx)),
             );
         }
-        Some(row)
+        row
     }
 
     pub(crate) fn repeat_row(&self, r: Option<Repeater>, cx: &mut Context<Self>) -> Segmented {
         let pal = style::palette();
         let mut row = Segmented::new("repeat", "Repeat", pal);
         for (label, every) in REPEATS {
-            let f = self.tweak(
-                move |t| {
-                    t.repeater = every.map(|(value, unit)| Repeater {
-                        kind: t.repeater.map_or(RepeatKind::Cumulate, |r| r.kind),
-                        value,
-                        unit,
-                        deadline: None,
-                    })
-                },
-                cx,
-            );
             let on = r.map(|r| (r.value, r.unit)) == every;
             let about = match every {
                 Some((_, unit)) => format!("Every {}", crate::dates::unit(unit, 1)),
@@ -152,7 +135,7 @@ impl TextPage {
                 Button::new(format!("repeat-{label}"), label, pal)
                     .on(on)
                     .about(about)
-                    .on_click(f),
+                    .on_click(self.act(Action::Repeat(every), cx)),
             );
         }
         match r.filter(|r| !REPEATS.iter().any(|(_, e)| *e == Some((r.value, r.unit)))) {
@@ -173,19 +156,11 @@ impl TextPage {
         let pal = style::palette();
         let mut row = Segmented::new("repeat-kind", "Then", pal);
         for (label, kind, about) in KINDS {
-            let f = self.tweak(
-                move |t| {
-                    if let Some(r) = &mut t.repeater {
-                        r.kind = kind;
-                    }
-                },
-                cx,
-            );
             row = row.item(
                 Button::new(format!("kind-{label}"), label, pal)
                     .on(r.kind == kind)
                     .about(about)
-                    .on_click(f),
+                    .on_click(self.act(Action::RepeatKind(kind), cx)),
             );
         }
         row
@@ -195,16 +170,6 @@ impl TextPage {
         let pal = style::palette();
         let mut row = Segmented::new("remind", "Remind", pal);
         for (label, before) in WARNINGS {
-            let f = self.tweak(
-                move |t| {
-                    t.warning = before.map(|(value, unit)| Warning {
-                        first_only: false,
-                        value,
-                        unit,
-                    })
-                },
-                cx,
-            );
             let about = match before {
                 Some(_) => format!("Remind {label} before"),
                 None => "No reminder".into(),
@@ -214,7 +179,7 @@ impl TextPage {
                 Button::new(format!("warn-{label}"), label, pal)
                     .on(on)
                     .about(about)
-                    .on_click(f),
+                    .on_click(self.act(Action::Remind(before), cx)),
             );
         }
         match w.filter(|w| !WARNINGS.iter().any(|(_, b)| *b == Some((w.value, w.unit)))) {
@@ -234,11 +199,8 @@ impl TextPage {
         }
     }
 
-    pub(crate) fn options(&self, cx: &mut Context<Self>) -> Div {
-        let Some(p) = self.picker.as_ref() else {
-            return div();
-        };
-        let (rep, warn) = (p.stamp.repeater, p.stamp.warning);
+    pub(crate) fn options(&self, s: &PickState, cx: &mut Context<Self>) -> Div {
+        let (rep, warn) = (s.stamp.repeater, s.stamp.warning);
         div()
             .w_full()
             .pt_2()
@@ -250,54 +212,70 @@ impl TextPage {
             .child(row("Remind", self.remind_row(warn, cx)))
     }
 
-    pub(crate) fn footer(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn footer(&self, s: &PickState, cx: &mut Context<Self>) -> Div {
         let pal = style::palette();
-        let step = self.picker.as_ref().map(|p| p.step);
-        let done = cx.listener(|v, _, window, cx| {
-            let stamp = v.picker.as_ref().map(|p| p.stamp.clone());
-            v.apply_date(stamp, window, cx);
-        });
-        let all_day = cx.listener(|v, _, window, cx| {
-            let stamp = v.picker.as_ref().map(|p| with_time(&p.stamp, None));
-            v.apply_date(stamp, window, cx);
-        });
         div()
             .flex()
             .justify_between()
             .child(
                 Button::new("date-remove", "Remove", pal)
                     .about("Take the date out")
-                    .on_click(cx.listener(|v, _, window, cx| v.apply_date(None, window, cx))),
+                    .on_click(self.act(Action::Remove, cx)),
             )
             .child(
                 div()
                     .flex()
                     .gap_1()
-                    .when(step == Some(Step::Time), |d| {
+                    .when(s.tab == Tab::Time, |d| {
                         d.child(
                             Button::new("no-time", "All day", pal)
                                 .about("No time of day")
-                                .on_click(all_day),
+                                .on_click(self.act(Action::AllDay, cx)),
                         )
                     })
                     .child(
                         Button::new("date-done", "Done", pal)
                             .primary()
                             .about("Write the date  Enter")
-                            .on_click(done),
+                            .on_click(self.act(Action::Done, cx)),
                     ),
             )
     }
 
-    pub(crate) fn picker_body(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// The calendar or the clock, drawn from the state, sending its events.
+    fn control(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.picker.as_ref()?;
-        let body = match p.step {
-            Step::Date => {
-                Calendar::new("picker-calendar", &p.calendar, style::palette()).into_any_element()
+        let s = &p.state;
+        let pal = style::palette();
+        Some(match s.tab {
+            Tab::Date => {
+                let days = s.calendar.weeks().into_iter().flatten();
+                Calendar::new("picker-calendar", &s.calendar, &p.calendar, pal)
+                    .marks(s.marks())
+                    .band(s.band())
+                    .disabled(days.filter(|d| !s.allows_day(*d)).collect::<Vec<_>>())
+                    .on_event(
+                        cx.listener(|v, e, window, cx| v.pick(Action::Calendar(*e), window, cx)),
+                    )
+                    .into_any_element()
             }
-            Step::Time => Clock::new("picker-clock", &p.clock, style::palette()).into_any_element(),
-            Step::Repeat => self.options(cx).into_any_element(),
-        };
+            Tab::Time => {
+                let at = |h: u32, m: u32| NaiveTime::from_hms_opt(h, m, 0).unwrap_or_default();
+                let hours = (0..24).filter(|h| !(0..60).any(|m| s.allows_time(at(*h, m))));
+                let hour = s.clock.hour();
+                let minutes = (0..60).filter(|m| !s.allows_time(at(hour, *m)));
+                Clock::new("picker-clock", &s.clock, &p.clock, pal)
+                    .disabled(hours.collect(), minutes.collect())
+                    .on_event(cx.listener(|v, e, window, cx| v.pick(Action::Clock(*e), window, cx)))
+                    .into_any_element()
+            }
+            Tab::Repeat => self.options(s, cx).into_any_element(),
+        })
+    }
+
+    pub(crate) fn picker_body(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let tab = self.picker.as_ref()?.state.tab;
+        let body = self.control(cx)?;
         // One height for every tab, so the card holds still; the start and
         // end go under the calendar and over the clock.
         Some(
@@ -307,32 +285,38 @@ impl TextPage {
                 .flex_col()
                 .items_center()
                 .gap_2()
-                .when(p.step != Step::Date, |d| d.children(self.ends_row(cx)))
+                .when(tab != Tab::Date, |d| d.children(self.ends_row(cx)))
                 .child(body)
-                .when(p.step == Step::Date, |d| d.children(self.ends_row(cx))),
+                .when(tab == Tab::Date, |d| d.children(self.ends_row(cx))),
         )
     }
 
     pub(crate) fn picker_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.picker.as_ref()?;
+        let s = &p.state;
         let at = self.picker_at()?;
-        let label: SharedString = crate::dates::label(&p.stamp, today()).into();
+        let label: SharedString = crate::dates::label(&s.stamp, today()).into();
+        let warning = s.warning().map(|text| {
+            div()
+                .text_size(px(12.))
+                .text_color(style::warn())
+                .child(text)
+        });
         let card = ui_kit::dialog("picker", label)
             .key_context("DatePicker")
-            .on_action(cx.listener(|v, _: &Cancel, window, cx| v.dismiss_picker(window, cx)))
+            .on_action(cx.listener(|v, _: &Cancel, window, cx| v.pick(Action::Escape, window, cx)))
             .track_focus(&p.focus)
-            .on_action(cx.listener(|v, _: &crate::Enter, window, cx| {
-                let stamp = v.picker.as_ref().map(|p| p.stamp.clone());
-                v.apply_date(stamp, window, cx);
-            }))
+            .on_action(
+                cx.listener(|v, _: &crate::Enter, window, cx| v.pick(Action::Done, window, cx)),
+            )
             .on_action(|_: &crate::Up, window, cx| window.focus_prev(cx))
             .on_action(|_: &crate::Down, window, cx| window.focus_next(cx))
-            .on_action(
-                cx.listener(|v, _: &crate::Indent, window, cx| v.cycle_step(true, window, cx)),
-            )
-            .on_action(
-                cx.listener(|v, _: &crate::Outdent, window, cx| v.cycle_step(false, window, cx)),
-            )
+            .on_action(cx.listener(|v, _: &crate::Indent, window, cx| {
+                v.pick(Action::NextTab(true), window, cx)
+            }))
+            .on_action(cx.listener(|v, _: &crate::Outdent, window, cx| {
+                v.pick(Action::NextTab(false), window, cx)
+            }))
             .w(px(312.))
             .p_3()
             .flex()
@@ -347,10 +331,10 @@ impl TextPage {
             .text_size(px(13.))
             .text_color(style::ink())
             .children(self.kind_row(cx))
-            .children(self.tabs(cx).map(|t| div().flex().child(t)))
+            .child(div().flex().child(self.tabs(s, cx)))
             .children(self.picker_body(cx))
-            .children(p.warning_line())
-            .child(self.footer(cx));
+            .children(warning)
+            .child(self.footer(s, cx));
         Some(
             deferred(
                 anchored()

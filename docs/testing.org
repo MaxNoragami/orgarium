@@ -38,6 +38,15 @@ A check compares against a reference wherever one exists. A hand-written expecta
 
 A control with rules, such as the date picker, keeps one state and one function that applies an action to it. A property test runs random sequences of clicks, keys, and drags and checks every rule after every step. One such test finds the cases that many hand-written tests miss.
 
+~crates/page/src/picker/props.rs~ opens the picker on dates of every kind: none yet, a date, a time, a time range, a date range, repeaters, warnings, reversed ranges and times, odd spacing, and a diary sexp, as a heading's planning item or a date in text. It sends 3,000 random sequences of up to 60 gestures: clicks and drags on any shown day, disabled days included, hovers, arrow keys, Enter, month and year moves, dial presses and drags, digits and steps on the clock, tabs, ends added and removed, type, repeat, and reminder changes, and Done, Escape, a press outside, Remove, and All day. ~FUZZ_CASES~ and ~FUZZ_SEED~ change the count and the inputs. After every step it checks:
+
+- No action panics.
+- An end before its start is only the date's own, as it was opened.
+- An action edits at most one end.
+- A click or Enter on a disabled day changes nothing. A click on an enabled day moves the edited end to it, and the keys then edit the start.
+- The date as shown is written so that it reads back the same.
+- Closing writes nothing when the date is unchanged, so the text stays byte for byte as written. Done writes a new date even unchanged, and a write is read back as the date written.
+
 * Random tests are reproducible
 
 A random test reports the seed and case when it fails. The same seed and fixtures give the same inputs. Tests can shrink an example by removing pieces that leave a failure. Emacs shrinking is opt-in because it starts a new process each round.

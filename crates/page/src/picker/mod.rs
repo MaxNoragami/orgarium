@@ -1,0 +1,160 @@
+//! The date picker: tabs for the date (a calendar), the time (a clock
+//! face) and repeat and reminder options. [`PickState`] holds what it
+//! shows and every rule; this file opens it, sends it actions, and writes
+//! what it returns. Typed dates belong in the text itself.
+mod limits;
+#[cfg(test)]
+mod props;
+mod rows;
+pub(crate) mod stamp;
+mod state;
+mod view;
+
+pub use state::{Action, Kind, Outcome, PickState, Tab};
+
+use crate::view::TextPage;
+use chrono::NaiveDate;
+use gpui::{Context, FocusHandle, Window};
+use org_model::{BlockKind, Timestamp};
+
+/// What the picker edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickTarget {
+    /// A stamp of a heading's planning line; set or added on apply.
+    Planning {
+        heading: usize,
+        kind: org_model::PlanningKind,
+    },
+    /// A timestamp's byte offsets on the source-first page; an empty range
+    /// inserts a new date there.
+    Source { start: usize, end: usize },
+}
+
+pub struct Picker {
+    /// Where the date is, as opened; the type to write is in the state.
+    pub target: PickTarget,
+    /// The note's revision when the picker opened; its target holds offsets into that text.
+    pub revision: u64,
+    pub state: PickState,
+    /// The card, for the keyboard on the repeat tab, and the calendar and clock.
+    pub(crate) focus: FocusHandle,
+    pub(crate) calendar: FocusHandle,
+    pub(crate) clock: FocusHandle,
+}
+
+pub fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+impl TextPage {
+    /// Open the picker on `base` at `target`. A target with no date yet,
+    /// such as a planning item the heading lacks, is written on Done even
+    /// unchanged.
+    pub(crate) fn open_picker(
+        &mut self,
+        target: PickTarget,
+        base: Timestamp,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (kind, new) = match target {
+            PickTarget::Planning { heading, kind } => {
+                (Kind::Planning(kind), !self.has_planning(heading, kind))
+            }
+            PickTarget::Source { start, end } => (Kind::Text, start == end),
+        };
+        let calendar = cx.focus_handle();
+        let focus = calendar.clone();
+        window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        self.picker = Some(Picker {
+            target,
+            revision: self.editor.note.revision(),
+            state: PickState::new(base, kind, new, today()),
+            focus: cx.focus_handle(),
+            calendar,
+            clock: cx.focus_handle(),
+        });
+        cx.notify();
+    }
+
+    /// Does heading `h` have a planning item of `kind`?
+    fn has_planning(&self, h: usize, kind: org_model::PlanningKind) -> bool {
+        match self.editor.note.block(h + 1) {
+            Some((b, _)) => match &b.kind {
+                BlockKind::Planning(p) => p.items.iter().any(|it| it.kind == kind),
+                _ => false,
+            },
+            None => false,
+        }
+    }
+
+    /// Apply `a` to the open picker, then keep it open, close it, or write.
+    pub(crate) fn pick(&mut self, a: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_mut() else {
+            return;
+        };
+        let tab = p.state.tab;
+        match p.state.apply(&a) {
+            Outcome::Open => {
+                let refocus = matches!(
+                    a,
+                    Action::EditEnd(_)
+                        | Action::RemoveEnd
+                        | Action::Planning(_)
+                        | Action::Active(_)
+                );
+                if refocus || p.state.tab != tab {
+                    self.focus_step(window, cx);
+                }
+                cx.notify();
+            }
+            Outcome::Close => self.close_picker(None, window, cx),
+            Outcome::Write(stamp) => self.close_picker(Some(stamp), window, cx),
+        }
+    }
+
+    /// A press outside the card.
+    pub(crate) fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick(Action::Outside, window, cx);
+    }
+
+    /// Close the picker, writing `write` if given and the text is still
+    /// the one it opened on.
+    fn close_picker(
+        &mut self,
+        write: Option<Option<Timestamp>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = self.picker.take() else { return };
+        window.focus(&self.focus, cx);
+        let Some(stamp) = write.filter(|_| p.revision == self.editor.note.revision()) else {
+            return cx.notify();
+        };
+        let to = p.state.kind;
+        self.edit(cx, |e| match (p.target, to) {
+            (PickTarget::Source { start, end }, _) => e.set_date(start..end, stamp.as_ref()),
+            (PickTarget::Planning { heading, kind }, Kind::Planning(to)) => {
+                if stamp.is_some() && kind != to {
+                    e.set_planning(heading, kind, None);
+                }
+                let kind = if stamp.is_some() { to } else { kind };
+                e.set_planning(heading, kind, stamp);
+            }
+            _ => {}
+        });
+    }
+
+    /// Give the keyboard to the tab's control.
+    pub(crate) fn focus_step(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.picker.as_ref() else {
+            return;
+        };
+        let focus = match p.state.tab {
+            Tab::Date => &p.calendar,
+            Tab::Time => &p.clock,
+            Tab::Repeat => &p.focus,
+        };
+        window.focus(&focus.clone(), cx);
+    }
+}

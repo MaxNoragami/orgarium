@@ -3,7 +3,6 @@ use super::element::pill_rects;
 use super::view::TextPage;
 use crate::picker::PickTarget;
 use gpui::{Context, Pixels, Point, Window, point, px};
-use org_model::Timestamp;
 use org_text::{Piece, Widget};
 
 impl TextPage {
@@ -64,52 +63,16 @@ impl TextPage {
     pub fn picking(&self) -> Option<String> {
         self.picker
             .as_ref()
-            .map(|p| org_syntax::write_timestamp(&p.stamp))
+            .map(|p| org_syntax::write_timestamp(&p.state.stamp))
     }
 
     /// The open picker's warning line, if it shows one (for tests and tools).
     pub fn picker_warning(&self) -> Option<&'static str> {
-        self.picker.as_ref()?.warning()
+        self.picker.as_ref()?.state.warning()
     }
-}
 
-impl TextPage {
     /// Where the picker's card goes: under the pill it opened on.
     pub(crate) fn picker_at(&self) -> Option<Point<Pixels>> {
         Some(self.to_window(self.picker_anchor))
-    }
-
-    pub(crate) fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
-        window.focus(&self.focus, cx);
-        cx.notify();
-    }
-
-    pub(crate) fn apply_date(
-        &mut self,
-        stamp: Option<Timestamp>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(p) = self.picker.take() else { return };
-        if p.unchanged(&stamp) || p.revision != self.editor.note.revision() {
-            window.focus(&self.focus, cx);
-            return cx.notify();
-        }
-        self.edit(cx, |e| match (p.origin, p.target) {
-            (PickTarget::Source { start, end }, _) => e.set_date(start..end, stamp.as_ref()),
-            (PickTarget::Planning { heading, kind }, PickTarget::Planning { kind: to, .. }) => {
-                if let Some(stamp) = stamp {
-                    if kind != to {
-                        e.set_planning(heading, kind, None);
-                    }
-                    e.set_planning(heading, to, Some(stamp));
-                } else {
-                    e.set_planning(heading, kind, None);
-                }
-            }
-            _ => {}
-        });
-        window.focus(&self.focus, cx);
     }
 }

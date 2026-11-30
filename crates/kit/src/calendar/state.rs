@@ -1,61 +1,16 @@
-//! Calendar state: the shown month, the picked date or range, the view
-//! (days, months or years) and a keyboard cursor.
+//! Calendar state: the shown month, the view (days, months or years), the
+//! keyboard cursor and the day under the pointer. The owner keeps it and
+//! applies the calendar's events to it; which days are picked, and which
+//! can be, is the owner's.
 //!
 //! Derived from GPUI Kit's `gpui-base` calendar (Apache-2.0); see NOTICE.
-use chrono::{Datelike, Days, Local, Months, NaiveDate, Weekday};
-use gpui::{Context, EventEmitter, FocusHandle};
-
-/// A controlled calendar value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Date {
-    Single(Option<NaiveDate>),
-    Range(Option<NaiveDate>, Option<NaiveDate>),
-}
-
-impl From<NaiveDate> for Date {
-    fn from(value: NaiveDate) -> Self {
-        Self::Single(Some(value))
-    }
-}
-
-impl Date {
-    pub fn is_complete(&self) -> bool {
-        matches!(self, Self::Single(Some(_)) | Self::Range(Some(_), Some(_)))
-    }
-    pub fn start(&self) -> Option<NaiveDate> {
-        match self {
-            Self::Single(d) | Self::Range(d, _) => *d,
-        }
-    }
-    pub fn end(&self) -> Option<NaiveDate> {
-        match self {
-            Self::Range(_, e) => *e,
-            Self::Single(_) => None,
-        }
-    }
-    /// Is `value` one of the picked ends?
-    pub fn is_active(&self, value: &NaiveDate) -> bool {
-        self.start() == Some(*value) || self.end() == Some(*value)
-    }
-    /// Is `value` strictly between the two ends of a range?
-    pub fn is_in_range(&self, value: &NaiveDate) -> bool {
-        matches!(self, Self::Range(Some(a), Some(b)) if a < value && value < b)
-    }
-}
+use chrono::{Datelike, Days, Months, NaiveDate, Weekday};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CalendarView {
     Day,
     Month,
     Year,
-}
-
-/// One event per activation: a click picks, Enter picks and is done.
-pub enum CalendarEvent {
-    /// A complete date or range was picked by a click.
-    Selected(Date),
-    /// A complete date or range was picked by Enter: the person is done.
-    Confirmed(Date),
 }
 
 /// Keys the calendar understands, independent of the key bindings.
@@ -72,10 +27,33 @@ pub enum Nav {
     Pick,
 }
 
+/// What the calendar tells its owner: one event per press, move, release
+/// or key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalendarEvent {
+    /// The pointer moved onto a day with no button down, or off the days.
+    Hover(Option<NaiveDate>),
+    /// The button went down on a day.
+    Press(NaiveDate),
+    /// The pointer moved onto a day with the button down.
+    Drag(NaiveDate),
+    /// The button came up on a day, or off the days.
+    Release(Option<NaiveDate>),
+    /// A key, with Shift held or not.
+    Key(Nav, bool),
+    /// The previous or next month (or year page).
+    Page(bool),
+    /// The month or year toggle in the header.
+    View(CalendarView),
+    /// A month picked in the month view.
+    Month(u32),
+    /// A year picked in the year view.
+    Year(i32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CalendarState {
-    pub focus_handle: FocusHandle,
     view: CalendarView,
-    date: Date,
     year: i32,
     month: u32,
     /// The first year of the twenty shown in the year view.
@@ -84,63 +62,30 @@ pub struct CalendarState {
     first_day: Weekday,
     /// The day, month or year the keyboard is on.
     cursor: NaiveDate,
-    /// Days shown as one span, e.g. both ends of an event, whatever is
-    /// being picked.
-    span: Option<(NaiveDate, NaiveDate)>,
-    /// Days that can be picked, inclusive; outside them days are shown but
-    /// disabled (an end can't come before its start).
-    limits: (Option<NaiveDate>, Option<NaiveDate>),
-    /// One day outside the limits that can still be picked.
-    also: Option<NaiveDate>,
-    /// The day under the mouse.
+    /// The day under the pointer.
     hover: Option<NaiveDate>,
-    /// Picking the end of a range that starts on this day.
-    anchor: Option<NaiveDate>,
 }
 
-impl EventEmitter<CalendarEvent> for CalendarState {}
-
 impl CalendarState {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let today = Local::now().date_naive();
-        Self {
-            focus_handle: cx.focus_handle(),
+    /// The month of `today`, with the cursor on it.
+    pub fn new(today: NaiveDate) -> Self {
+        let mut s = Self {
             view: CalendarView::Day,
-            date: Date::Single(None),
             year: today.year(),
             month: today.month(),
-            year_page: today.year() - today.year().rem_euclid(20),
+            year_page: 0,
             today,
             first_day: Weekday::Mon,
             cursor: today,
-            span: None,
-            limits: (None, None),
-            also: None,
             hover: None,
-            anchor: None,
-        }
-    }
-
-    /// Use `today` instead of the clock (for tests).
-    pub fn with_today(mut self, today: NaiveDate) -> Self {
-        self.today = today;
-        if self.date.start().is_none() {
-            self.show(today);
-        }
-        self
+        };
+        s.show(today);
+        s
     }
 
     pub fn first_day_of_week(mut self, day: Weekday) -> Self {
         self.first_day = day;
         self
-    }
-
-    /// Pick `date` and show its month, without emitting.
-    pub fn set_date(&mut self, date: impl Into<Date>) {
-        self.date = date.into();
-        if let Some(d) = self.date.start() {
-            self.show(d);
-        }
     }
 
     /// Show the month of `d` and put the cursor on it.
@@ -151,73 +96,11 @@ impl CalendarState {
         self.year_page = d.year() - d.year().rem_euclid(20);
     }
 
-    /// Show the days from `a` to `b` as one span.
-    pub fn set_span(&mut self, span: Option<(NaiveDate, NaiveDate)>) {
-        self.span = span;
-    }
-    pub fn span(&self) -> Option<(NaiveDate, NaiveDate)> {
-        self.span
-    }
-    /// Only days from `min` to `max` can be picked.
-    pub fn set_limits(&mut self, min: Option<NaiveDate>, max: Option<NaiveDate>) {
-        self.limits = (min, max);
-    }
-    /// `day` can be picked even outside the limits.
-    pub fn also_allow(&mut self, day: Option<NaiveDate>) {
-        self.also = day;
-    }
-    pub fn allows(&self, d: NaiveDate) -> bool {
-        self.also == Some(d)
-            || self.limits.0.is_none_or(|m| d >= m) && self.limits.1.is_none_or(|m| d <= m)
-    }
-    /// Pick the end of a range starting on `start`: the band follows the
-    /// mouse, or the cursor, until a day is picked.
-    pub fn set_anchor(&mut self, start: Option<NaiveDate>) {
-        self.anchor = start;
-    }
-    /// The start of the range whose end is being picked.
-    pub fn anchor(&self) -> Option<NaiveDate> {
-        match self.date {
-            Date::Range(Some(a), None) => Some(a),
-            _ => self.anchor,
-        }
-    }
-    /// The mouse entered `day` (`on`) or left it; true if that changed it.
-    pub fn hover(&mut self, day: NaiveDate, on: bool) -> bool {
-        let next = if on {
-            Some(day)
-        } else {
-            self.hover.filter(|d| *d != day)
-        };
-        let changed = next != self.hover;
-        self.hover = next;
-        changed
-    }
     pub fn hovered(&self) -> Option<NaiveDate> {
         self.hover
     }
-    /// The days drawn as one band: while an end is picked, from its start
-    /// to the day under the mouse (or the cursor) if that day can be
-    /// picked; otherwise the span, or the picked range.
-    pub fn band(&self) -> Option<(NaiveDate, NaiveDate)> {
-        let preview = self.anchor().and_then(|a| {
-            let to = self.hover.unwrap_or(self.cursor);
-            (to >= a && self.allows(to)).then_some((a, to))
-        });
-        let picked = match self.date {
-            Date::Range(Some(a), Some(b)) => Some((a, b)),
-            _ => None,
-        };
-        preview.or(self.span).or(picked)
-    }
-    pub fn date(&self) -> Date {
-        self.date
-    }
     pub fn view(&self) -> CalendarView {
         self.view
-    }
-    pub fn set_view(&mut self, view: CalendarView) {
-        self.view = view;
     }
     pub fn today(&self) -> NaiveDate {
         self.today
@@ -238,47 +121,31 @@ impl CalendarState {
         self.year_page..self.year_page + 20
     }
 
-    /// Pick `value`; true once the date (or range) is complete.
-    pub fn select_date(&mut self, value: NaiveDate) -> bool {
-        if !self.allows(value) {
-            return false;
-        }
-        self.date = match self.date {
-            Date::Single(_) => Date::Single(Some(value)),
-            Date::Range(Some(start), None) if value >= start => {
-                Date::Range(Some(start), Some(value))
+    /// Move through months and years and keep the hover and the cursor as
+    /// `e` says. Picking a day is the owner's: this returns the day a
+    /// Pick key is on, in the day view.
+    pub fn apply(&mut self, e: &CalendarEvent) -> Option<NaiveDate> {
+        match *e {
+            CalendarEvent::Hover(d) => self.hover = d,
+            CalendarEvent::Press(d) | CalendarEvent::Drag(d) => self.hover = Some(d),
+            CalendarEvent::Release(_) => {}
+            CalendarEvent::Key(nav, _) => return self.nav(nav),
+            CalendarEvent::Page(forward) => self.page(forward),
+            CalendarEvent::View(to) => {
+                self.view = if self.view == to {
+                    CalendarView::Day
+                } else {
+                    to
+                };
             }
-            Date::Range(..) => Date::Range(Some(value), None),
-        };
-        self.cursor = value;
-        self.date.is_complete()
-    }
-
-    /// Pick `value` by a click and emit [`CalendarEvent::Selected`] once complete.
-    pub fn activate_date(&mut self, value: NaiveDate, cx: &mut Context<Self>) -> bool {
-        self.activate(value, CalendarEvent::Selected, cx)
-    }
-
-    /// Pick `value` and emit `event` with the date once it is complete.
-    fn activate(
-        &mut self,
-        value: NaiveDate,
-        event: fn(Date) -> CalendarEvent,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let complete = self.select_date(value);
-        if value.month() != self.month || value.year() != self.year {
-            self.show(value);
+            CalendarEvent::Month(m) => self.select_month(m),
+            CalendarEvent::Year(y) => self.select_year(y),
         }
-        if complete {
-            cx.emit(event(self.date));
-        }
-        cx.notify();
-        complete
+        None
     }
 
     /// Step the shown month (in the day view) or year page.
-    pub fn page(&mut self, forward: bool) {
+    fn page(&mut self, forward: bool) {
         match self.view {
             CalendarView::Day => {
                 let d = shift_months(self.first_shown(), if forward { 1 } else { -1 });
@@ -290,8 +157,8 @@ impl CalendarState {
         }
     }
 
-    pub fn select_month(&mut self, month: u32) {
-        self.month = month;
+    fn select_month(&mut self, month: u32) {
+        self.month = month.clamp(1, 12);
         self.view = CalendarView::Day;
         let first = self.first_shown();
         self.cursor = first
@@ -299,7 +166,7 @@ impl CalendarState {
             .unwrap_or(first);
     }
 
-    pub fn select_year(&mut self, year: i32) {
+    fn select_year(&mut self, year: i32) {
         self.year = year;
         self.view = CalendarView::Month;
     }
@@ -313,11 +180,35 @@ impl CalendarState {
         weeks(self.first_shown(), self.first_day)
     }
 
-    /// Move the keyboard cursor; `Pick` picks what it is on. Returns
-    /// whether a date was picked.
-    pub fn nav(&mut self, nav: Nav, cx: &mut Context<Self>) -> bool {
-        let picked = match self.view {
-            CalendarView::Day => self.nav_days(nav, cx),
+    /// Where `nav` takes the day `d` in the day view; none for Pick.
+    pub fn step(&self, d: NaiveDate, nav: Nav) -> Option<NaiveDate> {
+        let back =
+            (7 + d.weekday().num_days_from_monday() - self.first_day.num_days_from_monday()) % 7;
+        match nav {
+            Nav::Left => d.pred_opt(),
+            Nav::Right => d.succ_opt(),
+            Nav::Up => d.checked_sub_days(Days::new(7)),
+            Nav::Down => d.checked_add_days(Days::new(7)),
+            Nav::PageUp => d.checked_sub_months(Months::new(1)),
+            Nav::PageDown => d.checked_add_months(Months::new(1)),
+            Nav::Home => d.checked_sub_days(Days::new(back.into())),
+            Nav::End => d.checked_add_days(Days::new((6 - back).into())),
+            Nav::Pick => None,
+        }
+    }
+
+    /// Move the keyboard cursor; returns the day Pick is on.
+    fn nav(&mut self, nav: Nav) -> Option<NaiveDate> {
+        match self.view {
+            CalendarView::Day => {
+                self.hover = None;
+                if nav == Nav::Pick {
+                    return Some(self.cursor);
+                }
+                if let Some(d) = self.step(self.cursor, nav) {
+                    self.show(d);
+                }
+            }
             CalendarView::Month => {
                 let step = |m: u32, by: i32| ((m as i32 - 1 + by).rem_euclid(12) + 1) as u32;
                 match nav {
@@ -330,7 +221,6 @@ impl CalendarState {
                     Nav::End => self.month = 12,
                     Nav::Pick => self.select_month(self.month),
                 }
-                false
             }
             CalendarView::Year => {
                 match nav {
@@ -347,33 +237,9 @@ impl CalendarState {
                 if !self.years_on_page().contains(&self.year) {
                     self.year_page = self.year - self.year.rem_euclid(20);
                 }
-                false
             }
-        };
-        cx.notify();
-        picked
-    }
-
-    fn nav_days(&mut self, nav: Nav, cx: &mut Context<Self>) -> bool {
-        self.hover = None;
-        let c = self.cursor;
-        let back =
-            (7 + c.weekday().num_days_from_monday() - self.first_day.num_days_from_monday()) % 7;
-        let to = match nav {
-            Nav::Left => c.pred_opt(),
-            Nav::Right => c.succ_opt(),
-            Nav::Up => c.checked_sub_days(Days::new(7)),
-            Nav::Down => c.checked_add_days(Days::new(7)),
-            Nav::PageUp => c.checked_sub_months(Months::new(1)),
-            Nav::PageDown => c.checked_add_months(Months::new(1)),
-            Nav::Home => c.checked_sub_days(Days::new(back.into())),
-            Nav::End => c.checked_add_days(Days::new((6 - back).into())),
-            Nav::Pick => return self.activate(c, CalendarEvent::Confirmed, cx),
-        };
-        if let Some(d) = to {
-            self.show(d);
         }
-        false
+        None
     }
 }
 
