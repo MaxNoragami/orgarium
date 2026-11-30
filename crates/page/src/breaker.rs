@@ -161,26 +161,19 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
         let origin = tab.origin + measure.at(r.start);
         let runs = cursor.take(r.clone());
         let text = &drawn[r];
-        let tabbed = text.contains('\t');
-        let at = if tabbed {
-            f32::from(origin).to_bits()
-        } else {
-            0
+        let tabs = Tabs {
+            origin,
+            every: tab.every,
         };
-        let k = key(text, &runs, wrap.size, at);
-        wrap.caches.shapes.get(k, || {
-            let mut s = shape_text(text, &runs, wrap.size, window);
-            if tabbed {
-                expand_tabs(
-                    &mut s,
-                    Tabs {
-                        origin,
-                        every: tab.every,
-                    },
-                );
-            }
-            s
-        })
+        wrap.caches
+            .shapes
+            .get(row_key(text, &runs, wrap.size, tabs), || {
+                let mut s = shape_text(text, &runs, wrap.size, window);
+                if text.contains('\t') {
+                    expand_tabs(&mut s, tabs);
+                }
+                s
+            })
     };
     let mut from = 0;
     let mut rows = Vec::new();
@@ -189,6 +182,21 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
         from = end;
     }
     rows
+}
+
+/// What a row's shape is kept under: its text and style, and its tab stops when it holds a tab.
+fn row_key(text: &str, runs: &[TextRun], size: Pixels, tabs: Tabs) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    if text.contains('\t') {
+        (
+            f32::from(tabs.origin).to_bits(),
+            f32::from(tabs.every).to_bits(),
+        )
+            .hash(&mut h);
+    }
+    let stops = h.finish();
+    key(text, runs, size, (stops ^ (stops >> 32)) as u32)
 }
 
 /// The row over `range` of `drawn`: its hung prefix up to `body` if it is the first, its text up to the ink, and its graphemes as they are placed.
@@ -377,7 +385,21 @@ fn right_to_left(text: &str) -> Vec<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::breaks;
+    use super::{Tabs, breaks, row_key};
+    use gpui::px;
+
+    #[test]
+    fn a_row_with_a_tab_is_kept_by_its_tab_stops() {
+        let tabs = |origin: f32, every: f32| Tabs {
+            origin: px(origin),
+            every: px(every),
+        };
+        let size = px(16.);
+        let k = |t: &str, s: Tabs| row_key(t, &[], size, s);
+        assert_ne!(k("a\tb", tabs(0., 64.)), k("a\tb", tabs(0., 72.)));
+        assert_ne!(k("a\tb", tabs(0., 64.)), k("a\tb", tabs(3., 64.)));
+        assert_eq!(k("a b", tabs(0., 64.)), k("a b", tabs(9., 72.)));
+    }
 
     fn at_breaks(line: &str, code: bool) -> Vec<usize> {
         let all: Vec<usize> = unicode_linebreak::linebreaks(line)
