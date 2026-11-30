@@ -1,9 +1,10 @@
 //! Inline Org objects: emphasis, links, timestamps, LaTeX fragments,
 //! footnote references and statistics cookies. Rules follow
 //! `org-element.el` (`org-element--parse-generic-emphasis` and friends).
+use crate::link::{link, url};
 use org_model::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
 
-const ZWSP: char = '\u{200B}';
+pub(crate) const ZWSP: char = '\u{200B}';
 
 pub fn parse(s: &str) -> Rich {
     let mut rich = Rich::default();
@@ -92,7 +93,7 @@ pub(crate) enum Found {
     },
 }
 
-fn prev_char(s: &str, i: usize) -> Option<char> {
+pub(crate) fn prev_char(s: &str, i: usize) -> Option<char> {
     s[..i].chars().next_back()
 }
 
@@ -138,32 +139,6 @@ fn target(rest: &str) -> Option<Found> {
     name[end..]
         .starts_with(">>")
         .then_some(Found::Plain(end + 4))
-}
-
-fn link(rest: &str, links: bool) -> Option<Found> {
-    if !links {
-        return None;
-    }
-    let close = rest[2..].find(']')? + 2;
-    let target = &rest[2..close];
-    if target.is_empty() || target.contains(['[', '\n']) {
-        return None;
-    }
-    let after = &rest[close..];
-    if after.starts_with("]]") {
-        return Some(Found::Atom(AtomKind::Link(target.to_owned()), close + 2));
-    }
-    let desc = after.strip_prefix("][")?;
-    let end = desc.find("]]")?;
-    if end == 0 {
-        return None;
-    }
-    let start = close + 2;
-    Some(Found::Span {
-        kind: MarkKind::Link(target.to_owned()),
-        inner: start..start + end,
-        len: start + end + 2,
-    })
 }
 
 /// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them.
@@ -392,103 +367,4 @@ fn emphasis(s: &str, i: usize, mark: char) -> Option<Found> {
         from = k + 1;
     }
     None
-}
-
-/// Link types a plain link can have: those of Org with `emacs -Q`.
-const LINK_TYPES: [&str; 24] = [
-    "bbdb",
-    "bibtex",
-    "docview",
-    "doi",
-    "elisp",
-    "eww",
-    "file+emacs",
-    "file+sys",
-    "file",
-    "ftp",
-    "gnus",
-    "help",
-    "https",
-    "http",
-    "id",
-    "info",
-    "irc",
-    "mailto",
-    "mhe",
-    "news",
-    "rmail",
-    "shell",
-    "shortdoc",
-    "w3m",
-];
-
-/// A plain link such as `https://x.org` or `file:a.org`, as `org-link-plain-re` reads it.
-fn url(s: &str, i: usize) -> Option<Found> {
-    if prev_char(s, i).is_some_and(|p| p.is_alphanumeric()) {
-        return None;
-    }
-    let rest = &s[i..];
-    let kind = LINK_TYPES.into_iter().find(|t| {
-        let b = rest.as_bytes();
-        b.len() > t.len() && b[..t.len()].eq_ignore_ascii_case(t.as_bytes()) && b[t.len()] == b':'
-    })?;
-    let path = &rest[kind.len() + 1..];
-    let mut end = None;
-    let (mut at, mut units) = (0, 0);
-    while let Some(len) = path_unit(&path[at..]) {
-        let unit = &path[at..at + len];
-        at += len;
-        units += 1;
-        if units > 1 && ends_path(unit) {
-            end = Some(at);
-        }
-    }
-    let len = kind.len() + 1 + end?;
-    Some(Found::Span {
-        kind: MarkKind::Url,
-        inner: 0..len,
-        len,
-    })
-}
-
-/// A character of a link path that is no space or bracket.
-fn plain_path_char(c: char) -> bool {
-    !" \t\n[]()<>".contains(c)
-}
-
-/// The length of one piece of a link path at the start of `s`: a character, or a bracketed group.
-fn path_unit(s: &str) -> Option<usize> {
-    let c = s.chars().next()?;
-    if plain_path_char(c) {
-        return Some(c.len_utf8());
-    }
-    if !"<([".contains(c) {
-        return None;
-    }
-    let mut at = 1;
-    loop {
-        let c = s[at..].chars().next()?;
-        if plain_path_char(c) {
-            at += c.len_utf8();
-        } else if "<([".contains(c) {
-            let inner = s[at + 1..].find(|c| !plain_path_char(c))? + at + 1;
-            if !"])>".contains(&s[inner..inner + 1]) {
-                return None;
-            }
-            at = inner + 1;
-        } else if "])>".contains(c) {
-            return Some(at + 1);
-        } else {
-            return None;
-        }
-    }
-}
-
-/// Whether a link path may end with `unit`: a group, `-`, `/`, or a character that is no ASCII punctuation or space.
-fn ends_path(unit: &str) -> bool {
-    let c = unit.chars().next().unwrap_or(' ');
-    unit.len() > c.len_utf8()
-        || c == '-'
-        || c == '/'
-        || !(c.is_ascii_punctuation() || c.is_whitespace() || c == ZWSP)
 }

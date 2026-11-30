@@ -5,6 +5,7 @@ mod entities;
 mod heading;
 mod inline;
 mod lines;
+mod link;
 mod parse;
 mod resume;
 pub mod spans;

@@ -222,3 +222,20 @@ fn completion_keys_wait_while_the_list_is_scrolled_away() {
         &text[..12]
     );
 }
+
+#[test]
+fn a_link_over_two_lines_is_one_link_the_caret_goes_through() {
+    let source = "See [[https://a\n  b][the site]] here.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, source);
+    let link = view.read_with(cx, |v, _| v.editor.link_at(source.find("site").unwrap()));
+    let link = link.expect("one link");
+    assert_eq!(link.target, "https://a b");
+    assert_eq!(&source[link.range], "[[https://a\n  b][the site]]");
+    for _ in 0..source.len() {
+        cx.simulate_keystrokes("right");
+    }
+    let caret = view.read_with(cx, |v, _| v.editor.sel.head);
+    assert_eq!(caret, source.len());
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), source);
+}
