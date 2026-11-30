@@ -2,7 +2,7 @@
 use super::block::{Pass, Place};
 use super::down::Down;
 use super::layout::{
-    Block, Gap, QUOTE_INDENT, QuoteCard, Span, blank_lines, block_at, body_line, indent_x, look,
+    Block, Gap, QuoteCard, Span, blank_lines, block_at, body_line, indent_x, look,
 };
 use gpui::{Pixels, Window, px};
 use org_text::{Look, Note, Reveal};
@@ -80,10 +80,15 @@ impl Part {
             self.open.push((b.down, i));
         }
         if let Some((top, begin)) = closes {
+            let list = place.indent.unwrap_or_default();
+            let (x, right) = super::quotes::card(place.cards(), list, pass.width);
+            let shade = super::quotes::drawn_depth(place.cards(), list, pass.width).max(1) - 1;
             self.closed.push(QuoteCard {
                 top,
                 bottom: b.down + Down::of(b.height),
-                x: px(QUOTE_INDENT * self.open.len() as f32),
+                x,
+                right,
+                shade,
                 begin,
                 end: i,
             });
@@ -133,9 +138,9 @@ impl Part {
             out.push(QuoteCard {
                 top,
                 bottom: q.bottom + dy,
-                x: q.x,
                 begin,
                 end: moved(q.end),
+                ..q
             });
         }
         out.sort_by_key(|q| q.begin);

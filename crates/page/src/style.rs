@@ -41,9 +41,18 @@ pub fn warn() -> Hsla {
 pub fn hover() -> Hsla {
     ui_kit::look::hover(&palette())
 }
-/// Behind a quote: a warm tint laid over what is below it, so a nested quote's card is a shade deeper.
+/// The warm tint of a quote's card, laid over what is below it.
 pub fn quote_bg() -> Hsla {
     hsla(0.09, 0.5, 0.45, 0.075)
+}
+
+/// The fill of a quote's card inside `shade` others: the tint on the paper, and on a card inside a card once more. Deeper cards take that second shade, so text on any card, selected or not, keeps 4.5:1.
+pub fn quote_fill(shade: usize) -> Hsla {
+    let first = ui_kit::solid(quote_bg(), paper());
+    match shade {
+        0 => first,
+        _ => ui_kit::solid(quote_bg(), first),
+    }
 }
 pub fn chip() -> Hsla {
     rgb(0xefece6).into()
@@ -90,6 +99,10 @@ pub struct BlockStyle {
 }
 
 pub const BODY: f32 = 17.;
+/// The narrowest a quote's text gets: deeper quotes are drawn on the deepest card that leaves their text this wide.
+pub const QUOTE_MIN: f32 = 160.;
+/// How far a quote's card inside another stops short of that one's right edge.
+pub const QUOTE_RIGHT: f32 = 8.;
 /// Width of the key column of settings.
 pub const SETTING_KEYS: f32 = 104.;
 /// The height of a setting's row: at least 28 px, so the pointer finds it.

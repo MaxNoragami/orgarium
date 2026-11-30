@@ -3,6 +3,7 @@ mod common;
 use common::{app, open, put_caret};
 use gpui::px;
 use note_page::style::{self, SERIF};
+use org_text::Selection;
 
 const NOTE: &str = "Before.\n\n#+begin_quote\nOne line.\n#+end_quote\n\n#+begin_quote\nOuter.\n#+begin_center\nInner.\n#+end_center\n#+end_quote\n\nAfter.\n";
 
@@ -13,7 +14,7 @@ fn a_one_line_quote_is_a_compact_card_from_fence_to_fence() {
     put_caret(&view, cx, 0);
     let (cards, boxes, rows) =
         view.read_with(cx, |v, _| (v.quote_cards(), v.block_boxes(), v.rows()));
-    let [top, bottom, _] = cards[0];
+    let [top, bottom, _, _] = cards[0];
     let (open, line, close) = (boxes[1], boxes[2], boxes[3]);
     assert_eq!(top, open.0, "the card starts at its opening fence");
     assert_eq!(bottom, close.0 + close.1, "and ends with its closing fence");
@@ -66,4 +67,94 @@ fn revealing_a_fence_moves_nothing() {
         let now = view.read_with(cx, |v, _| (v.block_boxes(), v.quote_cards()));
         assert_eq!(now, before, "{fence:?}");
     }
+}
+
+/// Quotes nested `depth` deep, each with a paragraph long enough to wrap, a quote, a center block, then special blocks, each named apart, as Org closes a block at the first end of its name.
+fn nested(depth: usize) -> String {
+    let names = ["quote", "center", "note", "aside", "box", "panel", "frame"];
+    let mut out = String::from("Before.\n\n");
+    for k in 0..depth {
+        let words = "ab ".repeat(90);
+        out.push_str(&format!("#+begin_{}\nLevel {k} {words}\n", names[k]));
+    }
+    for k in (0..depth).rev() {
+        out.push_str(&format!("#+end_{}\n", names[k]));
+    }
+    out.push_str("\nAfter.\n");
+    out
+}
+
+/// Every paragraph's text lies inside the innermost card around it, and every card is at least the narrowest a card gets.
+fn text_inside_cards(org: &str, width: f32) {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    cx.simulate_resize(gpui::size(px(width), px(800.)));
+    put_caret(&view, cx, 0);
+    let cards = view.read_with(cx, |v, _| v.quote_cards());
+    for c in &cards {
+        assert!(
+            c[3] - c[2] >= px(note_page::style::QUOTE_MIN),
+            "a card {c:?} at {width}"
+        );
+    }
+    for (k, line) in org
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with("Level") || l.trim_start().starts_with("text"))
+    {
+        let start = org.lines().take(k).map(|l| l.len() + 1).sum::<usize>();
+        let end = start + line.len();
+        view.update(cx, |v, cx| {
+            v.select(
+                Selection {
+                    anchor: start,
+                    head: end,
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        let boxes = view.read_with(cx, |v, _| v.selection_boxes());
+        let top = boxes[0][1];
+        let inner = cards
+            .iter()
+            .filter(|c| c[0] <= top && top < c[1])
+            .last()
+            .expect("a card around it");
+        for b in &boxes {
+            assert!(
+                b[0] >= inner[2] && b[2] <= inner[3],
+                "{line:?} at {width}: {b:?} outside {inner:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn text_stays_inside_its_card_however_deep() {
+    for depth in [1, 4, 7] {
+        text_inside_cards(&nested(depth), 900.);
+    }
+}
+
+#[test]
+fn deep_cards_in_a_narrow_column_keep_a_width() {
+    text_inside_cards(&nested(7), 420.);
+}
+
+#[test]
+fn a_quote_in_a_list_item_is_a_card_under_the_item_text() {
+    let org = &format!(
+        "- an item\n\n  #+begin_quote\n  text {}\n  #+end_quote\n\nAfter.\n",
+        "ab ".repeat(90)
+    );
+    text_inside_cards(org, 900.);
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    put_caret(&view, cx, org.len());
+    let (cards, lefts) = view.read_with(cx, |v, _| (v.quote_cards(), v.row_lefts()));
+    assert!(
+        cards[0][2] >= lefts[0],
+        "the card starts under the item's text: {cards:?} {lefts:?}"
+    );
 }

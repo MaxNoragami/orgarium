@@ -246,16 +246,15 @@ fn paint_backdrops(
         if !shown(top, bottom) {
             continue;
         }
-        let card = Bounds::from_corners(
-            origin + point(q.x, top),
-            origin + point(layout.width + px(10.) - q.x / 2., bottom),
-        );
-        window.paint_quad(fill(card, style::quote_bg()).corner_radii(px(8.)));
+        let card = Bounds::from_corners(origin + point(q.x, top), origin + point(q.right, bottom));
+        window.paint_quad(fill(card, style::quote_fill(q.shade)).corner_radii(px(8.)));
     }
     for b in layout.blocks_in(visible).iter().filter(|b| b.boxed()) {
+        let x = b.place.indent.unwrap_or_default();
+        let (_, right) = super::quotes::card(b.cards() + 1, x, layout.width);
         let r = Bounds::from_corners(
             origin + point(b.left - px(12.), b.top - px(2.)),
-            origin + point(layout.width + px(10.), b.top + b.height + px(8.)),
+            origin + point(right, b.top + b.height + px(8.)),
         );
         window.paint_quad(fill(r, style::code_bg()).corner_radii(px(8.)));
     }

@@ -80,10 +80,10 @@ impl TextPage {
             .collect()
     }
 
-    /// Each quote card's top, bottom and left in the page, top to bottom (for tests and tools).
-    pub fn quote_cards(&self) -> Vec<[Pixels; 3]> {
-        let mut bars: Vec<[Pixels; 3]> = (self.layout.quotes.iter())
-            .map(|q| [q.top.px(), q.bottom.px(), q.x])
+    /// Each quote card's top, bottom, left and right in the page, as painted, top to bottom (for tests and tools).
+    pub fn quote_cards(&self) -> Vec<[Pixels; 4]> {
+        let mut bars: Vec<[Pixels; 4]> = (self.layout.quotes.iter())
+            .map(|q| [q.top.px(), q.bottom.px(), q.x, q.right])
             .collect();
         bars.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         bars

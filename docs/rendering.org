@@ -39,8 +39,10 @@ While the caret is on any line of the settings block, or beside it, the whole bl
 
 - A quote, center, or special block is a tinted card with rounded corners, as a code block is, in the body face. Its card runs from the top of its opening fence to the bottom of its closing fence, from its left edge to 10 px past the text column, as a code card does.
 - Its fences are the card's padding: rows 16 px tall, in which ~#+begin_quote~ and ~#+end_quote~ open as muted code while the caret is on them. A one-line quote is a card one text row and two short rows tall. Revealing a fence moves nothing.
-- Its text sits 16 px inside the card. A block nested in it is a card 16 px further in, and 8 px in from the right, on the same tint laid over the outer one, so each level is a shade deeper.
-- The tint is a warm wash laid over what is below, ~style::quote_bg~. Text on it, and on a quote inside a quote, has 4.5:1 contrast. It has no bar at its side: the serif face and the card set it apart from code, whose card holds monospace text and its language.
+- One rule places a quote's text and draws its card, in ~crates/page/src/quotes.rs~. Text inside a card starts 16 px in from the card's left and ends 18 px in from its right, after the room every row keeps. A card inside another starts 16 px further in and ends 8 px short of the outer one's right. A quote in a list item starts under the item's text, as the item's other blocks do. So text never leaves its card, at any depth.
+- Each card is at least as wide as its text, and its text is at least 160 px wide (~style::QUOTE_MIN~). Deeper quotes than a column has room for are drawn on the deepest card that leaves their text that wide, so in a narrow column cards stop stepping in before their text gets too narrow.
+- The first card is the tint on the paper, and a card inside it the tint laid once more over that. Deeper cards take that second shade, so the tint never gets so deep that muted text or the selection on it falls under 4.5:1.
+- The tint is a warm wash, ~style::quote_bg~, and ~style::quote_fill~ gives each card's fill. Text on it has 4.5:1 contrast, selected or not. It has no bar at its side: the serif face and the card set it apart from code, whose card holds monospace text and its language.
 - ~crates/page/tests/text_quotes.rs~ checks the cards, and ~crates/page/tests/text_relayout.rs~ compares them with a page opened fresh.
 
 * Tags and drawers

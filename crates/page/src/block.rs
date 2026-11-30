@@ -12,6 +12,14 @@ use std::ops::Range;
 /// Revealed ranges, each a start and an end.
 pub type Wide = Vec<(usize, usize)>;
 
+impl Place {
+    /// How many quote cards a block's text sits inside: those around it, and a fence's own.
+    pub fn cards(&self) -> usize {
+        let fence = matches!(self.look, Look::QuoteOpen | Look::QuoteClose);
+        self.depth + usize::from(fence)
+    }
+}
+
 /// What every block of one layout is shaped with: the column's width, today, and what earlier layouts measured and shaped.
 pub struct Pass<'a> {
     pub width: Pixels,
@@ -59,9 +67,11 @@ pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) ->
     ((line_height - h) / 2., h)
 }
 
-fn block_style(place: Place) -> BlockStyle {
+/// How block of `place` is set in a column `width` wide, and how far in from the column's edge its text ends: inside the quote cards around it, under the list item that holds it.
+fn block_style(place: Place, width: Pixels) -> (BlockStyle, Pixels) {
     let mut s = style::block_style(place.look);
-    if let Some(x) = place.indent.filter(|_| !in_settings(place.look)) {
+    let x = place.indent.filter(|_| !in_settings(place.look));
+    if let Some(x) = x {
         let pad = if place.look == Look::Code {
             px(12.)
         } else {
@@ -69,9 +79,10 @@ fn block_style(place: Place) -> BlockStyle {
         };
         s.indent = x + pad;
     }
-    let fence = matches!(place.look, Look::QuoteOpen | Look::QuoteClose);
-    s.indent += px(QUOTE_INDENT * (place.depth + usize::from(fence)) as f32);
-    s
+    let depth = place.cards();
+    let drawn = super::quotes::drawn_depth(depth, x.unwrap_or_default(), width);
+    s.indent += px(QUOTE_INDENT * drawn as f32);
+    (s, super::quotes::right_inset(drawn))
 }
 
 /// Shape block `i` with the given source ranges revealed.
@@ -88,12 +99,12 @@ pub(super) fn shape(
     let heading = matches!(place.look, Look::Heading(_));
     let beside = heading || place.look == Look::Setting;
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, beside, today));
-    let style = block_style(place);
+    let (style, inset) = block_style(place, width);
     let middle = optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
     let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, window);
     let left = left_chips_end.unwrap_or(style.indent);
     let runs = super::runs::runs(&shown, &style);
-    let wrap = (width - left - px(8.)).max(px(40.));
+    let wrap = (width - inset - left - px(8.)).max(px(40.));
     let (lines, top) = shape_lines(
         note.text(),
         &shown,
@@ -156,6 +167,11 @@ impl Block {
     pub(crate) fn set_down(&mut self, down: super::down::Down) {
         self.down = down;
         self.top = down.px();
+    }
+
+    /// How many quote cards its text sits inside: those around it, and a fence's own.
+    pub fn cards(&self) -> usize {
+        self.place.cards()
     }
 
     /// Whether the block sits on a card, as code does.

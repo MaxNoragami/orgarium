@@ -16,7 +16,7 @@ struct Drawn {
     lefts: Vec<Pixels>,
     texts: Vec<String>,
     blocks: Vec<(Pixels, Pixels)>,
-    quotes: Vec<[Pixels; 3]>,
+    quotes: Vec<[Pixels; 4]>,
     pills: Vec<Near>,
     /// Chips in the page: states, tags in their column, settings' keys.
     chips: Vec<Bounds<Pixels>>,

@@ -16,8 +16,11 @@ pub const PAD_TOP: f32 = 40.;
 pub struct QuoteCard {
     pub top: Down,
     pub bottom: Down,
-    /// Left edge, relative to the text column.
+    /// Left and right edges, relative to the text column: around its text, as `quotes::card` puts them.
     pub x: Pixels,
+    pub right: Pixels,
+    /// How many cards it lies inside, as drawn: its tint's shade.
+    pub shade: usize,
     /// The blocks that open and close it.
     pub(crate) begin: usize,
     pub(crate) end: usize,

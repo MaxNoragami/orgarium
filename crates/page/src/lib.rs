@@ -25,6 +25,7 @@ mod order;
 mod picker;
 mod pills;
 mod probes;
+mod quotes;
 mod relay;
 mod reuse;
 mod rows;
