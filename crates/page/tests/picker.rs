@@ -198,3 +198,89 @@ fn a_menu_holds_the_text_while_open_and_closes_if_it_changes_anyway() {
     click(cx, "menu-C");
     assert_eq!(org(&view, cx), "* TODO [#B] Pack\nText\n!?");
 }
+
+#[test]
+fn a_date_type_changes_the_text_only_when_applied() {
+    let note = "Meet <2026-11-28 Sat> here.\n";
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, note);
+    click(cx, "kind");
+    click(cx, "kind-inactive");
+    assert_eq!(org(&view, cx), note, "not before Done");
+    cx.simulate_keystrokes("escape");
+    assert!(!picking(&view, cx));
+    assert_eq!(org(&view, cx), note, "closing leaves it as it was");
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, note);
+    click(cx, "kind");
+    click(cx, "kind-inactive");
+    click(cx, "date-done");
+    assert_eq!(org(&view, cx), "Meet [2026-11-28 Sat] here.\n");
+    let heading = "* Report\nSCHEDULED: <2026-11-28 Sat>\n";
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, heading);
+    click(cx, "kind");
+    click(cx, "kind-deadline");
+    cx.simulate_click(point(px(850.), px(760.)), Modifiers::none());
+    assert_eq!(org(&view, cx), heading, "a press outside writes nothing");
+}
+
+#[test]
+fn the_type_list_floats_and_escape_closes_it_before_the_picker() {
+    let note = "* Report\nDEADLINE: <2026-11-28 Sat>\n";
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, note);
+    let names = [
+        "picker",
+        "kind",
+        "picker-date",
+        "day-2026-11-28",
+        "date-done",
+    ];
+    let before = names.map(|id| bounds(cx, id).unwrap());
+    click(cx, "kind");
+    let first = bounds(cx, "kind-scheduled").expect("the type list opens");
+    assert!(
+        first.top() >= before[1].bottom(),
+        "under the button: {first:?}"
+    );
+    assert_eq!(
+        names.map(|id| bounds(cx, id).unwrap()),
+        before,
+        "nothing moves"
+    );
+    cx.simulate_keystrokes("escape");
+    assert!(picking(&view, cx), "Escape closes the list first");
+    assert!(bounds(cx, "kind-scheduled").is_none());
+    assert_eq!(names.map(|id| bounds(cx, id).unwrap()), before);
+    cx.simulate_keystrokes("escape");
+    assert!(!picking(&view, cx), "then the picker");
+    assert_eq!(org(&view, cx), note);
+}
+
+#[test]
+fn done_keeps_the_date_where_it_was_on_screen() {
+    let lines = "Line\n\n".repeat(30);
+    let note = format!("{lines}Meet <2026-11-28 Sat> here.\n\n{lines}");
+    let mut cx = app();
+    let (view, cx) = common::open(&mut cx, &note);
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: point(px(450.), px(400.)),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-1050.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let at = lines.len() + "Meet ".len();
+    let p = view.read_with(cx, |v, _| v.point_of(at)).unwrap();
+    assert!(
+        p.y > px(0.) && p.y < px(800.),
+        "the date is on screen: {p:?}"
+    );
+    cx.simulate_click(point(p.x + px(8.), p.y), Modifiers::none());
+    cx.run_until_parked();
+    assert!(picking(&view, cx));
+    click(cx, "day-2026-11-30");
+    click(cx, "date-done");
+    assert_eq!(org(&view, cx), note.replace("11-28 Sat", "11-30 Mon"));
+    assert_eq!(view.read_with(cx, |v, _| v.point_of(at)), Some(p));
+}

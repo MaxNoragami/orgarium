@@ -19,15 +19,10 @@ mod menu;
 mod mouse;
 mod notes;
 mod picker;
-mod picker_ends;
-mod picker_events;
-mod picker_limits;
-mod picker_view;
 mod pills;
 mod reuse;
 mod rows;
 mod runs;
-mod stamp;
 pub mod style;
 mod view;
 

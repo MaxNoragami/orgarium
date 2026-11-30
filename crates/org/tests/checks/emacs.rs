@@ -151,12 +151,13 @@ fn same_alignment(source: &str, ours: &str, emacs: &str) -> bool {
         let line = line.trim();
         let (ours, emacs) = (ours.trim(), emacs.trim());
         let blank_row = |row: &str| {
-            row.len() >= 2
-                && row.starts_with('|')
-                && row.ends_with('|')
-                && row[1..row.len() - 1].chars().all(|c| c == ' ' || c == '|')
+            row == "|"
+                || row.len() >= 2
+                    && row.starts_with('|')
+                    && row.ends_with('|')
+                    && row[1..row.len() - 1].chars().all(|c| c == ' ' || c == '|')
         };
-        if line == "|" && blank_row(ours) && blank_row(emacs) {
+        if blank_row(line) && blank_row(ours) && blank_row(emacs) {
             return true;
         }
         let ours_rule = org_syntax::separator_columns(ours);
@@ -231,6 +232,12 @@ mod tests {
             source,
             "| x |\n| ~s~ |\n",
             "|     |\n| ~s~ |\n"
+        ));
+        let empty_cell = "||\n| ~m ~t~ |\n";
+        assert!(same_alignment(
+            empty_cell,
+            "|      |\n| ~m ~t~ |\n",
+            "|     |\n| ~m ~t~ |\n"
         ));
     }
 
