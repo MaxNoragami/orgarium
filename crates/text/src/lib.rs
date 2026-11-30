@@ -31,10 +31,12 @@ pub struct Note {
     revision: u64,
     /// Where each block's lines are in the text, without the newline that ends its last line.
     lines: Vec<Range<usize>>,
-    /// Each block's id, kept while edits leave the block alone.
+    /// Each block's id, kept while edits leave the block, the blank lines after it, and where it sits among the lists alone.
     ids: Vec<u64>,
     /// Where each block sits among the lists above it.
     indents: Vec<Indent>,
+    /// Whether each block opens a fence and finds no closer, as `org_syntax::open_ended` says.
+    open: Vec<bool>,
     cx: org_syntax::Context,
 }
 
@@ -52,6 +54,7 @@ impl Note {
             lines: Vec::new(),
             ids: Vec::new(),
             indents: Vec::new(),
+            open: Vec::new(),
             cx: org_syntax::Context::of(&Default::default()),
         };
         note.read();
@@ -72,7 +75,7 @@ impl Note {
         &self.doc
     }
 
-    /// Each block's id: a block keeps its id while edits leave it alone.
+    /// Each block's id: a block keeps its id while edits leave it, the blank lines after it, and where it sits among the lists alone.
     pub fn ids(&self) -> &[u64] {
         &self.ids
     }
@@ -126,9 +129,15 @@ impl Note {
             self.doc.leading.len(),
             &mut self.lines,
         );
-        self.ids = reparse::same_ids(&old.blocks, &self.doc.blocks, &self.ids);
-        self.indents.clear();
+        self.open = self.doc.blocks.iter().map(org_syntax::open_ended).collect();
+        let (old_ids, old_indents) = (
+            std::mem::take(&mut self.ids),
+            std::mem::take(&mut self.indents),
+        );
+        self.ids = vec![0; self.doc.blocks.len()];
         self.read_indents(0..self.doc.blocks.len());
+        let n = self.doc.blocks.len();
+        self.ids = self.same_ids((&old.blocks, &old_indents, &old_ids), 0..n);
     }
 }
 

@@ -159,7 +159,7 @@ fn paint(
             std::mem::take(&mut v.layout),
         )
     });
-    paint_backdrops(&layout, origin, window);
+    paint_backdrops(&layout, origin, &visible, window);
     for r in rects {
         window.paint_quad(fill(r + origin, style::selection()));
     }
@@ -167,11 +167,7 @@ fn paint(
     if let Some(p) = painted.as_mut() {
         p.clear();
     }
-    for b in layout
-        .blocks
-        .iter()
-        .filter(|b| b.top + b.height >= visible.start && b.top <= visible.end)
-    {
+    for b in layout.blocks_in(&visible) {
         let at = origin + point(b.left, b.top);
         for (range, bg) in &b.pills {
             for r in pill_rects(b, range.clone()) {
@@ -183,15 +179,10 @@ fn paint(
             crate::markers::paint(&g.marker, c, g.size, b.style.line_height, window, cx);
         }
         let lh = b.style.line_height;
-        for line in &b.lines {
-            let top = b.top + line.top;
-            let rows = line.rows.iter().enumerate();
-            let shown = rows.filter(|(r, _)| {
-                let y = top + lh * *r as f32;
-                y + lh >= visible.start && y <= visible.end
-            });
-            for (r, row) in shown {
-                for seg in &row.segments {
+        for (n, rows) in layout.lines_in(b, visible.clone()) {
+            let line = &b.lines[n];
+            for r in rows {
+                for seg in &line.rows[r].segments {
                     let origin = at + point(seg.x, line.top + lh * r as f32);
                     let _ = seg
                         .shaped
@@ -200,7 +191,14 @@ fn paint(
             }
         }
         let top = origin + point(px(0.), b.top);
-        paint_chips(&b.chips, top, &sel, painted.as_mut(), window, cx);
+        paint_chips(
+            &b.chips,
+            top,
+            (&sel, b.source.start),
+            painted.as_mut(),
+            window,
+            cx,
+        );
     }
     if let Some((p, h)) = caret {
         window.paint_quad(fill(
@@ -215,15 +213,25 @@ fn paint(
 }
 
 /// Quote bars and the cards behind code, under everything else.
-fn paint_backdrops(layout: &TextLayout, origin: Point<Pixels>, window: &mut Window) {
-    for q in &layout.quotes {
+fn paint_backdrops(
+    layout: &TextLayout,
+    origin: Point<Pixels>,
+    visible: &Range<Pixels>,
+    window: &mut Window,
+) {
+    let shown = |top: Pixels, bottom: Pixels| bottom >= visible.start && top <= visible.end;
+    for q in layout.quotes.iter() {
+        let (top, bottom) = (q.top.px(), q.bottom.px());
+        if !shown(top, bottom) {
+            continue;
+        }
         let bar = Bounds::from_corners(
-            origin + point(q.x + px(4.), q.top - px(2.)),
-            origin + point(q.x + px(7.), q.bottom - px(6.)),
+            origin + point(q.x + px(4.), top - px(2.)),
+            origin + point(q.x + px(7.), bottom - px(6.)),
         );
         window.paint_quad(fill(bar, style::faint()).corner_radii(px(1.5)));
     }
-    for b in layout.blocks.iter().filter(|b| b.boxed) {
+    for b in layout.blocks_in(visible).iter().filter(|b| b.boxed) {
         let r = Bounds::from_corners(
             origin + point(b.left - px(12.), b.top - px(2.)),
             origin + point(layout.width + px(10.), b.top + b.height + px(8.)),
@@ -232,17 +240,17 @@ fn paint_backdrops(layout: &TextLayout, origin: Point<Pixels>, window: &mut Wind
     }
 }
 
-/// Paint a block's chips at `top`, tinted where `sel` takes them in; with a `record`, add each label with the colours drawn.
+/// Paint the chips of a block that starts at `base` at `top`, tinted where `sel` takes them in; with a `record`, add each label with the colours drawn.
 fn paint_chips(
     chips: &[crate::chips::Chip],
     top: Point<Pixels>,
-    sel: &Range<usize>,
+    (sel, base): (&Range<usize>, usize),
     mut record: Option<&mut super::view::Painted>,
     window: &mut Window,
     cx: &mut App,
 ) {
     for c in chips {
-        let (fg, bg) = c.paint(c.bounds + top, c.selected(sel), window, cx);
+        let (fg, bg) = c.paint(c.bounds + top, c.selected(sel, base), window, cx);
         if let Some(r) = record.as_mut() {
             r.push((c.label.text.clone(), fg, bg));
         }
@@ -371,8 +379,8 @@ impl TextPage {
 
     /// The text each row shows, top to bottom; blank lines show nothing (for tests and tools).
     pub fn row_texts(&self) -> Vec<String> {
-        let rows = self.layout.rows().iter();
-        rows.map(|&(_, _, row)| match row {
+        let rows = self.layout.rows().into_iter();
+        rows.map(|(_, _, row)| match row {
             super::layout::Row::Text { block, line, row } => {
                 let b = &self.layout.blocks[block];
                 let l = &b.lines[line];
@@ -380,6 +388,25 @@ impl TextPage {
                 b.shown.text[l.start + r.start..l.start + r.end].to_owned()
             }
             super::layout::Row::Gap(_) => String::new(),
+        })
+        .collect()
+    }
+
+    /// How many rows the page has looked at so far, to find one or to paint (for tests and tools).
+    pub fn rows_looked_at(&self) -> usize {
+        self.layout.looked.get()
+    }
+
+    /// Where each row's text starts across the column, top to bottom; blank lines start at the column's edge (for tests and tools).
+    pub fn row_lefts(&self) -> Vec<Pixels> {
+        let rows = self.layout.rows().into_iter();
+        rows.map(|(_, _, row)| match row {
+            super::layout::Row::Text { block, line, row } => {
+                let b = &self.layout.blocks[block];
+                let l = &b.lines[line];
+                b.left + l.x(row, l.rows[row].range.start)
+            }
+            super::layout::Row::Gap(_) => px(0.),
         })
         .collect()
     }
@@ -409,6 +436,15 @@ impl TextPage {
         rects
             .map(|r| Bounds::new(self.to_window(r.origin), r.size))
             .collect()
+    }
+
+    /// Each quote bar's top, bottom and left in the page, top to bottom (for tests and tools).
+    pub fn quote_bars(&self) -> Vec<[Pixels; 3]> {
+        let mut bars: Vec<[Pixels; 3]> = (self.layout.quotes.iter())
+            .map(|q| [q.top.px(), q.bottom.px(), q.x])
+            .collect();
+        bars.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        bars
     }
 
     /// Each block's top and height in the page (for tests and tools).

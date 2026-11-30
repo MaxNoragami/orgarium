@@ -48,6 +48,34 @@ fn mismatch(note: &Note) -> Option<String> {
     drawn(note)
 }
 
+/// Each block's id with what it stands for: the block, the blank lines after it, and where it sits among the lists.
+fn identities(note: &Note) -> Vec<(u64, org_model::Block, Vec<org_text::Deco>)> {
+    let placed = placed(note);
+    let blocks = note.doc().blocks.iter().cloned();
+    (note.ids().iter().copied().zip(blocks).zip(placed))
+        .map(|((id, b), p)| (id, b, p))
+        .collect()
+}
+
+/// Why a block that kept its id across an edit is not the block it was, or `None`. The decorations count from the block's start.
+fn same_ids_same_blocks(
+    kept: &[(u64, org_model::Block, Vec<org_text::Deco>)],
+    note: &Note,
+) -> Option<String> {
+    let local = |d: &[org_text::Deco]| -> Vec<_> {
+        d.iter().map(|d| (d.range.len(), d.kind.clone())).collect()
+    };
+    for (i, (id, block, place)) in identities(note).into_iter().enumerate() {
+        let Some((_, was, was_place)) = kept.iter().find(|(old, _, _)| *old == id) else {
+            continue;
+        };
+        if *was != block || local(was_place) != local(&place) {
+            return Some(format!("block {i} kept its id but is not the block it was"));
+        }
+    }
+    None
+}
+
 /// What the page does with each block: decorations, what it shows opened and closed, offsets mapped.
 fn drawn(note: &Note) -> Option<String> {
     let text = note.text();
@@ -151,11 +179,10 @@ fn random_edits_keep_blocks_in_the_text() {
         for step in 0..20 {
             let before = e.text().to_owned();
             let done = catch_unwind(AssertUnwindSafe(|| {
+                let kept = identities(&e.note);
                 let what = command(&mut rng, &mut e, &seeds);
-                (
-                    what.clone(),
-                    mismatch(&e.note).map(|why| format!("{what}: {why}")),
-                )
+                let why = mismatch(&e.note).or_else(|| same_ids_same_blocks(&kept, &e.note));
+                (what.clone(), why.map(|why| format!("{what}: {why}")))
             }));
             let why = match done {
                 Err(_) => Some("a command or a check panicked".to_owned()),

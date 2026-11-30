@@ -56,11 +56,13 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] In the calendar, the hover falls back to the chosen end day while the pointer is between days.
 - [x] Corpus tests default to fixed note folders, and some name real notes.
 - [x] Corpus and Emacs tests pass silently when the notes or Emacs are missing.
-- [ ] Undo keeps a copy of the whole text for every step. The note text is one string, and the page rebuilds and sorts its row list on every key. Each should scale with the edit, not the note.
+- [x] Undo keeps a copy of the whole text for every step, and the page rebuilds and sorts its row list on every key. Undo keeps each step's edits, and a key lays out only the blocks it changes.
+- [ ] The note text is one string, and the blocks and blank lines below an edit move on every key, two numbers each. On 5,000 lines this is under a tenth of a millisecond of a debug key. A piece table and places relative to a few anchors would make it scale with the edit.
 - [ ] The planning order is not yet checked against ~org-add-planning-info~.
 - [ ] Markdown-style emphasis typed as ~*Bold*~ reads as Org reads it, with no hidden separator added.
 - [ ] Tables draw their cells, with links and emphasis, and edit as a grid.
 - [ ] Radio targets do not turn occurrences of their text into links.
+- [ ] Subscripts and superscripts read as text, so a command in a subscript, as in ~end_x\alpha{}~, keeps its ~{}~ where Org ends the subscript before it.
 - [ ] A plain URL inside emphasis in a link label has no separate link span.
 - [ ] Table alignment differs from Org for bare rows, malformed separators, and some invisible characters or tabs.
 - [ ] A ~#+end_~ line with no block open above it ends a paragraph and is a paragraph of its own. Org reads it as a line of the paragraph around it.
@@ -76,11 +78,12 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Tags are not aligned to Org's tags column. A command keeps them in the column they were in, and a heading whose tags were not aligned stays that way, where Org aligns them.
 - [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
 - [x] The parser survives random input.
-- [x] The parser parses again only what an edit touches, and typing in a 5,000-line note meets the typing-latency test.
+- [x] The parser parses again only what an edit touches, and typing in a 5,000-line note meets the typing-latency test. A key there costs at most twice one in a 250-line note, and measures 1.0 to 1.3 times as much.
 - [x] ~make corpus~ covers every note in the configured corpus.
 - [ ] Inline code is set at the body size, so IBM Plex Mono looks larger than the ETbb around it. GPUI shapes a line at one size, so a smaller code size needs runs of their own size or a mono face drawn smaller.
 - [ ] Right-to-left paragraphs are drawn left-aligned, with no paragraph direction. At a change of direction, one offset has two places on screen, and the caret shows only one of them. Arrow keys move in logical order.
-- [ ] Typing in a paragraph of 20,000 bytes costs about 47 ms a key in a debug build and 4.3 ms in a release build, because the page measures and breaks the paragraph's one line again on every key. A code block of 2,000 lines costs about 25 ms in a debug build, and a list of 5,000 sub-items about 20 ms. The page walks every block on each key, and the note reads the list's structure again across the whole list.
+- [ ] Typing in a paragraph of 20,000 bytes costs about 33 ms a key in a debug build and 4.6 ms in a release build, because the page measures and breaks the paragraph's one line again on every key. A code block of 2,000 lines costs about 14 ms in a debug build, because the page lays the whole block out again and the note parses it again.
+- [x] Typing in a list of 5,000 sub-items costs 1.1 ms a key in a debug build, against 0.7 ms in a list of 1,250. The note reads the list's structure again only when an edit changes what the lists read.
 - [x] An edit in a long list without headings is read again from the edited item, not from the top of the note.
 - [x] The first key after a layout that left a large block alone no longer shapes every line of that block again.
 - [x] ~make check~ holds typing cost by ratios and generous ceilings, so load on the machine does not fail it. ~make bench~ holds the frame budgets in a release build.

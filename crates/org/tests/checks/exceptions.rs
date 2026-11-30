@@ -46,7 +46,7 @@ pub fn normalize(doc: &str) -> String {
 
 /// `doc` with every exception applied once.
 fn round(doc: &str) -> String {
-    let doc = clock_lines(&loose_timestamps(&uppercase_fn(doc)));
+    let doc = clock_lines(&loose_timestamps(&uppercase_fn(&script_commands(doc))));
     let read = org_syntax::parse(&doc);
     let mut out = read.leading.clone();
     for (n, b) in read.blocks.iter().enumerate() {
@@ -217,6 +217,24 @@ fn link_bracket(_: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     source
         .contains("][]")
         .then(|| source.replace("][]", "] []"))
+}
+
+/// Org reads `d_x\a{}` as a subscript `_x\a` that runs over letters, digits, `.`, `,` and backslashes, holding a fragment, with `{}` after it; we read no subscripts, so `\a{}` is one fragment. A space after the `_` or `^` makes the run plain text for both.
+fn script_commands(doc: &str) -> String {
+    let mut out = String::with_capacity(doc.len());
+    let mut last = None;
+    for (at, c) in doc.char_indices() {
+        out.push(c);
+        let script = matches!(c, '_' | '^') && last.is_some_and(|p: char| p.is_alphanumeric());
+        let mut run = doc[at + c.len_utf8()..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '.' | ',' | '\\'));
+        if script && run.any(|c| c == '\\') {
+            out.push(' ');
+        }
+        last = Some(c);
+    }
+    out
 }
 
 /// Org reads `[FN:1]` as a footnote too; we read only `[fn:`, so both read it in lower case.

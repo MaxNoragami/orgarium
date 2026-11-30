@@ -66,11 +66,11 @@ impl Chip {
         self
     }
 
-    /// Does the selection `sel` take in some of what the chip stands for?
-    pub fn selected(&self, sel: &std::ops::Range<usize>) -> bool {
+    /// Does the selection `sel` take in some of what the chip stands for, in a block that starts at `base`?
+    pub fn selected(&self, sel: &std::ops::Range<usize>, base: usize) -> bool {
         self.source
             .as_ref()
-            .is_some_and(|s| sel.start < s.end && s.start < sel.end)
+            .is_some_and(|s| sel.start < base + s.end && base + s.start < sel.end)
     }
 
     /// Its text and background colours as drawn, selected or not.

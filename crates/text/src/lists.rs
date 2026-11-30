@@ -230,6 +230,31 @@ impl Note {
     }
 }
 
+/// What the lists read from a block: its kind as they tell kinds apart, the indentation of each line they count, and whether the blank lines after it end every list. Where the blocks an edit read again have the shapes of those they replace, every block sits among the lists as it did.
+pub(crate) fn shape(b: &org_model::Block) -> (u8, Vec<usize>, bool) {
+    let ind = |line: &str| {
+        org_syntax::columns(&line[..line.len() - line.trim_start_matches([' ', '\t']).len()])
+    };
+    let lines = b.source.strip_suffix('\n').unwrap_or(&b.source);
+    let (kind, every) = match b.kind {
+        BlockKind::Begin(_) => (1, false),
+        BlockKind::End(_) => (2, false),
+        BlockKind::ListItem(_) => (3, true),
+        BlockKind::Paragraph(_) => (4, true),
+        _ => (0, false),
+    };
+    let first = lines.split('\n').next().unwrap_or_default();
+    let inds = match every {
+        true => (lines.split('\n'))
+            .enumerate()
+            .filter(|(n, l)| *n == 0 || !l.trim().is_empty())
+            .map(|(_, l)| ind(l))
+            .collect(),
+        false => vec![ind(first)],
+    };
+    (kind, inds, ends_lists(&format!("\n{}", b.trailing)))
+}
+
 /// Whether the blank lines between two blocks end every list: two or more.
 pub(crate) fn ends_lists(gap: &str) -> bool {
     gap.matches('\n').count() >= 3

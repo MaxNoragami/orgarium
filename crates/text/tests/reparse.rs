@@ -148,6 +148,33 @@ fn blocks_an_edit_leaves_alone_keep_their_ids() {
     assert_eq!(after[4], before[4]);
 }
 
+/// A second blank line above an item's text ends the list: the text after it leaves the list, so it is no longer the same block for whoever drew it, even where the edit read it again and found it equal.
+#[test]
+fn text_that_leaves_a_list_gets_new_ids() {
+    let mut note = Note::new("- a\n\n  t1\n\n  t2\n- b\n");
+    let before: Vec<_> = (note.ids().to_vec().into_iter())
+        .zip(placed(&note))
+        .collect();
+    note.replace(4..4, "\n");
+    for (id, place) in note.ids().iter().zip(placed(&note)) {
+        if let Some((_, was)) = before.iter().find(|(old, _)| old == id) {
+            assert_eq!(*was, place, "a block kept its id and moved among the lists");
+        }
+    }
+}
+
+/// Where each block sits among the lists, as its block decorations say.
+fn placed(note: &Note) -> Vec<Vec<org_text::DecoKind>> {
+    (0..note.doc().blocks.len())
+        .map(|i| {
+            note.block_decorations(i)
+                .into_iter()
+                .map(|d| d.kind)
+                .collect()
+        })
+        .collect()
+}
+
 /// An opener right above a heading looks past it, so closing it below rereads the opener.
 #[test]
 fn closing_an_opener_above_a_heading_reads_it_again() {
