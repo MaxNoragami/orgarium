@@ -20,14 +20,10 @@ impl TextPage {
                 return None;
             }
             b.shown.pieces.iter().find_map(|piece| {
-                let Piece::Widget {
-                    source,
-                    shown,
-                    widget,
-                } = piece
-                else {
+                let Piece::Widget { shown, widget, .. } = piece else {
                     return None;
                 };
+                let source = b.source_of(piece);
                 let (target, stamp) = match widget {
                     Widget::Date(stamp) => (
                         PickTarget::Source {

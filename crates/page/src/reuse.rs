@@ -2,7 +2,7 @@
 use super::block::Place;
 use super::breaker::Caches;
 use super::layout::Block;
-use org_text::{Piece, Reveal};
+use org_text::Reveal;
 use std::ops::Range;
 
 /// The old block for each new one, where the ids say it is the same; `dropped` takes the old blocks that have none.
@@ -61,24 +61,9 @@ impl Block {
         Some(old.moved_to(source))
     }
 
-    /// The block with its ranges moved to start where `source` does.
+    /// The block moved to `source`: what it shows is kept relative to its start.
     fn moved_to(mut self, source: &Range<usize>) -> Self {
-        if self.source.start != source.start {
-            let (from, to) = (self.source.start, source.start);
-            let rebase = |r: &mut Range<usize>| *r = to + (r.start - from)..to + (r.end - from);
-            for piece in &mut self.shown.pieces {
-                match piece {
-                    Piece::Text { source, .. }
-                    | Piece::Hidden { source, .. }
-                    | Piece::Widget { source, .. } => rebase(source),
-                }
-            }
-            self.chips
-                .iter_mut()
-                .filter_map(|c| c.source.as_mut())
-                .for_each(rebase);
-            self.source = source.clone();
-        }
+        self.source = source.clone();
         self
     }
 

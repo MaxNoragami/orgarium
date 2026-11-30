@@ -21,6 +21,7 @@ mod mouse;
 mod notes;
 mod picker;
 mod pills;
+mod relay;
 mod reuse;
 mod rows;
 mod runs;

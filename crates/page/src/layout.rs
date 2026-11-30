@@ -1,4 +1,4 @@
-//! The page laid out from the note's text: each block's shown text shaped into rows, blank lines as rows of their own, and the geometry that caret, clicks, Up/Down and selection share.
+//! The page laid out from the note's text: each block's shown text shaped into rows, blank lines as rows of their own, and the geometry that caret, clicks, Up/Down and selection share. After an edit only the blocks it changed are laid out again; those below move.
 pub use super::block::Block;
 use super::block::{Pass, Place, glyph, shape};
 use super::breaker::Caches;
@@ -6,6 +6,7 @@ use crate::style;
 use gpui::{Pixels, Window, px};
 use org_model::BlockKind;
 use org_text::{Deco, DecoKind, Indent, Note, Reveal};
+use std::ops::Range;
 
 /// Indent per level of quote nesting.
 pub const QUOTE_INDENT: f32 = 22.;
@@ -18,6 +19,9 @@ pub struct QuoteSpan {
     pub bottom: Pixels,
     /// Left edge, relative to the text column.
     pub x: Pixels,
+    /// The blocks that open and close it.
+    pub(crate) begin: usize,
+    pub(crate) end: usize,
 }
 
 /// A blank line: a row where the caret can be, at `source`.
@@ -38,8 +42,11 @@ pub struct TextLayout {
     pub revealed: Reveal,
     revision: u64,
     ids: Vec<u64>,
+    /// The length of the text and its leading blank lines, as laid out.
+    len: usize,
+    leading: String,
     today: chrono::NaiveDate,
-    rows: Vec<(Pixels, Pixels, Row)>,
+    pub(crate) rows: Vec<(Pixels, Pixels, Row)>,
     caches: Caches,
 }
 
@@ -54,11 +61,19 @@ pub enum Row {
     Gap(usize),
 }
 
+/// The blocks to lay out again: `start..old` of the old layout become `start..new` of the note.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Span {
+    pub start: usize,
+    pub old: usize,
+    pub new: usize,
+}
+
 /// How far a list item's text sits right of its parent's.
 const ITEM_INDENT: f32 = 26.;
 
 /// Where a block's text starts, from the indent among its block decorations: under the innermost item that holds it, or by its own indentation outside any list.
-fn indent_x(decos: &[Deco]) -> Option<Pixels> {
+pub(crate) fn indent_x(decos: &[Deco]) -> Option<Pixels> {
     let indent = decos.iter().find_map(|d| match d.kind {
         DecoKind::Indent(n) => Some(n),
         _ => None,
@@ -74,7 +89,7 @@ fn indent_x(decos: &[Deco]) -> Option<Pixels> {
 }
 
 /// Blank lines from `from` up to `to` (exclusive), each an offset.
-fn blank_lines(text: &str, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn blank_lines(text: &str, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
     text[from..to].split_inclusive('\n').scan(from, |at, s| {
         let start = *at;
         *at += s.len();
@@ -101,116 +116,198 @@ impl TextLayout {
             today,
             caches: &caches,
         };
-        let mut candidates = super::reuse::candidates(
-            std::mem::take(&mut self.blocks),
-            (if same_style { &self.ids } else { &[] }, note.ids()),
-            same_style && same_source,
-            |b| b.give_back(&caches),
+        let count = note.doc().blocks.len();
+        let span = if same_style {
+            self.span(note, reveal)
+        } else {
+            self.ids = vec![0; self.blocks.len()];
+            Span {
+                start: 0,
+                old: self.blocks.len(),
+                new: count,
+            }
+        };
+        self.relay(note, reveal, &span, &pass, window);
+        self.ids.splice(
+            span.start..span.old,
+            note.ids()[span.start..span.new].iter().copied(),
         );
-        self.gaps.clear();
-        self.quotes.clear();
-        let text = note.text();
-        let mut y = px(PAD_TOP);
-        let mut prev_end = 0;
-        let mut open: Vec<Pixels> = Vec::new();
-        let paragraph = style::block_style(&BlockKind::Paragraph(Default::default()));
-        let gap = paragraph.line_height;
-        let body = glyph(&paragraph, gap, window);
-        for (i, block, source) in note.blocks() {
-            y = self.push_gaps(blank_lines(text, prev_end, source.start), y, gap, body);
-            if let BlockKind::End(_) = block.kind
-                && let Some(top) = open.pop()
-            {
-                self.quotes.push(QuoteSpan {
-                    top,
-                    bottom: y,
-                    x: px(QUOTE_INDENT * open.len() as f32),
-                });
-            }
-            let place = Place {
-                depth: open.len(),
-                indent: indent_x(&note.block_decorations(i)),
-            };
-            let old = candidates.next().flatten();
-            let mut b = Block::reused(old, &source, place, (&self.revealed, reveal), &caches)
-                .unwrap_or_else(|| shape(note, i, reveal, place, &pass, window));
-            y += b.style.above;
-            b.top = y;
-            y += b.height;
-            if let BlockKind::Begin(_) = block.kind {
-                open.push(y);
-            }
-            if b.boxed {
-                y += px(12.);
-            }
-            prev_end = (source.end + 1).min(text.len());
-            self.blocks.push(b);
-        }
-        // A blank row for each trailing line and one to write on at EOF.
-        let eof = (text.is_empty() || text.ends_with('\n')).then_some(text.len());
-        let y = self.push_gaps(
-            blank_lines(text, prev_end, text.len()).chain(eof),
-            y,
-            gap,
-            body,
-        );
-        self.height = y + px(160.);
         self.width = width;
         self.today = today;
         self.revision = note.revision();
-        self.ids.clear();
-        self.ids.extend_from_slice(note.ids());
+        self.len = note.len();
+        self.leading.clone_from(&note.doc().leading);
         self.revealed.clone_from(reveal);
-        self.rows = self.build_rows();
-        drop(candidates);
         self.caches = caches;
     }
 
-    /// A gap row of `height` for each blank line at `lines`, from `y` down; returns the bottom.
-    fn push_gaps(
-        &mut self,
-        lines: impl Iterator<Item = usize>,
-        mut y: Pixels,
-        height: Pixels,
-        glyph: (Pixels, Pixels),
-    ) -> Pixels {
-        for source in lines {
-            self.gaps.push(Gap {
-                source,
-                top: y,
-                height,
-                glyph,
-            });
-            y += height;
+    /// The blocks an edit or a change of what is revealed reaches: from the first that is no longer the same, with the same lines, to the last; the blocks after it moved by the edit alone.
+    fn span(&self, note: &Note, reveal: &Reveal) -> Span {
+        let (old_n, new_n) = (self.blocks.len(), note.doc().blocks.len());
+        let ids = note.ids();
+        let lines = |i: usize| note.block(i).map(|(_, r)| r).unwrap_or_default();
+        let moved = |r: &Range<usize>, by: isize| {
+            r.start.wrapping_add_signed(by)..r.end.wrapping_add_signed(by)
+        };
+        let same = |old: usize, new: usize, by: isize| {
+            self.ids[old] == ids[new] && moved(&self.blocks[old].source, by) == lines(new)
+        };
+        let mut start = 0;
+        if note.doc().leading == self.leading {
+            while start < old_n.min(new_n) && same(start, start, 0) {
+                start += 1;
+            }
         }
-        y
+        let by = note.len() as isize - self.len as isize;
+        let mut kept = 0;
+        while kept < (old_n - start).min(new_n - start)
+            && same(old_n - 1 - kept, new_n - 1 - kept, by)
+        {
+            kept += 1;
+        }
+        let mut end = new_n - kept;
+        let first = start;
+        let old_at = |at: usize| {
+            let k = self.blocks.partition_point(|b| b.source.start <= at);
+            let k = k.checked_sub(1)?;
+            (k < first)
+                .then_some(k)
+                .or_else(|| (k >= old_n - kept).then(|| k + new_n - old_n))
+        };
+        let olds = self.revealed.iter().filter_map(|&(a, _)| old_at(a));
+        let news = reveal.iter().filter_map(|&(a, _)| note.block_at(a));
+        let reached: Vec<usize> = olds.chain(news).collect();
+        for k in reached {
+            start = start.min(k);
+            end = end.max(k + 1);
+        }
+        let end = end.min(new_n).max(start);
+        Span {
+            start,
+            old: end + old_n - new_n,
+            new: end,
+        }
+    }
+
+    /// Lay out `span` of the note again and move what follows it.
+    fn relay(&mut self, note: &Note, reveal: &Reveal, span: &Span, pass: &Pass, window: &Window) {
+        let text = note.text();
+        let (y0, from) = match span.start.checked_sub(1).map(|k| &self.blocks[k]) {
+            None => (px(PAD_TOP), 0),
+            Some(b) => (super::relay::below(b), (b.source.end + 1).min(text.len())),
+        };
+        let open: Vec<(Pixels, usize)> = (self.quotes.iter())
+            .filter(|q| q.begin < span.start && q.end >= span.start)
+            .map(|q| (q.top, q.begin))
+            .collect();
+        let mut part = super::relay::Part::new(span.start, y0, from, open);
+        let olds: Vec<Block> = self.blocks.drain(span.start..span.old).collect();
+        let mut candidates = super::reuse::candidates(
+            olds,
+            (
+                &self.ids[span.start..span.old],
+                &note.ids()[span.start..span.new],
+            ),
+            false,
+            |b| b.give_back(pass.caches),
+        );
+        let was = std::mem::take(&mut self.revealed);
+        for i in span.start..span.new {
+            let old = candidates.next().flatten();
+            part.block(note, i, old, (&was, reveal), pass, window);
+        }
+        drop(candidates);
+        let next = (span.new < note.doc().blocks.len()).then_some(span.new);
+        let next_start = next.map_or(text.len(), |i| {
+            note.block(i).map_or(text.len(), |(_, r)| r.start)
+        });
+        let eof =
+            (next.is_none() && (text.is_empty() || text.ends_with('\n'))).then_some(text.len());
+        part.gaps_until(text, next_start, eof, window);
+        self.place(part, span, note, next);
+    }
+
+    /// Put the blocks laid out again in place, and move the blocks, blank lines, rows and quote bars after them.
+    fn place(
+        &mut self,
+        mut part: super::relay::Part,
+        span: &Span,
+        note: &Note,
+        next: Option<usize>,
+    ) {
+        let by_text = note.len() as isize - self.len as isize;
+        let by_blocks = span.new as isize - span.old as isize;
+        let gap0 = self.gaps.partition_point(|g| g.source < part.from);
+        let row0 = self.rows.partition_point(|r| r.0 < part.top);
+        let (gap1, row1, dy) = match next {
+            Some(_) => {
+                let b = &self.blocks[span.start];
+                let new_top = super::relay::down(part.y, b.style.above);
+                (
+                    self.gaps.partition_point(|g| g.source < b.source.start),
+                    self.rows.partition_point(|r| r.0 < b.top),
+                    new_top - b.top,
+                )
+            }
+            None => (self.gaps.len(), self.rows.len(), px(0.)),
+        };
+        let by_gaps = part.gaps.len() as isize - (gap1 - gap0) as isize;
+        for b in &mut self.blocks[span.start..] {
+            b.top += dy;
+            b.source = b.source.start.wrapping_add_signed(by_text)
+                ..b.source.end.wrapping_add_signed(by_text);
+        }
+        for g in &mut self.gaps[gap1..] {
+            g.top += dy;
+            g.source = g.source.wrapping_add_signed(by_text);
+        }
+        self.height = match next {
+            Some(_) => self.height + dy,
+            None => part.y + px(160.),
+        };
+        let rows = part.rows(gap0);
+        self.quotes = part.quotes(std::mem::take(&mut self.quotes), span, dy);
+        self.blocks.splice(span.start..span.start, part.blocks);
+        self.gaps.splice(gap0..gap1, part.gaps);
+        for r in &mut self.rows[row1..] {
+            r.0 = match &mut r.2 {
+                Row::Text { block, line, row } => {
+                    *block = block.wrapping_add_signed(by_blocks);
+                    super::relay::row_top(&self.blocks[*block], *line, *row)
+                }
+                Row::Gap(k) => {
+                    *k = k.wrapping_add_signed(by_gaps);
+                    self.gaps[*k].top
+                }
+            };
+        }
+        self.rows.splice(row0..row1, rows);
     }
 
     /// Rows top to bottom.
     pub fn rows(&self) -> &[(Pixels, Pixels, Row)] {
         &self.rows
     }
+}
 
-    fn build_rows(&self) -> Vec<(Pixels, Pixels, Row)> {
-        let mut rows: Vec<(Pixels, Pixels, Row)> = Vec::new();
-        for (k, b) in self.blocks.iter().enumerate() {
-            for (n, line) in b.lines.iter().enumerate() {
-                let h = b.style.line_height;
-                for r in 0..line.rows.len() {
-                    let top = b.top + line.top + h * r as f32;
-                    let row = Row::Text {
-                        block: k,
-                        line: n,
-                        row: r,
-                    };
-                    rows.push((top, h, row));
-                }
-            }
-        }
-        for (k, g) in self.gaps.iter().enumerate() {
-            rows.push((g.top, g.height, Row::Gap(k)));
-        }
-        rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        rows
-    }
+/// The body line box: blank lines are rows of this height, with the caret where body text puts it.
+pub(crate) fn body_line(window: &Window) -> (Pixels, (Pixels, Pixels)) {
+    let paragraph = style::block_style(&BlockKind::Paragraph(Default::default()));
+    let gap = paragraph.line_height;
+    (gap, glyph(&paragraph, gap, window))
+}
+
+/// Shape block `i`, or keep `old` where it shows the same.
+pub(crate) fn block_at(
+    note: &Note,
+    i: usize,
+    old: Option<Block>,
+    place: Place,
+    reveals: (&Reveal, &Reveal),
+    pass: &Pass,
+    window: &Window,
+) -> Block {
+    let (_, source) = note.block(i).expect("a block");
+    Block::reused(old, &source, place, reveals, pass.caches)
+        .unwrap_or_else(|| shape(note, i, reveals.1, place, pass, window))
 }

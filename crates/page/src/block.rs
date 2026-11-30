@@ -31,9 +31,11 @@ pub struct Block {
     /// Left of the text, in the column.
     pub left: Pixels,
     pub style: BlockStyle,
+    /// What the block shows, its text offsets counted from the block's start.
     pub shown: Shown,
     pub lines: Vec<Line>,
     pub pills: Vec<(Range<usize>, Hsla)>,
+    /// The chips, each standing for text counted from the block's start.
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
     pub boxed: bool,
@@ -118,6 +120,7 @@ pub(super) fn shape(
     } else {
         super::runs::pills(&shown)
     };
+    let (shown, chips) = from_start(shown, chips, source.start);
     Block {
         source,
         top: px(0.),
@@ -132,6 +135,41 @@ pub(super) fn shape(
         pills,
         chips,
         gutter,
+    }
+}
+
+/// What `shown` and `chips` stand for, as offsets from `start`, so a block that moves keeps them.
+fn from_start(mut shown: Shown, mut chips: Vec<Chip>, start: usize) -> (Shown, Vec<Chip>) {
+    let local = |r: &mut Range<usize>| *r = r.start - start..r.end - start;
+    for piece in &mut shown.pieces {
+        match piece {
+            Piece::Text { source, .. }
+            | Piece::Hidden { source, .. }
+            | Piece::Widget { source, .. } => local(source),
+        }
+    }
+    chips
+        .iter_mut()
+        .filter_map(|c| c.source.as_mut())
+        .for_each(local);
+    (shown, chips)
+}
+
+impl Block {
+    /// Where text offset `at` shows in the block.
+    pub fn to_shown(&self, at: usize) -> usize {
+        self.shown.to_shown(at.saturating_sub(self.source.start))
+    }
+
+    /// The text offset at shown offset `at`.
+    pub fn to_source(&self, at: usize) -> usize {
+        self.source.start + self.shown.to_source(at)
+    }
+
+    /// The text `piece` of the block stands for.
+    pub fn source_of(&self, piece: &Piece) -> Range<usize> {
+        let r = piece.source();
+        self.source.start + r.start..self.source.start + r.end
     }
 }
 

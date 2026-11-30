@@ -31,14 +31,12 @@ impl TextLayout {
     }
 
     pub fn caret_at(&self, s: Spot) -> Option<(Point<Pixels>, Pixels)> {
-        if let Some(g) = self.gaps.iter().find(|g| g.source == s.at) {
+        let g = self.gaps.partition_point(|g| g.source < s.at);
+        if let Some(g) = self.gaps.get(g).filter(|g| g.source == s.at) {
             return Some((point(px(0.), g.top + g.glyph.0), g.glyph.1));
         }
-        let b = self
-            .blocks
-            .iter()
-            .find(|b| b.source.start <= s.at && s.at <= b.source.end && !b.lines.is_empty())?;
-        let d = b.shown.to_shown(s.at);
+        let b = self.block_holding(s.at).filter(|b| !b.lines.is_empty())?;
+        let d = b.to_shown(s.at);
         let line = &b.lines[b.lines.iter().rposition(|l| l.start <= d).unwrap_or(0)];
         let local = (d - line.start).min(line.len);
         let r = line.row_of(local, s.end);
@@ -70,7 +68,7 @@ impl TextLayout {
         let l = &b.lines[line];
         let i = l.closest(r, x - b.left);
         Spot {
-            at: b.shown.to_source(l.start + i),
+            at: b.to_source(l.start + i),
             end: l.wraps_after(r) && i == l.rows[r].range.end,
         }
     }
@@ -110,11 +108,11 @@ impl TextLayout {
         b.shown.pieces.iter().find_map(|piece| {
             let shown = piece.shown();
             (shown.start <= d && d < shown.end).then(|| match piece {
-                Piece::Text { source, shown } => {
-                    let at = source.start + d - shown.start;
+                Piece::Text { shown, .. } => {
+                    let at = b.source_of(piece).start + d - shown.start;
                     at..at + len
                 }
-                other => other.source(),
+                other => b.source_of(other),
             })
         })
     }
@@ -124,13 +122,26 @@ impl TextLayout {
         let (p, h) = self.caret_at(s)?;
         let y = p.y + h / 2.;
         let rows = self.rows();
-        rows.iter()
-            .position(|(top, rh, _)| y >= *top && y < *top + *rh)
-            .or_else(|| {
-                rows.iter()
-                    .position(|(top, _, _)| *top > y)
-                    .map(|n| n.saturating_sub(1))
-            })
+        let n = rows.partition_point(|(top, rh, _)| *top + *rh <= y);
+        match rows.get(n) {
+            Some((top, _, _)) if y >= *top => Some(n),
+            Some(_) => Some(n.saturating_sub(1)),
+            None => None,
+        }
+    }
+
+    /// The block whose text holds offset `at`, its ends included.
+    pub fn block_holding(&self, at: usize) -> Option<&Block> {
+        let k = self.blocks.partition_point(|b| b.source.start <= at);
+        let b = &self.blocks[k.checked_sub(1)?];
+        (at <= b.source.end).then_some(b)
+    }
+
+    /// The blocks that reach into `visible`, top to bottom.
+    pub fn blocks_in(&self, visible: &Range<Pixels>) -> &[Block] {
+        let first = (self.blocks).partition_point(|b| b.top + b.height < visible.start);
+        let end = (self.blocks).partition_point(|b| b.top <= visible.end);
+        &self.blocks[first..end.max(first)]
     }
 
     /// Up or Down from `s`, keeping the column `goal_x`.
@@ -154,10 +165,8 @@ impl TextLayout {
         let l = &b.lines[line];
         let range = &l.rows[row].range;
         RowEnds {
-            start: (row > 0).then(|| b.shown.to_source(l.start + range.start)),
-            end: l
-                .wraps_after(row)
-                .then(|| b.shown.to_source(l.start + range.end)),
+            start: (row > 0).then(|| b.to_source(l.start + range.start)),
+            end: l.wraps_after(row).then(|| b.to_source(l.start + range.end)),
         }
     }
 
@@ -201,8 +210,8 @@ impl TextLayout {
         let b = &self.blocks[block];
         let l = &b.lines[line];
         let span = l.rows[row].range.clone();
-        let end = b.shown.to_source(l.start + span.end);
-        let local = |o: usize| b.shown.to_shown(o).saturating_sub(l.start);
+        let end = b.to_source(l.start + span.end);
+        let local = |o: usize| b.to_shown(o).saturating_sub(l.start);
         let (a, z) = (local(r.start).max(span.start), local(r.end).min(span.end));
         let mut out: Vec<(Pixels, Pixels)> = (l.spans(row, a, z).into_iter())
             .map(|(x0, x1)| (b.left + x0, b.left + x1))
@@ -220,7 +229,7 @@ fn chip_source(b: &Block, p: Point<Pixels>) -> Option<Range<usize>> {
     let local = p - point(px(0.), b.top);
     let chip = b.chips.iter().find(|c| c.bounds.contains(&local))?;
     let mut widgets = b.shown.pieces.iter().filter_map(|piece| match piece {
-        Piece::Widget { source, widget, .. } => Some((source.clone(), widget)),
+        Piece::Widget { widget, .. } => Some((b.source_of(piece), widget)),
         _ => None,
     });
     match chip.kind {
