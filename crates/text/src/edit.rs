@@ -205,7 +205,10 @@ impl TextEditor {
             return self.replace_text(self.sel.range(), "", Group::Other);
         }
         let at = self.sel.head;
-        if dir == Dir::Back && unit == Unit::Grapheme && self.delete_marker(at) {
+        if dir == Dir::Back
+            && unit == Unit::Grapheme
+            && (self.delete_marker(at) || self.unwrap_fence(at))
+        {
             return;
         }
         let to = self.step(at, dir, unit);

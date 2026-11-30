@@ -193,3 +193,14 @@ fn page_down_and_up_move_the_caret_by_a_page() {
     cx.simulate_keystrokes("pagedown");
     assert_eq!(head(&view, cx), end, "the last page goes to the end");
 }
+
+#[test]
+fn backspace_at_the_start_of_a_quote_unwraps_it_on_the_page() {
+    let text = "Before\n\n#+begin_quote\nQuoted\n#+end_quote\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, text);
+    caret(&view, cx, text.find("Quoted").unwrap());
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(org(&view, cx), "Before\n\nQuoted\n");
+    assert_eq!(head(&view, cx), "Before\n\n".len());
+}

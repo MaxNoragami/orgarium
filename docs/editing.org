@@ -28,6 +28,7 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 
 - Backspace at the start of a list item's text deletes its marker.
 - Backspace at the start of a heading's title deletes one star. The last star goes with its space.
+- Backspace at the start of the first line in a quote, center, or special block removes its ~#+begin_~ and ~#+end_~ lines and keeps the lines between.
 - Enter continues the line's kind. In a list it adds the next marker, and an unticked box in a checklist. In code it keeps the indentation. At the end of a paragraph it adds the blank line Org needs between paragraphs.
 - Undo takes back one word of typing at a time. A run of typing, of Backspace, or of Delete is one step until the caret moves, a new word starts after a space, or typing pauses for a second. Every other command is its own step.
 

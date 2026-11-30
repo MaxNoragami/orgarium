@@ -173,6 +173,56 @@ impl TextEditor {
         true
     }
 
+    /// Backspace at the start of the first line in a quote, center, or special block: both fence lines go and the lines between stay, as one step.
+    pub(crate) fn unwrap_fence(&mut self, at: usize) -> bool {
+        let Some(i) = self.note.block_at(at) else {
+            return false;
+        };
+        let blocks = &self.note.doc().blocks;
+        let Some(b) = i.checked_sub(1) else {
+            return false;
+        };
+        let (
+            Some((_, first)),
+            Some((
+                Block {
+                    kind: BlockKind::Begin(_),
+                    ..
+                },
+                open,
+            )),
+        ) = (self.note.block(i), self.note.block(b))
+        else {
+            return false;
+        };
+        if first.start != at || open.end + 1 != at {
+            return false;
+        }
+        let mut depth = 0usize;
+        let close = (i..blocks.len()).find(|&j| match blocks[j].kind {
+            BlockKind::Begin(_) => {
+                depth += 1;
+                false
+            }
+            BlockKind::End(_) if depth == 0 => true,
+            BlockKind::End(_) => {
+                depth -= 1;
+                false
+            }
+            _ => false,
+        });
+        let Some((_, close)) = close.and_then(|j| self.note.block(j)) else {
+            return false;
+        };
+        let line_end = (close.end + 1).min(self.text().len());
+        self.one_step(|e| {
+            e.edit(close.start..line_end, "");
+            e.edit(open.start..at, "");
+        });
+        self.sel = Selection::caret(open.start);
+        true
+    }
+
     /// One text edit as its own undo step, the selection kept on the text it was on: after the edit it moves with the text, inside the replaced range it goes to its start.
     pub(crate) fn edit(&mut self, range: Range<usize>, with: &str) {
         let sel = self.sel;
