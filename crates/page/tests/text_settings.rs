@@ -198,6 +198,46 @@ fn heading_tags_end_in_one_column_at_the_right() {
     );
 }
 
+/// The same heading with and without tags: whether the tags took a row of their own, and whether the title's drawn end reaches where they would sit beside it.
+fn tag_row(cx: &mut VisualTestContext, view: &Entity<TextPage>, title: &str) -> (bool, bool) {
+    let (start, end) = (2, 2 + title.len());
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection {
+            anchor: start,
+            head: end,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (drawn, chip, boxes) = view.read_with(cx, |v, _| {
+        (v.selection_boxes(), v.chip_boxes()[0], v.block_boxes())
+    });
+    let last_row = drawn.iter().map(|r| r[1]).fold(px(f32::MIN), Pixels::max);
+    let rows = drawn.iter().filter(|r| r[1] == last_row);
+    let reach = rows.map(|r| r[2]).fold(px(0.), Pixels::max);
+    let column = chip.right() - chip.size.width;
+    (boxes[0].1 > boxes[1].1, reach + px(10.) > column)
+}
+
+#[test]
+fn tags_take_a_row_of_their_own_only_when_the_title_reaches_their_column() {
+    let (mut own, mut beside) = (0, 0);
+    for n in 20..90 {
+        let title = format!("Words{}", " w".repeat(n));
+        let org = format!("* {title} :tag:\n* {title}\n");
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, &org);
+        let (own_row, reaches) = tag_row(cx, &view, &title);
+        assert_eq!(own_row, reaches, "{n} words");
+        if own_row {
+            own += 1;
+        } else {
+            beside += 1;
+        }
+    }
+    assert!(own > 0 && beside > 0, "both cases met: {own} {beside}");
+}
+
 #[test]
 fn a_click_on_a_file_tag_lands_at_the_start_of_its_name() {
     for (org, name, chip) in [
