@@ -104,12 +104,15 @@ impl Shell {
         arrival: Arrival,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Result<(), Miss> {
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) => {
                 self.fail(format!("{}: {e}", path.display()), cx);
-                return false;
+                return Err(match e.kind() {
+                    std::io::ErrorKind::NotFound => Miss::Gone,
+                    _ => Miss::Unread,
+                });
             }
         };
         let page = Self::page(&path, text.clone(), &self.index, cx);
@@ -120,7 +123,7 @@ impl Shell {
                 Ok(at) => at,
                 Err(e) => {
                     self.fail(e, cx);
-                    return false;
+                    return Err(Miss::NoId);
                 }
             },
         };
@@ -138,7 +141,7 @@ impl Shell {
         self.saved = text;
         self.error = None;
         cx.notify();
-        true
+        Ok(())
     }
 
     fn fail(&mut self, error: String, cx: &mut Context<Self>) {
@@ -399,6 +402,17 @@ fn find(
         Some(Place::Heading(i)) => Ok(note.block(i).map(|(_, r)| r.start)),
         None => Err(format!("{}: no ID {id}", path.display())),
     }
+}
+
+/// Why a note did not open.
+#[derive(Debug, PartialEq, Eq)]
+enum Miss {
+    /// Its file is not there.
+    Gone,
+    /// Its file is there but could not be read.
+    Unread,
+    /// It does not hold the ID the link names.
+    NoId,
 }
 
 /// Where the caret goes in a note opened by navigation.

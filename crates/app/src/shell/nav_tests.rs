@@ -363,3 +363,42 @@ fn a_header_press_leaves_the_focus_on_the_page_or_the_next_button_that_works() {
     key(cx, "enter");
     assert_eq!(path(&shell, cx), c);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_note_behind_a_closed_folder_stays_in_the_history() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".orgarium"), "").unwrap();
+    let sub = dir.path().join("sub");
+    fs::create_dir(&sub).unwrap();
+    let a = sub.join("a.org");
+    fs::write(&a, A).unwrap();
+    let b = dir.path().join("b.org");
+    fs::write(&b, B).unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    follow(&shell, cx, "to b");
+    assert_eq!(path(&shell, cx), b);
+    let mode = |m| fs::set_permissions(&sub, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if fs::read_to_string(&a).is_ok() {
+        mode(0o755);
+        eprintln!("SKIPPED: a closed folder: this user reads through it");
+        return;
+    }
+    cx.simulate_keystrokes(step_key(Step::Back));
+    mode(0o755);
+    assert_eq!(path(&shell, cx), b);
+    assert!(
+        shell.read_with(cx, |s, _| s.error.is_some()),
+        "the failure shows"
+    );
+    assert_eq!(
+        stacks(&shell, cx),
+        (vec![a.clone()], vec![]),
+        "the visit stays"
+    );
+    cx.simulate_keystrokes(step_key(Step::Back));
+    assert_eq!(path(&shell, cx), a);
+}

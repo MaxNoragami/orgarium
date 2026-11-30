@@ -37,8 +37,8 @@ The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A vis
 - Following a link to a note pushes the note left onto the back stack and empties the forward stack. A link that opens outside the app, or fails, changes neither.
 - Back pops the back stack and pushes the note left onto the forward stack. Forward does the opposite.
 - A step reads the note again from its file and puts the caret where it was, moved back to the end if the note got shorter. The page then scrolls the caret into view. The history keeps no scroll position, because the page scrolls to the caret whenever it moves.
-- When the file of the note a step goes to is gone, the app stays on the current note, drops that visit, and shows why. The next step goes past it. Dropping it keeps Back from failing on the same visit every time.
-- When the file is there but cannot be read, the app keeps the visit and shows why, so a later step can try again.
+- When reading the note a step goes to finds no file there, the app stays on the current note, drops that visit, and shows why. The next step goes past it. Dropping it keeps Back from failing on the same visit every time.
+- Any other failure to read it, such as a folder the app may not open, keeps the visit and shows why, so a later step can try again. Only the read's own error decides, because a file in a folder the app may not open also looks missing to a check that it exists.
 
 * Decorations
 

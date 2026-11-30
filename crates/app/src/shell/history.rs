@@ -1,5 +1,5 @@
 //! Back and forward through the notes followed links led to, as in a browser.
-use super::{Arrival, Shell};
+use super::{Arrival, Miss, Shell};
 use gpui::{Context, Window};
 use notebook::Destination;
 use std::path::PathBuf;
@@ -90,7 +90,7 @@ impl Shell {
         match self.index.resolve(target, &self.path) {
             Some(Destination::Note { path, id }) => {
                 let here = self.here(cx);
-                if self.go(path, Arrival::Id(id), window, cx) {
+                if self.go(path, Arrival::Id(id), window, cx).is_ok() {
                     self.history.followed(here);
                 }
             }
@@ -99,7 +99,7 @@ impl Shell {
         }
     }
 
-    /// Go back or forward a note; a note whose file is gone leaves the history.
+    /// Go back or forward a note; a note whose file is not there leaves the history, and one that could not be read stays.
     pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let Some(to) = self.history.next(step).cloned() else {
             return;
@@ -108,11 +108,10 @@ impl Shell {
             return;
         }
         let here = self.here(cx);
-        if self.go(to.path.clone(), Arrival::Caret(to.caret), window, cx) {
-            self.history.stepped(step, here);
-        } else if !to.path.exists() {
-            self.history.forget(step);
-            cx.notify();
+        match self.go(to.path.clone(), Arrival::Caret(to.caret), window, cx) {
+            Ok(()) => self.history.stepped(step, here),
+            Err(Miss::Gone) => self.history.forget(step),
+            Err(_) => {}
         }
         self.settle_focus(window, cx);
     }
