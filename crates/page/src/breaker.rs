@@ -161,10 +161,16 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
         let origin = tab.origin + measure.at(r.start);
         let runs = cursor.take(r.clone());
         let text = &drawn[r];
-        let k = key(text, &runs, wrap.size, f32::from(origin).to_bits());
+        let tabbed = text.contains('\t');
+        let at = if tabbed {
+            f32::from(origin).to_bits()
+        } else {
+            0
+        };
+        let k = key(text, &runs, wrap.size, at);
         wrap.caches.shapes.get(k, || {
             let mut s = shape_text(text, &runs, wrap.size, window);
-            if text.contains('\t') {
+            if tabbed {
                 expand_tabs(
                     &mut s,
                     Tabs {
@@ -321,9 +327,15 @@ fn clusters(text: &str, segments: &[Segment], rest: Range<usize>) -> Vec<Cluster
             rtl: rtl.get(i).copied().unwrap_or(false),
         }));
         let mine = &mut out[first..];
+        let ascii = t.is_ascii();
         for (index, x, w) in glyphs(&seg.shaped) {
-            let k = mine.partition_point(|c| c.range.start <= seg.range.start + index);
-            if let Some(c) = k.checked_sub(1).and_then(|k| mine.get_mut(k)) {
+            let k = if ascii {
+                Some(index)
+            } else {
+                let at = seg.range.start + index;
+                mine.partition_point(|c| c.range.start <= at).checked_sub(1)
+            };
+            if let Some(c) = k.and_then(|k| mine.get_mut(k)) {
                 c.x = c.x.min(seg.x + x);
                 c.w += w;
             }

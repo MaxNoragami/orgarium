@@ -115,7 +115,8 @@ impl Measure {
         tabs: Tabs,
         glyphs_of: &dyn Fn(&str, &[TextRun]) -> Glyphs,
     ) -> Self {
-        let mut starts: Vec<usize> = if text.is_ascii() {
+        let ascii = text.is_ascii();
+        let mut starts: Vec<usize> = if ascii {
             (0..text.len()).collect()
         } else {
             text.grapheme_indices(true).map(|(i, _)| i).collect()
@@ -137,9 +138,13 @@ impl Measure {
         for &to in cuts.iter().filter(|&&c| c > 0 && c <= text.len()) {
             let glyphs = glyphs_of(&text[from..to], &cursor.take(from..to));
             for &(index, _, w) in glyphs.iter() {
-                let k = starts
-                    .partition_point(|&s| s <= from + index)
-                    .saturating_sub(1);
+                let k = if ascii {
+                    from + index
+                } else {
+                    starts
+                        .partition_point(|&s| s <= from + index)
+                        .saturating_sub(1)
+                };
                 if let Some(slot) = widths.get_mut(k) {
                     *slot += w;
                 }
@@ -151,7 +156,7 @@ impl Measure {
         let mut sum = px(0.);
         before.push(sum);
         for (k, w) in widths.into_iter().enumerate() {
-            sum += if text[starts[k]..].starts_with('\t') {
+            sum += if text.as_bytes()[starts[k]] == b'\t' {
                 tabs.advance(sum)
             } else {
                 w
@@ -216,7 +221,9 @@ pub(super) fn glyphs(shaped: &ShapedLine) -> Vec<Glyph> {
         .flat_map(|r| r.glyphs.iter().map(|g| (g.index, g.position.x, px(0.))))
         .collect();
     let mut order: Vec<usize> = (0..out.len()).collect();
-    order.sort_by(|&a, &b| cmp(out[a].1, out[b].1));
+    if !out.is_sorted_by(|a, b| a.1 <= b.1) {
+        order.sort_by(|&a, &b| cmp(out[a].1, out[b].1));
+    }
     for n in 0..order.len() {
         let next = order.get(n + 1).map_or(layout.width, |&k| out[k].1);
         let g = &mut out[order[n]];
