@@ -1,5 +1,4 @@
-//! Where the days sit: the grid of weeks, which day a point is on, and
-//! how the band between two days is drawn.
+//! Where the days sit: the grid of weeks and which day a point is on.
 use chrono::NaiveDate;
 use gpui::{Bounds, Pixels, Point};
 
@@ -32,16 +31,4 @@ pub fn day_at(
     p: Point<Pixels>,
 ) -> Option<NaiveDate> {
     cell_at(bounds, weeks.len(), p).map(|(r, c)| weeks[r][c])
-}
-
-/// Which halves of `day`, in column `col`, the band covers: toward an
-/// end it stops at the circle, and at a week's edge it ends rounded.
-pub fn halves(band: Option<(NaiveDate, NaiveDate)>, day: NaiveDate, col: usize) -> (bool, bool) {
-    match band {
-        Some((a, b)) if a < b && a <= day && day <= b => (
-            day > a && !(day == b && col == 0),
-            day < b && !(day == a && col == 6),
-        ),
-        _ => (false, false),
-    }
 }

@@ -1,7 +1,8 @@
 use chrono::{NaiveDate, NaiveTime, Weekday};
 use gpui::{Bounds, point, px, size};
 use ui_kit::calendar::{
-    CalendarEvent as Cal, CalendarState, CalendarView, Nav, ROW, WIDTH, cell_at, halves, weeks,
+    CalendarEvent as Cal, CalendarState, CalendarView, DOT, Nav, ROW, WIDTH, band_bars, cell_at,
+    weeks,
 };
 use ui_kit::clock::{ClockEvent, ClockPick, ClockState, Mode, dial_value};
 
@@ -77,20 +78,32 @@ fn the_pointer_and_the_keys_share_the_hover() {
 }
 
 #[test]
-fn the_band_stops_at_its_ends_and_at_week_edges() {
-    let band = Some((d(2026, 11, 20), d(2026, 11, 24)));
+fn the_band_is_one_bar_a_week_from_end_circle_to_end_circle() {
+    let shown = weeks(d(2026, 11, 1), Weekday::Mon);
+    let grid = Bounds::new(
+        point(px(13.5), px(40.25)),
+        size(px(WIDTH), px(ROW * shown.len() as f32)),
+    );
+    let cell = WIDTH / 7.;
+    let x = |col: f32| f32::from(grid.left()) + cell * (col + 0.5);
     // Fri 20 in column 4 (from Monday) to Tue 24 in column 1.
-    assert_eq!(halves(band, d(2026, 11, 20), 4), (false, true));
-    assert_eq!(halves(band, d(2026, 11, 22), 6), (true, true));
-    assert_eq!(halves(band, d(2026, 11, 23), 0), (true, true));
-    assert_eq!(halves(band, d(2026, 11, 24), 1), (true, false));
-    assert_eq!(halves(band, d(2026, 11, 25), 2), (false, false));
-    // An end at a week's edge draws no stub past it.
-    let edge = Some((d(2026, 11, 22), d(2026, 11, 23)));
-    assert_eq!(halves(edge, d(2026, 11, 22), 6), (false, false));
-    assert_eq!(halves(edge, d(2026, 11, 23), 0), (false, false));
+    let bars = band_bars(grid, &shown, Some((d(2026, 11, 20), d(2026, 11, 24))));
+    let spans: Vec<(f32, f32)> = bars
+        .iter()
+        .map(|b| (f32::from(b.left()), f32::from(b.right())))
+        .collect();
+    let want = [
+        (x(4.) - DOT / 2., x(6.) + DOT / 2.),
+        (x(0.) - DOT / 2., x(1.) + DOT / 2.),
+    ];
+    assert_eq!(spans.len(), 2, "{bars:?}");
+    for ((a, b), (c, e)) in spans.iter().zip(want) {
+        assert!((a - c).abs() < 0.01 && (b - e).abs() < 0.01, "{spans:?}");
+    }
+    assert!(bars.iter().all(|b| b.size.height == px(DOT)));
+    // One day is no band; it shows as a picked circle alone.
     let one = Some((d(2026, 11, 22), d(2026, 11, 22)));
-    assert_eq!(halves(one, d(2026, 11, 22), 6), (false, false));
+    assert!(band_bars(grid, &shown, one).is_empty());
 }
 
 #[test]

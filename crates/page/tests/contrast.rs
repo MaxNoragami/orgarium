@@ -1,6 +1,7 @@
 //! WCAG contrast of the page's colors: text 4.5:1 on what it sits on,
-//! and 3:1 for the focus ring and for what marks a chosen item. Borders
-//! at rest are quiet and need no 3:1.
+//! chosen and keyboard fills included, and 3:1 for the thin focus ring.
+//! Borders at rest are quiet and need no 3:1. The marks as painted are
+//! checked in `focus.rs` and `chosen.rs`.
 mod common;
 use gpui::{Hsla, Rgba};
 use note_page::{chips, style};
@@ -90,11 +91,34 @@ fn text_meets_four_and_a_half_to_one() {
         }
         check(format!("{name} on a picked range"), fg, picked_day());
     }
+    let pal = style::palette();
+    let shade = ui_kit::calendar::shades(&pal);
     check(
-        "paper on accent".into(),
-        style::paper(),
-        solid(style::accent()),
+        "a picked day's number".into(),
+        pal.on_accent,
+        solid(shade.picked),
     );
+    check(
+        "the calendar cursor's number".into(),
+        style::ink(),
+        solid(shade.cursor),
+    );
+    let hover = ui_kit::look::hover(&pal);
+    for (ground, bg) in [
+        ("paper", style::paper()),
+        ("a segmented track", style::chip()),
+        ("a picked range", shade.band),
+    ] {
+        let under = Rgba::from(ui_kit::solid(hover, bg));
+        check(
+            format!("ink on the hover over {ground}"),
+            style::ink(),
+            under,
+        );
+    }
+    // Muted text sits on the hover only in a menu or a list, on the paper.
+    let under = Rgba::from(ui_kit::solid(hover, style::paper()));
+    check("muted on the hover".into(), style::muted(), under);
     let other = ui_kit::calendar::other_month(&style::palette());
     for (ground, bg) in [
         ("card", solid(style::paper())),
@@ -117,52 +141,59 @@ fn text_meets_four_and_a_half_to_one() {
     assert!(fails.is_empty(), "below 4.5:1: {fails:#?}");
 }
 
-/// The calendar's picked day: the band's tint, made opaque on the card.
+/// The calendar's band: its tint, made opaque on the card.
 fn picked_day() -> Rgba {
     over(style::accent().opacity(0.12), style::paper())
 }
 
 #[test]
-fn the_focus_ring_and_chosen_marks_meet_three_to_one() {
+fn the_focus_ring_and_a_checkbox_meet_three_to_one() {
     let mut fails = Vec::new();
-    let mut check = |name: String, fg: Hsla, bg: Rgba| {
-        let c = contrast(fg, bg);
+    let (_, chosen_bg) = chips::chosen();
+    let mut grounds = vec![
+        ("paper".to_owned(), solid(style::paper())),
+        ("a segmented track".to_owned(), solid(style::chip())),
+        ("a chosen segment".to_owned(), solid(chosen_bg)),
+    ];
+    for (name, (_, bg)) in tints() {
+        grounds.push((format!("{name}'s tint"), solid(bg)));
+    }
+    for (ground, bg) in grounds {
+        let c = contrast(style::ring(), bg);
         if c < 3. {
-            fails.push(format!("{name}: {c:.2}"));
+            fails.push(format!("focus ring on {ground}: {c:.2}"));
         }
-    };
-    let (chosen_fg, chosen_bg) = chips::chosen();
-    for (ground, bg) in [
-        ("paper", solid(style::paper())),
-        ("a segmented track or hover", solid(style::chip())),
-        ("the picked day", picked_day()),
-        ("a chosen segment", solid(chosen_bg)),
-    ] {
-        check(format!("focus ring on {ground}"), style::ring(), bg);
     }
-    check("checkbox".into(), style::muted(), solid(style::paper()));
-    check("chosen option".into(), chosen_fg, solid(chosen_bg));
-    check("picked day".into(), style::accent(), picked_day());
-    for (name, (fg, bg)) in tints() {
-        check(format!("{name}'s check in the menu"), fg, solid(bg));
-        check(format!("keyboard ring on {name}"), style::ring(), solid(bg));
+    let c = contrast(style::muted(), solid(style::paper()));
+    if c < 3. {
+        fails.push(format!("checkbox: {c:.2}"));
     }
-    check("picked day's dot".into(), style::accent(), picked_day());
     assert!(fails.is_empty(), "below 3:1: {fails:#?}");
 }
 
 #[test]
-fn a_chosen_fill_is_darker_than_the_paper_and_the_text_on_it_reads() {
-    let paper = luminance(solid(style::paper()));
-    let (fg, bg) = chips::chosen();
-    for (name, fill) in [("chosen", solid(bg)), ("picked day", picked_day())] {
+fn each_fill_of_the_calendar_is_darker_than_the_one_under_it() {
+    let pal = style::palette();
+    let shade = ui_kit::calendar::shades(&pal);
+    let steps = [
+        ("paper", style::paper()),
+        ("band", shade.band),
+        ("cursor", shade.cursor),
+        ("picked", shade.picked),
+    ];
+    // The band's step off the paper is the faintest; each fill above it steps at least as far.
+    let least = contrast(shade.band, Rgba::from(style::paper()));
+    for w in steps.windows(2) {
+        let ((a, under), (b, over_it)) = (w[0], w[1]);
+        let c = contrast(over_it, Rgba::from(under));
         assert!(
-            luminance(fill) < paper,
-            "{name} is no darker than the paper"
+            luminance(Rgba::from(over_it)) < luminance(Rgba::from(under)) && c >= least,
+            "{b} on {a}: {c:.2}"
         );
     }
+    let (fg, bg) = chips::chosen();
+    assert!(luminance(solid(bg)) < luminance(solid(style::paper())));
     assert!(contrast(fg, solid(bg)) >= 4.5);
-    assert!(contrast(style::accent(), picked_day()) >= 4.5);
 }
 
 #[test]

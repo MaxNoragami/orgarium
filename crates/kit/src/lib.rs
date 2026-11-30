@@ -7,6 +7,7 @@ pub mod calendar;
 pub mod clock;
 pub mod dropdown;
 pub mod icon;
+pub mod look;
 pub mod menu;
 pub mod probe;
 pub mod segmented;
@@ -47,7 +48,7 @@ pub struct Palette {
     pub ring: Hsla,
     /// Text on the accent color.
     pub on_accent: Hsla,
-    /// Hovered items and the dial's face.
+    /// A segmented control's track and the dial's face.
     pub hover: Hsla,
     /// Days between the ends of a range.
     pub range: Hsla,
@@ -67,26 +68,6 @@ pub fn solid(c: Hsla, under: Hsla) -> Hsla {
         a: 1.,
     }
     .into()
-}
-
-/// The focus ring: a thin band of `color` around a control, which needs an opaque fill: GPUI paints a shadow under the whole box.
-pub fn ring(color: Hsla) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color,
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(2.),
-        inset: false,
-    }]
-}
-
-/// The focus ring drawn inside a control, where the controls touch, as a calendar's days.
-pub fn ring_inside(color: Hsla) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        inset: true,
-        spread_radius: px(1.5),
-        ..ring(color)[0].clone()
-    }]
 }
 
 /// A small soft shadow under a popover, a menu or a tooltip.
