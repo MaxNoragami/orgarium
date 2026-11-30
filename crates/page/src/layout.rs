@@ -6,7 +6,6 @@ use crate::style;
 use gpui::{Pixels, Window, px};
 use org_model::BlockKind;
 use org_text::{Deco, DecoKind, Indent, Note, Reveal};
-use std::ops::Range;
 
 /// Indent per level of quote nesting.
 pub const QUOTE_INDENT: f32 = 22.;
@@ -45,8 +44,8 @@ pub struct TextLayout {
     /// The length of the text and its leading blank lines, as laid out.
     len: usize,
     leading: String,
+    final_newline: bool,
     today: chrono::NaiveDate,
-    pub(crate) rows: Vec<(Pixels, Pixels, Row)>,
     caches: Caches,
 }
 
@@ -137,34 +136,26 @@ impl TextLayout {
         self.revision = note.revision();
         self.len = note.len();
         self.leading.clone_from(&note.doc().leading);
+        self.final_newline = note.doc().final_newline;
         self.revealed.clone_from(reveal);
         self.caches = caches;
     }
 
-    /// The blocks an edit or a change of what is revealed reaches: from the first that is no longer the same, with the same lines, to the last; the blocks after it moved by the edit alone.
+    /// The blocks an edit or a change of what is revealed reaches: from the first whose id changed to the last, and the blocks revealed before or now. A block keeps its id only while it and the blank lines after it stay the same, so the blocks before the span stay where they were, and those after it move by the edit alone.
     fn span(&self, note: &Note, reveal: &Reveal) -> Span {
         let (old_n, new_n) = (self.blocks.len(), note.doc().blocks.len());
         let ids = note.ids();
-        let lines = |i: usize| note.block(i).map(|(_, r)| r).unwrap_or_default();
-        let moved = |r: &Range<usize>, by: isize| {
-            r.start.wrapping_add_signed(by)..r.end.wrapping_add_signed(by)
+        let start = if note.doc().leading == self.leading {
+            same_from_start(&self.ids, ids)
+        } else {
+            0
         };
-        let same = |old: usize, new: usize, by: isize| {
-            self.ids[old] == ids[new] && moved(&self.blocks[old].source, by) == lines(new)
+        let kept = if note.doc().final_newline == self.final_newline {
+            same_from_end(&self.ids[start..], &ids[start..])
+        } else {
+            0
         };
-        let mut start = 0;
-        if note.doc().leading == self.leading {
-            while start < old_n.min(new_n) && same(start, start, 0) {
-                start += 1;
-            }
-        }
-        let by = note.len() as isize - self.len as isize;
-        let mut kept = 0;
-        while kept < (old_n - start).min(new_n - start)
-            && same(old_n - 1 - kept, new_n - 1 - kept, by)
-        {
-            kept += 1;
-        }
+        let mut start = start;
         let mut end = new_n - kept;
         let first = start;
         let old_at = |at: usize| {
@@ -200,7 +191,7 @@ impl TextLayout {
             .filter(|q| q.begin < span.start && q.end >= span.start)
             .map(|q| (q.top, q.begin))
             .collect();
-        let mut part = super::relay::Part::new(span.start, y0, from, open);
+        let mut part = super::relay::Part::new(y0, from, open);
         let olds: Vec<Block> = self.blocks.drain(span.start..span.old).collect();
         let mut candidates = super::reuse::candidates(
             olds,
@@ -227,7 +218,7 @@ impl TextLayout {
         self.place(part, span, note, next);
     }
 
-    /// Put the blocks laid out again in place, and move the blocks, blank lines, rows and quote bars after them.
+    /// Put the blocks laid out again in place, and move the blocks, blank lines and quote bars after them.
     fn place(
         &mut self,
         mut part: super::relay::Part,
@@ -236,22 +227,18 @@ impl TextLayout {
         next: Option<usize>,
     ) {
         let by_text = note.len() as isize - self.len as isize;
-        let by_blocks = span.new as isize - span.old as isize;
         let gap0 = self.gaps.partition_point(|g| g.source < part.from);
-        let row0 = self.rows.partition_point(|r| r.0 < part.top);
-        let (gap1, row1, dy) = match next {
+        let (gap1, dy) = match next {
             Some(_) => {
                 let b = &self.blocks[span.start];
                 let new_top = super::relay::down(part.y, b.style.above);
                 (
                     self.gaps.partition_point(|g| g.source < b.source.start),
-                    self.rows.partition_point(|r| r.0 < b.top),
                     new_top - b.top,
                 )
             }
-            None => (self.gaps.len(), self.rows.len(), px(0.)),
+            None => (self.gaps.len(), px(0.)),
         };
-        let by_gaps = part.gaps.len() as isize - (gap1 - gap0) as isize;
         for b in &mut self.blocks[span.start..] {
             b.top += dy;
             b.source = b.source.start.wrapping_add_signed(by_text)
@@ -265,29 +252,37 @@ impl TextLayout {
             Some(_) => self.height + dy,
             None => part.y + px(160.),
         };
-        let rows = part.rows(gap0);
         self.quotes = part.quotes(std::mem::take(&mut self.quotes), span, dy);
         self.blocks.splice(span.start..span.start, part.blocks);
         self.gaps.splice(gap0..gap1, part.gaps);
-        for r in &mut self.rows[row1..] {
-            r.0 = match &mut r.2 {
-                Row::Text { block, line, row } => {
-                    *block = block.wrapping_add_signed(by_blocks);
-                    super::relay::row_top(&self.blocks[*block], *line, *row)
-                }
-                Row::Gap(k) => {
-                    *k = k.wrapping_add_signed(by_gaps);
-                    self.gaps[*k].top
-                }
-            };
-        }
-        self.rows.splice(row0..row1, rows);
     }
+}
 
-    /// Rows top to bottom.
-    pub fn rows(&self) -> &[(Pixels, Pixels, Row)] {
-        &self.rows
+/// How many ids `a` and `b` share from the start, compared a run at a time.
+fn same_from_start(a: &[u64], b: &[u64]) -> usize {
+    let n = a.len().min(b.len());
+    let mut i = 0;
+    while i + 64 <= n && a[i..i + 64] == b[i..i + 64] {
+        i += 64;
     }
+    while i < n && a[i] == b[i] {
+        i += 1;
+    }
+    i
+}
+
+/// How many ids `a` and `b` share from the end, compared a run at a time.
+fn same_from_end(a: &[u64], b: &[u64]) -> usize {
+    let n = a.len().min(b.len());
+    let (a, b) = (&a[a.len() - n..], &b[b.len() - n..]);
+    let mut k = 0;
+    while k + 64 <= n && a[n - k - 64..n - k] == b[n - k - 64..n - k] {
+        k += 64;
+    }
+    while k < n && a[n - k - 1] == b[n - k - 1] {
+        k += 1;
+    }
+    k
 }
 
 /// The body line box: blank lines are rows of this height, with the caret where body text puts it.

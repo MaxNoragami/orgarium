@@ -380,8 +380,8 @@ impl TextPage {
 
     /// The text each row shows, top to bottom; blank lines show nothing (for tests and tools).
     pub fn row_texts(&self) -> Vec<String> {
-        let rows = self.layout.rows().iter();
-        rows.map(|&(_, _, row)| match row {
+        let rows = self.layout.rows().into_iter();
+        rows.map(|(_, _, row)| match row {
             super::layout::Row::Text { block, line, row } => {
                 let b = &self.layout.blocks[block];
                 let l = &b.lines[line];

@@ -44,17 +44,29 @@ impl TextLayout {
         Some((point(b.left + line.x(r, local), b.top + y), b.glyph.1))
     }
 
+    /// The first row whose bottom is below `y`.
+    fn row_below(&self, y: Pixels) -> Option<Row> {
+        let r = self.row_from(y)?;
+        let (top, h) = self.place_of(r);
+        if top + h <= y {
+            self.next_row(r)
+        } else {
+            Some(r)
+        }
+    }
+
     /// The row nearest to `y`: the one it is in, or the closer of the rows above and below a space between them.
-    fn nearest_row(&self, y: Pixels) -> Option<usize> {
-        let rows = self.rows();
-        let i = rows.partition_point(|(top, h, _)| *top + *h <= y);
-        match rows.get(i) {
-            None => rows.len().checked_sub(1),
-            Some((top, _, _)) if y >= *top || i == 0 => Some(i),
-            Some((top, _, _)) => {
-                let (above, h, _) = rows[i - 1];
-                Some(if y - (above + h) < *top - y { i - 1 } else { i })
+    fn nearest_row(&self, y: Pixels) -> Option<Row> {
+        let Some(r) = self.row_below(y) else {
+            return self.last_row();
+        };
+        let (top, _) = self.place_of(r);
+        match self.prev_row(r) {
+            Some(above) if y < top => {
+                let (a, h) = self.place_of(above);
+                Some(if y - (a + h) < top - y { above } else { r })
             }
+            _ => Some(r),
         }
     }
 
@@ -76,7 +88,7 @@ impl TextLayout {
     /// Where a point in the page lands: the nearest row, at the offset nearest the pointer, wherever in the page it is.
     pub fn hit_spot(&self, p: Point<Pixels>) -> Spot {
         self.nearest_row(p.y)
-            .map_or(Spot::default(), |n| self.spot_in_row(self.rows()[n].2, p.x))
+            .map_or(Spot::default(), |r| self.spot_in_row(r, p.x))
     }
 
     /// The text under a point: a character, or a widget whole.
@@ -89,7 +101,8 @@ impl TextLayout {
 
     /// The text actually drawn under a point, without snapping to a nearby row or character.
     pub fn text_char_at(&self, p: Point<Pixels>, nearest: bool) -> Option<Range<usize>> {
-        let (top, height, row) = self.rows()[self.nearest_row(p.y)?];
+        let row = self.nearest_row(p.y)?;
+        let (top, height) = self.place_of(row);
         if !nearest && !(top <= p.y && p.y < top + height) {
             return None;
         }
@@ -117,17 +130,17 @@ impl TextLayout {
         })
     }
 
-    /// The row index the caret at `s` is drawn in.
-    pub fn row_of(&self, s: Spot) -> Option<usize> {
+    /// The row the caret at `s` is drawn in.
+    pub fn row_of(&self, s: Spot) -> Option<Row> {
         let (p, h) = self.caret_at(s)?;
         let y = p.y + h / 2.;
-        let rows = self.rows();
-        let n = rows.partition_point(|(top, rh, _)| *top + *rh <= y);
-        match rows.get(n) {
-            Some((top, _, _)) if y >= *top => Some(n),
-            Some(_) => Some(n.saturating_sub(1)),
-            None => None,
-        }
+        let r = self.row_below(y)?;
+        let (top, _) = self.place_of(r);
+        Some(if y >= top {
+            r
+        } else {
+            self.prev_row(r).unwrap_or(r)
+        })
     }
 
     /// The block whose text holds offset `at`, its ends included.
@@ -147,9 +160,12 @@ impl TextLayout {
     /// Up or Down from `s`, keeping the column `goal_x`.
     pub fn vertical(&self, s: Spot, goal_x: Pixels, down: bool) -> Option<Spot> {
         let here = self.row_of(s)?;
-        let next = if down { here + 1 } else { here.checked_sub(1)? };
-        let (_, _, row) = self.rows().get(next)?;
-        Some(self.spot_in_row(*row, goal_x))
+        let next = if down {
+            self.next_row(here)?
+        } else {
+            self.prev_row(here)?
+        };
+        Some(self.spot_in_row(next, goal_x))
     }
 
     /// The soft-wrapped ends of the row the caret at `s` is on.
@@ -158,7 +174,7 @@ impl TextLayout {
             start: None,
             end: None,
         };
-        let Some(Row::Text { block, line, row }) = self.row_of(s).map(|n| self.rows()[n].2) else {
+        let Some(Row::Text { block, line, row }) = self.row_of(s) else {
             return none;
         };
         let b = &self.blocks[block];
@@ -175,11 +191,9 @@ impl TextLayout {
         if r.is_empty() {
             return Vec::new();
         }
-        let rows = self.rows();
-        let first = rows.partition_point(|(top, h, _)| *top + *h < visible.start);
-        let visible = rows[first..].iter().take_while(|row| row.0 <= visible.end);
+        let rows = self.rows_from(visible.start);
         let mut out = Vec::new();
-        for &(top, h, row) in visible {
+        for (top, h, row) in rows.take_while(|row| row.0 <= visible.end) {
             let spans = match row {
                 Row::Gap(k) => {
                     let at = self.gaps[k].source;

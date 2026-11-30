@@ -19,6 +19,7 @@ mod measure;
 mod menu;
 mod mouse;
 mod notes;
+mod order;
 mod picker;
 mod pills;
 mod relay;

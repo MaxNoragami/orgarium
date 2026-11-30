@@ -1,7 +1,7 @@
 //! The part of the page an edit lays out again: its blocks, the blank lines among them, and the quote bars they close, from the state the blocks above leave.
 use super::block::{Pass, Place};
 use super::layout::{
-    Block, Gap, QUOTE_INDENT, QuoteSpan, Row, Span, blank_lines, block_at, body_line, indent_x,
+    Block, Gap, QUOTE_INDENT, QuoteSpan, Span, blank_lines, block_at, body_line, indent_x,
 };
 use gpui::{Pixels, Window, px};
 use org_model::BlockKind;
@@ -24,9 +24,7 @@ pub fn row_top(b: &Block, line: usize, row: usize) -> Pixels {
 }
 
 pub struct Part {
-    /// The first block laid out again, where it starts down the page, and the offset after the block above it.
-    pub start: usize,
-    pub top: Pixels,
+    /// The offset after the block above the part.
     pub from: usize,
     /// How far down the page the part reaches, and the offset it has read to.
     pub y: Pixels,
@@ -40,10 +38,8 @@ pub struct Part {
 }
 
 impl Part {
-    pub fn new(start: usize, top: Pixels, from: usize, open: Vec<(Pixels, usize)>) -> Self {
+    pub fn new(top: Pixels, from: usize, open: Vec<(Pixels, usize)>) -> Self {
         Self {
-            start,
-            top,
             from,
             y: top,
             read: from,
@@ -108,29 +104,6 @@ impl Part {
             });
             self.y = down(self.y, height);
         }
-    }
-
-    /// The part's rows top to bottom, its first blank line being gap `gap0` of the page.
-    pub fn rows(&self, gap0: usize) -> Vec<(Pixels, Pixels, Row)> {
-        let mut rows: Vec<(Pixels, Pixels, Row)> = Vec::new();
-        for (k, b) in self.blocks.iter().enumerate() {
-            let h = b.style.line_height;
-            for (n, line) in b.lines.iter().enumerate() {
-                for r in 0..line.rows.len() {
-                    let row = Row::Text {
-                        block: self.start + k,
-                        line: n,
-                        row: r,
-                    };
-                    rows.push((row_top(b, n, r), h, row));
-                }
-            }
-        }
-        for (k, g) in self.gaps.iter().enumerate() {
-            rows.push((g.top, g.height, Row::Gap(gap0 + k)));
-        }
-        rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        rows
     }
 
     /// The page's quote bars with the part in place of `span`: those above it as they were, those below moved `dy`, and those open across its end closed where they were.
