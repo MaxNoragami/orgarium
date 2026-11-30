@@ -4,6 +4,7 @@ use super::view::TextPage;
 use crate::picker::PickTarget;
 use chrono::NaiveDate;
 use gpui::{Context, Pixels, Point, Window, point, px};
+use org_model::{Moment, Timestamp, When};
 use org_text::{Piece, Widget};
 
 impl TextPage {
@@ -80,6 +81,26 @@ impl TextPage {
     pub fn picker_days(&self) -> Option<(Option<NaiveDate>, Option<Band>)> {
         let s = &self.picker.as_ref()?.state;
         Some((s.calendar.hovered(), s.band()))
+    }
+
+    /// Open the picker on a new date at byte `at`, written there on Done
+    /// (for tests and tools; the date keys do the same).
+    pub fn insert_date_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((p, h)) = self.layout.caret_at(crate::rows::Spot::at(at)) {
+            self.picker_anchor = point(p.x, p.y + h + px(4.));
+        }
+        let base = Timestamp {
+            active: true,
+            when: When::At(Moment {
+                date: crate::picker::today(),
+                time: None,
+                until: None,
+            }),
+            repeater: None,
+            warning: None,
+        };
+        let target = PickTarget::Source { start: at, end: at };
+        self.open_picker(target, base, window, cx);
     }
 
     /// Where the picker's card goes: under the pill it opened on.

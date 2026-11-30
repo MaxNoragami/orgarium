@@ -5,7 +5,7 @@ use super::limits::{self, allows_day, allows_time};
 use super::stamp::*;
 use chrono::{NaiveDate, NaiveTime};
 use org_model::{PlanningKind, RepeatKind, Repeater, Timestamp, Unit, Warning};
-use ui_kit::calendar::{CalendarEvent, CalendarState, Nav};
+use ui_kit::calendar::{CalendarEvent, CalendarState, CalendarView, Nav};
 use ui_kit::clock::{ClockEvent, ClockPick, ClockState, Mode};
 
 /// Which tab of the picker shows: the calendar, the clock, or repeat and
@@ -82,6 +82,8 @@ pub struct PickState {
     pub clock: ClockState,
     /// A press on a day and the day the pointer is on now.
     pub drag: Option<(NaiveDate, NaiveDate)>,
+    /// Planning types the heading's other items already have.
+    pub taken: Vec<PlanningKind>,
 }
 
 fn nine() -> NaiveTime {
@@ -104,9 +106,47 @@ impl PickState {
             calendar,
             clock: ClockState::new(nine()),
             drag: None,
+            taken: Vec::new(),
         };
         s.show_time(false);
         s
+    }
+
+    /// The heading's other items have these planning types.
+    pub fn taking(mut self, taken: Vec<PlanningKind>) -> Self {
+        self.taken = taken;
+        self
+    }
+
+    /// Can the date become this planning type? Not one another item has.
+    pub fn can_type(&self, to: PlanningKind) -> bool {
+        !self.taken.contains(&to)
+    }
+
+    /// Can the end on the current tab be edited: an end date where the
+    /// date can range, an end time once there is a start time.
+    pub fn can_edit_end(&self) -> bool {
+        match self.tab {
+            Tab::Date => self.can_range(),
+            Tab::Time => time_of(&self.stamp).is_some(),
+            Tab::Repeat => false,
+        }
+    }
+
+    /// Does the current tab show the control that sends `a`? An action
+    /// from a control not shown changes nothing.
+    fn shows(&self, a: &Action) -> bool {
+        match a {
+            Action::Calendar(_) => self.tab == Tab::Date,
+            Action::Clock(_) | Action::AllDay => self.tab == Tab::Time,
+            Action::Repeat(_) | Action::RepeatKind(_) | Action::Remind(_) => {
+                self.tab == Tab::Repeat
+            }
+            Action::EditEnd(_) | Action::RemoveEnd => self.can_edit_end(),
+            Action::Planning(to) => matches!(self.kind, Kind::Planning(_)) && self.can_type(*to),
+            Action::Active(_) => self.kind == Kind::Text,
+            _ => true,
+        }
     }
 
     /// Can the date have an end date? A heading's planning date is one day.
@@ -174,6 +214,9 @@ impl PickState {
 
     /// Apply `a`, and say what the page does next.
     pub fn apply(&mut self, a: &Action) -> Outcome {
+        if !self.shows(a) {
+            return Outcome::Open;
+        }
         let before = (self.end, self.day());
         let out = match *a {
             Action::Calendar(e) => self.calendar_event(&e),
@@ -189,7 +232,11 @@ impl PickState {
                 Outcome::Open
             }
             Action::Done => self.done(),
-            Action::AllDay => self.write(Some(all_day(&self.stamp))),
+            Action::AllDay => {
+                self.stamp = all_day(&self.stamp);
+                self.end = false;
+                Outcome::Open
+            }
             Action::Escape | Action::Outside => Outcome::Close,
             Action::Remove => self.write(None),
             _ => {
@@ -209,11 +256,6 @@ impl PickState {
     /// The actions that change the stamp's type, end or options.
     fn set(&mut self, a: &Action) {
         let dated = date_of(&self.stamp).is_some();
-        let can_end = match self.tab {
-            Tab::Date => self.can_range(),
-            Tab::Time => time_of(&self.stamp).is_some(),
-            Tab::Repeat => false,
-        };
         if *a == Action::RemoveEnd
             && let Some(cut) = self.without_end()
         {
@@ -222,7 +264,7 @@ impl PickState {
         }
         let t = &mut self.stamp;
         match *a {
-            Action::EditEnd(end) => self.end = end && can_end,
+            Action::EditEnd(end) => self.end = end,
             // A diary date stays active: Org reads no inactive one.
             Action::Planning(to) => {
                 if let Kind::Planning(_) = self.kind {
@@ -307,6 +349,7 @@ impl PickState {
     }
 
     fn calendar_event(&mut self, e: &CalendarEvent) -> Outcome {
+        let days = self.calendar.view() == CalendarView::Day;
         let picked = self.calendar.apply(e);
         match *e {
             CalendarEvent::Press(d) => self.drag = Some((d, d)),
@@ -333,7 +376,10 @@ impl PickState {
                     return self.done();
                 }
             }
-            CalendarEvent::Key(nav, true) if self.can_range() => self.extend(nav),
+            CalendarEvent::Activate(d) => {
+                self.pick_day(d);
+            }
+            CalendarEvent::Key(nav, true) if days && self.can_range() => self.extend(nav),
             _ => {}
         }
         Outcome::Open
@@ -380,7 +426,8 @@ impl PickState {
             }
             _ => {}
         }
-        self.end = true;
+        // The keys edit the end while there is one, else the start again.
+        self.end = end_date(&self.stamp).is_some();
         self.calendar.show(end_date(&self.stamp).unwrap_or(start));
     }
 

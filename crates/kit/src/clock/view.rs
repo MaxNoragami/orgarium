@@ -5,9 +5,9 @@
 use super::state::*;
 use crate::{CONTEXT, Palette};
 use gpui::{
-    Animation, AnimationExt, App, Bounds, Div, ElementId, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, PathBuilder, Pixels, Point, RenderOnce, Role, Stateful,
+    AccessibleAction, Animation, AnimationExt, App, Bounds, Div, ElementId, FocusHandle,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, PathBuilder, Pixels, Point, RenderOnce, Role, Stateful,
     StatefulInteractiveElement, Styled, Window, canvas, div, ease_out_quint, point,
     prelude::FluentBuilder, px,
 };
@@ -243,6 +243,18 @@ impl Clock {
                 "Hour dial"
             } else {
                 "Minute dial"
+            })
+            .aria_numeric_value(f64::from(if mode == Mode::Hour { hour } else { minute }))
+            .aria_min_numeric_value(0.)
+            .aria_max_numeric_value(if mode == Mode::Hour { 23. } else { 59. })
+            .aria_numeric_value_step(1.)
+            .on_a11y_action(AccessibleAction::Increment, {
+                let more = self.send(ClockEvent::Step(1));
+                move |_, w, cx| more(w, cx)
+            })
+            .on_a11y_action(AccessibleAction::Decrement, {
+                let less = self.send(ClockEvent::Step(-1));
+                move |_, w, cx| less(w, cx)
             })
             .relative()
             .size(px(DIAL))

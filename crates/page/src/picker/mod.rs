@@ -4,6 +4,8 @@
 //! what it returns. Typed dates belong in the text itself.
 mod limits;
 #[cfg(test)]
+mod oracle;
+#[cfg(test)]
 mod props;
 mod rows;
 pub(crate) mod stamp;
@@ -57,11 +59,13 @@ impl TextPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (kind, new) = match target {
+        let (kind, new, taken) = match target {
             PickTarget::Planning { heading, kind } => {
-                (Kind::Planning(kind), !self.has_planning(heading, kind))
+                let has = self.planning_kinds(heading);
+                let taken = has.iter().copied().filter(|k| *k != kind).collect();
+                (Kind::Planning(kind), !has.contains(&kind), taken)
             }
-            PickTarget::Source { start, end } => (Kind::Text, start == end),
+            PickTarget::Source { start, end } => (Kind::Text, start == end, Vec::new()),
         };
         let calendar = cx.focus_handle();
         let focus = calendar.clone();
@@ -69,7 +73,7 @@ impl TextPage {
         self.picker = Some(Picker {
             target,
             revision: self.editor.note.revision(),
-            state: PickState::new(base, kind, new, today()),
+            state: PickState::new(base, kind, new, today()).taking(taken),
             focus: cx.focus_handle(),
             calendar,
             clock: cx.focus_handle(),
@@ -77,14 +81,14 @@ impl TextPage {
         cx.notify();
     }
 
-    /// Does heading `h` have a planning item of `kind`?
-    fn has_planning(&self, h: usize, kind: org_model::PlanningKind) -> bool {
+    /// The planning types heading `h` has.
+    fn planning_kinds(&self, h: usize) -> Vec<org_model::PlanningKind> {
         match self.editor.note.block(h + 1) {
             Some((b, _)) => match &b.kind {
-                BlockKind::Planning(p) => p.items.iter().any(|it| it.kind == kind),
-                _ => false,
+                BlockKind::Planning(p) => p.items.iter().map(|it| it.kind).collect(),
+                _ => Vec::new(),
             },
-            None => false,
+            None => Vec::new(),
         }
     }
 
@@ -98,7 +102,8 @@ impl TextPage {
             Outcome::Open => {
                 let refocus = matches!(
                     a,
-                    Action::EditEnd(_)
+                    Action::Tab(_)
+                        | Action::EditEnd(_)
                         | Action::RemoveEnd
                         | Action::Planning(_)
                         | Action::Active(_)
@@ -134,13 +139,10 @@ impl TextPage {
         let to = p.state.kind;
         self.edit(cx, |e| match (p.target, to) {
             (PickTarget::Source { start, end }, _) => e.set_date(start..end, stamp.as_ref()),
-            (PickTarget::Planning { heading, kind }, Kind::Planning(to)) => {
-                if stamp.is_some() && kind != to {
-                    e.set_planning(heading, kind, None);
-                }
-                let kind = if stamp.is_some() { to } else { kind };
-                e.set_planning(heading, kind, stamp);
-            }
+            (PickTarget::Planning { heading, kind }, Kind::Planning(to)) => match stamp {
+                Some(s) if kind != to => e.retag_planning(heading, kind, to, &s),
+                stamp => e.set_planning(heading, kind, stamp),
+            },
             _ => {}
         });
         self.follow = false;

@@ -1,8 +1,8 @@
-//! Random actions on the picker state, with every rule of the dates
-//! requirements checked after every step.
-use super::stamp::*;
+//! Random actions on the picker state, from the controls each state shows
+//! and some it hides, each checked against `oracle.rs`.
+use super::oracle::{end, ends_row, expect, start};
 use super::{Action, Kind, Outcome, PickState, Tab};
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use org_model::{PlanningKind, RepeatKind, Timestamp, Unit};
 use testkit::Rng;
 use ui_kit::calendar::{CalendarEvent as Cal, CalendarView, Nav};
@@ -47,16 +47,6 @@ fn parse(s: &str) -> Timestamp {
     org_syntax::parse_timestamp(s).expect("a timestamp").0
 }
 
-/// The start and the end of `t`, each a day and a time.
-type Ends = (
-    (Option<NaiveDate>, Option<NaiveTime>),
-    (Option<NaiveDate>, Option<NaiveTime>),
-);
-
-fn ends(t: &Timestamp) -> Ends {
-    ((date_of(t), time_of(t)), (end_date(t), end_time(t)))
-}
-
 /// A day of the shown weeks, picked at random: disabled days too.
 fn shown_day(s: &PickState, r: &mut Rng) -> NaiveDate {
     let weeks = s.calendar.weeks();
@@ -75,11 +65,24 @@ const NAVS: [Nav; 9] = [
     Nav::Pick,
 ];
 
-/// One gesture: a click is a press and a release on one day; a drag
-/// moves over days between them.
+const PLANS: [PlanningKind; 3] = [
+    PlanningKind::Scheduled,
+    PlanningKind::Deadline,
+    PlanningKind::Closed,
+];
+
+const EVERY: [Option<(u32, Unit)>; 4] = [
+    None,
+    Some((1, Unit::Day)),
+    Some((1, Unit::Week)),
+    Some((3, Unit::Month)),
+];
+
+/// A calendar gesture: a click is a press and a release on one day; a
+/// drag moves over days between them.
 fn gesture(s: &PickState, r: &mut Rng) -> Vec<Action> {
     let c = |e| Action::Calendar(e);
-    match r.below(10) {
+    match r.below(11) {
         0..=2 => {
             let d = shown_day(s, r);
             vec![c(Cal::Press(d)), c(Cal::Release(Some(d)))]
@@ -94,7 +97,8 @@ fn gesture(s: &PickState, r: &mut Rng) -> Vec<Action> {
             out
         }
         5 => vec![c(Cal::Hover((!r.one_in(3)).then(|| shown_day(s, r))))],
-        6..=8 => vec![c(Cal::Key(NAVS[r.below(9)], r.one_in(3)))],
+        6 => vec![c(Cal::Activate(shown_day(s, r)))],
+        7 | 8 => vec![c(Cal::Key(NAVS[r.below(9)], r.one_in(2)))],
         _ => vec![c(match r.below(4) {
             0 => Cal::Page(r.one_in(2)),
             1 => Cal::View([CalendarView::Month, CalendarView::Year][r.below(2)]),
@@ -117,56 +121,95 @@ fn clock(r: &mut Rng) -> Action {
     })
 }
 
-fn setting(r: &mut Rng) -> Action {
-    let every = [
-        None,
-        Some((1, Unit::Day)),
-        Some((1, Unit::Week)),
-        Some((3, Unit::Month)),
+/// An action from a control the card shows in state `s`.
+fn shown(s: &PickState, r: &mut Rng) -> Vec<Action> {
+    let mut out: Vec<Action> = vec![
+        Action::Tab([Tab::Date, Tab::Time, Tab::Repeat][r.below(3)]),
+        Action::NextTab(r.one_in(2)),
     ];
-    let kinds = [
-        RepeatKind::Cumulate,
-        RepeatKind::CatchUp,
-        RepeatKind::Restart,
-    ];
-    let tabs = [Tab::Date, Tab::Time, Tab::Repeat];
-    match r.below(11) {
-        0 | 1 => Action::Tab(tabs[r.below(3)]),
-        2 => Action::NextTab(r.one_in(2)),
-        3 | 4 => Action::EditEnd(!r.one_in(3)),
-        5 => Action::RemoveEnd,
-        6 => Action::Planning(
-            [
-                PlanningKind::Scheduled,
-                PlanningKind::Deadline,
-                PlanningKind::Closed,
-            ][r.below(3)],
+    match s.kind {
+        Kind::Planning(_) => out.extend(
+            PLANS
+                .iter()
+                .filter(|k| !s.taken.contains(k))
+                .map(|k| Action::Planning(*k)),
         ),
-        7 => Action::Active(r.one_in(2)),
-        8 => Action::Repeat(every[r.below(4)]),
-        9 => Action::RepeatKind(kinds[r.below(3)]),
-        _ => Action::Remind(every[r.below(4)]),
+        Kind::Text => out.push(Action::Active(r.one_in(2))),
     }
+    if ends_row(s) {
+        out.extend([Action::EditEnd(!r.one_in(3)), Action::RemoveEnd]);
+    }
+    match s.tab {
+        Tab::Date => return gesture(s, r),
+        Tab::Time if r.below(3) > 0 => return vec![clock(r)],
+        Tab::Time => out.push(Action::AllDay),
+        Tab::Repeat => {
+            out.extend([
+                Action::Repeat(EVERY[r.below(4)]),
+                Action::Remind(EVERY[r.below(4)]),
+            ]);
+            if s.stamp.repeater.is_some() {
+                out.push(Action::RepeatKind(
+                    [
+                        RepeatKind::Cumulate,
+                        RepeatKind::CatchUp,
+                        RepeatKind::Restart,
+                    ][r.below(3)],
+                ));
+            }
+        }
+    }
+    vec![out[r.below(out.len())]]
 }
 
-fn close(r: &mut Rng) -> Action {
-    [
-        Action::Done,
-        Action::Done,
-        Action::Escape,
-        Action::Outside,
-        Action::Remove,
-        Action::AllDay,
-    ][r.below(6)]
+/// An action from a control the card hides or disables in state `s`.
+fn hidden(s: &PickState, r: &mut Rng) -> Option<Action> {
+    let mut out = Vec::new();
+    if s.tab != Tab::Date {
+        out.extend(gesture(s, r).into_iter().filter(|a| {
+            matches!(
+                a,
+                Action::Calendar(Cal::Release(_) | Cal::Activate(_) | Cal::Key(..))
+            )
+        }));
+    }
+    if s.tab != Tab::Time {
+        out.extend([clock(r), Action::AllDay]);
+    }
+    if s.tab != Tab::Repeat {
+        out.extend([
+            Action::Repeat(EVERY[1 + r.below(3)]),
+            Action::Remind(EVERY[1 + r.below(3)]),
+        ]);
+    }
+    if !ends_row(s) {
+        out.extend([Action::EditEnd(true), Action::RemoveEnd]);
+    }
+    match s.kind {
+        Kind::Planning(_) => {
+            out.extend(s.taken.iter().map(|k| Action::Planning(*k)));
+            out.push(Action::Active(r.one_in(2)));
+        }
+        Kind::Text => out.push(Action::Planning(PLANS[r.below(3)])),
+    }
+    (!out.is_empty()).then(|| out[r.below(out.len())])
 }
 
-/// The next few actions: mostly the calendar and the clock.
+/// The next few actions: mostly shown controls, sometimes a hidden one,
+/// now and then a close.
 fn actions(s: &PickState, r: &mut Rng) -> Vec<Action> {
-    match r.below(20) {
-        0..=8 => gesture(s, r),
-        9..=13 => vec![clock(r)],
-        14..=18 => vec![setting(r)],
-        _ => vec![close(r)],
+    match r.below(24) {
+        0..=17 => shown(s, r),
+        18..=20 => hidden(s, r).into_iter().collect(),
+        _ => vec![
+            [
+                Action::Done,
+                Action::Done,
+                Action::Escape,
+                Action::Outside,
+                Action::Remove,
+            ][r.below(5)],
+        ],
     }
 }
 
@@ -182,88 +225,28 @@ fn text_after(written: &str, out: &Outcome) -> String {
     format!("Meet {date} here\n")
 }
 
-/// Check every rule for one step from `was` by `a` to `now`.
+/// Check one step: what the action should do, the rules that always hold,
+/// and the text the page would hold.
 fn check(was: &PickState, a: &Action, now: &PickState, out: &Outcome, written: &str) {
-    let (t, base) = (&now.stamp, &now.base);
-    // An end before its start only as it was opened.
-    if ends_early(t) {
-        assert_eq!(ends(t), ends(base), "a new end before its start");
-    }
-    // Each action edits at most one end; a drag sets both, in order.
-    let (before, after) = (ends(&was.stamp), ends(t));
-    let drag = match (a, was.drag) {
-        (Action::Calendar(Cal::Release(at)), Some((x, y))) => {
-            let y = at.unwrap_or(y);
-            (x != y && was.can_range()).then_some((x.min(y), x.max(y)))
-        }
-        _ => None,
-    };
-    match drag {
-        Some((x, y)) => assert_eq!((date_of(t), end_date(t)), (Some(x), Some(y)), "a drag"),
-        None => assert!(
-            before.0 == after.0 || before.1 == after.1,
-            "both ends moved: {before:?} to {after:?}"
-        ),
-    }
-    // A click on a disabled day changes nothing; on an enabled one, it
-    // moves the edited end to that day and then edits the start.
-    if let (Action::Calendar(Cal::Release(Some(d))), Some((x, _))) = (a, was.drag)
-        && x == *d
-    {
-        match was.allows_day(*d) {
-            false => assert_eq!(was.stamp, now.stamp, "a disabled day was taken"),
-            true => {
-                let day = if was.end {
-                    end_date(t).or(date_of(t))
-                } else {
-                    date_of(t)
-                };
-                assert_eq!(day, Some(*d), "the clicked day");
-                assert!(!now.end, "the next click edits the start");
-                assert_eq!(Some(now.calendar.cursor()), date_of(t), "the cursor");
-            }
-        }
-    }
-    // Enter on a disabled day changes nothing and keeps the picker open.
-    if let Action::Calendar(Cal::Key(Nav::Pick, _)) = a
-        && was.calendar.view() == CalendarView::Day
-        && !was.allows_day(was.calendar.cursor())
-    {
-        assert_eq!((&was.stamp, out), (&now.stamp, &Outcome::Open), "Enter");
-    }
-    // What is shown is what would be written, and it reads back the same.
-    let org = org_syntax::write_timestamp(t);
-    assert_eq!(
-        org_syntax::parse_timestamp(&org).map(|p| p.0).as_ref(),
-        Some(t),
-        "{org}"
-    );
+    expect(was, a, now, out);
+    super::oracle::always(was, a, now);
     let text = text_after(written, out);
     match out {
-        Outcome::Open => {}
-        Outcome::Close => assert_eq!(text, format!("Meet {written} here\n")),
+        Outcome::Close => assert_eq!(text, format!("Meet {written} here\n"), "byte for byte"),
         Outcome::Write(Some(s)) => {
-            assert!(!now.unchanged(s), "an unchanged date is written");
             let read = org_syntax::parse_timestamp(&text["Meet ".len()..]).map(|p| p.0);
             assert_eq!(read.as_ref(), Some(s), "{text}");
         }
-        Outcome::Write(None) => assert!(!now.new, "a new date is removed"),
-    }
-    // Done on an unchanged date writes nothing; on a new one, writes it.
-    if *a == Action::Done {
-        let want = match now.unchanged(t) {
-            true => Outcome::Close,
-            false => Outcome::Write(Some(t.clone())),
-        };
-        assert_eq!(*out, want, "Done");
+        _ => {}
     }
 }
 
-/// How much a run did: actions, drags that set a range, and Shift steps
-/// that moved an end.
+/// How much a run did: actions, hidden controls tried, drags that set a
+/// range, Shift steps that moved an end, and exact clock times.
 #[derive(Default)]
 struct Tally {
     steps: usize,
+    hidden: usize,
     drags: usize,
     extends: usize,
 }
@@ -277,7 +260,15 @@ fn run(seed: u64, n: &mut Tally) {
         false => STAMPS[r.below(STAMPS.len())].to_owned(),
     };
     let kind = KINDS[r.below(4)];
-    let mut s = PickState::new(parse(&written), kind, new, today());
+    let taken = match kind {
+        Kind::Planning(k) => PLANS
+            .iter()
+            .copied()
+            .filter(|p| *p != k && r.one_in(2))
+            .collect(),
+        Kind::Text => Vec::new(),
+    };
+    let mut s = PickState::new(parse(&written), kind, new, today()).taking(taken);
     let mut steps = Vec::new();
     for _ in 0..60 {
         for a in actions(&s, &mut r) {
@@ -296,12 +287,14 @@ fn run(seed: u64, n: &mut Tally) {
                 panic!("seed {seed}, {written} as {kind:?} (new: {new}), after {steps:#?}: {why:?}")
             });
             n.steps += 1;
+            let ends = |t| (start(t), end(t));
             let moved = ends(&was.stamp) != ends(&s.stamp);
             match a {
-                Action::Calendar(Cal::Release(_)) if moved && end_date(&s.stamp).is_some() => {
+                Action::Calendar(Cal::Release(_)) if moved && end(&s.stamp).0.is_some() => {
                     n.drags += usize::from(was.drag.is_some_and(|(x, y)| x != y))
                 }
                 Action::Calendar(Cal::Key(_, true)) if moved => n.extends += 1,
+                _ if was.stamp == s.stamp && hidden_now(&was, &a) => n.hidden += 1,
                 _ => {}
             }
             if out != Outcome::Open {
@@ -311,8 +304,18 @@ fn run(seed: u64, n: &mut Tally) {
     }
 }
 
+/// Was `a` from a control the card hid in `s`?
+fn hidden_now(s: &PickState, a: &Action) -> bool {
+    match a {
+        Action::Calendar(_) => s.tab != Tab::Date,
+        Action::Clock(_) | Action::AllDay => s.tab != Tab::Time,
+        Action::EditEnd(_) | Action::RemoveEnd => !ends_row(s),
+        _ => false,
+    }
+}
+
 #[test]
-fn random_actions_keep_every_date_rule() {
+fn random_actions_do_what_each_control_says() {
     let cases = testkit::cases(3000);
     let mut n = Tally::default();
     for seed in 0..cases as u64 {
@@ -320,14 +323,26 @@ fn random_actions_keep_every_date_rule() {
     }
     let Tally {
         steps,
+        hidden,
         drags,
         extends,
     } = n;
     assert!(steps > cases * 5, "the sequences are long enough: {steps}");
     assert!(
-        drags > cases / 20 && extends > cases / 20,
-        "{drags} drags, {extends} Shift steps"
+        hidden > cases / 10 && drags > cases / 20 && extends > cases / 20,
+        "{hidden} hidden controls, {drags} drags, {extends} Shift steps"
     );
+}
+
+#[test]
+fn a_day_activated_without_the_pointer_is_a_click() {
+    let mut s = PickState::new(parse("<2026-12-01 Tue>"), Kind::Text, false, today());
+    let day = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+    assert_eq!(
+        s.apply(&Action::Calendar(Cal::Activate(day))),
+        Outcome::Open
+    );
+    assert_eq!(org_syntax::write_timestamp(&s.stamp), "<2026-12-03 Thu>");
 }
 
 #[test]

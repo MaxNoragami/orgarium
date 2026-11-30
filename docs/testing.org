@@ -38,14 +38,18 @@ A check compares against a reference wherever one exists. A hand-written expecta
 
 A control with rules, such as the date picker, keeps one state and one function that applies an action to it. A property test runs random sequences of clicks, keys, and drags and checks every rule after every step. One such test finds the cases that many hand-written tests miss.
 
-~crates/page/src/picker/props.rs~ opens the picker on dates of every kind: none yet, a date, a time, a time range, a date range, repeaters, warnings, reversed ranges and times, odd spacing, and a diary sexp, as a heading's planning item or a date in text. It sends 3,000 random sequences of up to 60 gestures: clicks and drags on any shown day, disabled days included, hovers, arrow keys with and without Shift, Enter, month and year moves, dial presses and drags, digits and steps on the clock, tabs, ends added and removed, type, repeat, and reminder changes, and Done, Escape, a press outside, Remove, and All day. ~FUZZ_CASES~ and ~FUZZ_SEED~ change the count and the inputs. After every step it checks:
+~crates/page/src/picker/props.rs~ opens the picker on dates of every kind: none yet, a date, a time, a time range, a date range, repeaters, warnings, reversed ranges and times, odd spacing, and a diary sexp, as a heading's planning item or a date in text. It sends 3,000 random sequences of up to 60 actions, drawn from the controls the card shows in the state it is in: clicks, drags, and screen-reader activations on any shown day, disabled days included, hovers, arrow keys with and without Shift, Enter, month and year moves, dial presses and drags, digits and steps on the clock, tabs, ends added and removed, the types the list offers, repeat and reminder changes, All day, and Done, Escape, a press outside, and Remove. Some actions come on purpose from controls the card hides or disables, such as the clock on the date tab or a type another item has. ~FUZZ_CASES~ and ~FUZZ_SEED~ change the count and the inputs.
 
-- No action panics.
-- An end before its start is only the date's own, as it was opened.
-- An action edits at most one end. A drag sets both, to the days it ran between, in order.
-- A click or Enter on a disabled day changes nothing. A click on an enabled day moves the edited end to it, and the keys then edit the start.
-- The date as shown is written so that it reads back the same.
-- Closing writes nothing when the date is unchanged, so the text stays byte for byte as written. Done writes a new date even unchanged, and a write is read back as the date written.
+~crates/page/src/picker/oracle.rs~ says what each action should do, reading and changing dates straight from ~org_model~ rather than through the picker's own helpers. After every step it checks:
+
+- No action panics, and one from a hidden or disabled control changes nothing.
+- A click, an activation, or Enter on a day sets exactly the edited end to that day if the date stays in order or is as opened, and changes nothing otherwise. A drag sets the start and the end to the days it ran between, in order, each keeping its time.
+- Shift with an arrow moves exactly the end, and the keys edit the end while there is one.
+- A time from the clock that keeps the date in order is taken exactly.
+- Done and Enter close without writing when the date and its type are as opened, and write otherwise; a new date is always written. Escape and a press outside close without writing. Remove takes an existing date out and writes nothing for a new one.
+- A type, a repeat, or a reminder from the card is set as chosen. All day drops every time and waits for Done.
+- An end before its start is only the date's own, as it was opened. An action other than a drag or All day edits at most one end.
+- The date as shown reads back the same when written. Closing leaves the text byte for byte as written, and a write reads back as the date written.
 
 * Random tests are reproducible
 

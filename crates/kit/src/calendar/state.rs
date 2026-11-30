@@ -39,6 +39,8 @@ pub enum CalendarEvent {
     Drag(NaiveDate),
     /// The button came up on a day, or off the days.
     Release(Option<NaiveDate>),
+    /// A day activated without the pointer, as by a screen reader.
+    Activate(NaiveDate),
     /// A key, with Shift held or not.
     Key(Nav, bool),
     /// The previous or next month (or year page).
@@ -128,7 +130,7 @@ impl CalendarState {
         match *e {
             CalendarEvent::Hover(d) => self.hover = d,
             CalendarEvent::Press(d) | CalendarEvent::Drag(d) => self.hover = Some(d),
-            CalendarEvent::Release(_) => {}
+            CalendarEvent::Release(_) | CalendarEvent::Activate(_) => {}
             CalendarEvent::Key(nav, _) => return self.nav(nav),
             CalendarEvent::Page(forward) => self.page(forward),
             CalendarEvent::View(to) => {

@@ -57,6 +57,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] The gap between a nested bullet and its text grows with depth.
 - [ ] The text page has no keys for the state, the priority, tags, schedule, deadline, inserting a date, the checkbox, heading levels, or Page Up and Page Down. The block editor had them. The chips and pills open the same controls by mouse.
 - [ ] A link to an ID that moved to another file finds it only after the app starts again, because the index is scanned once. The app reads the target file again, so an ID that moved within its file is found.
+- [ ] Screen-reader activation of a calendar day, the dial's value with Increment and Decrement, and the calendar cursor as the active descendant have no test, because GPUI's test window builds no accessibility tree. The picker's state handles the activation and is tested.
 - [ ] Buttons and menus use text characters such as triangles and arrows as icons.
 - [ ] The edit menu, dropdowns, and the date picker use heavy borders and large shadows.
 - [x] In the calendar, the hover falls back to the chosen end day while the pointer is between days.

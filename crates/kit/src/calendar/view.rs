@@ -10,10 +10,10 @@ use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
 use crate::{CONTEXT, Palette};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
-    Action, App, Bounds, Div, ElementId, FocusHandle, FontWeight, Hsla, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, canvas,
-    div, hsla, prelude::FluentBuilder, px, relative,
+    AccessibleAction, Action, App, Bounds, Div, ElementId, FocusHandle, FontWeight, Hsla,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Window, canvas, div, hsla, prelude::FluentBuilder, px, relative,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -322,11 +322,14 @@ impl Calendar {
                 d.border_color(p.ink.opacity(0.55))
             })
             .child(day.day().to_string());
+        let activate = self.send(CalendarEvent::Activate(day));
         div()
             .id(("calendar-day", day.num_days_from_ce() as usize))
             .role(Role::Button)
             .aria_label(day.format("%A %-d %B %Y").to_string())
             .aria_selected(end)
+            .on_a11y_action(AccessibleAction::Click, move |_, w, cx| activate(w, cx))
+            .when(day == s.cursor(), |d| d.aria_active_descendant())
             .child(crate::probe(format!("day-{day}")))
             .relative()
             .flex_1()

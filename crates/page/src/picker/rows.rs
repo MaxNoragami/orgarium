@@ -106,13 +106,21 @@ impl TextPage {
         let s = &self.picker.as_ref()?.state;
         let current = current_kind(s)?;
         let mut list = Dropdown::new("kind", "Type", style::palette()).current(current);
-        for k in kinds(s.kind) {
+        for (n, k) in kinds(s.kind).iter().enumerate() {
+            let taken = matches!(k.to, To::Planning(p) if !s.can_type(p));
+            let about = match taken {
+                true => format!("The heading already has a {} date", k.name.to_lowercase()),
+                false => k.about.into(),
+            };
             list = list.item(Item {
                 id: k.id.into(),
                 label: k.name.into(),
-                about: Some(k.about.into()),
+                about: Some(about.into()),
                 tint: None,
             });
+            if taken {
+                list = list.disable(n);
+            }
         }
         let list = list.on_pick(cx.listener(|v, n: &usize, window, cx| {
             let Some(p) = v.picker.as_ref() else { return };
@@ -150,7 +158,7 @@ impl TextPage {
         };
         let pal = style::palette();
         if end.is_none() && !s.end {
-            let waits = s.tab == Tab::Time && start.is_none();
+            let waits = !s.can_edit_end();
             let add = Button::new("edit-end", add, pal)
                 .disabled(waits)
                 .about(if waits {
