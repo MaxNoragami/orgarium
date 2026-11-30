@@ -44,6 +44,8 @@ pub struct Partial {
     pub blocks: Vec<Block>,
     /// Where reading stopped: the start of the next block, or the end.
     pub end: usize,
+    /// How far the text was split into lines to read it.
+    pub split: usize,
     pub final_newline: bool,
 }
 
@@ -116,11 +118,17 @@ pub fn parse_from(
         leading = Some(lines[..top].concat());
         i = top;
     }
+    let mut asked = None;
     loop {
         let mut paused = false;
         i = blocks_until(&lines, i, cx, &mut doc, &mut |i, blocks| {
-            paused = Some(i) == pause;
-            paused || stop(starts[i], Above::of(blocks))
+            if asked == Some(i) {
+                return false;
+            }
+            asked = Some(i);
+            let stopped = stop(starts[i], Above::of(blocks));
+            paused = !stopped && Some(i) == pause;
+            stopped || paused
         });
         if !paused {
             break;
@@ -131,6 +139,7 @@ pub fn parse_from(
         leading,
         blocks: doc.blocks.split_off(above.len() - seed),
         end: starts[i],
+        split: text.at,
         final_newline,
     }
 }
@@ -201,6 +210,24 @@ mod tests {
             assert!(!matches!(first.kind, BlockKind::Begin(_)), "{open}");
             assert!(!first.source.contains("* H"), "{open}");
         }
+    }
+
+    /// Stopping at a heading splits no line of the section below it.
+    #[test]
+    fn reading_that_stops_at_a_heading_splits_nothing_below_it() {
+        let text = format!(
+            "first\n\nsecond\n\nthird\n\n* Huge\n{}",
+            "line\n".repeat(1000)
+        );
+        let huge = text.find("* Huge").unwrap();
+        let cx = Context::of(&crate::parse(&text));
+        let part = parse_from(&text, &cx, 0, &[], |at, _| at == huge);
+        assert_eq!(part.end, huge);
+        assert_eq!(
+            part.split,
+            huge + "* Huge\n".len(),
+            "split up to the heading's line"
+        );
     }
 
     #[test]
