@@ -130,32 +130,14 @@ impl Note {
             &mut self.lines,
         );
         self.open = self.doc.blocks.iter().map(org_syntax::open_ended).collect();
-        let old_ids = std::mem::take(&mut self.ids);
-        self.ids = reparse::same_ids(&old.blocks, &self.doc.blocks, &old_ids);
-        let old_indents = std::mem::take(&mut self.indents);
+        let (old_ids, old_indents) = (
+            std::mem::take(&mut self.ids),
+            std::mem::take(&mut self.indents),
+        );
+        self.ids = vec![0; self.doc.blocks.len()];
         self.read_indents(0..self.doc.blocks.len());
-        self.renew_moved(&old_ids, &old_indents);
-    }
-
-    /// A new id for each block that kept its id from `old_ids` but not its indent from `old_indents`.
-    fn renew_moved(&mut self, old_ids: &[u64], old_indents: &[Indent]) {
-        let (n, m) = (self.ids.len(), old_ids.len());
-        let front = self
-            .ids
-            .iter()
-            .zip(old_ids)
-            .take_while(|(a, b)| a == b)
-            .count();
-        for j in 0..n {
-            let old = (j < front).then_some(j).or_else(|| {
-                (j + m)
-                    .checked_sub(n)
-                    .filter(|&k| old_ids.get(k) == Some(&self.ids[j]))
-            });
-            if old.is_some_and(|k| old_indents.get(k) != Some(&self.indents[j])) {
-                self.ids[j] = next_id();
-            }
-        }
+        let n = self.doc.blocks.len();
+        self.ids = self.same_ids((&old.blocks, &old_indents, &old_ids), 0..n);
     }
 }
 

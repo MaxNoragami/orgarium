@@ -65,7 +65,7 @@ impl Note {
         from..n
     }
 
-    /// Read the indents of the blocks in `changed` again, with those around them up to where every list ends: how many items hold each, from [`Self::holders`], and its own indent. A block outside `changed` whose indent changes gets a new id.
+    /// Read the indents of the blocks in `changed` again, with those around them up to where every list ends: how many items hold each, from [`Self::holders`], and its own indent. A block outside `changed` whose indent changes is no longer the same block, as [`Self::same_ids`] counts it, and gets a new id.
     pub(crate) fn read_indents(&mut self, changed: Range<usize>) {
         self.indents
             .resize(self.doc().blocks.len(), Indent::default());

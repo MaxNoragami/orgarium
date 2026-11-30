@@ -124,16 +124,11 @@ impl Note {
             None => self.lines[old.start].start,
         };
         doc.final_newline = part.final_newline;
-        let ids = same_ids(
-            &doc.blocks[old.clone()],
-            &part.blocks,
-            &self.ids[old.clone()],
-        );
         let n = part.blocks.len();
         let shape = crate::lists::shape;
         let same_lists =
             (doc.blocks[old.clone()].iter().map(shape)).eq(part.blocks.iter().map(shape));
-        doc.blocks.splice(old.clone(), part.blocks);
+        let old_blocks: Vec<Block> = doc.blocks.splice(old.clone(), part.blocks).collect();
         let mut ranges = Vec::with_capacity(n);
         crate::block_lines(
             &self.text,
@@ -145,17 +140,43 @@ impl Note {
             *r = r.start.wrapping_add_signed(delta)..r.end.wrapping_add_signed(delta);
         }
         self.lines.splice(old.clone(), ranges);
-        self.ids.splice(old.clone(), ids);
         let open = doc.blocks[old.start..old.start + n]
             .iter()
             .map(org_syntax::open_ended);
         self.open.splice(old.clone(), open);
-        if same_lists {
-            return;
+        let old_ids: Vec<u64> = self
+            .ids
+            .splice(old.clone(), std::iter::repeat_n(0, n))
+            .collect();
+        let old_indents = self.indents[old.clone()].to_vec();
+        let new = old.start..old.start + n;
+        if !same_lists {
+            let blank = std::iter::repeat_n(Indent::default(), n);
+            self.indents.splice(old.clone(), blank);
+            self.read_indents(new.clone());
         }
-        let blank = std::iter::repeat_n(Indent::default(), n);
-        self.indents.splice(old.clone(), blank);
-        self.read_indents(old.start..old.start + n);
+        let ids = self.same_ids((&old_blocks, &old_indents, &old_ids), new.clone());
+        self.ids.splice(new, ids);
+    }
+
+    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists. Every other block gets a new id.
+    pub(crate) fn same_ids(
+        &self,
+        (old, indents, ids): (&[Block], &[Indent], &[u64]),
+        new: Range<usize>,
+    ) -> Vec<u64> {
+        let blocks = &self.doc.blocks[new.clone()];
+        let now = &self.indents[new];
+        let same = |k: usize, j: usize| old[k] == blocks[j] && indents.get(k) == now.get(j);
+        let (m, n) = (old.len(), blocks.len());
+        let front = (0..m.min(n)).take_while(|&k| same(k, k)).count();
+        let back = (0..(m - front).min(n - front))
+            .take_while(|&k| same(m - 1 - k, n - 1 - k))
+            .count();
+        let mut out = ids[..front].to_vec();
+        out.extend((front..n - back).map(|_| crate::next_id()));
+        out.extend_from_slice(&ids[m - back..]);
+        out
     }
 }
 
@@ -173,20 +194,4 @@ impl Cursor {
         let j = self.next;
         (j < lines.len() && lines[j].start == at && self.depth == 0).then_some(j)
     }
-}
-
-/// Ids for `new` blocks, keeping the old id of each block equal from either end, with the blank lines after it.
-pub(crate) fn same_ids(old: &[Block], new: &[Block], ids: &[u64]) -> Vec<u64> {
-    let same = |a: &Block, b: &Block| a == b;
-    let front = old.iter().zip(new).take_while(|(a, b)| same(a, b)).count();
-    let back = old[front..]
-        .iter()
-        .rev()
-        .zip(new[front..].iter().rev())
-        .take_while(|(a, b)| same(a, b))
-        .count();
-    let mut out = ids[..front].to_vec();
-    out.extend((front..new.len() - back).map(|_| crate::next_id()));
-    out.extend_from_slice(&ids[ids.len() - back..]);
-    out
 }
