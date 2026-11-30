@@ -218,3 +218,58 @@ fn a_click_on_a_file_tag_lands_at_the_start_of_its_name() {
         );
     }
 }
+
+/// The line of `org` that holds the caret.
+fn caret_line(view: &Entity<TextPage>, cx: &mut VisualTestContext, org: &str) -> usize {
+    let head = view.read_with(cx, |v, _| v.editor.sel.head);
+    org[..head].matches('\n').count()
+}
+
+#[test]
+fn up_and_down_stop_on_every_setting_even_without_text() {
+    let org = "#+title: A\n#+filetags: :work:\n#+empty:\nBody\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    caret(&view, cx, org.find("Body").unwrap());
+    for line in [2, 1, 0] {
+        cx.simulate_keystrokes("up");
+        cx.run_until_parked();
+        assert_eq!(caret_line(&view, cx, org), line, "Up");
+    }
+    for line in [1, 2, 3] {
+        cx.simulate_keystrokes("down");
+        cx.run_until_parked();
+        assert_eq!(caret_line(&view, cx, org), line, "Down");
+    }
+}
+
+#[test]
+fn an_empty_title_has_a_row_to_click() {
+    let org = "#+title:\n#+author: me\n\nBody\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    caret(&view, cx, org.len());
+    let rows = view.read_with(cx, |v, _| v.rows());
+    assert_eq!(rows[0].1, px(40.), "the title's row");
+    let p = view.read_with(cx, |v, _| v.row_point(0, px(4.)).unwrap());
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(caret_line(&view, cx, org), 0);
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), "#+title:");
+}
+
+#[test]
+fn a_click_beside_file_tags_puts_the_caret_at_the_value() {
+    let org = "#+title: A\n#+filetags: :work:\n\nBody\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    caret(&view, cx, org.len());
+    let p = view.read_with(cx, |v, _| v.row_point(1, px(600.)).unwrap());
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    let at = org.find(":work:").unwrap();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel),
+        Selection::caret(at)
+    );
+}

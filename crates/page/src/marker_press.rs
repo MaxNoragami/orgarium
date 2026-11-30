@@ -32,7 +32,7 @@ impl TextPage {
                     })
                 }
                 (None, Some(k))
-                    if b.lines.is_empty() && local.y >= px(0.) && local.y < b.height =>
+                    if b.shown.text.is_empty() && local.y >= px(0.) && local.y < b.height =>
                 {
                     k.source.as_ref().map(|r| b.source.start + r.end)
                 }

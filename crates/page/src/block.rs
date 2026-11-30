@@ -98,7 +98,7 @@ pub(super) fn shape(
         &shown,
         &runs,
         &style,
-        (wrap, pass.caches),
+        (wrap, pass.caches, keeps_row(place.look)),
         window,
     );
     let tag_rows = place_tags(&mut chips, &lines, (left, width, heading), &style);
@@ -179,16 +179,21 @@ impl Block {
     }
 }
 
+/// Whether a block of `look` keeps a row with nothing to show, so the arrow keys stop on it and a click finds it: a setting or the title, whose key and value can all be hidden.
+fn keeps_row(look: Look) -> bool {
+    matches!(look, Look::Setting | Look::Title)
+}
+
 /// The shown text shaped into rows `wrap` wide; `text` is the note's.
 fn shape_lines(
     text: &str,
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
-    (wrap, caches): (Pixels, &Caches),
+    (wrap, caches, keep): (Pixels, &Caches, bool),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
-    if shown.text.is_empty() {
+    if shown.text.is_empty() && !keep {
         return (Vec::new(), px(0.));
     }
     let space = space_width(style, window);
