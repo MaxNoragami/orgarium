@@ -1,7 +1,7 @@
 //! A dropdown: a button showing the current choice, which opens the
 //! choices as a popover anchored under it. Up and Down move, Enter or
 //! Space picks, Escape or a press outside closes it.
-use crate::{Close, Controls, Down, Palette, Pick, Up, button::Button};
+use crate::{Close, Controls, Down, Icon, Palette, Pick, Up, button::Button, raised};
 use gpui::{
     App, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, MouseDownEvent, ParentElement,
     RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window, anchored, deferred,
@@ -122,6 +122,7 @@ impl Dropdown {
                 .role(Role::MenuItemRadio)
                 .focusable(false)
                 .on(i == self.current)
+                .mark(Icon::Check, i == self.current)
                 .disabled(self.off.contains(&i))
                 .pointed(i == at)
                 .when_some(item.tint, |b, t| b.tint(t))
@@ -133,7 +134,7 @@ impl Dropdown {
         let off = self.off.clone();
         let button = self.id.clone();
         let names = self.items.iter().map(|i| i.id.clone()).collect();
-        let list = div()
+        let list = raised(div(), &p)
             .id(SharedString::from(format!("{}-list", self.id)))
             .key_context(LIST)
             .track_focus(&focus)
@@ -163,11 +164,6 @@ impl Dropdown {
             .flex()
             .flex_col()
             .gap(px(1.))
-            .bg(p.paper)
-            .border_1()
-            .border_color(p.edge)
-            .rounded(px(8.))
-            .shadow_lg()
             .child(crate::probe::popup(names))
             .children(rows)
             .occlude();
@@ -193,7 +189,8 @@ impl RenderOnce for Dropdown {
         let shown = current.map(|i| i.label.clone()).unwrap_or_default();
         let st = state.clone();
         let at = self.current;
-        let button = Button::new(self.id.clone(), format!("{shown}  ▾"), self.palette)
+        let button = Button::new(self.id.clone(), shown.clone(), self.palette)
+            .end_icon(Icon::ChevronDown)
             .role(Role::ComboBox)
             .label(format!("{}: {shown}", self.name))
             .on(true)

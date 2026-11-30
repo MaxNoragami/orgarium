@@ -12,3 +12,9 @@ i18n; weeks start on a configurable day (Monday by default); added a
 keyboard cursor with arrow, page and home/end navigation; added an
 injectable "today" for tests; added accessible roles and labels.
 src/clock.rs (a clock-face time picker) is new.
+
+The icons in icons/ are from Lucide 1.84.0 (https://lucide.dev),
+Copyright Lucide Icons and Contributors, licensed under the ISC
+License; the ones Lucide derived from Feather are Copyright Cole Bemis,
+licensed under the MIT License. Both texts are in icons/LICENSE-LUCIDE.
+The files ship unchanged.

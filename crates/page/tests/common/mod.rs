@@ -33,7 +33,7 @@ pub fn open_with<'a>(
     (view, vcx)
 }
 
-/// What breaks the controls rule in the last frame: a control outside the window, under 24 px, or covering another beside it.
+/// What breaks the controls rule in the last frame: a control outside the window, under 24 px, covering another beside it, or showing a character as an icon.
 pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
     cx.run_until_parked();
     let window = cx.update(|window, _| window.viewport_size());
@@ -41,9 +41,10 @@ pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
         let c = cx.try_global::<ui_kit::Controls>();
         let all = c.map(|c| c.drawn.clone()).unwrap_or_default();
         let over = c.map(|c| c.over.clone()).unwrap_or_default();
-        (all, over)
+        let texts = c.map(|c| c.texts.clone()).unwrap_or_default();
+        (all, over, texts)
     });
-    let (all, over) = drawn;
+    let (all, over, texts) = drawn;
     let near = px(0.5);
     let inside = |x: &Bounds<Pixels>, y: &Bounds<Pixels>| {
         x.left() >= y.left() - near
@@ -52,7 +53,11 @@ pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
             && x.bottom() <= y.bottom() + near
     };
     let screen = Bounds::new(gpui::point(px(0.), px(0.)), window);
-    let mut out = Vec::new();
+    let mut out: Vec<String> = texts
+        .iter()
+        .filter(|(_, text)| ui_kit::icon::is_glyph(text))
+        .map(|(name, text)| format!("control {name} shows {text:?} as an icon"))
+        .collect();
     for (name, r) in &all {
         if !inside(r, &screen) {
             out.push(format!("control {name} outside the window: {r:?}"));
@@ -73,4 +78,35 @@ pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
         }
     }
     out
+}
+
+/// WCAG contrast of `fg`, laid over `bg` by its alpha, against `bg` (taken as opaque).
+pub fn contrast(fg: gpui::Hsla, bg: gpui::Hsla) -> f32 {
+    let (f, b) = (gpui::Rgba::from(fg), gpui::Rgba::from(bg));
+    let lin = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lum = |r: f32, g: f32, b: f32| 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    let mix = |x: f32, y: f32| x * f.a + y * (1. - f.a);
+    let a = lum(mix(f.r, b.r), mix(f.g, b.g), mix(f.b, b.b));
+    let c = lum(b.r, b.g, b.b);
+    (a.max(c) + 0.05) / (a.min(c) + 0.05)
+}
+
+/// Colors drawn by control: a ring's or a mark's, and what it sits on.
+pub type Drawn = std::collections::BTreeMap<gpui::SharedString, (gpui::Hsla, gpui::Hsla)>;
+
+/// The rings and the picked marks drawn in the last frame, by control.
+pub fn drawn_marks(cx: &mut VisualTestContext) -> (Drawn, Drawn) {
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let c = cx.try_global::<ui_kit::Controls>();
+        let rings = c.map(|c| c.rings.clone()).unwrap_or_default();
+        let marks = c.map(|c| c.marks.clone()).unwrap_or_default();
+        (rings, marks)
+    })
 }

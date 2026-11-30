@@ -99,6 +99,7 @@ impl RenderOnce for Segmented {
                 b.role = role;
                 b.tab_stop = i == picked;
                 b.focus = Some(focus);
+                b.ground = Some(self.palette.hover);
                 b.grow()
             })
             .collect();

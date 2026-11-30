@@ -201,8 +201,13 @@ impl Shell {
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let control = |id: &'static str, glyph: &'static str, name: &'static str| {
-            ui_kit::Button::new(id, glyph, style::palette())
+        let control = |id: &'static str, icon: ui_kit::Icon, name: &'static str| {
+            let pal = ui_kit::Palette {
+                ink: style::muted(),
+                ..style::palette()
+            };
+            ui_kit::Button::new(id, "", pal)
+                .icon(icon)
                 .label(name)
                 .min_w(px(36.))
                 .h(px(28.))
@@ -246,20 +251,22 @@ impl Shell {
                     .gap_1()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
-                        control("minimize", "–", "Minimize")
+                        control("minimize", ui_kit::Icon::Minus, "Minimize")
                             .on_click(|_, window, _| window.minimize_window()),
                     )
                     .child(
-                        control("maximize", "□", "Maximize")
+                        control("maximize", ui_kit::Icon::Square, "Maximize")
                             .on_click(|_, window, _| window.zoom_window()),
                     )
-                    .child(control("close", "×", "Close").on_click(cx.listener(
-                        |shell, _, window, cx| {
-                            if shell.save(cx) {
-                                window.remove_window();
-                            }
-                        },
-                    ))),
+                    .child(
+                        control("close", ui_kit::Icon::X, "Close").on_click(cx.listener(
+                            |shell, _, window, cx| {
+                                if shell.save(cx) {
+                                    window.remove_window();
+                                }
+                            },
+                        )),
+                    ),
             )
     }
 }

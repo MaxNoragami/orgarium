@@ -14,6 +14,7 @@ fn palette() -> Palette {
         accent: hsla(0.05, 0.6, 0.4, 1.),
         paper: hsla(0., 0., 1., 1.),
         edge: hsla(0., 0., 1., 1.),
+        ring: hsla(0.05, 0.6, 0.4, 1.),
         on_accent: hsla(0., 0., 1., 1.),
         hover: hsla(0., 0., 0.94, 1.),
         range: grey,
@@ -199,4 +200,17 @@ fn buttons_take_enter_and_are_big_enough(cx: &mut TestAppContext) {
         assert!(b.size.height >= px(24.), "{name}: {b:?}");
         assert!(b.size.width >= px(24.), "{name}: {b:?}");
     }
+}
+
+#[gpui::test]
+fn buttons_record_the_text_they_show(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx);
+    cx.run_until_parked();
+    let texts = cx.update(|_, cx| cx.global::<Controls>().texts.clone());
+    assert_eq!(texts.get("done").map(|t| t.as_ref()), Some("Done"));
+    assert_eq!(
+        texts.get("kind").map(|t| t.as_ref()),
+        Some("a"),
+        "a dropdown shows its choice, and its chevron as an icon"
+    );
 }

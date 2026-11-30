@@ -2,7 +2,7 @@
 //!
 //! The type is a dropdown in the card's header; what each type means is in
 //! its tooltip. An end is an action inside the Date and Time tabs:
-//! `+ Add end`, then the end itself, which you click to change or × to drop.
+//! Add end, then the end itself, which you click to change or remove.
 use super::stamp::*;
 use super::{Action, Kind as Type, PickState, Tab, today};
 use crate::style;
@@ -145,13 +145,13 @@ impl TextPage {
             Tab::Date if s.can_range() => (
                 date_of(&s.stamp).map(day),
                 end_date(&s.stamp).map(day),
-                "+ Add end date",
+                "Add end date",
                 "Last day",
             ),
             Tab::Time => (
                 time_of(&s.stamp).map(time),
                 end_time(&s.stamp).map(time),
-                "+ Add end time",
+                "Add end time",
                 "End time",
             ),
             _ => return None,
@@ -160,6 +160,7 @@ impl TextPage {
         if end.is_none() && !s.end {
             let waits = !s.can_edit_end();
             let add = Button::new("edit-end", add, pal)
+                .icon(ui_kit::Icon::Plus)
                 .disabled(waits)
                 .about(if waits {
                     "Set a time first"
@@ -169,7 +170,7 @@ impl TextPage {
                 .on_click(self.act(Action::EditEnd(true), cx));
             return Some(div().w_full().flex().child(add));
         }
-        let start: SharedString = start.unwrap_or_else(|| "—".into()).into();
+        let start: SharedString = start.unwrap_or_else(|| "Not set".into()).into();
         let start = Button::new("edit-start", start.clone(), pal)
             .on(!s.end)
             .label(format!("Starts {start}"))
@@ -186,7 +187,8 @@ impl TextPage {
                         .on_click(self.act(Action::EditEnd(true), cx)),
                 )
                 .child(
-                    Button::new("end-clear", "×", pal)
+                    Button::new("end-clear", "", pal)
+                        .icon(ui_kit::Icon::X)
                         .label("Remove the end")
                         .about("Remove the end")
                         .disabled(s.without_end().is_none())
