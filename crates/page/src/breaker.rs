@@ -111,14 +111,15 @@ pub fn shape(text: &str, runs: &[TextRun], wrap: &Wrap, window: &Window) -> (Vec
             atoms: overlapping(wrap.atoms, &mut atom, start, end),
             code: overlapping(wrap.code, &mut code, start, end + 1),
         };
-        let rows =
-            (wrap.caches.lines).get(line.key(wrap), || Arc::new(line_rows(&line, wrap, window)));
+        let key = line.key(wrap);
+        let rows = (wrap.caches.lines).get(key, || Arc::new(line_rows(&line, wrap, window)));
         let height = wrap.line_height * rows.len() as f32;
         lines.push(Line {
             start,
             len: part.len(),
             top,
             rows,
+            key,
         });
         top += height;
         start = end + 1;

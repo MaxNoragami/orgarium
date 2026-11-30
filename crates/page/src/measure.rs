@@ -32,6 +32,13 @@ impl<T: Clone> Kept<T> {
         *self.last.borrow_mut() = now;
     }
 
+    /// Keep `value` under `key` for this layout, as if the last one had made it.
+    pub fn offer(&self, key: u64, value: T) {
+        if !self.now.borrow().contains_key(&key) {
+            self.last.borrow_mut().entry(key).or_insert(value);
+        }
+    }
+
     /// The value kept under `key`, made with `make` if no layout has.
     pub(super) fn get(&self, key: u64, make: impl FnOnce() -> T) -> T {
         if let Some(v) = self.now.borrow().get(&key) {
