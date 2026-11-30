@@ -1,13 +1,16 @@
-use super::Shell;
+use super::{Shell, Step};
 use gpui::{Entity, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use std::{fs, path::Path, path::PathBuf, time::Duration};
 
-fn app() -> TestAppContext {
+pub(super) fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
     TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
 }
 
-fn open(app: &mut TestAppContext, path: PathBuf) -> (Entity<Shell>, &mut VisualTestContext) {
+pub(super) fn open(
+    app: &mut TestAppContext,
+    path: PathBuf,
+) -> (Entity<Shell>, &mut VisualTestContext) {
     app.update(crate::init);
     let (shell, cx) = app.add_window_view(move |window, cx| Shell::open(path, window, cx).unwrap());
     cx.simulate_resize(size(px(900.), px(800.)));
@@ -15,16 +18,16 @@ fn open(app: &mut TestAppContext, path: PathBuf) -> (Entity<Shell>, &mut VisualT
     (shell, cx)
 }
 
-fn text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
+pub(super) fn text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
     shell.read_with(cx, |s, cx| s.page.read(cx).text().to_owned())
 }
 
-fn caret(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
+pub(super) fn caret(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
     shell.read_with(cx, |s, cx| s.page.read(cx).editor.sel.head)
 }
 
 /// Put the caret inside the first `label` of the open note and follow the link there.
-fn follow(shell: &Entity<Shell>, cx: &mut VisualTestContext, label: &str) -> usize {
+pub(super) fn follow(shell: &Entity<Shell>, cx: &mut VisualTestContext, label: &str) -> usize {
     let at = text(shell, cx).find(label).unwrap() + 1;
     let page = shell.read_with(cx, |s, _| s.page.clone());
     page.update(cx, |p, cx| p.set_caret(at, cx));
@@ -32,7 +35,7 @@ fn follow(shell: &Entity<Shell>, cx: &mut VisualTestContext, label: &str) -> usi
     at
 }
 
-fn notes(dir: &Path, a: &str, b: &str) -> (PathBuf, PathBuf) {
+pub(super) fn notes(dir: &Path, a: &str, b: &str) -> (PathBuf, PathBuf) {
     let (pa, pb) = (dir.join("a.org"), dir.join("b.org"));
     fs::write(&pa, a).unwrap();
     fs::write(&pb, b).unwrap();
@@ -112,7 +115,7 @@ fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
     let at = follow(&shell, cx, "target");
     shell.read_with(cx, |s, _| {
         assert_eq!(s.path, a);
-        assert!(s.history.is_empty());
+        assert!(!s.history.can(Step::Back) && !s.history.can(Step::Forward));
         assert!(s.error.is_some(), "the failure shows");
     });
     assert_eq!(text(&shell, cx), a_text);

@@ -69,4 +69,4 @@ Every control is a ~ui-kit~ component in ~crates/kit~: ~Button~ (quiet or primar
 Three exceptions are allowed:
 
 - ~crates/page/src/element.rs~ may use ~on_mouse_event~. It is the text surface. A press there lands on a text offset or a widget's range, so no kit component applies.
-- ~crates/app/src/shell.rs~ may use ~on_mouse_down~. The window frame and header drag and resize the window, and the window buttons stop that press from starting a drag.
+- ~crates/app/src/shell.rs~ may use ~on_mouse_down~. The window frame and header drag and resize the window, and the header's buttons stop that press from starting a drag. The window also takes the mouse's back and forward side buttons, which no kit component handles.

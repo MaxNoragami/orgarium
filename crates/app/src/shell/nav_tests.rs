@@ -1,0 +1,321 @@
+use super::header::{Control, about, shortcut, step_keys};
+use super::history::{Step, Visit};
+use super::tests::{app, caret, follow, open};
+use gpui::{
+    Bounds, Entity, Modifiers, MouseButton, NavigationDirection, Pixels, VisualTestContext,
+};
+use std::{fs, path::Path, path::PathBuf};
+use ui_kit::Controls;
+
+const A: &str = "Go [[id:b][to b]].\n";
+const B: &str = "* B\n:PROPERTIES:\n:ID: b\n:END:\nGo [[id:c][to c]] or [[id:d][to d]].\n";
+const C: &str = "Text\n* C\n:PROPERTIES:\n:ID: c\n:END:\n";
+const D: &str = "* D\n:PROPERTIES:\n:ID: d\n:END:\n";
+
+/// Notes a to d in `dir`: a links to b, and b to c and d.
+fn chain(dir: &Path) -> [PathBuf; 4] {
+    let names = ["a", "b", "c", "d"];
+    let texts = [A, B, C, D];
+    names.map(|n| {
+        let p = dir.join(format!("{n}.org"));
+        let i = names.iter().position(|x| *x == n).unwrap();
+        fs::write(&p, texts[i]).unwrap();
+        p
+    })
+}
+
+fn path(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBuf {
+    shell.read_with(cx, |s, _| s.path.clone())
+}
+
+/// The notes behind and ahead, by path.
+fn stacks(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let paths = |v: &Vec<Visit>| v.iter().map(|v| v.path.clone()).collect();
+    shell.read_with(cx, |s, _| {
+        (paths(&s.history.back), paths(&s.history.forward))
+    })
+}
+
+fn enabled(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (bool, bool) {
+    shell.read_with(cx, |s, _| {
+        (s.enabled(Control::Back), s.enabled(Control::Forward))
+    })
+}
+
+fn bounds(cx: &mut VisualTestContext, name: &str) -> Bounds<Pixels> {
+    cx.update(|_, cx| Controls::get(cx, name)).expect(name)
+}
+
+fn press(cx: &mut VisualTestContext, name: &str) {
+    let at = bounds(cx, name).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+use super::Shell;
+
+#[test]
+fn back_and_forward_walk_both_stacks_and_put_the_caret_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b, c, _] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    assert_eq!(enabled(&shell, cx), (false, false));
+    let in_a = follow(&shell, cx, "to b");
+    let in_b = follow(&shell, cx, "to c");
+    assert_eq!(path(&shell, cx), c);
+    let in_c = C.find("* C").unwrap();
+    assert_eq!(caret(&shell, cx), in_c);
+    assert_eq!(stacks(&shell, cx), (vec![a.clone(), b.clone()], vec![]));
+    assert_eq!(enabled(&shell, cx), (true, false));
+
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!((path(&shell, cx), caret(&shell, cx)), (b.clone(), in_b));
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!((path(&shell, cx), caret(&shell, cx)), (a.clone(), in_a));
+    assert_eq!(stacks(&shell, cx), (vec![], vec![c.clone(), b.clone()]));
+    assert_eq!(enabled(&shell, cx), (false, true));
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!(path(&shell, cx), a, "nothing behind the first note");
+
+    cx.simulate_keystrokes("alt-right");
+    assert_eq!((path(&shell, cx), caret(&shell, cx)), (b.clone(), in_b));
+    assert_eq!(enabled(&shell, cx), (true, true));
+    cx.simulate_keystrokes("alt-right");
+    assert_eq!((path(&shell, cx), caret(&shell, cx)), (c.clone(), in_c));
+    cx.simulate_keystrokes("alt-right");
+    assert_eq!(path(&shell, cx), c, "nothing ahead of the last note");
+    assert_eq!(stacks(&shell, cx), (vec![a, b], vec![]));
+}
+
+#[test]
+fn a_new_jump_from_the_middle_drops_what_was_ahead() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b, _, d] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    follow(&shell, cx, "to b");
+    follow(&shell, cx, "to c");
+    cx.simulate_keystrokes("alt-left");
+    follow(&shell, cx, "to d");
+    assert_eq!(path(&shell, cx), d);
+    assert_eq!(stacks(&shell, cx), (vec![a, b], vec![]));
+    assert_eq!(enabled(&shell, cx), (true, false));
+}
+
+#[test]
+fn a_note_gone_from_the_history_shows_why_and_is_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b, c, _] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    let in_a = follow(&shell, cx, "to b");
+    follow(&shell, cx, "to c");
+    let in_c = caret(&shell, cx);
+    fs::remove_file(&b).unwrap();
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!((path(&shell, cx), caret(&shell, cx)), (c.clone(), in_c));
+    assert!(
+        shell.read_with(cx, |s, _| s.error.is_some()),
+        "the failure shows"
+    );
+    assert_eq!(stacks(&shell, cx), (vec![a.clone()], vec![]));
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!((path(&shell, cx), caret(&shell, cx)), (a.clone(), in_a));
+    assert_eq!(shell.read_with(cx, |s, _| s.error.clone()), None);
+    assert_eq!(stacks(&shell, cx), (vec![], vec![c.clone()]));
+    cx.simulate_keystrokes("alt-right");
+    assert_eq!(path(&shell, cx), c);
+}
+
+#[test]
+fn a_note_that_cannot_be_read_stays_in_the_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b, _, _] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    follow(&shell, cx, "to b");
+    fs::write(&a, [0xff, 0xfe]).unwrap();
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!(path(&shell, cx), b);
+    assert!(shell.read_with(cx, |s, _| s.error.is_some()));
+    assert_eq!(stacks(&shell, cx), (vec![a.clone()], vec![]));
+    fs::write(&a, A).unwrap();
+    cx.simulate_keystrokes("alt-left");
+    assert_eq!(path(&shell, cx), a);
+}
+
+#[test]
+fn the_header_buttons_step_and_are_disabled_with_nothing_to_go_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b, _, _] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    let (back, forward, minimize) = (
+        bounds(cx, "back"),
+        bounds(cx, "forward"),
+        bounds(cx, "minimize"),
+    );
+    assert!(back.right() <= forward.left() && forward.right() < minimize.left());
+    for b in [back, forward] {
+        assert!(b.size.width >= gpui::px(24.) && b.size.height >= gpui::px(24.));
+        assert!(b.bottom() <= gpui::px(40.), "in the header");
+    }
+    press(cx, "back");
+    press(cx, "forward");
+    assert_eq!(path(&shell, cx), a, "disabled buttons do nothing");
+    follow(&shell, cx, "to b");
+    press(cx, "back");
+    assert_eq!(path(&shell, cx), a);
+    press(cx, "forward");
+    assert_eq!(path(&shell, cx), b);
+}
+
+#[test]
+fn the_mouse_side_buttons_go_back_and_forward() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b, _, _] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    follow(&shell, cx, "to b");
+    let on_page = gpui::point(gpui::px(400.), gpui::px(300.));
+    let side = |d| MouseButton::Navigate(d);
+    cx.simulate_mouse_down(on_page, side(NavigationDirection::Back), Modifiers::none());
+    cx.simulate_mouse_up(on_page, side(NavigationDirection::Back), Modifiers::none());
+    assert_eq!(path(&shell, cx), a);
+    cx.simulate_mouse_down(
+        on_page,
+        side(NavigationDirection::Forward),
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_up(
+        on_page,
+        side(NavigationDirection::Forward),
+        Modifiers::none(),
+    );
+    assert_eq!(path(&shell, cx), b);
+}
+
+#[test]
+fn the_tooltips_name_the_action_and_its_key() {
+    assert_eq!(
+        &*about(Step::Back),
+        &format!("Back ({})", shortcut(Step::Back))
+    );
+    assert_eq!(
+        &*about(Step::Forward),
+        &format!("Forward ({})", shortcut(Step::Forward))
+    );
+    if !cfg!(target_os = "macos") {
+        assert_eq!(&*about(Step::Back), "Back (Alt+Left)");
+        assert_eq!(&*about(Step::Forward), "Forward (Alt+Right)");
+    }
+}
+
+/// WCAG contrast of two opaque colors.
+fn contrast(a: gpui::Hsla, b: gpui::Hsla) -> f32 {
+    let lin = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lum = |c: gpui::Hsla| {
+        let c = gpui::Rgba::from(c);
+        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// Press and release `name`: a button clicks on the release.
+fn key(cx: &mut VisualTestContext, name: &str) {
+    let keystroke = gpui::Keystroke::parse(name).unwrap();
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+fn focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Control> {
+    cx.update(|window, cx| {
+        let s = shell.read(cx);
+        Control::ALL
+            .into_iter()
+            .find(|c| s.focus_of(*c).is_focused(window))
+    })
+}
+
+#[test]
+fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, b, _, _] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    cx.simulate_keystrokes("f6");
+    assert_eq!(
+        focused(&shell, cx),
+        Some(Control::Minimize),
+        "skips disabled buttons"
+    );
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(focused(&shell, cx), Some(Control::Close), "wraps around");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(focused(&shell, cx), None);
+    follow(&shell, cx, "to b");
+    cx.simulate_keystrokes("f6");
+    assert_eq!(focused(&shell, cx), Some(Control::Back));
+    let ring = cx.update(|_, cx| cx.global::<Controls>().rings.get("back").copied());
+    let (color, ground) = ring.expect("a focus ring on Back");
+    assert!(contrast(color, ground) >= 3., "the ring has 3:1");
+    key(cx, "enter");
+    assert_eq!(path(&shell, cx), a);
+    cx.simulate_keystrokes("f6");
+    assert_eq!(focused(&shell, cx), Some(Control::Forward));
+    cx.simulate_keystrokes("tab");
+    assert_eq!(focused(&shell, cx), Some(Control::Minimize));
+    cx.simulate_keystrokes("left");
+    key(cx, "space");
+    assert_eq!(path(&shell, cx), b);
+    cx.simulate_keystrokes("f6 f6");
+    assert_eq!(focused(&shell, cx), None, "F6 again goes back to the page");
+}
+
+#[test]
+fn the_step_keys_and_f6_mean_nothing_to_the_page() {
+    for mac in [false, true] {
+        let app = app();
+        app.update(|cx| {
+            note_page::bind_keys_for(cx, mac);
+            for key in step_keys(mac).into_iter().chain(["f6"]) {
+                let input = gpui::Keystroke::parse(key).unwrap();
+                let taken = cx.all_bindings_for_input(&[input]);
+                assert!(taken.is_empty(), "the page binds {key} (mac: {mac})");
+            }
+        });
+    }
+}
+
+/// Rest the pointer on control `name` long enough for its tooltip, and say whether one shows.
+fn tip_on(cx: &mut VisualTestContext, name: &str) -> bool {
+    let at = bounds(cx, name).center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+    cx.update(|_, cx| Controls::shows(cx, "tooltip"))
+}
+
+#[test]
+fn back_shows_a_tooltip() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, _, _, _] = chain(dir.path());
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a);
+    follow(&shell, cx, "to b");
+    assert!(tip_on(cx, "back"));
+}
