@@ -183,9 +183,11 @@ impl TextEditor {
             self.sel = Selection::caret(range.start + with.len());
             return;
         }
-        self.history.record(text, self.sel, &range, with, group);
+        self.history
+            .record(self.note.revision(), text, self.sel, &range, with, group);
         let end = range.start + with.len();
         self.note.replace(range, with);
+        self.history.seen(self.note.revision());
         self.sel = Selection::caret(end);
     }
 
@@ -297,22 +299,41 @@ impl TextEditor {
         self.replace_text(self.sel.range(), &insert, Group::Other);
     }
 
+    /// Undo the last step: its edits replaced back, last first.
     pub fn undo(&mut self) -> bool {
-        let Some((text, sel)) = self.history.undo(self.note.text(), self.sel) else {
+        if !self.history.fits(self.note.revision()) {
+            return false;
+        }
+        let Some(step) = self.history.undo(self.sel) else {
             return false;
         };
-        self.note = Note::new(text);
-        self.sel = sel;
+        for e in step.edits.iter().rev() {
+            self.note.replace(e.after(), &e.old);
+        }
+        self.sel = step.before;
+        self.history.seen(self.note.revision());
         true
     }
 
+    /// Redo the last step undone: its edits made again, first first.
     pub fn redo(&mut self) -> bool {
-        let Some((text, sel)) = self.history.redo(self.note.text(), self.sel) else {
+        if !self.history.fits(self.note.revision()) {
+            return false;
+        }
+        let Some(step) = self.history.redo(self.sel) else {
             return false;
         };
-        self.note = Note::new(text);
-        self.sel = sel;
+        for e in &step.edits {
+            self.note.replace(e.before(), &e.new);
+        }
+        self.sel = step.after;
+        self.history.seen(self.note.revision());
         true
+    }
+
+    /// Steps there are to undo (for tests and tools).
+    pub fn undo_steps(&self) -> usize {
+        self.history.steps()
     }
 }
 
