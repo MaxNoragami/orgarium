@@ -150,7 +150,13 @@ fn same_alignment(source: &str, ours: &str, emacs: &str) -> bool {
         }
         let line = line.trim();
         let (ours, emacs) = (ours.trim(), emacs.trim());
-        if line == "|" && ours == "|   |" && emacs == "||" {
+        let blank_row = |row: &str| {
+            row.len() >= 2
+                && row.starts_with('|')
+                && row.ends_with('|')
+                && row[1..row.len() - 1].chars().all(|c| c == ' ' || c == '|')
+        };
+        if line == "|" && blank_row(ours) && blank_row(emacs) {
             return true;
         }
         let ours_rule = org_syntax::separator_columns(ours);
@@ -211,6 +217,21 @@ mod tests {
         assert!(same_alignment(source, "| a  | b |\n", "| a | b |\n"));
         assert!(!same_alignment(source, "| a |\n", "| a | b |\n"));
         assert!(!same_alignment("|---+---|\n", "|---|\n", "|---+---|\n"));
+    }
+
+    #[test]
+    fn a_bare_row_may_be_padded_differently_but_stays_empty() {
+        let source = "|\n| ~s~ |\n";
+        assert!(same_alignment(
+            source,
+            "|   |\n| ~s~ |\n",
+            "|     |\n| ~s~ |\n"
+        ));
+        assert!(!same_alignment(
+            source,
+            "| x |\n| ~s~ |\n",
+            "|     |\n| ~s~ |\n"
+        ));
     }
 
     #[test]
