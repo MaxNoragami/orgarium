@@ -128,35 +128,18 @@ impl TextPage {
         let existing = planning(h + 1)
             .and_then(|items| items.into_iter().find(|it| it.kind == kind))
             .map(|it| it.stamp);
-        let new = existing.is_none();
+        if let Some((p, h)) = self.layout.caret_at(self.head()) {
+            self.picker_anchor = point(p.x, p.y + h + px(4.));
+        }
         let target = PickTarget::Planning { heading: h, kind };
-        self.open_at_caret(target, existing.unwrap_or_else(new_stamp), new, window, cx);
+        self.open_picker(target, existing.unwrap_or_else(new_stamp), window, cx);
     }
 
     /// Insert a date at the caret through the picker: Done writes it, Escape writes nothing.
     fn insert_date(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.popover_open() {
-            return;
+        if !self.popover_open() {
+            self.insert_date_at(self.editor.sel.head, window, cx);
         }
-        let at = self.editor.sel.head;
-        let target = PickTarget::Source { start: at, end: at };
-        self.open_at_caret(target, new_stamp(), true, window, cx);
-    }
-
-    /// Open the picker under the caret; a `new` date is written on Done even as suggested.
-    fn open_at_caret(
-        &mut self,
-        target: PickTarget,
-        base: Timestamp,
-        new: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some((p, h)) = self.layout.caret_at(self.head()) {
-            self.picker_anchor = point(p.x, p.y + h + px(4.));
-        }
-        self.open_picker(target, base, window, cx);
-        self.new_date = new.then_some((target, self.editor.note.revision()));
     }
 
     /// Page Up and Page Down: the caret a page up or down at its column, and the page scrolled with it.

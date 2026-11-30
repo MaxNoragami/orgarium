@@ -3,8 +3,8 @@
 //! The type is a dropdown in the card's header; what each type means is in
 //! its tooltip. An end is an action inside the Date and Time tabs:
 //! `+ Add end`, then the end itself, which you click to change or × to drop.
-use crate::picker::{PickTarget, Picker, Step};
-use crate::stamp::*;
+use super::stamp::*;
+use super::{Action, Kind as Type, PickState, Tab, today};
 use crate::style;
 use crate::view::TextPage;
 use chrono::Datelike;
@@ -72,23 +72,23 @@ fn row(name: &'static str) -> Div {
     )
 }
 
-fn kinds(target: PickTarget) -> &'static [Kind] {
-    match target {
-        PickTarget::Planning { .. } => &HEADING_KINDS,
-        _ => &TEXT_KINDS,
+fn kinds(kind: Type) -> &'static [Kind] {
+    match kind {
+        Type::Planning(_) => &HEADING_KINDS,
+        Type::Text => &TEXT_KINDS,
     }
 }
 
-fn current_kind(p: &Picker) -> Option<usize> {
-    kinds(p.target).iter().position(|k| match (k.to, p.target) {
-        (To::Planning(want), PickTarget::Planning { kind, .. }) => want == kind,
-        (To::Active(a), PickTarget::Source { .. }) => a == p.stamp.active,
+fn current_kind(s: &PickState) -> Option<usize> {
+    kinds(s.kind).iter().position(|k| match (k.to, s.kind) {
+        (To::Planning(want), Type::Planning(kind)) => want == kind,
+        (To::Active(a), Type::Text) => a == s.stamp.active,
         _ => false,
     })
 }
 
 fn day(d: chrono::NaiveDate) -> String {
-    let f = if d.year() == crate::picker::today().year() {
+    let f = if d.year() == today().year() {
         "%a %-d %b"
     } else {
         "%-d %b %Y"
@@ -103,31 +103,35 @@ fn time(t: chrono::NaiveTime) -> String {
 impl TextPage {
     /// The header: the type as a dropdown.
     pub(crate) fn kind_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.picker.as_ref()?;
-        let current = current_kind(p)?;
+        let s = &self.picker.as_ref()?.state;
+        let current = current_kind(s)?;
         let mut list = Dropdown::new("kind", "Type", style::palette()).current(current);
-        for k in kinds(p.target) {
+        for (n, k) in kinds(s.kind).iter().enumerate() {
+            let taken = matches!(k.to, To::Planning(p) if !s.can_type(p));
+            let about = match taken {
+                true => format!("The heading already has a {} date", k.name.to_lowercase()),
+                false => k.about.into(),
+            };
             list = list.item(Item {
                 id: k.id.into(),
                 label: k.name.into(),
-                about: Some(k.about.into()),
+                about: Some(about.into()),
                 tint: None,
             });
+            if taken {
+                list = list.disable(n);
+            }
         }
         let list = list.on_pick(cx.listener(|v, n: &usize, window, cx| {
             let Some(p) = v.picker.as_ref() else { return };
-            let Some(k) = kinds(p.target).get(*n) else {
+            let Some(k) = kinds(p.state.kind).get(*n) else {
                 return;
             };
-            match k.to {
-                To::Planning(kind) => v.set_kind(kind, cx),
-                To::Active(active) => {
-                    let mut stamp = p.stamp.clone();
-                    stamp.active = active;
-                    v.set_stamp(stamp, cx);
-                }
-            }
-            v.focus_step(window, cx);
+            let a = match k.to {
+                To::Planning(kind) => Action::Planning(kind),
+                To::Active(active) => Action::Active(active),
+            };
+            v.pick(a, window, cx);
         }));
         Some(div().flex().items_center().child(list))
     }
@@ -136,29 +140,25 @@ impl TextPage {
     /// end an action until it is set. A heading's planning date is one
     /// day, so it has no end date; any date can have an end time.
     pub(crate) fn ends_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.picker.as_ref()?;
-        let (start, end, add, pick) = match p.step {
-            Step::Date if !matches!(p.target, PickTarget::Planning { .. }) => (
-                date_of(&p.stamp).map(day),
-                end_date(&p.stamp).map(day),
+        let s = &self.picker.as_ref()?.state;
+        let (start, end, add, pick) = match s.tab {
+            Tab::Date if s.can_range() => (
+                date_of(&s.stamp).map(day),
+                end_date(&s.stamp).map(day),
                 "+ Add end date",
                 "Last day",
             ),
-            Step::Time => (
-                time_of(&p.stamp).map(time),
-                end_time(&p.stamp).map(time),
+            Tab::Time => (
+                time_of(&s.stamp).map(time),
+                end_time(&s.stamp).map(time),
                 "+ Add end time",
                 "End time",
             ),
             _ => return None,
         };
         let pal = style::palette();
-        let edit_end = cx.listener(|v, _, window, cx| {
-            v.edit_end(true, cx);
-            v.focus_step(window, cx);
-        });
-        if end.is_none() && !p.end {
-            let waits = p.step == Step::Time && start.is_none();
+        if end.is_none() && !s.end {
+            let waits = !s.can_edit_end();
             let add = Button::new("edit-end", add, pal)
                 .disabled(waits)
                 .about(if waits {
@@ -166,17 +166,14 @@ impl TextPage {
                 } else {
                     "Give it an end"
                 })
-                .on_click(edit_end);
+                .on_click(self.act(Action::EditEnd(true), cx));
             return Some(div().w_full().flex().child(add));
         }
         let start: SharedString = start.unwrap_or_else(|| "—".into()).into();
         let start = Button::new("edit-start", start.clone(), pal)
-            .on(!p.end)
+            .on(!s.end)
             .label(format!("Starts {start}"))
-            .on_click(cx.listener(|v, _, window, cx| {
-                v.edit_end(false, cx);
-                v.focus_step(window, cx);
-            }));
+            .on_click(self.act(Action::EditEnd(false), cx));
         let ends = match end {
             Some(e) => div()
                 .flex()
@@ -184,23 +181,21 @@ impl TextPage {
                 .gap_1()
                 .child(
                     Button::new("edit-end", e.clone(), pal)
-                        .on(p.end)
+                        .on(s.end)
                         .label(format!("Ends {e}"))
-                        .on_click(edit_end),
+                        .on_click(self.act(Action::EditEnd(true), cx)),
                 )
                 .child(
                     Button::new("end-clear", "×", pal)
                         .label("Remove the end")
                         .about("Remove the end")
-                        .on_click(cx.listener(|v, _, window, cx| {
-                            v.clear_end(cx);
-                            v.focus_step(window, cx);
-                        })),
+                        .disabled(s.without_end().is_none())
+                        .on_click(self.act(Action::RemoveEnd, cx)),
                 ),
             None => div().child(
                 Button::new("edit-end", pick, pal)
                     .on(true)
-                    .on_click(edit_end),
+                    .on_click(self.act(Action::EditEnd(true), cx)),
             ),
         };
         Some(

@@ -51,6 +51,7 @@ Every control is a ~ui-kit~ component in ~crates/kit~: ~Button~ (quiet or primar
 
 - Each control has a ~probe~ name, a role, and an accessible label. It is at least 24 px, takes Tab, Enter, and Space, and shows hover, press, and a focus ring.
 - A chosen item shows a soft pastel tint, either ~chosen~ from the palette or the item's own chip tint.
+- The calendar and the clock draw the state their owner gives them and send each press, move, release, and key as one event. The calendar's days tile its grid with no gap between them.
 - A label is one or two words. What the control does goes in its tooltip (~about~), which is also its accessible description.
 - The type dropdown closes on a press outside its list. A press on its own button toggles it instead, so the press does not close it and the click reopen it.
 

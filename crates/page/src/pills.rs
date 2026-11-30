@@ -2,8 +2,9 @@
 use super::element::pill_rects;
 use super::view::TextPage;
 use crate::picker::PickTarget;
+use chrono::NaiveDate;
 use gpui::{Context, Pixels, Point, Window, point, px};
-use org_model::Timestamp;
+use org_model::{Moment, Timestamp, When};
 use org_text::{Piece, Widget};
 
 impl TextPage {
@@ -59,56 +60,55 @@ impl TextPage {
     }
 }
 
+/// The first and last day of a band in the calendar.
+type Band = (NaiveDate, NaiveDate);
+
 impl TextPage {
     /// The date the open picker would write, as Org (for tests and tools).
     pub fn picking(&self) -> Option<String> {
         self.picker
             .as_ref()
-            .map(|p| org_syntax::write_timestamp(&p.stamp))
+            .map(|p| org_syntax::write_timestamp(&p.state.stamp))
     }
 
     /// The open picker's warning line, if it shows one (for tests and tools).
     pub fn picker_warning(&self) -> Option<&'static str> {
-        self.picker.as_ref()?.warning()
+        self.picker.as_ref()?.state.warning()
     }
-}
 
-impl TextPage {
+    /// The day under the pointer in the open picker's calendar, and the
+    /// days it draws as one band (for tests and tools).
+    pub fn picker_days(&self) -> Option<(Option<NaiveDate>, Option<Band>)> {
+        let s = &self.picker.as_ref()?.state;
+        Some((s.calendar.hovered(), s.band()))
+    }
+
+    /// Open the picker on a new date at byte `at`, written there on Done
+    /// (for tests and tools; the date keys do the same). An offset inside
+    /// a character or past the text opens nothing.
+    pub fn insert_date_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.text().is_char_boundary(at) {
+            return;
+        }
+        if let Some((p, h)) = self.layout.caret_at(crate::rows::Spot::at(at)) {
+            self.picker_anchor = point(p.x, p.y + h + px(4.));
+        }
+        let base = Timestamp {
+            active: true,
+            when: When::At(Moment {
+                date: crate::picker::today(),
+                time: None,
+                until: None,
+            }),
+            repeater: None,
+            warning: None,
+        };
+        let target = PickTarget::Source { start: at, end: at };
+        self.open_picker(target, base, window, cx);
+    }
+
     /// Where the picker's card goes: under the pill it opened on.
     pub(crate) fn picker_at(&self) -> Option<Point<Pixels>> {
         Some(self.to_window(self.picker_anchor))
-    }
-
-    pub(crate) fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.new_date = None;
-        window.focus(&self.focus, cx);
-        cx.notify();
-    }
-
-    pub(crate) fn apply_date(
-        &mut self,
-        stamp: Option<Timestamp>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(p) = self.picker.take() else { return };
-        let new = self.new_date.take() == Some((p.origin, p.revision));
-        if (!new && p.unchanged(&stamp)) || p.revision != self.editor.note.revision() {
-            window.focus(&self.focus, cx);
-            return cx.notify();
-        }
-        self.edit(cx, |e| match (p.origin, p.target) {
-            (PickTarget::Source { start, end }, _) => e.set_date(start..end, stamp.as_ref()),
-            (PickTarget::Planning { heading, kind }, PickTarget::Planning { kind: to, .. }) => {
-                if let Some(stamp) = stamp {
-                    e.move_planning(heading, kind, to, stamp);
-                } else {
-                    e.set_planning(heading, kind, None);
-                }
-            }
-            _ => {}
-        });
-        window.focus(&self.focus, cx);
     }
 }

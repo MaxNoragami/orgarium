@@ -20,22 +20,6 @@ impl TextEditor {
         self.one_step(|e| e.write_planning(h, kind, stamp));
     }
 
-    /// Move heading `h`'s planning item `from` to `to` with the date `stamp`, as one undo step: `from` goes and `to` is set.
-    pub fn move_planning(
-        &mut self,
-        h: usize,
-        from: PlanningKind,
-        to: PlanningKind,
-        stamp: Timestamp,
-    ) {
-        self.one_step(|e| {
-            if from != to {
-                e.write_planning(h, from, None);
-            }
-            e.write_planning(h, to, Some(stamp));
-        });
-    }
-
     fn write_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
         let line = match self.note.block(h + 1) {
             Some((b, r)) => match &b.kind {
@@ -81,6 +65,30 @@ impl TextEditor {
                 self.edit(last..last, &format!(" {}", new(&s)));
             }
             (None, None) => {}
+        }
+    }
+
+    /// Turn heading `h`'s planning item of kind `from` into one of kind
+    /// `to` with `stamp`, in its place, as one edit; add it if missing.
+    pub fn retag_planning(
+        &mut self,
+        h: usize,
+        from: PlanningKind,
+        to: PlanningKind,
+        stamp: &Timestamp,
+    ) {
+        let found = self.note.block(h + 1).and_then(|(b, r)| match &b.kind {
+            BlockKind::Planning(p) => p
+                .items
+                .iter()
+                .find(|it| it.kind == from)
+                .map(|it| r.start + it.range.start..r.start + it.range.end),
+            _ => None,
+        });
+        let text = format!("{} {}", keyword(to), org_syntax::write_timestamp(stamp));
+        match found {
+            Some(range) => self.edit(range, &text),
+            None => self.set_planning(h, to, Some(stamp.clone())),
         }
     }
 
@@ -321,6 +329,20 @@ mod tests {
         e.set_planning(0, PlanningKind::Deadline, None);
         e.set_planning(0, PlanningKind::Scheduled, None);
         assert_eq!(e.text(), "* Lab\nText\n");
+    }
+
+    #[test]
+    fn a_retag_changes_one_item_in_place_as_one_edit() {
+        let before = "* Lab\nDEADLINE: <2026-11-28 Sat> SCHEDULED: <2026-11-20 Fri>\n";
+        let mut e = TextEditor::new(before);
+        let d = org_syntax::parse_timestamp("[2026-11-29 Sun]").unwrap().0;
+        e.retag_planning(0, PlanningKind::Deadline, PlanningKind::Closed, &d);
+        assert_eq!(
+            e.text(),
+            "* Lab\nCLOSED: [2026-11-29 Sun] SCHEDULED: <2026-11-20 Fri>\n"
+        );
+        e.undo();
+        assert_eq!(e.text(), before);
     }
 
     #[test]

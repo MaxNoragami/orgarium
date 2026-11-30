@@ -32,8 +32,6 @@ pub struct TextPage {
     /// The chips as the last frame painted them, once asked to record.
     pub(crate) painted_chips: Option<Painted>,
     pub(crate) picker_anchor: Point<Pixels>,
-    /// The open picker's target and the note's revision, when it holds a new date that Done writes even as suggested.
-    pub(crate) new_date: Option<(crate::picker::PickTarget, u64)>,
     /// The last priority key, up or not, and the input it came at.
     pub(crate) last_priority_key: Option<(bool, u64)>,
     /// Keystrokes and mouse presses so far, so a key knows whether anything came between it and the last.
@@ -78,7 +76,6 @@ impl TextPage {
             picker: None,
             painted_chips: None,
             picker_anchor: Point::default(),
-            new_date: None,
             last_priority_key: None,
             inputs: 0,
             _keystrokes: cx.observe_keystrokes(|v, _, _, _| v.inputs += 1),
