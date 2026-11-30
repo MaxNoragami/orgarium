@@ -62,8 +62,8 @@ fn a_picked_day_has_one_mark_that_range_days_and_today_lack() {
     let org = format!("Trip <{}>--<{}> here\n", day(a), day(b));
     let mut cx = app();
     let (_, cx) = open_on(&mut cx, &org);
-    // Focus elsewhere: the mark does not depend on the calendar's focus.
-    cx.update(|w, cx| w.focus_next(cx));
+    // Focus elsewhere with a click: the mark does not depend on the calendar's focus.
+    click(cx, "edit-start");
     for d in [a, b] {
         let marks = marks_on(cx, &format!("day-{d}"));
         assert!(

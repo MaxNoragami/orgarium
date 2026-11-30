@@ -254,3 +254,20 @@ fn a_scroll_counts_as_the_pointer_and_hides_the_keyboard_marks_until_the_next_ke
         "a key brings them back"
     );
 }
+
+#[test]
+fn tab_moves_to_the_next_view_and_the_cursor_shows_on_its_control() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, MEET);
+    assert_eq!(
+        keyboard_marks(cx),
+        Vec::<String>::new(),
+        "opened by a click"
+    );
+    press(cx, "tab");
+    assert!(bounds(cx, "dial").is_some(), "Tab shows the time");
+    assert_eq!(only(cx, "Hour").why, Why::ChosenCursor);
+    assert_eq!(keyboard_marks(cx), vec!["Hour".to_owned()]);
+    press(cx, "shift-tab");
+    assert_eq!(only(cx, "day-2026-12-01").why, Why::ChosenCursor);
+}
