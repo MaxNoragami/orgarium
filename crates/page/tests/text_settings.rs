@@ -351,3 +351,23 @@ fn file_tags_start_in_the_value_column() {
     let first_tag = chips.iter().find(|c| c.left() > px(0.)).unwrap();
     assert_eq!(first_tag.left(), values[0]);
 }
+
+#[test]
+fn the_tint_leaves_a_setting_a_drag_leaves() {
+    let org = "#+title: T\n#+author: me\n\nBody line.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    put_caret(&view, cx, org.len());
+    let me = view.read_with(cx, |v, _| v.point_of(org.find("me").unwrap()).unwrap());
+    let body = view.read_with(cx, |v, _| {
+        v.point_of(org.find("Body").unwrap() + 3).unwrap()
+    });
+    cx.simulate_mouse_move(me, None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.hover_tint()).is_some());
+    cx.simulate_mouse_down(me, gpui::MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(body, Some(gpui::MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(body, gpui::MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.hover_tint()), None);
+}

@@ -360,18 +360,23 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
             return;
         }
         let at = over.is_hovered(window).then_some(e.position);
-        v.update(cx, |v, cx| match e.dragging() {
-            true => v.mouse_drag(e.position, cx),
-            false => v.hover(at, cx),
+        v.update(cx, |v, cx| {
+            if e.dragging() {
+                v.mouse_drag(e.position, cx);
+            }
+            v.hover(at, cx);
         });
     });
     let v = view.clone();
-    window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+    let over = hitbox.clone();
+    window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
         if phase != DispatchPhase::Bubble || e.button != MouseButton::Left {
             return;
         }
+        let at = over.is_hovered(window).then_some(e.position);
         v.update(cx, |v, cx| {
             v.mouse_up();
+            v.hover(at, cx);
             cx.notify();
         });
     });
