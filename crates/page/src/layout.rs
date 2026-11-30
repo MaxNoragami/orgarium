@@ -74,6 +74,8 @@ pub(crate) struct Span {
     pub start: usize,
     pub old: usize,
     pub new: usize,
+    /// How many blocks keep their ids from the start of the note and from its end.
+    pub same: (usize, usize),
 }
 
 /// How far a list item's text sits right of its parent's.
@@ -132,6 +134,7 @@ impl TextLayout {
                 start: 0,
                 old: self.blocks.len(),
                 new: count,
+                same: (0, 0),
             }
         };
         self.relay(note, reveal, &span, &pass, window);
@@ -153,8 +156,9 @@ impl TextLayout {
     fn span(&self, note: &Note, reveal: &Reveal) -> Span {
         let (old_n, new_n) = (self.blocks.len(), note.doc().blocks.len());
         let ids = note.ids();
+        let front = same_from_start(&self.ids, ids);
         let start = if note.doc().leading == self.leading {
-            same_from_start(&self.ids, ids)
+            front
         } else {
             0
         };
@@ -185,6 +189,7 @@ impl TextLayout {
             start,
             old: end + old_n - new_n,
             new: end,
+            same: (front, kept),
         }
     }
 
@@ -201,15 +206,15 @@ impl TextLayout {
             .collect();
         let mut part = super::relay::Part::new(y0, from, open);
         let olds: Vec<Block> = self.blocks.drain(span.start..span.old).collect();
-        let mut candidates = super::reuse::candidates(
-            olds,
-            (
-                &self.ids[span.start..span.old],
-                &note.ids()[span.start..span.new],
-            ),
-            false,
-            |b| b.give_back(pass.caches),
-        );
+        let (front, kept) = span.same;
+        let front = front.saturating_sub(span.start);
+        let back = span
+            .new
+            .saturating_sub((note.doc().blocks.len() - kept).max(span.start + front));
+        let mut candidates =
+            super::reuse::candidates(olds, span.new - span.start, (front, back), |b| {
+                b.give_back(pass.caches)
+            });
         let was = std::mem::take(&mut self.revealed);
         for i in span.start..span.new {
             let old = candidates.next().flatten();

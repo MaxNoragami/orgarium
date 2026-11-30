@@ -5,33 +5,23 @@ use super::layout::Block;
 use org_text::Reveal;
 use std::ops::Range;
 
-/// The old block for each new one, where the ids say it is the same; `dropped` takes the old blocks that have none.
+/// The old block for each of `new` blocks: the first `front` and the last `back` of `blocks` are the same blocks as the first and last new ones; `dropped` takes the old blocks between.
 pub fn candidates<F: FnMut(Block)>(
     blocks: Vec<Block>,
-    (old, new): (&[u64], &[u64]),
-    same_source: bool,
+    new: usize,
+    (front, back): (usize, usize),
     mut dropped: F,
 ) -> impl Iterator<Item = Option<Block>> + use<F> {
-    let same = |(a, b): (&u64, &u64)| a == b;
-    let prefix = if same_source {
-        new.len()
-    } else {
-        old.iter().zip(new).take_while(|&pair| same(pair)).count()
-    };
-    let suffix = old[prefix..]
-        .iter()
-        .rev()
-        .zip(new[prefix..].iter().rev())
-        .take_while(|&pair| same(pair))
-        .count();
-    let tail = new.len() - suffix;
-    let skip = old.len() - prefix - suffix;
+    let front = front.min(blocks.len()).min(new);
+    let back = back.min(blocks.len() - front).min(new - front);
+    let tail = new - back;
+    let skip = blocks.len() - front - back;
     let mut blocks = blocks.into_iter();
-    (0..new.len()).map(move |i| {
-        if i == prefix {
+    (0..new).map(move |i| {
+        if i == front {
             blocks.by_ref().take(skip).for_each(&mut dropped);
         }
-        (i < prefix || i >= tail).then(|| blocks.next()).flatten()
+        (i < front || i >= tail).then(|| blocks.next()).flatten()
     })
 }
 
