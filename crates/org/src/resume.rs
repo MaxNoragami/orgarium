@@ -16,12 +16,7 @@ pub fn open_ended(block: &Block) -> bool {
     };
     let first = block.source.split('\n').next().unwrap_or("");
     let (_, rest) = crate::lines::split_indent(crate::lines::content(first));
-    let opens = rest
-        .get(..7)
-        .is_some_and(|s| s.eq_ignore_ascii_case("#+begin"))
-        || rest.starts_with("\\begin{")
-        || crate::lines::drawer_name(rest).is_some();
-    opens && !closed
+    crate::lines::opener(rest).is_some() && !closed
 }
 
 /// What the parser carries from the blocks above a line into it.
@@ -116,6 +111,27 @@ mod tests {
         let tail = parse_from(NOTE, &cx, b, &whole.blocks[..3], |_, _| false);
         assert_eq!(tail.blocks, whole.blocks[3..]);
         assert_eq!(tail.end, NOTE.len());
+    }
+
+    /// Exactly the lines the parser reads as fence openers look ahead: an unclosed one, not a keyword that starts like one.
+    #[test]
+    fn only_an_unclosed_opener_is_open_ended() {
+        let cases = [
+            ("#+begin_src\nx\n", true),
+            ("#+BEGIN_QUOTE\nx\n", true),
+            ("#+begin: clocktable\nx\n", true),
+            ("\\begin{equation}\nx\n", true),
+            (":LOGBOOK:\nx\n", true),
+            ("#+begin_src\nx\n#+end_src\n", false),
+            ("#+BEGINNER: value\n", false),
+            ("#+begin_\nx\n", false),
+            ("\\begin{x\n", false),
+            ("Text\n", false),
+        ];
+        for (text, open) in cases {
+            let doc = crate::parse(text);
+            assert_eq!(open_ended(&doc.blocks[0]), open, "{text:?}");
+        }
     }
 
     #[test]
