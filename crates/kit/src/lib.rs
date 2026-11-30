@@ -82,9 +82,11 @@ pub fn lift(p: &Palette) -> Vec<BoxShadow> {
     vec![shade(0.05, 1., 2., 0.), shade(0.07, 4., 10., -2.)]
 }
 
-/// Paper, a quiet 1 px edge, a 6 px radius and a small soft shadow: what a popover sits on.
-pub fn raised<E: Styled>(el: E, p: &Palette) -> E {
-    el.bg(p.paper)
+/// Paper, a quiet 1 px edge, a 6 px radius and a small soft shadow: what a
+/// popover sits on. While it shows, the wheel counts as the pointer.
+pub fn raised<E: Styled + ParentElement>(el: E, p: &Palette) -> E {
+    el.child(look::track_wheel())
+        .bg(p.paper)
         .border_1()
         .border_color(p.edge)
         .rounded(px(6.))
@@ -123,6 +125,7 @@ actions!(
 pub const CONTEXT: &str = "Kit";
 
 pub fn bind_keys(cx: &mut App) {
+    look::track_keys(cx);
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("left", Left, ctx),

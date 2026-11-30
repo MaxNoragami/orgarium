@@ -95,9 +95,46 @@ pub fn ring(p: &Palette) -> BoxShadow {
     }
 }
 
-/// Whether the keyboard's marks show: the last input was a key.
-pub fn keyboard(window: &Window) -> bool {
-    window.last_input_was_keyboard()
+/// Whether the wheel turned since the last key: GPUI counts only a move or
+/// a press as the pointer, so the look counts the wheel itself.
+#[derive(Default)]
+struct Wheel(bool);
+
+impl gpui::Global for Wheel {}
+
+/// Whether the keyboard's marks show: the last input was a key, not the
+/// pointer moving, pressing, or turning the wheel.
+pub fn keyboard(window: &Window, cx: &gpui::App) -> bool {
+    window.last_input_was_keyboard() && !cx.try_global::<Wheel>().is_some_and(|w| w.0)
+}
+
+/// Count each key as the keyboard in use again, after the wheel.
+pub fn track_keys(cx: &mut gpui::App) {
+    cx.observe_keystrokes(|_, window, cx| {
+        if cx.try_global::<Wheel>().is_some_and(|w| w.0) {
+            cx.set_global(Wheel(false));
+            window.refresh();
+        }
+    })
+    .detach();
+}
+
+/// A child that, while painted, counts the wheel anywhere in the window as the pointer.
+pub fn track_wheel() -> impl gpui::IntoElement {
+    use gpui::Styled as _;
+    gpui::canvas(
+        |_, _, _| {},
+        |_, _, window, _| {
+            window.on_mouse_event(|_: &gpui::ScrollWheelEvent, phase, window, cx| {
+                let turned = cx.try_global::<Wheel>().is_some_and(|w| w.0);
+                if phase == gpui::DispatchPhase::Bubble && !turned {
+                    cx.set_global(Wheel(true));
+                    window.refresh();
+                }
+            });
+        },
+    )
+    .absolute()
 }
 
 /// What an item is in its group, for its one mark.

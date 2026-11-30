@@ -410,8 +410,8 @@ impl Calendar {
 }
 
 impl RenderOnce for Calendar {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
-        let keyboard = self.focus.is_focused(window) && look::keyboard(window);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let keyboard = self.focus.is_focused(window) && look::keyboard(window, cx);
         let body = match self.state.view() {
             CalendarView::Day => self.days(keyboard),
             CalendarView::Month => self.months(keyboard),

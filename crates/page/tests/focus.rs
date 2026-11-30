@@ -224,3 +224,33 @@ fn a_suggested_time_under_the_keyboard_reads() {
     // marks_on checks every mark's text, the suggested minute's included.
     assert_eq!(only(cx, "Minute").why, Why::ChosenCursor);
 }
+
+/// Scroll the wheel over `name` without moving the pointer there first.
+fn scroll_over(cx: &mut VisualTestContext, name: &'static str) {
+    let position = center(cx, name);
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position,
+        delta: gpui::ScrollDelta::Lines(point(0., 1.)),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
+#[test]
+fn a_scroll_counts_as_the_pointer_and_hides_the_keyboard_marks_until_the_next_key() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, MEET);
+    press(cx, "right");
+    assert!(keyboard_on(cx, "day-2026-12-02", false));
+    scroll_over(cx, "picker");
+    assert_eq!(
+        keyboard_marks(cx),
+        Vec::<String>::new(),
+        "the wheel is the pointer"
+    );
+    press(cx, "right");
+    assert!(
+        keyboard_on(cx, "day-2026-12-03", false),
+        "a key brings them back"
+    );
+}

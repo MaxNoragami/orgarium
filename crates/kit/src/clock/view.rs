@@ -302,10 +302,10 @@ impl Clock {
 }
 
 impl RenderOnce for Clock {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let s = &self.state;
         let p = self.palette;
-        let keyboard = self.focus.is_focused(window) && crate::look::keyboard(window);
+        let keyboard = self.focus.is_focused(window) && crate::look::keyboard(window, cx);
         let header = div()
             .flex()
             .items_center()

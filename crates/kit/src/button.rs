@@ -255,7 +255,7 @@ fn content(
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.palette;
-        let keyboard = look::keyboard(window);
+        let keyboard = look::keyboard(window, cx);
         let focus = self.focus.clone().unwrap_or_else(|| {
             let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle());
             state.read(cx).clone()
