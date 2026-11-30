@@ -193,26 +193,27 @@ impl TextPage {
             .collect()
     }
 
-    /// Where each heading's tags end across the column, for the headings whose tags fit in one row (for tests and tools).
+    /// Where each row of each heading's tags ends across the column (for tests and tools).
     pub fn heading_tag_ends(&self) -> Vec<Pixels> {
         let headings = (self.layout.blocks.iter())
             .filter(|b| matches!(b.place.look, org_text::Look::Heading(_)));
-        headings
-            .filter_map(|b| {
-                let tags: Vec<_> = (b.chips.iter())
-                    .filter(|c| matches!(c.kind, crate::chips::ChipKind::Tags(_)))
-                    .collect();
-                let first = tags.first()?;
-                let one_row = tags
-                    .iter()
-                    .all(|c| c.bounds.origin.y == first.bounds.origin.y);
-                one_row.then(|| {
-                    tags.iter()
-                        .map(|c| c.bounds.right())
-                        .fold(px(0.), Pixels::max)
-                })
-            })
-            .collect()
+        let mut out = Vec::new();
+        for b in headings {
+            let mut rows: Vec<(Pixels, Pixels)> = Vec::new();
+            let tags = b
+                .chips
+                .iter()
+                .filter(|c| matches!(c.kind, crate::chips::ChipKind::Tags(_)));
+            for c in tags {
+                let (y, right) = (c.bounds.origin.y, c.bounds.right());
+                match rows.iter_mut().find(|r| r.0 == y) {
+                    Some(r) => r.1 = r.1.max(right),
+                    None => rows.push((y, right)),
+                }
+            }
+            out.extend(rows.into_iter().map(|r| r.1));
+        }
+        out
     }
 
     /// How wide the text column is (for tests and tools).

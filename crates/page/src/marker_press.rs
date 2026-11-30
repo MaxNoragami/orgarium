@@ -26,9 +26,14 @@ impl TextPage {
                 (Some(n), _) => tag_start(&self.editor.note, i, n),
                 (None, Some(k)) if k.bounds.contains(&local) => {
                     let x = local.x - k.bounds.origin.x - px(crate::chips::text_pad());
-                    let name = k.label.closest_index_for_x(x);
                     k.source.as_ref().map(|r| {
-                        b.source.start + key_name(r.clone(), self.text(), b.source.start) + name
+                        let name = key_name(r.clone(), self.text(), b.source.start);
+                        let rest = &self.text()[b.source.start + name..b.source.start + r.end];
+                        let len = rest
+                            .trim_end()
+                            .strip_suffix(':')
+                            .map_or(rest.len(), str::len);
+                        b.source.start + name + shown_letter(&k.label, x).min(len)
                     })
                 }
                 (None, Some(k))
@@ -45,6 +50,16 @@ impl TextPage {
             }
         }
         false
+    }
+}
+
+/// The letter of a key's label nearest `x`, counted in the key's own text: a label cut with an ellipsis shows the key's first letters, and the ellipsis stands for the rest, so a click on it is past every letter.
+fn shown_letter(label: &gpui::ShapedLine, x: Pixels) -> usize {
+    let i = label.closest_index_for_x(x);
+    let text = label.text.as_ref();
+    match text.strip_suffix('\u{2026}') {
+        Some(cut) if i > cut.len() => usize::MAX,
+        _ => i,
     }
 }
 

@@ -48,7 +48,7 @@ While the caret is on any line of the settings block, or beside it, the whole bl
 
 * Tags and drawers
 
-- A heading's tags are chips that end at the right edge of the text column, so the tags of every heading end in one column, as Org's tag column puts them. When the title's last row, as drawn, in either direction, comes within 10 px of them, they take a row of their own below it, still ending at the edge. A heading of tags alone has them in the column too.
+- A heading's tags are chips that end at the right edge of the text column, so the tags of every heading end in one column, as Org's tag column puts them. When the title's last row, as drawn, in either direction, comes within 10 px of them, they take a row of their own below it, still ending at the edge. Tags wider than the column fill rows as wide as the text, each row ending at the edge. A heading of tags alone has them in the column too.
 - A setting's tags follow its key, and wrap onto rows of their own when they do not fit.
 - A property drawer, ~:PROPERTIES:~ in any letter case where Org reads one, is a pill that counts its properties, such as ~2 properties~, set in the label face and size of the planning line's pills. While the caret is in it or beside it, it shows as its Org text in the code face, a row for each line. [[file:./org-rules.org][Org rules]] says which drawers are property drawers.
 - Other drawers, such as ~:LOGBOOK:~, show as their Org text in the code face.

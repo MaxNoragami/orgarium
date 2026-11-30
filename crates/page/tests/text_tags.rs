@@ -102,3 +102,16 @@ fn a_heading_of_tags_alone_has_them_in_the_tag_column() {
     let chips = view.read_with(cx, |v, _| v.chip_boxes());
     assert_eq!(chips[0].right(), chips[1].right());
 }
+
+#[test]
+fn every_row_of_tags_ends_at_the_column_edge_in_a_narrow_column() {
+    let tags = ":alpha:beta:gamma:delta:epsilon:zeta:eta:theta:iota:kappa:";
+    let org = format!("* A heading with many tags {tags}\n* Short :one:\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    cx.simulate_resize(gpui::size(px(420.), px(800.)));
+    put_caret(&view, cx, org.len());
+    let (ends, width) = view.read_with(cx, |v, _| (v.heading_tag_ends(), v.column_width()));
+    assert!(ends.len() >= 3, "the tags take rows of their own: {ends:?}");
+    assert!(ends.iter().all(|e| *e == width), "{ends:?} at {width:?}");
+}

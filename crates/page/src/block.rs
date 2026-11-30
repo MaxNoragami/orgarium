@@ -336,60 +336,62 @@ fn side_chips(
     (out, end)
 }
 
-/// Where the tags go, and how many rows they add below the text: in a heading, at the right of the column, where Org's tag column puts them; in a setting, after the value. Tags that do not fit after the last row take rows of their own.
+/// Where the tags go, and how many rows they add below the text. They fill rows as wide as the text, in order: the first beside the text's last row as drawn when it fits there, 10 px after it, and the others on rows of their own. In a heading each row ends at the right of the column, where Org's tag column puts tags; in a setting each starts after the value or at its left.
 fn place_tags(
     chips: &mut [Chip],
     lines: &[Line],
     (left, width, column): (Pixels, Pixels, bool),
     style: &BlockStyle,
 ) -> usize {
-    let tags = || chips.iter().filter(|c| matches!(c.kind, ChipKind::Tags(_)));
-    let n = tags().count();
-    if n == 0 {
+    let tags: Vec<usize> = (0..chips.len())
+        .filter(|&k| matches!(chips[k].kind, ChipKind::Tags(_)))
+        .collect();
+    if tags.is_empty() {
         return 0;
     }
-    let all = tags().map(Chip::width).sum::<Pixels>() + px(chips::GAP) * (n - 1) as f32;
-    let (end, mut y) = match lines.last() {
-        Some(l) if l.len == 0 && lines.len() == 1 => (left, px(0.)),
-        Some(l) => {
+    let gap = px(chips::GAP);
+    let total = |row: &[usize]| {
+        row.iter().map(|&k| chips[k].width()).sum::<Pixels>()
+            + gap * row.len().saturating_sub(1) as f32
+    };
+    let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
+    for &k in &tags {
+        let last = rows.last_mut().expect("a row");
+        last.push(k);
+        if last.len() > 1 && total(last) > width - left {
+            last.pop();
+            rows.push(vec![k]);
+        }
+    }
+    let bare = lines.iter().all(|l| l.len == 0) && lines.len() <= 1;
+    let (end, y) = match lines.last() {
+        Some(l) if !bare => {
             let r = l.rows.len() - 1;
             let row_top = l.top + style.line_height * r as f32;
             (left + l.drawn_right(r) + px(10.), row_top)
         }
-        None => (left, px(0.)),
+        _ => (left, px(0.)),
     };
-    let mut rows = 0;
-    let mut below = |y: &mut Pixels| {
-        rows += 1;
-        *y += style.line_height;
-    };
-    let bare = lines.iter().all(|l| l.len == 0) && lines.len() <= 1;
-    let start = if bare && !(column && left + all <= width) {
-        left
-    } else if column && left + all <= width {
-        if !bare && end > width - all {
-            below(&mut y);
+    let totals: Vec<Pixels> = rows.iter().map(|r| total(r)).collect();
+    let beside = bare || end + totals[0] <= width;
+    let skip = usize::from(!beside);
+    for (r, row) in rows.iter().enumerate() {
+        let top = y + style.line_height * (r + skip) as f32;
+        if column {
+            let mut right = width;
+            for &k in row.iter().rev() {
+                let c = &mut chips[k];
+                c.bounds.origin = point(right - c.width(), c.bounds.origin.y + top);
+                right -= c.width() + gap;
+            }
+            continue;
         }
-        width - all
-    } else if !column && end + all <= width {
-        end
-    } else {
-        below(&mut y);
-        left
-    };
-    let mut x = start;
-    for c in chips
-        .iter_mut()
-        .filter(|c| matches!(c.kind, ChipKind::Tags(_)))
-    {
-        if x + c.width() > width && x > left {
-            x = left;
-            y += style.line_height;
-            rows += 1;
+        let mut x = if r == 0 && beside { end } else { left };
+        for &k in row {
+            let c = &mut chips[k];
+            c.bounds.origin = point(x, c.bounds.origin.y + top);
+            x += c.width() + gap;
         }
-        let top = c.bounds.origin.y + y;
-        c.bounds.origin = point(x, top);
-        x += c.width() + px(chips::GAP);
     }
-    rows
+    rows.len() - 1 + skip
 }

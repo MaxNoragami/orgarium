@@ -371,3 +371,38 @@ fn the_tint_leaves_a_setting_a_drag_leaves() {
     cx.run_until_parked();
     assert_eq!(view.read_with(cx, |v, _| v.hover_tint()), None);
 }
+
+#[test]
+fn a_click_on_a_cut_keys_ellipsis_lands_at_the_keys_end() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, KEYS);
+    put_caret(&view, cx, KEYS.len());
+    let (center, boxes) = view.read_with(cx, |v, _| (v.chip_point(4, 0).unwrap(), v.chip_boxes()));
+    let key = boxes[3];
+    let p = center + gpui::point(key.size.width / 2. - px(9.), px(0.));
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    let name = "#+a_very_long_custom_keyword_name";
+    let end = KEYS.find(name).unwrap() + name.len();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel),
+        Selection::caret(end)
+    );
+}
+
+#[test]
+fn a_click_on_a_settings_date_opens_its_text_and_the_picker() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, NOTE);
+    put_caret(&view, cx, NOTE.len());
+    let at = NOTE.find('<').unwrap();
+    let pill = view.read_with(cx, |v, _| v.pills_drawn()[0].center());
+    cx.simulate_click(pill, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.is_picking()),
+        "the picker opens"
+    );
+    let line = view.read_with(cx, |v, _| v.shown_at(at));
+    assert_eq!(line, "#+date: <2026-11-28 Sat>", "and the date's text");
+}
