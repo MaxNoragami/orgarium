@@ -89,7 +89,7 @@ pub(super) fn row(
     let pieces = match ink > text_from {
         false => Vec::new(),
         true if split => visual(text_from..ink, cuts, levels),
-        true => vec![text_from..ink],
+        true => std::iter::once(text_from..ink).collect(),
     };
     let mut x = px(0.);
     for piece in pieces {
@@ -208,10 +208,11 @@ fn clusters(
     let mut out = Vec::new();
     for seg in segments {
         let t = &text[seg.range.clone()];
-        let own = levels
-            .is_none()
-            .then(|| right_to_left(t))
-            .unwrap_or_default();
+        let own = if levels.is_none() {
+            right_to_left(t)
+        } else {
+            Vec::new()
+        };
         let rtl = |i: usize| match levels {
             Some(l) => l.get(seg.range.start + i).is_some_and(|l| l.is_rtl()),
             None => own.get(i).copied().unwrap_or(false),
