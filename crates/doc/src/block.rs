@@ -121,6 +121,8 @@ pub struct ListItem {
     /// Everything between the indent and the text: bullet, counter,
     /// checkbox and their spacing, e.g. `- [ ] ` or `1.  `.
     pub marker: String,
+    /// Where the checkbox's `[` is in `marker`, as the parser found it.
+    pub checkbox: Option<usize>,
     pub text: Rich,
     /// Indent of continuation lines.
     pub hang: String,
@@ -135,15 +137,10 @@ impl ListItem {
         self.bullet().ends_with(['.', ')'])
     }
 
+    /// The checkbox's mark: `' '`, `'X'`, `'x'` or `'-'`.
     pub fn checkbox(&self) -> Option<char> {
-        let rest = self.marker[self.bullet().len()..].trim_start();
-        let rest = match rest.strip_prefix("[@") {
-            Some(r) => r.split_once(']').map_or("", |(_, r)| r.trim_start()),
-            None => rest,
-        };
-        let b = rest.as_bytes();
-        (b.len() >= 3 && b[0] == b'[' && b[2] == b']' && matches!(b[1], b' ' | b'X' | b'x' | b'-'))
-            .then(|| b[1] as char)
+        self.checkbox
+            .map(|at| self.marker.as_bytes()[at + 1] as char)
     }
 }
 

@@ -1,8 +1,7 @@
 //! Commands as text edits: a heading's planning line, a date anywhere, a checkbox, emphasis, list indent.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
-use crate::{Bullet, DecoKind, Widget};
-use org_model::{BlockKind, Planning, PlanningItem, PlanningKind, Timestamp};
+use org_model::{Block, BlockKind, Planning, PlanningItem, PlanningKind, Timestamp};
 use std::ops::Range;
 
 impl TextEditor {
@@ -14,17 +13,6 @@ impl TextEditor {
                 Some(BlockKind::Heading(_))
             )
         })
-    }
-
-    fn widgets(&self, i: usize) -> Vec<(Range<usize>, Widget)> {
-        self.note
-            .decorations(i)
-            .into_iter()
-            .filter_map(|d| match d.kind {
-                DecoKind::Widget { widget, .. } => Some((d.range, widget)),
-                _ => None,
-            })
-            .collect()
     }
 
     /// Set, add or remove one item of heading `h`'s planning line. The
@@ -94,15 +82,21 @@ impl TextEditor {
 
     /// Tick or untick the checkbox of list item `i`.
     pub fn toggle_checkbox(&mut self, i: usize) {
-        let Some((r, Widget::Bullet(Bullet::Check(c)))) = self
-            .widgets(i)
-            .into_iter()
-            .find(|(_, w)| matches!(w, Widget::Bullet(Bullet::Check(_))))
+        let Some((
+            Block {
+                kind: BlockKind::ListItem(item),
+                ..
+            },
+            lines,
+        )) = self.note.block(i)
         else {
             return;
         };
+        let (Some(box_at), Some(c)) = (item.checkbox, item.checkbox()) else {
+            return;
+        };
         let mark = if c == ' ' { "X" } else { " " };
-        let at = r.start + self.text()[r.clone()].find('[').unwrap_or(0) + 1;
+        let at = lines.start + item.indent.len() + box_at + 1;
         self.edit(at..at + 1, mark);
         self.keep_caret();
     }

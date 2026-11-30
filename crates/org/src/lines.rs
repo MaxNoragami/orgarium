@@ -66,8 +66,16 @@ pub fn keyword(rest: &str) -> Option<(&str, &str, &str)> {
     Some((key, &after[..after.len() - value.len()], value))
 }
 
-/// Length of a list item marker: bullet, counter, checkbox and spacing.
-pub fn list_marker(indent: &str, rest: &str) -> Option<usize> {
+/// A list item's marker at the start of a line's text.
+pub struct Marker {
+    /// Its length: bullet, counter, checkbox and spacing.
+    pub len: usize,
+    /// Where its checkbox's `[` is, if it has one.
+    pub checkbox: Option<usize>,
+}
+
+/// The list item marker at the start of `rest`, after `indent`, as Org reads it.
+pub fn list_marker(indent: &str, rest: &str) -> Option<Marker> {
     let b = rest.as_bytes();
     let bullet = match b.first()? {
         b'-' | b'+' => 1,
@@ -93,6 +101,7 @@ pub fn list_marker(indent: &str, rest: &str) -> Option<usize> {
         n
     };
     n = skip(n);
+    let mut checkbox = None;
     if rest[n..].starts_with("[@")
         && let Some(close) = rest[n..].find(']')
         && space(n + close + 1)
@@ -105,9 +114,10 @@ pub fn list_marker(indent: &str, rest: &str) -> Option<usize> {
         && matches!(b[n + 1], b' ' | b'X' | b'x' | b'-')
         && space(n + 3)
     {
+        checkbox = Some(n);
         n = skip(n + 3);
     }
-    Some(n)
+    Some(Marker { len: n, checkbox })
 }
 
 /// Does this line start an element other than a paragraph?

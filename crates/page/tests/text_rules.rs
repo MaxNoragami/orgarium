@@ -62,17 +62,21 @@ fn a_tag_chip_opens_its_source() {
 
 #[test]
 fn a_checkbox_writes_only_its_mark() {
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, "- [ ] pack\n");
-    // With the caret on the marker, the box shows as its text.
-    cx.simulate_keystrokes("ctrl-end");
-    let p = view.read_with(cx, |v, _| {
-        let at = v.point_of("- [ ] ".len()).unwrap();
-        gpui::point(at.x - px(14.), at.y)
-    });
-    cx.simulate_click(p, Modifiers::none());
-    assert_eq!(
-        view.read_with(cx, |v, _| v.text().to_owned()),
-        "- [X] pack\n"
-    );
+    for (note, text, ticked) in [
+        ("- [ ] pack\n", "pack", "- [X] pack\n"),
+        ("1. [@5] [ ] Task\n", "Task", "1. [@5] [X] Task\n"),
+        ("  - [X] done\n", "done", "  - [ ] done\n"),
+    ] {
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, note);
+        // With the caret on the marker, the box shows as its text.
+        cx.simulate_keystrokes("ctrl-end");
+        let text_at = note.find(text).unwrap();
+        let p = view.read_with(cx, |v, _| {
+            let at = v.point_of(text_at).unwrap();
+            gpui::point(at.x - px(14.), at.y)
+        });
+        cx.simulate_click(p, Modifiers::none());
+        assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), ticked);
+    }
 }

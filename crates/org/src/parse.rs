@@ -248,8 +248,8 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
     if let Some(found) = footnote(lines, i) {
         return found;
     }
-    if let Some(len) = list_marker(indent, rest) {
-        return list_item(lines, i, indent, rest, len);
+    if let Some(marker) = list_marker(indent, rest) {
+        return list_item(lines, i, indent, rest, marker);
     }
     paragraph(lines, i)
 }
@@ -391,7 +391,14 @@ fn join(first: &str, rest: &[&str], hang: &str) -> String {
     text
 }
 
-fn list_item(lines: &[&str], i: usize, indent: &str, rest: &str, len: usize) -> (BlockKind, usize) {
+fn list_item(
+    lines: &[&str],
+    i: usize,
+    indent: &str,
+    rest: &str,
+    marker: crate::lines::Marker,
+) -> (BlockKind, usize) {
+    let len = marker.len;
     let own = columns(indent);
     let cont = lines[i + 1..]
         .iter()
@@ -402,6 +409,7 @@ fn list_item(lines: &[&str], i: usize, indent: &str, rest: &str, len: usize) -> 
     let item = ListItem {
         indent: indent.into(),
         marker: rest[..len].into(),
+        checkbox: marker.checkbox,
         text: crate::inline::parse(&join(&rest[len..], more, &hang)),
         hang,
     };
