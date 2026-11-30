@@ -40,6 +40,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 
 - [x] The page still reads block kinds for quote bars, code cards, and the heading widget's treatment. A look decoration over each block now says how the page sets it.
 - [x] The settings block draws as a page title and rows of settings, and opens as Org text as a whole. Heading tags end in one column at the right. A property drawer is a pill until the caret enters it.
+- [ ] A key typed in the settings block lays out every block of it, because the caret opens all of them, so its cost grows with the settings block. A note of thousands of keyword lines at its top types slowly there. A key below the settings block does not read it.
 - [ ] A comment line between two keyword lines ends the settings block, so the keywords after it show as Org text. Org reads them all as keywords of the note.
 - [ ] Tags show no completion from the notebook, inherited tags do not show faded, and ~:ARCHIVE:~ does not dim its subtree.
 - [ ] A ~:LOGBOOK:~ drawer shows as its Org text, not as a collapsed history of state changes, notes, and ~CLOCK~ entries with durations. Other drawers show as their Org text, not as named collapsible panels.

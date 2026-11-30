@@ -4,38 +4,42 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 
 * Layout holds still
 
-- A setting's ~#+key:~ opens to the left of its value, in the key column of the settings. The value stays where it was drawn while the caret was away, and every row keeps its height.
+- A setting's ~#+key:~ opens in the key column, starting where its label started, at the column's left edge. The value stays where it was drawn while the caret was away, and every row keeps its height. A ~#+key:~ wider than the key column ends at the value and starts left of the column, as a list item's marker does, and a narrow window can clip it at the page's edge.
 - The title's ~#+title:~ opens in front of the title, on the title's own row, and moves only the title. A long title can wrap onto another row of its own block.
 - A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below.
 - Menus and pickers draw over the page and change no block.
 - A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn. A prefix wider than the margin is clipped at the page's left edge rather than moving the text. The caret still moves through it, and the keys still edit it.
-- The only growth allowed is a revealed line wrapping onto another row of its own block, and a property drawer opening. A closed property drawer is one row. Open, it shows a row for each of its lines, and the blocks below it move down. It opens only while the caret is in it or beside it, so the rows above the caret never move.
+- The only growth allowed is a revealed line wrapping onto another row of its own block, such as file tags opening into their text, and a property drawer opening. A closed property drawer is one row. Open, it shows a row for each of its lines, and the blocks below it move down. It opens only while the caret is in it or beside it, so the rows above the caret never move.
 
 ~crates/page/tests/text_shift.rs~, ~crates/page/tests/text_markers.rs~, ~crates/page/tests/text_keys.rs~, and ~crates/page/tests/text_settings.rs~ check these.
 
 * The settings block
 
-The settings block is the note's first run of keyword lines, ~#+key: value~, as Org reads the start of a note.
+The settings block is the note's first run of keyword elements, as ~org-element~ reads the start of a note. ~crates/text/tests/settings.rs~ compares its lines with Org's on fixed and random tops of notes.
 
 - Only blank lines, comments, and the file's property drawer may come before it. Any other block first means the note has no settings block.
-- Blank lines between keyword lines belong to it. Any other block ends it, a comment included.
-- An affiliated keyword, such as ~#+name:~, ~#+caption:~, or ~#+attr_html:~, belongs to the element right below it, as in Org, and ends the settings block. When a blank line or another keyword follows it, Org reads it as a keyword, and it is a setting. ~org-element-affiliated-keywords~ and any ~ATTR_~ key are affiliated.
+- Blank lines between keyword lines belong to it. Any other element ends it. A comment ends it too, though Org reads keywords after a comment as keywords of the note as well.
+- An affiliated keyword, such as ~#+name:~, ~#+caption:~, or ~#+attr_html:~, belongs to what follows a run of them, as in Org. When a keyword follows, the run is part of that keyword, and its lines are settings. When a blank line, a comment, a clock line, a heading, or the end of the note follows, Org reads each line as a keyword of its own, and it is a setting. When anything else follows, the run belongs to that element and ends the settings block. ~org-element-affiliated-keywords~ and any ~ATTR_~ key are affiliated.
+- ~#+call:~ is a Babel call, not a keyword, and ends the settings block. So do ~#+begin:~ and ~#+begin_NAME:~ with no closer: the parser reads them as keyword lines, a named exception, where Org reads them as paragraphs, and the settings block follows Org.
 - Keyword lines outside the settings block show as their Org text in the code face.
+- Finding the settings block reads its blocks once. After an edit, the note finds it again only when the edit changes a block up to the one it stopped at, and what that block is to the settings block, so a key below the settings block costs nothing more.
 
 While the caret is away, the settings block draws as a page title and rows of settings.
 
-- ~#+title:~ is the large page title, at the body's left edge. A note without ~#+title:~ shows no title.
-- Every other setting is a row at least 28 px tall. Its key, as written in the file, such as ~author~ or ~AUTHOR~, is a muted label in the key column, and its value sits beside it.
-- The values of ~title~, ~author~, and ~date~, which Org reads as Org text, show their links, emphasis, and dates. Any other value that is one date alone is a date pill. ~#+filetags:~ shows tag chips, split as Org splits them: at spaces, then at colons. Every other value shows as written.
+- The first ~#+title:~ is the large page title, at the body's left edge. A note without ~#+title:~ shows no title.
+- Every other setting is a row at least 28 px tall, a later ~#+title:~ included. Org joins the values of every ~#+title:~ line with a space into the note's title, which the notebook uses, so a later one reads as the title's continuation under the page title. Its key, as written in the file, such as ~author~ or ~AUTHOR~, is a muted label in the key column, and its value sits beside it. A key wider than the column is cut, with an ellipsis, before the value.
+- A setting's or the title's indentation is not drawn: every value starts in the value column.
+- Every setting and the title has a row, even with nothing to show, such as ~#+empty:~, an empty ~#+title:~, or ~#+filetags:~ with only chips. The arrow keys stop on it and a click lands on it.
+- The values of ~title~, ~author~, and ~date~, which Org reads as Org text, show their links, emphasis, and dates. Any other value that is one date alone is a date pill. ~#+filetags:~ shows tag chips, split as Org splits them: at ASCII spaces, tabs, and line breaks, then at colons. A non-breaking space stays inside a tag. Org reads the empty pieces of ~::~ as empty tags, which draw nothing. Every other value shows as written.
 - The row under the pointer has a tint behind it.
 
 While the caret is on any line of the settings block, or beside it, the whole block shows as its Org text. ~crates/page/tests/text_settings.rs~ checks the settings block.
 
 * Tags and drawers
 
-- A heading's tags are chips that end at the right edge of the text column, so the tags of every heading end in one column, as Org's tag column puts them. When the title's last row reaches them, they take a row of their own below it, still ending at the edge.
+- A heading's tags are chips that end at the right edge of the text column, so the tags of every heading end in one column, as Org's tag column puts them. When the title's last row, as drawn, in either direction, comes within 10 px of them, they take a row of their own below it, still ending at the edge. A heading of tags alone has them in the column too.
 - A setting's tags follow its key, and wrap onto rows of their own when they do not fit.
-- A property drawer, ~:PROPERTIES:~ in any letter case where Org reads one, is a pill that counts its properties, such as ~2 properties~. While the caret is in it or beside it, it shows as its Org text, a row for each line.
+- A property drawer, ~:PROPERTIES:~ in any letter case where Org reads one, is a pill that counts its properties, such as ~2 properties~, set in the label face and size of the planning line's pills. While the caret is in it or beside it, it shows as its Org text in the code face, a row for each line. [[file:./org-rules.org][Org rules]] says which drawers are property drawers.
 - Other drawers, such as ~:LOGBOOK:~, show as their Org text in the code face.
 
 * Lists and indentation
