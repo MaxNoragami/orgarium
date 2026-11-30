@@ -53,6 +53,7 @@ fn glyphs_used_as_icons_are_told_from_labels() {
         "+",
         "↻ Weekly",
         "+ Add end",
+        "Type  ▾",
     ] {
         assert!(is_glyph(glyph), "{glyph:?}");
     }
@@ -65,6 +66,8 @@ fn glyphs_used_as_icons_are_told_from_labels() {
         "4 Jul 2025",
         "A",
         "No state",
+        "2 × 3",
+        "Mon → Tue",
     ] {
         assert!(!is_glyph(label), "{label:?}");
     }
