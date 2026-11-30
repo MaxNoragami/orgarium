@@ -119,7 +119,7 @@ impl TextPage {
     }
 
     /// Close the picker, writing `write` if given and the text is still
-    /// the one it opened on.
+    /// the one it opened on. The page keeps its scroll position.
     fn close_picker(
         &mut self,
         write: Option<Option<Timestamp>>,
@@ -143,6 +143,7 @@ impl TextPage {
             }
             _ => {}
         });
+        self.follow = false;
     }
 
     /// Give the keyboard to the tab's control.
