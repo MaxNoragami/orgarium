@@ -43,6 +43,7 @@ fn a_selection_over_link_syntax_is_refused() {
     assert!(e.text().contains("[[id:now][now]]"));
 }
 
+/// Labels Org writes with no `]]` left; it leaves one in a run of three, as in `a]]]b`.
 const LABELS: [&str; 6] = ["Plans", "Plans [Q4]", "a]]b", "[x]", "a]", "]]"];
 
 #[test]
@@ -57,6 +58,34 @@ fn a_label_with_brackets_reads_back_as_the_label() {
         assert_eq!(link.target, "id:x");
         let shown = e.text()[link.label.unwrap()].replace('\u{200B}', "");
         assert_eq!(shown, label);
+    }
+}
+
+#[test]
+fn every_short_label_reads_back_as_one_link_with_that_label() {
+    let alphabet = ['a', ']', '[', ' '];
+    let mut labels = vec![String::new()];
+    for _ in 0..5 {
+        let longer: Vec<String> = labels
+            .iter()
+            .flat_map(|l| alphabet.iter().map(move |c| format!("{l}{c}")))
+            .collect();
+        labels.extend(longer);
+    }
+    labels.sort();
+    labels.dedup();
+    for label in labels.iter().filter(|l| !l.is_empty()) {
+        let mut e = TextEditor::new("\n");
+        e.insert_link(0..0, "id:x", label);
+        let written = e.text()[..e.text().len() - 1].to_owned();
+        assert!(!written[2..written.len() - 2].contains("]]"), "{written:?}");
+        let link = e
+            .link_at(1)
+            .unwrap_or_else(|| panic!("{label:?}: no link in {written:?}"));
+        assert_eq!(link.range, 0..written.len(), "{label:?} as {written:?}");
+        assert_eq!(link.target, "id:x");
+        let shown = e.text()[link.label.unwrap()].replace('\u{200B}', "");
+        assert_eq!(&shown, label, "{written:?}");
     }
 }
 

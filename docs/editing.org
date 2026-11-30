@@ -41,7 +41,7 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 * Links
 
 - Typing ~[[~ offers the notes of the notebook whose titles match what follows. Up and Down choose, Enter or Tab writes the link, and Escape leaves the text as typed. No list shows while an input method is composing, and the keys reach the list only while it shows.
-- A note whose title holds ~]~ is written as Org's ~org-link-make-string~ writes it, with a zero-width space after a ~]~ that would end the link. A note whose target a link cannot hold is not offered.
+- A note whose title holds ~]~ is written as Org's ~org-link-make-string~ writes it, with a zero-width space after each ~]~ that would end the link. A note whose target a link cannot hold is not offered.
 - Ctrl+K on a link edits its target. On a selection inside one link's label it edits that link's target. On a selection without links it makes the selection the label of a new link. A selection that takes in part of a link does nothing.
 - Ctrl+Shift+K removes a link and keeps its label. Ctrl+Enter or Ctrl+click follows it, and Alt+Left goes back.
 

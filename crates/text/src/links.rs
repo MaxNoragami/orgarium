@@ -136,9 +136,15 @@ impl TextEditor {
     }
 }
 
-/// `label` as `org-link-make-string` writes a description: a zero-width space after a `]` that would close the link.
+/// `label` as a link description: a zero-width space between two `]` and after a final one, so no `]]` ends the link early. This is what `org-link-make-string` writes, except that it leaves a `]]` in a run of three.
 fn description(label: &str) -> String {
-    let mut out = label.replace("]]", "]\u{200B}]");
+    let mut out = String::with_capacity(label.len());
+    for c in label.chars() {
+        if c == ']' && out.ends_with(']') {
+            out.push('\u{200B}');
+        }
+        out.push(c);
+    }
     if out.ends_with(']') {
         out.push('\u{200B}');
     }
