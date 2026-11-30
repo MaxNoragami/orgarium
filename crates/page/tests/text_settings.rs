@@ -469,3 +469,17 @@ fn a_drawer_pill_is_set_as_planning_pills_are() {
     assert!(planning.is_some());
     assert_eq!(drawer, planning);
 }
+
+#[test]
+fn a_second_title_line_shows_as_a_title_row() {
+    let org = "#+title: A\n#+title: B\n\nBody\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    view.update(cx, |v, _| v.record_chips());
+    caret(&view, cx, org.len());
+    assert_eq!(labels(&view, cx), ["title"]);
+    let h = heights(&view, cx);
+    assert_eq!((h[0], h[1]), (px(40.), px(28.)));
+    caret(&view, cx, 0);
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(11)), "#+title: B");
+}

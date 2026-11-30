@@ -44,6 +44,7 @@ pub struct Note {
     /// The blocks of the settings block, and the last block finding it read.
     settings: Range<usize>,
     settings_reach: usize,
+    settings_title: Option<usize>,
     cx: org_syntax::Context,
 }
 
@@ -64,6 +65,7 @@ impl Note {
             open: Vec::new(),
             settings: 0..0,
             settings_reach: 0,
+            settings_title: None,
             cx: org_syntax::Context::of(&Default::default()),
         };
         note.read();
@@ -146,7 +148,7 @@ impl Note {
         self.ids = vec![0; self.doc.blocks.len()];
         self.read_indents(0..self.doc.blocks.len());
         let found = settings::run(&self.doc.blocks);
-        self.settings_reach = found.reach;
+        (self.settings_reach, self.settings_title) = (found.reach, found.title);
         let was = std::mem::replace(&mut self.settings, found.run);
         let n = self.doc.blocks.len();
         self.ids = self.same_ids((&old.blocks, &old_indents, &old_ids), was, 0..n);

@@ -58,12 +58,16 @@ fn id_of(drawer: &BlockKind) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Note title: `#+title`, else the first heading, else the file name.
+/// Note title: the values of its `#+title:` lines joined with a space, as Org joins them, else the first heading, else the file name.
 pub fn title(doc: &Document, path: &Path) -> String {
-    let keyword = doc.blocks.iter().find_map(|b| match &b.kind {
-        BlockKind::Title(t) => Some(plain(&t.text)),
-        _ => None,
-    });
+    let titles: Vec<String> = (doc.blocks.iter())
+        .filter_map(|b| match &b.kind {
+            BlockKind::Title(t) => Some(plain(&t.text)),
+            _ => None,
+        })
+        .filter(|t| !t.is_empty())
+        .collect();
+    let keyword = Some(titles.join(" "));
     let heading = || {
         doc.blocks.iter().find_map(|b| match &b.kind {
             BlockKind::Heading(h) => Some(plain(&h.title)),
@@ -253,6 +257,12 @@ fn relative(path: &Path, base: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_on_several_lines_is_their_values_joined_with_a_space() {
+        let doc = org_syntax::parse("#+title: A\n#+author: x\n#+title: B\n* H\n#+title: C\n");
+        assert_eq!(title(&doc, Path::new("n.org")), "A B C");
+    }
 
     #[test]
     fn indexes_titles_ids_and_resolves_links() {

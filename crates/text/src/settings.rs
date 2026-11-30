@@ -35,6 +35,8 @@ pub(crate) enum Role {
     Properties,
     /// A keyword line Org reads as a keyword.
     Keyword,
+    /// A `#+title:` line.
+    Title,
     /// An affiliated keyword, such as `#+name:`, which belongs to the element below it.
     Affiliated,
     /// A clock line or a heading: affiliated keywords right above it are keywords of their own.
@@ -51,7 +53,7 @@ pub(crate) fn role(b: &Block) -> (Role, bool) {
         BlockKind::Literal(l) if l.kind == LiteralKind::Clock => Role::Orphans,
         BlockKind::Drawer(d) if matches!(d.body, DrawerBody::Properties(_)) => Role::Properties,
         BlockKind::Heading(_) => Role::Orphans,
-        BlockKind::Title(_) => Role::Keyword,
+        BlockKind::Title(_) => Role::Title,
         BlockKind::Keyword(k) => keyword_role(&k.key),
         _ => Role::Other,
     };
@@ -75,6 +77,8 @@ pub(crate) struct Found {
     pub run: Range<usize>,
     /// The last block it looked at, or the number of blocks when it read to the end.
     pub reach: usize,
+    /// Its first `#+title:` line, the page title.
+    pub title: Option<usize>,
 }
 
 /// The blocks of the settings block, in one pass: after any comments and the file's property drawer, the keyword elements up to the first other element. A run of affiliated keywords belongs to the element right below it, and ends the settings block there. When a blank line, a comment, a clock line, a heading, or the end of the note follows the run, Org reads each of its lines as a keyword, and when a keyword follows, they are that keyword's; either way they stay.
@@ -85,9 +89,14 @@ pub(crate) fn run(blocks: &[Block]) -> Found {
         i += 1;
     }
     let start = i;
+    let mut title = None;
     while i < n {
         let (now, mut blank) = role(&blocks[i]);
         match now {
+            Role::Title => {
+                title = title.or(Some(i));
+                i += 1;
+            }
             Role::Keyword => i += 1,
             Role::Affiliated => {
                 let mut next = i + 1;
@@ -102,12 +111,13 @@ pub(crate) fn run(blocks: &[Block]) -> Found {
                 let stays = blank
                     || matches!(
                         after,
-                        None | Some(Role::Comment | Role::Orphans | Role::Keyword)
+                        None | Some(Role::Comment | Role::Orphans | Role::Keyword | Role::Title)
                     );
                 if !stays {
                     return Found {
                         run: start..i,
                         reach: next,
+                        title,
                     };
                 }
                 i = next;
@@ -116,6 +126,7 @@ pub(crate) fn run(blocks: &[Block]) -> Found {
                 return Found {
                     run: start..i,
                     reach: i,
+                    title,
                 };
             }
         }
@@ -123,6 +134,7 @@ pub(crate) fn run(blocks: &[Block]) -> Found {
     Found {
         run: start..n,
         reach: n,
+        title,
     }
 }
 
@@ -130,6 +142,11 @@ impl Note {
     /// Whether block `i` is in the settings block.
     pub(crate) fn in_settings(&self, i: usize) -> bool {
         self.settings.contains(&i)
+    }
+
+    /// Whether block `i` is the page title: the settings block's first `#+title:` line. A later one is a setting row.
+    pub(crate) fn is_page_title(&self, i: usize) -> bool {
+        self.settings_title == Some(i)
     }
 
     /// The text the settings block covers, from its first line to the end of its last.
@@ -150,9 +167,20 @@ impl Note {
             return;
         };
         match &block.kind {
-            BlockKind::Title(t) => {
+            BlockKind::Title(t) if self.is_page_title(i) => {
                 let key = at..at + t.indent.len() + 2 + t.key.len() + 1 + t.gap.len();
                 out.push(conceal(key.clone(), all.clone(), None));
+                out.push(style(key.clone(), Face::Muted));
+                value(key.end..at + text.len(), self.text(), true, out);
+            }
+            BlockKind::Title(t) => {
+                let key = at..at + t.indent.len() + 2 + t.key.len() + 1 + t.gap.len();
+                out.push(revealed(
+                    key.clone(),
+                    Widget::Key(t.key.clone()),
+                    all.clone(),
+                ));
+                out.push(hang(key.clone()));
                 out.push(style(key.clone(), Face::Muted));
                 value(key.end..at + text.len(), self.text(), true, out);
             }
@@ -367,6 +395,21 @@ mod tests {
             "empty tags are not drawn"
         );
         assert_eq!(tag_names("#+filetags: a\u{2003}b\n"), ["a\u{2003}b"]);
+    }
+
+    #[test]
+    fn a_second_title_line_is_a_setting_row() {
+        let note = Note::new("#+title: A\n#+title: B\n");
+        assert_eq!(note.look(0), crate::Look::Title);
+        assert_eq!(note.look(1), crate::Look::Setting);
+        let key = note.decorations(1).into_iter().find_map(|d| match d.kind {
+            DecoKind::Widget {
+                widget: Widget::Key(k),
+                ..
+            } => Some(k),
+            _ => None,
+        });
+        assert_eq!(key.as_deref(), Some("title"));
     }
 
     #[test]

@@ -155,17 +155,19 @@ impl Note {
             self.indents.splice(old.clone(), blank);
             self.read_indents(new.clone());
         }
-        let was = self.settings.clone();
+        let (was, was_title) = (self.settings.clone(), self.settings_title);
         let settled = self.settled(&old_blocks, &old, &new);
         if !settled {
             let found = crate::settings::run(&self.doc.blocks);
             (self.settings, self.settings_reach) = (found.run, found.reach);
+            self.settings_title = found.title;
         }
         let rel = was.start.saturating_sub(old.start)..was.end.saturating_sub(old.start);
         let ids = self.same_ids((&old_blocks, &old_indents, &old_ids), rel, new.clone());
         self.ids.splice(new.clone(), ids);
         if !settled {
-            self.settings_moved(was, old, new);
+            self.settings_moved(was, old.clone(), new.clone());
+            self.title_moved(was_title, &old_blocks, (&old, &new));
         }
     }
 
@@ -200,6 +202,32 @@ impl Note {
             if let Some(k) = old_index(j)
                 && was.contains(&k) != now.contains(&j)
             {
+                *id = crate::next_id();
+            }
+        }
+    }
+
+    /// New ids for the blocks that stopped or started being the page title, where `was` was the page title before `old` blocks became `new`.
+    fn title_moved(
+        &mut self,
+        was: Option<usize>,
+        old_blocks: &[Block],
+        (old, new): (&Range<usize>, &Range<usize>),
+    ) {
+        let same = |k: usize| {
+            let j = new.start + k - old.start;
+            (new.contains(&j) && old_blocks[k - old.start] == self.doc.blocks[j]).then_some(j)
+        };
+        let was = was.and_then(|k| match k {
+            k if k < old.start => Some(k),
+            k if k >= old.end => Some(k + new.len() - old.len()),
+            k => same(k),
+        });
+        if was == self.settings_title {
+            return;
+        }
+        for j in [was, self.settings_title].into_iter().flatten() {
+            if let Some(id) = self.ids.get_mut(j) {
                 *id = crate::next_id();
             }
         }

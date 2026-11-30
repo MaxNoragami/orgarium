@@ -388,3 +388,11 @@ fn keywords_that_an_edit_takes_into_the_settings_are_drawn_as_settings() {
     let text = format!("x\n{text}");
     typed_as_fresh(&text, 1, &["backspace", "x", "backspace"]);
 }
+
+#[test]
+fn the_title_after_a_deleted_one_becomes_the_page_title() {
+    let text = "#+title: A\n#+title: B\n#+author: me\n\nBody\n";
+    typed_as_fresh(text, "#+title: A\n".len(), &["backspace", "backspace", "x"]);
+    let text = "x\n#+title: A\n#+title: B\n\nBody\n";
+    typed_as_fresh(text, 1, &["backspace", "x"]);
+}

@@ -170,6 +170,21 @@ fn keywords_that_join_or_leave_the_settings_get_new_ids() {
     }
 }
 
+/// A `#+title:` line that becomes the page title, or stops being it, is set otherwise.
+#[test]
+fn a_title_line_that_becomes_the_page_title_gets_a_new_id() {
+    let text = "#+title: A\n#+author: x\n#+a: 1\n#+b: 2\n#+title: B\n\nBody\n";
+    let mut note = Note::new(text);
+    let before = note.ids().to_vec();
+    note.replace(2..7, "subtitle");
+    assert_same(&note, &[]);
+    assert!(
+        !before.contains(&note.ids()[4]),
+        "the second title is the page title now"
+    );
+    assert_eq!(note.ids()[2..4], before[2..4]);
+}
+
 /// A second blank line above an item's text ends the list: the text after it leaves the list, so it is no longer the same block for whoever drew it, even where the edit read it again and found it equal.
 #[test]
 fn text_that_leaves_a_list_gets_new_ids() {
