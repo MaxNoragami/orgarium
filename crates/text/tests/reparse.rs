@@ -66,21 +66,24 @@ const FENCES: [(&str, &str); 6] = [
     ("\\begin{x}\n", "\\end{x}\n"),
 ];
 
-/// Two edits: an opener put right above a heading, then its closer some lines below.
+/// Two edits: an opener put at a line's start, half the time right above a heading, then its closer some lines below.
 fn fence(rng: &mut Rng, text: &str) -> Option<[(Range<usize>, String); 2]> {
     let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(n, _)| n + 1));
-    let headings: Vec<usize> = starts.filter(|&at| text[at..].starts_with(['*'])).collect();
-    let heading = *headings.get(rng.below(headings.len()))?;
+    let above_heading = rng.below(2) == 0;
+    let lines: Vec<usize> = starts
+        .filter(|&at| !above_heading || text[at..].starts_with(['*']))
+        .collect();
+    let start = *lines.get(rng.below(lines.len()))?;
     let (open, close) = FENCES[rng.below(FENCES.len())];
-    let moved = format!("{}{open}{}", &text[..heading], &text[heading..]);
-    let mut below = heading + open.len();
+    let moved = format!("{}{open}{}", &text[..start], &text[start..]);
+    let mut below = start + open.len();
     for _ in 0..1 + rng.below(3) {
         below = moved[below..]
             .find('\n')
             .map_or(moved.len(), |n| below + n + 1);
     }
     Some([
-        (heading..heading, open.to_owned()),
+        (start..start, open.to_owned()),
         (below..below, close.to_owned()),
     ])
 }
@@ -102,7 +105,7 @@ fn assert_same(note: &Note, history: &[(Range<usize>, String)]) {
 #[test]
 fn random_edits_read_as_the_whole_note_reads() {
     for (n, base) in testkit::fixed().iter().enumerate() {
-        for seed in 0..12u64 {
+        for seed in 0..400u64 {
             let mut rng = Rng::new(seed * 7919 + n as u64 + 1);
             let mut note = Note::new(base.text.as_str());
             let mut history = Vec::new();
@@ -171,5 +174,78 @@ fn closing_an_opener_above_a_heading_reads_it_again() {
             note.replace(at..at + close.len(), "");
             assert_same(&note, &[(at..at + close.len(), String::new())]);
         }
+    }
+}
+
+/// An opener with no closer far above an edit in a list makes the edit read again from the opener.
+#[test]
+fn closing_an_opener_far_above_in_a_list_reads_it_again() {
+    let items: String = (0..30).map(|n| format!("- item {n}\n")).collect();
+    for (open, close) in [
+        ("#+begin_src\n", "#+end_src\n"),
+        ("#+begin_quote\n", "#+end_quote\n"),
+        ("#+begin: x\n", "#+end:\n"),
+        (":LOGBOOK:\n", ":END:\n"),
+        ("\\begin{x}\n", "\\end{x}\n"),
+    ] {
+        let text = format!("* H\n{items}{open}{items}{items}");
+        let at = text.len() - items.len() / 2;
+        let at = text[..at].rfind('\n').unwrap() + 1;
+        let mut note = Note::new(text.as_str());
+        note.replace(at..at, close);
+        assert_same(&note, &[(at..at, close.to_owned())]);
+        note.replace(at..at + close.len(), "");
+        assert_same(&note, &[(at..at + close.len(), String::new())]);
+    }
+}
+
+/// An edit inside a quote reads the quote again from its opener.
+#[test]
+fn an_edit_inside_a_quote_reads_from_the_opener() {
+    let items: String = (0..20).map(|n| format!("- item {n}\n")).collect();
+    let text = format!("{items}#+begin_quote\n{items}#+end_quote\n{items}");
+    let at = text.find("#+end_quote").unwrap() - 3;
+    for with in ["x", "\n#+end_quote\n", "\n* H\n"] {
+        let mut note = Note::new(text.as_str());
+        note.replace(at..at, with);
+        assert_same(&note, &[(at..at, with.to_owned())]);
+    }
+}
+
+/// Each edit at the text it names, then that edit undone: CRLF lines, a heading deleted, two paragraphs merged, a property drawer coming and going under a heading and a planning line, and a line turned into an opener.
+#[test]
+fn directed_edits_read_as_the_whole_note_reads() {
+    let crlf = "* H\r\nText\r\n\r\n- a\r\n  - b\r\n\r\nMore\r\n";
+    let planned = "* H\nSCHEDULED: <2026-11-28 Sat>\n:PROPERTIES:\n:ID: x\n:END:\nText\n";
+    let opener = "* H\n- a\n- b\nline\nText\n#+end_src\n\n- c\n";
+    let drawer = "* H\nText\n:PROPERTIES:\n:ID: x\n:END:\n";
+    let late = "* H\nSCHEDULED: <2026-11-28 Sat>\nText\n:PROPERTIES:\n:ID: x\n:END:\n";
+    let cases: [(&str, &str, &str, &str); 14] = [
+        (crlf, "Text", "Text", "Tex x"),
+        (crlf, "\r\n\r\n- a", "\r\n\r\n- a", "\r\n- a"),
+        (crlf, "  - b\r\n", "  - b\r\n", ""),
+        ("* A\nText\n* B\nMore\n* C\n", "* B\n", "* B\n", ""),
+        ("* A\n** B\n- x\n", "** B\n", "** B\n", ""),
+        ("One\n\nTwo\n", "\n\nTwo", "\n\n", "\n"),
+        ("- a\n\n\n- b\n", "\n\n\n- b", "\n\n\n", "\n\n"),
+        (planned, ":PROPERTIES:", ":PROPERTIES:\n:ID: x\n:END:\n", ""),
+        (planned, ":END:", ":END:\n", ""),
+        (planned, "SCHEDULED", "SCHEDULED: <2026-11-28 Sat>\n", ""),
+        (drawer, "Text", "Text\n", ""),
+        (late, "Text", "Text\n", ""),
+        (opener, "line", "line", "#+begin_src"),
+        (opener, "line", "line", ":LOGBOOK:"),
+    ];
+    for (text, find, old, with) in cases {
+        let at = text.find(find).expect("the place");
+        let range = at..at + old.len();
+        assert_eq!(&text[range.clone()], old);
+        let mut note = Note::new(text);
+        note.replace(range.clone(), with);
+        let history = vec![(range.clone(), with.to_owned())];
+        assert_same(&note, &history);
+        note.replace(at..at + with.len(), old);
+        assert_same(&note, &history);
+        assert_eq!(note.text(), text);
     }
 }

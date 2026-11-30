@@ -7,6 +7,18 @@ fn comment(b: &Block) -> bool {
     matches!(&b.kind, BlockKind::Literal(l) if l.kind == LiteralKind::Comment)
 }
 
+/// Whether a line below `block` can change how it reads: it opens a fence that looks ahead for its closer and found none.
+pub fn open_ended(block: &Block) -> bool {
+    let closed = match &block.kind {
+        BlockKind::Begin(_) | BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
+        BlockKind::Literal(l) => matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv),
+        _ => false,
+    };
+    let first = block.source.split('\n').next().unwrap_or("");
+    let (_, rest) = crate::lines::split_indent(crate::lines::content(first));
+    crate::lines::opener(rest).is_some() && !closed
+}
+
 /// What the parser carries from the blocks above a line into it.
 #[derive(Debug, PartialEq)]
 pub struct Above<'a> {
@@ -99,6 +111,27 @@ mod tests {
         let tail = parse_from(NOTE, &cx, b, &whole.blocks[..3], |_, _| false);
         assert_eq!(tail.blocks, whole.blocks[3..]);
         assert_eq!(tail.end, NOTE.len());
+    }
+
+    /// Exactly the lines the parser reads as fence openers look ahead: an unclosed one, not a keyword that starts like one.
+    #[test]
+    fn only_an_unclosed_opener_is_open_ended() {
+        let cases = [
+            ("#+begin_src\nx\n", true),
+            ("#+BEGIN_QUOTE\nx\n", true),
+            ("#+begin: clocktable\nx\n", true),
+            ("\\begin{equation}\nx\n", true),
+            (":LOGBOOK:\nx\n", true),
+            ("#+begin_src\nx\n#+end_src\n", false),
+            ("#+BEGINNER: value\n", false),
+            ("#+begin_\nx\n", false),
+            ("\\begin{x\n", false),
+            ("Text\n", false),
+        ];
+        for (text, open) in cases {
+            let doc = crate::parse(text);
+            assert_eq!(open_ended(&doc.blocks[0]), open, "{text:?}");
+        }
     }
 
     #[test]

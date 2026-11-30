@@ -59,6 +59,12 @@ A random test reports the seed and case when it fails. The same seed and fixture
 
 Some checks need Emacs or the real notes. When they are missing, the test reports SKIPPED and the reason. ~make corpus~ fails when ~NOTES_CORPUS~ is not set. Corpus mismatch reports use note numbers and omit filenames and source text.
 
+* Speed tests compare, benchmarks budget
+
+A time measured on a shared machine changes with the load on it. ~make check~ therefore does not hold typing to a fixed time close to what it costs. It types into a long and a short case of the same shape, side by side and in turns, and holds the ratio of their costs, with a generous ceiling on the long one. A cost that grows with the note fails the ratio on any machine.
+
+~make bench~ holds every case to its budget in a frame, in a release build, and prints a table. Run it on a quiet machine before and after a change that touches typing, and compare the tables. "Speed" in [[file:./architecture.org][About the architecture]] gives the cases, the bounds, and the reasons.
+
 * People check the looks
 
 The tests check positions, sizes, contrast, and layout shift. They do not check how the page looks. After a visual change, run ~make look~ and look at the notes it renders, or open the changed notes in the app. Put screenshots in the review. [[file:./development.org][Set up a development machine]] explains ~make look~.

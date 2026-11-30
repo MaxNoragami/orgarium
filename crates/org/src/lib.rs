@@ -18,7 +18,7 @@ pub use heading::{HeadingParts, heading_parts, priority_text};
 pub use lines::{columns, width};
 use org_model::{Document, Priority, Rich, Table, Timestamp};
 pub use parse::Context;
-pub use resume::{Above, Partial, parse_from};
+pub use resume::{Above, Partial, open_ended, parse_from};
 pub use table::separator_columns;
 pub use todo::{TodoKeywords, todo_declarations, todo_line, todo_name};
 

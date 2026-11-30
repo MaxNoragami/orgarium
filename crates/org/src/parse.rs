@@ -124,13 +124,9 @@ const VERBATIM: [&str; 5] = ["src", "example", "export", "comment", "verse"];
 
 /// Closing line of a quote, center or special block opened at line `i`.
 fn container_end(lines: &[&str], i: usize) -> Option<usize> {
-    let (_, rest) = split_indent(lines[i]);
-    let lower = rest.to_ascii_lowercase();
-    let name = lower
-        .strip_prefix("#+begin_")?
-        .split_whitespace()
-        .next()?
-        .to_owned();
+    let Some(Opener::Block(name)) = opener(split_indent(lines[i]).1) else {
+        return None;
+    };
     if VERBATIM.contains(&name.as_str()) {
         return None;
     }
@@ -172,16 +168,15 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
     if let Some(found) = drawer(lines, i, place.properties) {
         return found;
     }
-    let lower = rest.to_ascii_lowercase();
-    if lower.starts_with("#+begin:")
+    let opens = opener(rest);
+    if opens == Some(Opener::Dynamic)
         && let Some(end) = find(lines, i + 1, |l| {
             l.to_ascii_lowercase().starts_with("#+end:")
         })
     {
         return (literal(LiteralKind::Dynamic, &lines[i..=end]), end - i + 1);
     }
-    if let Some(name) = lower.strip_prefix("#+begin_") {
-        let name = name.split_whitespace().next().unwrap_or("").to_owned();
+    if let Some(Opener::Block(name)) = &opens {
         let close = format!("#+end_{name}");
         let end = find(lines, i + 1, |l| l.trim_end().eq_ignore_ascii_case(&close));
         if let Some(end) = end.filter(|_| VERBATIM.contains(&name.as_str())) {
@@ -220,11 +215,8 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
         let n = run(lines, i, comment);
         return (literal(LiteralKind::Comment, &lines[i..i + n]), n);
     }
-    if let Some(name) = rest
-        .strip_prefix("\\begin{")
-        .and_then(|r| r.split_once('}'))
-    {
-        let end_tag = format!("\\end{{{}}}", name.0);
+    if let Some(Opener::Latex(name)) = opens {
+        let end_tag = format!("\\end{{{name}}}");
         if let Some(end) = find(lines, i, |l| l.contains(&end_tag)) {
             return (literal(LiteralKind::LatexEnv, &lines[i..=end]), end - i + 1);
         }

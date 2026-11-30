@@ -1,7 +1,7 @@
 # `make check` runs its parts side by side; clippy builds in its own
 # target dir so it doesn't wait on the tests' build.
 MAKEFLAGS += -j
-.PHONY: check fmt clippy test lines corpus all env look
+.PHONY: check fmt clippy test lines corpus all env look bench
 
 check: lines fmt clippy test
 
@@ -24,6 +24,11 @@ corpus:
 	@test -n "$$NOTES_CORPUS" || { echo 'Set NOTES_CORPUS to one or more folders of Org notes.' >&2; exit 1; }
 	cargo test -p org-syntax -p notebook -p note-page --test checks --test corpus \
 		--all-features --locked --no-fail-fast -- --ignored corpus_
+
+# Typing speed in a release build, as a table, held to strict budgets in
+# a frame. Run it on a quiet machine.
+bench:
+	cargo test --release -p note-page --test text_bench --locked -- --ignored --nocapture
 
 # Everything, including the notes that still fail.
 all: check corpus
