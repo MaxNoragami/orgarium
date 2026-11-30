@@ -15,6 +15,8 @@ struct Drawn {
     blocks: Vec<(Pixels, Pixels)>,
     quotes: Vec<[Pixels; 3]>,
     pills: Vec<Near>,
+    /// Chips in the page: states, tags in their column, settings' keys.
+    chips: Vec<Bounds<Pixels>>,
     selection: Vec<[Pixels; 4]>,
     /// Where the caret's offset is drawn, at the start of a row where a wrap gives it two.
     caret: Vec<Near>,
@@ -29,6 +31,7 @@ fn drawn(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Drawn {
         blocks: v.block_boxes(),
         quotes: v.quote_bars(),
         pills: in_page(v, v.pills_drawn()),
+        chips: v.chip_boxes(),
         selection: v.selection_boxes(),
         caret: in_page(
             v,
@@ -71,7 +74,8 @@ impl PartialEq for Drawn {
         let a = self;
         (a.rows == b.rows && a.lefts == b.lefts && a.texts == b.texts)
             && (a.blocks == b.blocks && a.quotes == b.quotes)
-            && (a.pills == b.pills && a.selection == b.selection && a.caret == b.caret)
+            && (a.pills == b.pills && a.chips == b.chips)
+            && (a.selection == b.selection && a.caret == b.caret)
     }
 }
 
@@ -104,6 +108,7 @@ fn difference(a: &Drawn, b: &Drawn) -> String {
         .or_else(|| first("block", &a.blocks, &b.blocks))
         .or_else(|| first("quote", &a.quotes, &b.quotes))
         .or_else(|| first("pill", &a.pills, &b.pills))
+        .or_else(|| first("chip", &a.chips, &b.chips))
         .or_else(|| first("selection", &a.selection, &b.selection))
         .unwrap_or_else(|| format!("caret {:?} against fresh {:?}", a.caret, b.caret))
 }
@@ -118,8 +123,13 @@ fn reopen(view: &Entity<TextPage>, cx: &mut VisualTestContext, text: &str, sel: 
     cx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
 }
 
-/// Text that moves blocks into and out of lists, opens and closes quotes, and adds blank lines.
-const INSERTIONS: [&str; 12] = [
+/// Text that moves blocks into and out of lists, opens and closes quotes, adds blank lines, and adds settings, tags, and drawer fences.
+const INSERTIONS: [&str; 17] = [
+    "#+author: x\n",
+    "#+title: ",
+    " :t:u:",
+    ":PROPERTIES:\n",
+    ":END:\n",
     "\n",
     "\n\n",
     "  ",
@@ -134,9 +144,19 @@ const INSERTIONS: [&str; 12] = [
     "  - item\n",
 ];
 
-/// A note of pieces that put the page to work: lists with blank lines in them, nested quotes, long code blocks with rows of their own height, runs of short paragraphs that take a long code block thousands of pixels down, headings, wrapping paragraphs, and excerpts of real Org.
+/// Settings blocks to start a note with: a title, keys, a date, file tags, and the file's property drawer.
+const SETTINGS: [&str; 3] = [
+    "#+title: Trip\n#+author: me\n#+date: <2026-11-28 Sat>\n#+filetags: :a:bb:\n\n",
+    ":PROPERTIES:\n:ID: 1\n:END:\n#+title: A title long enough to wrap onto a second row of the column when it opens\n",
+    "#+author: me\n\n#+filetags: :one:two:three:four:five:six:seven:eight:nine:ten:eleven:twelve:\n",
+];
+
+/// A note of pieces that put the page to work: a settings block, lists with blank lines in them, nested quotes, long code blocks with rows of their own height, runs of short paragraphs that take a long code block thousands of pixels down, headings with tags and property drawers, wrapping paragraphs, and excerpts of real Org.
 fn document(rng: &mut Rng, seeds: &[String]) -> String {
     let mut out = String::new();
+    if rng.one_in(2) {
+        out.push_str(SETTINGS[rng.below(SETTINGS.len())]);
+    }
     for n in 0..2 + rng.below(5) {
         let piece = match if n == 0 && rng.one_in(3) { 6 } else { rng.below(7) } {
             6 => format!(
@@ -150,7 +170,7 @@ fn document(rng: &mut Rng, seeds: &[String]) -> String {
                 "#+begin_src text\n{}#+end_src\n",
                 "  a line of code\n".repeat(10 + rng.below(250))
             ),
-            3 => "* A heading :tag:\nA paragraph that runs on long enough to wrap onto a second row of the column when it is laid out.\n".to_owned(),
+            3 => "* A heading :tag:\n:PROPERTIES:\n:ID: 2\n:END:\nA paragraph that runs on long enough to wrap onto a second row of the column when it is laid out.\n** A heading whose title runs on long enough to push its tags below it :x:yy:\n".to_owned(),
             4 => random::document(rng, 6),
             _ => seeds[rng.below(seeds.len())].clone(),
         };
@@ -303,7 +323,7 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
     }
 }
 
-/// `text` typed into at `at`, against a fresh page on the text and selection the editor alone leaves, after each of `keys`.
+/// `text` typed into at `at`, or Backspace pressed, against a fresh page on the text and selection the editor alone leaves, after each of `keys`.
 fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
     let (mut a, mut b) = (app(), app());
     let (view, cx) = open(&mut a, text);
@@ -312,8 +332,13 @@ fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
     view.update(cx, |v, cx| v.set_caret(at, cx));
     model.set_selection(Selection::caret(at));
     for (n, key) in keys.iter().enumerate() {
-        cx.simulate_input(key);
-        typed(&mut model, key);
+        if *key == "backspace" {
+            cx.simulate_keystrokes(key);
+            model.delete(Dir::Back, Unit::Grapheme);
+        } else {
+            cx.simulate_input(key);
+            typed(&mut model, key);
+        }
         let page = drawn(&view, cx);
         let held = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
         assert_eq!(
@@ -351,4 +376,15 @@ fn a_line_added_above_a_long_code_block_moves_it_where_a_fresh_page_puts_it() {
         "x\n".repeat(250)
     );
     typed_as_fresh(&text, 0, &["\n", "\n"]);
+}
+
+#[test]
+fn keywords_that_an_edit_takes_into_the_settings_are_drawn_as_settings() {
+    let text = "#+title: T\nx\n#+author: me\n#+a: 1\n#+b: 2\n#+c: 3\n#+d: 4\n\nBody\n";
+    let at = text.find("x").unwrap() + 1;
+    typed_as_fresh(text, at, &["backspace", "backspace", "\n", "y"]);
+    let text = "#+title: T\n#+author: me\n#+a: 1\n#+b: 2\n#+c: 3\n#+d: 4\n\nBody\n";
+    typed_as_fresh(text, text.find("#+a").unwrap(), &["x", "\n", "y"]);
+    let text = format!("x\n{text}");
+    typed_as_fresh(&text, 1, &["backspace", "x", "backspace"]);
 }
