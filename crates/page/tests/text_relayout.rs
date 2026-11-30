@@ -284,23 +284,26 @@ fn act(
             format!("{key} to {}", model.sel.head)
         }
         11 => click(rng, (view, cx), model),
-        12 => {
-            let dy = px(rng.below(1200) as f32 - 600.);
-            let at = view.read_with(cx, |v, _| v.row_point(0, px(10.)).unwrap());
-            cx.simulate_event(gpui::ScrollWheelEvent {
-                position: at,
-                delta: gpui::ScrollDelta::Pixels(point(px(0.), dy)),
-                modifiers: Modifiers::none(),
-                touch_phase: gpui::TouchPhase::Moved,
-            });
-            format!("scroll {dy:?}")
-        }
+        12 => scroll(rng, (view, cx)),
         _ => {
             let at = random::boundary(rng, &text);
             caret(at, cx, model);
             format!("caret {at}")
         }
     }
+}
+
+/// A turn of the wheel over the page, up or down: it moves no text.
+fn scroll(rng: &mut Rng, (view, cx): (&Entity<TextPage>, &mut VisualTestContext)) -> String {
+    let dy = px(rng.below(1200) as f32 - 600.);
+    let at = view.read_with(cx, |v, _| v.row_point(0, px(10.)).unwrap());
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), dy)),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+    });
+    format!("scroll {dy:?}")
 }
 
 /// The editor alone takes the selection the page moved to, as no edit came with it.

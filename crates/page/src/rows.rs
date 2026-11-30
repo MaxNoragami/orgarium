@@ -166,11 +166,11 @@ impl TextLayout {
             self.prev_row(here)?
         };
         let to = self.spot_in_row(next, goal_x);
-        Some(self.into_collapsed(next, to, down))
+        Some(self.landing_in_drawer(next, to, down))
     }
 
     /// `to` in `row`, or, where `row` shows a collapsed drawer, the end it opens from: its first line going down, its last going up, so the caret lands on the line next to where it came from.
-    fn into_collapsed(&self, row: Row, to: Spot, down: bool) -> Spot {
+    fn landing_in_drawer(&self, row: Row, to: Spot, down: bool) -> Spot {
         let Row::Text { block, .. } = row else {
             return to;
         };

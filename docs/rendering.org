@@ -11,7 +11,7 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 - A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn. A prefix wider than the margin is clipped at the page's left edge rather than moving the text. The caret still moves through it, and the keys still edit it.
 - The only growth allowed is a revealed line wrapping onto another row of its own block, such as file tags opening into their text, and a property drawer opening. A closed property drawer is one row. Open, it shows a row for each of its lines, and the blocks below it move down. It opens only while the caret is in it or beside it, so the rows above the caret never move.
 
-~crates/page/tests/text_shift.rs~, ~crates/page/tests/text_markers.rs~, ~crates/page/tests/text_keys.rs~, and ~crates/page/tests/text_settings.rs~ check these.
+~crates/page/tests/text_shift.rs~, ~crates/page/tests/text_markers.rs~, ~crates/page/tests/text_keys.rs~, ~crates/page/tests/text_settings.rs~, and ~crates/page/tests/text_drawers.rs~ check these.
 
 * The settings block
 
@@ -41,6 +41,8 @@ While the caret is on any line of the settings block, or beside it, the whole bl
 - A setting's tags follow its key, and wrap onto rows of their own when they do not fit.
 - A property drawer, ~:PROPERTIES:~ in any letter case where Org reads one, is a pill that counts its properties, such as ~2 properties~, set in the label face and size of the planning line's pills. While the caret is in it or beside it, it shows as its Org text in the code face, a row for each line. [[file:./org-rules.org][Org rules]] says which drawers are property drawers.
 - Other drawers, such as ~:LOGBOOK:~, show as their Org text in the code face.
+
+~crates/page/tests/text_tags.rs~ and ~crates/page/tests/text_drawers.rs~ check these.
 
 * Lists and indentation
 

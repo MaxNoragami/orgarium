@@ -99,11 +99,10 @@ fn finding_the_settings_after_a_key_costs_what_the_edit_reaches() {
         note.settings_text().map(|r| r.len()),
         Some(text.find("\n\n").unwrap())
     );
-    let mut at = note.text().len();
     let before = org_text::settings_visits();
     for c in "typing under the heading".chars() {
+        let at = note.text().len();
         note.replace(at..at, &c.to_string());
-        at += 1;
     }
     let typed = org_text::settings_visits() - before;
     assert!(typed <= 24 * 8, "{typed} visits for 24 keys");
