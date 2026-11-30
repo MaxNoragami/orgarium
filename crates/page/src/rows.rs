@@ -165,7 +165,29 @@ impl TextLayout {
         } else {
             self.prev_row(here)?
         };
-        Some(self.spot_in_row(next, goal_x))
+        let to = self.spot_in_row(next, goal_x);
+        Some(self.into_collapsed(next, to, down))
+    }
+
+    /// `to` in `row`, or, where `row` shows a collapsed drawer, the end it opens from: its first line going down, its last going up, so the caret lands on the line next to where it came from.
+    fn into_collapsed(&self, row: Row, to: Spot, down: bool) -> Spot {
+        let Row::Text { block, .. } = row else {
+            return to;
+        };
+        let b = &self.blocks[block];
+        let drawer = b.shown.pieces.iter().find_map(|p| match p {
+            Piece::Widget {
+                widget: Widget::Properties(_),
+                ..
+            } => Some(b.source_of(p)),
+            _ => None,
+        });
+        match drawer {
+            Some(r) if r.start <= to.at && to.at <= r.end => {
+                Spot::at(if down { r.start } else { r.end })
+            }
+            _ => to,
+        }
     }
 
     /// The soft-wrapped ends of the row the caret at `s` is on.

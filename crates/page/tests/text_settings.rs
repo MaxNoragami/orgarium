@@ -439,3 +439,20 @@ fn the_tint_follows_the_page_under_a_still_pointer() {
         "and left it"
     );
 }
+
+#[test]
+fn up_into_a_closed_drawer_lands_on_its_last_line_and_down_on_its_first() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, DRAWER);
+    caret(&view, cx, DRAWER.find("Body").unwrap());
+    for line in [4, 3, 2, 1, 0] {
+        cx.simulate_keystrokes("up");
+        cx.run_until_parked();
+        assert_eq!(caret_line(&view, cx, DRAWER), line, "Up");
+    }
+    caret(&view, cx, DRAWER.len());
+    caret(&view, cx, 0);
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert_eq!(caret_line(&view, cx, DRAWER), 1, "Down");
+}
