@@ -21,6 +21,7 @@ pub use links::{Link, LinkEdit, valid_target};
 pub use look::Look;
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};
+pub use settings::settings_visits;
 pub use shown::{Piece, Shown};
 use std::ops::Range;
 use std::sync::Arc;
@@ -40,8 +41,9 @@ pub struct Note {
     indents: Vec<Indent>,
     /// Whether each block opens a fence and finds no closer, as `org_syntax::open_ended` says.
     open: Vec<bool>,
-    /// The blocks of the settings block.
+    /// The blocks of the settings block, and the last block finding it read.
     settings: Range<usize>,
+    settings_reach: usize,
     cx: org_syntax::Context,
 }
 
@@ -61,6 +63,7 @@ impl Note {
             indents: Vec::new(),
             open: Vec::new(),
             settings: 0..0,
+            settings_reach: 0,
             cx: org_syntax::Context::of(&Default::default()),
         };
         note.read();
@@ -142,7 +145,9 @@ impl Note {
         );
         self.ids = vec![0; self.doc.blocks.len()];
         self.read_indents(0..self.doc.blocks.len());
-        let was = std::mem::replace(&mut self.settings, settings::run(&self.doc.blocks));
+        let found = settings::run(&self.doc.blocks);
+        self.settings_reach = found.reach;
+        let was = std::mem::replace(&mut self.settings, found.run);
         let n = self.doc.blocks.len();
         self.ids = self.same_ids((&old.blocks, &old_indents, &old_ids), was, 0..n);
     }

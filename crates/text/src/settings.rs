@@ -14,53 +14,115 @@ const AFFILIATED: [&str; 13] = [
 /// Keys whose values Org reads as Org text, `org-element-document-properties`: their links, emphasis, and dates are drawn.
 const PARSED: [&str; 3] = ["title", "author", "date"];
 
-/// The blocks of the settings block: after any comments and the file's property drawer, the keyword lines up to the first other block. Blank lines between them belong to it.
-pub(crate) fn run(blocks: &[Block]) -> Range<usize> {
-    let before = |b: &Block| match &b.kind {
-        BlockKind::Literal(l) => l.kind == LiteralKind::Comment,
-        BlockKind::Drawer(d) => matches!(d.body, DrawerBody::Properties(_)),
-        _ => false,
+thread_local! {
+    static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many blocks this thread has looked at to find a settings block so far (for tests and tools).
+pub fn settings_visits() -> usize {
+    VISITS.with(std::cell::Cell::get)
+}
+
+fn visit() {
+    VISITS.with(|v| v.set(v.get() + 1));
+}
+
+/// What a block is to the settings block, as `org-element` reads the top of a note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Comment,
+    /// The file's property drawer.
+    Properties,
+    /// A keyword line Org reads as a keyword.
+    Keyword,
+    /// An affiliated keyword, such as `#+name:`, which belongs to the element below it.
+    Affiliated,
+    /// A clock line or a heading: affiliated keywords right above it are keywords of their own.
+    Orphans,
+    /// Anything else, `#+call:` and an unclosed `#+begin:` included.
+    Other,
+}
+
+/// The role of block `b`, and whether blank lines follow it.
+pub(crate) fn role(b: &Block) -> (Role, bool) {
+    visit();
+    let role = match &b.kind {
+        BlockKind::Literal(l) if l.kind == LiteralKind::Comment => Role::Comment,
+        BlockKind::Literal(l) if l.kind == LiteralKind::Clock => Role::Orphans,
+        BlockKind::Drawer(d) if matches!(d.body, DrawerBody::Properties(_)) => Role::Properties,
+        BlockKind::Heading(_) => Role::Orphans,
+        BlockKind::Title(_) => Role::Keyword,
+        BlockKind::Keyword(k) => keyword_role(&k.key),
+        _ => Role::Other,
     };
-    let start = blocks.iter().take_while(|b| before(b)).count();
-    let len = (start..blocks.len())
-        .take_while(|&i| is_setting(blocks, i))
-        .count();
-    start..start + len
+    (role, !b.trailing.is_empty())
 }
 
-/// The key of a keyword or title line, as written.
-fn key(b: &Block) -> Option<&str> {
-    match &b.kind {
-        BlockKind::Keyword(k) => Some(&k.key),
-        BlockKind::Title(t) => Some(&t.key),
-        _ => None,
-    }
-}
-
-fn affiliated(key: &str) -> bool {
+/// A keyword line's role by its key. Org reads `#+call:` as a Babel call, and `#+begin:` and `#+begin_NAME:` as the start of a block, which the parser leaves a keyword when no closer follows and Org reads as a paragraph.
+fn keyword_role(key: &str) -> Role {
     let name = key.split('[').next().unwrap_or(key).to_ascii_lowercase();
-    AFFILIATED.contains(&name.as_str()) || name.starts_with("attr_")
+    if AFFILIATED.contains(&name.as_str()) || name.starts_with("attr_") {
+        Role::Affiliated
+    } else if name == "call" || name == "begin" || name.starts_with("begin_") {
+        Role::Other
+    } else {
+        Role::Keyword
+    }
 }
 
-/// Whether block `i` is a keyword as Org reads it: a keyword line, unless it is an affiliated keyword that a run of them ties to the element right below, as Org ties `#+name:` to a table.
-fn is_setting(blocks: &[Block], i: usize) -> bool {
-    let Some(k) = key(&blocks[i]) else {
-        return false;
-    };
-    if !affiliated(k) {
-        return true;
+/// The settings block and how far finding it read.
+pub(crate) struct Found {
+    pub run: Range<usize>,
+    /// The last block it looked at, or the number of blocks when it read to the end.
+    pub reach: usize,
+}
+
+/// The blocks of the settings block, in one pass: after any comments and the file's property drawer, the keyword elements up to the first other element. A run of affiliated keywords belongs to the element right below it, and ends the settings block there. When a blank line, a comment, a clock line, a heading, or the end of the note follows the run, Org reads each of its lines as a keyword, and when a keyword follows, they are that keyword's; either way they stay.
+pub(crate) fn run(blocks: &[Block]) -> Found {
+    let n = blocks.len();
+    let mut i = 0;
+    while i < n && matches!(role(&blocks[i]).0, Role::Comment | Role::Properties) {
+        i += 1;
     }
-    let mut j = i;
-    loop {
-        if !blocks[j].trailing.is_empty() || j + 1 == blocks.len() {
-            return true;
+    let start = i;
+    while i < n {
+        let (now, mut blank) = role(&blocks[i]);
+        match now {
+            Role::Keyword => i += 1,
+            Role::Affiliated => {
+                let mut next = i + 1;
+                while !blank && next < n {
+                    let (r, b) = role(&blocks[next]);
+                    if r != Role::Affiliated {
+                        break;
+                    }
+                    (next, blank) = (next + 1, b);
+                }
+                let after = (next < n).then(|| role(&blocks[next]).0);
+                let stays = blank
+                    || matches!(
+                        after,
+                        None | Some(Role::Comment | Role::Orphans | Role::Keyword)
+                    );
+                if !stays {
+                    return Found {
+                        run: start..i,
+                        reach: next,
+                    };
+                }
+                i = next;
+            }
+            _ => {
+                return Found {
+                    run: start..i,
+                    reach: i,
+                };
+            }
         }
-        j += 1;
-        match key(&blocks[j]) {
-            Some(k) if affiliated(k) => continue,
-            Some(_) => return true,
-            None => return matches!(blocks[j].kind, BlockKind::Heading(_)),
-        }
+    }
+    Found {
+        run: start..n,
+        reach: n,
     }
 }
 
@@ -205,6 +267,7 @@ mod tests {
     fn settings(text: &str) -> Vec<String> {
         let note = Note::new(text);
         let r = note.settings.clone();
+        assert!(r.end <= note.doc().blocks.len());
         r.map(|i| note.text()[note.block(i).unwrap().1].to_owned())
             .collect()
     }
@@ -223,17 +286,24 @@ mod tests {
     }
 
     #[test]
-    fn an_affiliated_keyword_belongs_to_the_element_below_it() {
+    fn affiliated_keywords_are_read_as_org_element_reads_them() {
         assert_eq!(settings("#+title: T\n#+name: t\n| a |\n"), ["#+title: T"]);
         let caption = "#+title: T\n#+name: t\n#+caption: c\n| a |\n";
-        assert_eq!(settings(caption), ["#+title: T"]);
+        assert_eq!(settings(caption), ["#+title: T"], "both belong to the table");
         let orphan = "#+title: T\n#+name: t\n\n| a |\n";
-        assert_eq!(settings(orphan), ["#+title: T", "#+name: t"]);
-        let on_keyword = "#+title: T\n#+name: x\n#+author: y\n";
+        assert_eq!(settings(orphan), ["#+title: T", "#+name: t"], "a keyword of its own");
+        let comment = "#+title: T\n#+name: t\n# c\n";
+        assert_eq!(settings(comment), ["#+title: T", "#+name: t"], "none before a comment");
+        let on_keyword = "#+name: x\n#+author: y\n";
         assert_eq!(
             settings(on_keyword),
-            ["#+title: T", "#+name: x", "#+author: y"]
+            ["#+name: x", "#+author: y"],
+            "the AUTHOR keyword with NAME as its affiliated keyword"
         );
+        let call = "#+title: T\n#+call: f()\n#+author: a\n";
+        assert_eq!(settings(call), ["#+title: T"], "a Babel call");
+        let begin = "#+title: T\n#+begin: x\n#+author: a\n";
+        assert_eq!(settings(begin), ["#+title: T"], "an unclosed dynamic block");
     }
 
     #[test]

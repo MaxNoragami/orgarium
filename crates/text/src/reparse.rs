@@ -155,11 +155,36 @@ impl Note {
             self.indents.splice(old.clone(), blank);
             self.read_indents(new.clone());
         }
-        let was = std::mem::replace(&mut self.settings, crate::settings::run(&self.doc.blocks));
+        let was = self.settings.clone();
+        let settled = self.settled(&old_blocks, &old, &new);
+        if !settled {
+            let found = crate::settings::run(&self.doc.blocks);
+            (self.settings, self.settings_reach) = (found.run, found.reach);
+        }
         let rel = was.start.saturating_sub(old.start)..was.end.saturating_sub(old.start);
         let ids = self.same_ids((&old_blocks, &old_indents, &old_ids), rel, new.clone());
         self.ids.splice(new.clone(), ids);
-        self.settings_moved(was, old, new);
+        if !settled {
+            self.settings_moved(was, old, new);
+        }
+    }
+
+    /// Whether the settings block is where it was after `old` blocks became `new`: finding it reads the blocks up to its reach, so it is when the edit starts below that, or leaves what each block up to it is to the settings block alone.
+    fn settled(&self, old_blocks: &[Block], old: &Range<usize>, new: &Range<usize>) -> bool {
+        let reach = self.settings_reach;
+        if old.start > reach {
+            return true;
+        }
+        let role = crate::settings::role;
+        let now = &self.doc.blocks[new.clone()];
+        let upto = (reach < old.end && reach < new.end).then(|| reach + 1 - old.start);
+        match upto {
+            Some(k) => old_blocks[..k]
+                .iter()
+                .map(role)
+                .eq(now[..k].iter().map(role)),
+            None => old_blocks.iter().map(role).eq(now.iter().map(role)),
+        }
     }
 
     /// New ids for the blocks outside `new` that the edit took into the settings block or out of it, where `was` held the settings before `old` became `new`.
