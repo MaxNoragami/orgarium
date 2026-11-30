@@ -304,18 +304,22 @@ fn the_step_keys_and_f6_mean_nothing_to_the_page() {
     }
 }
 
-/// Rest the pointer on control `name` long enough for its tooltip, and say whether one shows.
-fn tip_on(cx: &mut VisualTestContext, name: &str) -> bool {
+/// Rest the pointer on control `name` long enough for its tooltip, and check that the tooltip says `says`.
+fn tip_on(cx: &mut VisualTestContext, name: &str, says: &str) {
     let at = bounds(cx, name).center();
     cx.simulate_mouse_move(at, None, Modifiers::none());
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(2));
     cx.run_until_parked();
-    cx.update(|_, cx| Controls::shows(cx, "tooltip"))
+    let shown = format!("tooltip: {says}");
+    assert!(
+        cx.update(|_, cx| Controls::shows(cx, &shown)),
+        "{name} shows the tooltip {says:?}"
+    );
 }
 
 #[test]
-fn back_and_the_link_bar_show_tooltips_with_their_keys() {
+fn back_forward_and_the_link_bar_name_their_keys_in_their_tooltips() {
     let dir = tempfile::tempdir().unwrap();
     let [a, _, _, _] = chain(&real(&dir));
     let mut app = app();
@@ -323,9 +327,18 @@ fn back_and_the_link_bar_show_tooltips_with_their_keys() {
     let page = shell.read_with(cx, |s, _| s.page.clone());
     page.update(cx, |p, cx| p.set_caret(A.find("to b").unwrap(), cx));
     cx.run_until_parked();
-    assert!(tip_on(cx, "link-open"), "Open link names Ctrl+Enter");
+    let m = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    tip_on(cx, "link-open", &format!("Open link ({m}+Enter)"));
+    tip_on(cx, "link-edit", &format!("Edit link ({m}+K)"));
+    tip_on(cx, "link-remove", &format!("Remove link ({m}+Shift+K)"));
     follow(&shell, cx, "to b");
-    assert!(tip_on(cx, "back"));
+    tip_on(cx, "back", &about(Step::Back));
+    cx.simulate_keystrokes(step_key(Step::Back));
+    tip_on(cx, "forward", &about(Step::Forward));
 }
 
 #[test]
