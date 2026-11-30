@@ -456,3 +456,16 @@ fn up_into_a_closed_drawer_lands_on_its_last_line_and_down_on_its_first() {
     cx.run_until_parked();
     assert_eq!(caret_line(&view, cx, DRAWER), 1, "Down");
 }
+
+#[test]
+fn a_drawer_pill_is_set_as_planning_pills_are() {
+    let org = "* Head\nSCHEDULED: <2026-11-28 Sat>\n:PROPERTIES:\n:ID: 1\n:END:\n\nBody\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    caret(&view, cx, org.len());
+    let face = |cx: &mut VisualTestContext, at| view.read_with(cx, |v, _| v.face_at(at));
+    let planning = face(cx, org.find("SCHEDULED").unwrap());
+    let drawer = face(cx, org.find(":PROPERTIES:").unwrap());
+    assert!(planning.is_some());
+    assert_eq!(drawer, planning);
+}

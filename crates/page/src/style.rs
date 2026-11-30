@@ -130,7 +130,7 @@ pub fn block_style(look: Look) -> BlockStyle {
             indent: px(SETTING_KEYS),
             ..body
         },
-        Look::Planning => BlockStyle {
+        Look::Planning | Look::Properties => BlockStyle {
             size: px(12.5),
             line_height: px(26.),
             family: SANS,

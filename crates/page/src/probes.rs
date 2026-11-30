@@ -151,3 +151,18 @@ impl TextPage {
         self.painted_hover
     }
 }
+
+impl TextPage {
+    /// The family and size that text offset `at` is set in, as the page shapes it (for tests and tools).
+    pub fn face_at(&self, at: usize) -> Option<(String, Pixels)> {
+        let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
+        let d = b.to_shown(at);
+        let runs = crate::runs::runs(&b.shown, &b.style);
+        let mut end = 0;
+        let run = runs.iter().find(|r| {
+            end += r.len;
+            d < end
+        })?;
+        Some((run.font.family.to_string(), b.style.size))
+    }
+}

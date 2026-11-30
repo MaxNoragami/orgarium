@@ -109,7 +109,11 @@ fn run(base: &BlockStyle, len: usize, faces: &[&Face], piece: Option<&Piece>) ->
     } else {
         base.weight
     };
-    let family = if code { style::MONO } else { base.family };
+    let family = if code && widget.is_none() {
+        style::MONO
+    } else {
+        base.family
+    };
     let muted = hidden_label || faces.iter().any(|f| **f == Face::Muted);
     let color = match (widget, link, muted) {
         (Some(w), _, _) => colors(w).0,

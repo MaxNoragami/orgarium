@@ -18,6 +18,8 @@ pub enum Look {
     Planning,
     /// A footnote definition.
     Footnote,
+    /// A property drawer: a pill set as the planning line's pills are, and its Org text in the code face while it is open.
+    Properties,
     /// A source, example, export, comment, or verse block: on a card in the code face.
     Code,
     /// The opening line of a quote, center, or special block: a quote bar starts below it.
@@ -60,6 +62,7 @@ impl Note {
             BlockKind::ListItem(_) => Look::Item,
             BlockKind::Footnote(_) => Look::Footnote,
             BlockKind::Verbatim(_) => Look::Code,
+            BlockKind::Drawer(d) if d.is_properties() => Look::Properties,
             BlockKind::Begin(_) => Look::QuoteOpen,
             BlockKind::End(_) => Look::QuoteClose,
             BlockKind::Title(_)
