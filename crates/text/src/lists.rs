@@ -8,8 +8,8 @@ use std::ops::Range;
 enum Row {
     /// The first line of list item `block`, indented `ind` columns.
     Item { block: usize, ind: usize },
-    /// Any other line that is not blank, indented `ind` columns.
-    Text { ind: usize },
+    /// Any other line of `block` that is not blank, indented `ind` columns.
+    Text { block: usize, ind: usize },
     /// Two blank lines, which end every list.
     End,
 }
@@ -105,6 +105,46 @@ impl Note {
         }
     }
 
+    /// How many list items hold each of `blocks`, with lists read as [`Self::lists`] reads them: a quote's lists on their own, under the items that hold the quote.
+    pub(crate) fn holders(&self, blocks: Range<usize>) -> Vec<usize> {
+        let mut out = vec![0; blocks.len()];
+        self.hold(blocks.clone(), 0, blocks.start, &mut out);
+        out
+    }
+
+    /// The holders of `blocks` into `out`, which starts at block `base`, each under `outer` items more.
+    fn hold(&self, blocks: Range<usize>, outer: usize, base: usize, out: &mut [usize]) {
+        out[blocks.start - base..blocks.end - base].fill(outer);
+        let rows = self.rows(blocks.clone());
+        let (mut r, mut done) = (0, None);
+        while r < rows.len() {
+            if !matches!(rows[r], Row::Item { .. }) {
+                r += 1;
+                continue;
+            }
+            let (list, _) = list_at(&rows, r);
+            let first = list.items.first().map(|i| i.0);
+            let starts =
+                |q: &usize| matches!(rows[*q], Row::Item { block, .. } if Some(block) == first);
+            let top = (0..=r).rev().find(starts).unwrap_or(r);
+            let (held, end) = held(&rows, top, &list);
+            for (b, n) in held {
+                if done.is_none_or(|d| b > d) {
+                    out[b - base] = outer + n;
+                    done = Some(b);
+                }
+            }
+            r = end.max(r + 1);
+        }
+        for inner in self.quotes(blocks.clone()) {
+            let around = out[inner.start - 1 - base];
+            if inner.end < blocks.end {
+                out[inner.end - base] = around;
+            }
+            self.hold(inner, around, base, out);
+        }
+    }
+
     /// The blocks each outermost quote, center, or special block among `blocks` holds.
     fn quotes(&self, blocks: Range<usize>) -> Vec<Range<usize>> {
         let mut out = Vec::new();
@@ -138,11 +178,8 @@ impl Note {
             let Some((block, lines)) = self.block(j) else {
                 break;
             };
-            if let Some(end) = last_end {
-                let gap = &self.text()[end..lines.start];
-                if gap.matches('\n').count() >= 3 {
-                    rows.push(Row::End);
-                }
+            if last_end.is_some_and(|end| ends_lists(&self.text()[end..lines.start])) {
+                rows.push(Row::End);
             }
             last_end = Some(lines.end);
             let text = &self.text()[lines.clone()];
@@ -154,7 +191,10 @@ impl Note {
             match &block.kind {
                 BlockKind::Begin(_) => {
                     if depth == 0 {
-                        rows.push(Row::Text { ind: ind(text) });
+                        rows.push(Row::Text {
+                            block: j,
+                            ind: ind(text),
+                        });
                     }
                     depth += 1;
                 }
@@ -167,24 +207,71 @@ impl Note {
                         block: j,
                         ind: ind(first),
                     });
-                    rows.extend(
-                        lines
-                            .filter(|l| !l.trim().is_empty())
-                            .map(|l| Row::Text { ind: ind(l) }),
-                    );
+                    rows.extend(lines.filter(|l| !l.trim().is_empty()).map(|l| Row::Text {
+                        block: j,
+                        ind: ind(l),
+                    }));
                 }
                 BlockKind::Paragraph(_) => {
-                    rows.extend(
-                        text.split('\n')
-                            .filter(|l| !l.trim().is_empty())
-                            .map(|l| Row::Text { ind: ind(l) }),
-                    );
+                    rows.extend(text.split('\n').filter(|l| !l.trim().is_empty()).map(|l| {
+                        Row::Text {
+                            block: j,
+                            ind: ind(l),
+                        }
+                    }));
                 }
-                _ => rows.push(Row::Text { ind: ind(text) }),
+                _ => rows.push(Row::Text {
+                    block: j,
+                    ind: ind(text),
+                }),
             }
         }
         rows
     }
+}
+
+/// Whether the blank lines between two blocks end every list: two or more.
+pub(crate) fn ends_lists(gap: &str) -> bool {
+    gap.matches('\n').count() >= 3
+}
+
+/// For the rows from `top`, the first item of `list`, how many of its items hold each block, until the list ends; and the row where it ends. An item counts itself and its parents. Other text counts the items it is indented under, each item ending at the first line no deeper than it.
+fn held(rows: &[Row], top: usize, list: &List) -> (Vec<(usize, usize)>, usize) {
+    let top_ind = list.items.first().map_or(0, |i| i.1);
+    let chain = |k: usize| {
+        let mut out = vec![k];
+        while let Some(p) = out.last().and_then(|&c| list.items[c].2) {
+            out.push(p);
+        }
+        out
+    };
+    let (mut out, mut open, mut next) = (Vec::<(usize, usize)>::new(), Vec::new(), 0);
+    let mut r = top;
+    while r < rows.len() {
+        match rows[r] {
+            Row::End => break,
+            Row::Text { ind, .. } if ind <= top_ind => break,
+            Row::Item { block, .. } => {
+                if list.items.get(next).map(|i| i.0) != Some(block) {
+                    break;
+                }
+                open = chain(next);
+                open.reverse();
+                out.push((block, open.len()));
+                next += 1;
+            }
+            Row::Text { block, ind } => {
+                while open.last().is_some_and(|&p| list.items[p].1 >= ind) {
+                    open.pop();
+                }
+                if out.last().is_none_or(|(b, _)| *b != block) {
+                    out.push((block, open.len()));
+                }
+            }
+        }
+        r += 1;
+    }
+    (out, r)
 }
 
 /// The list holding the item at row `at`, read up and down from it as `org-list-struct` reads it, and the row of its last item.
@@ -195,20 +282,20 @@ fn list_at(rows: &[Row], at: usize) -> (List, usize) {
     let (mut top, mut top_ind, mut text_min) = (at, ind, usize::MAX);
     for r in (0..at).rev() {
         match rows[r] {
-            Row::End | Row::Text { ind: 0 } => break,
+            Row::End | Row::Text { ind: 0, .. } => break,
             Row::Item { ind, .. } => {
                 if ind < text_min {
                     (top, top_ind) = (r, ind);
                 }
             }
-            Row::Text { ind } => text_min = text_min.min(ind),
+            Row::Text { ind, .. } => text_min = text_min.min(ind),
         }
     }
     let mut last = at;
     for (r, row) in rows.iter().enumerate().skip(at + 1) {
         match *row {
             Row::End => break,
-            Row::Text { ind } if ind <= top_ind => break,
+            Row::Text { ind, .. } if ind <= top_ind => break,
             Row::Item { .. } => last = r,
             Row::Text { .. } => {}
         }

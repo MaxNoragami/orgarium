@@ -41,7 +41,7 @@ A decoration covers a range of the text and says what the page shows there, how 
 
 Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
 
-Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. The note keeps each block's indent, read forward with a stack of the open items. After an edit it reads them again only from the last block before the edit that ends every list, a block that is no item and not indented, to the next such block after it. The page reads a block's place only from its block decorations, which do not change with the caret, and places the block from them alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
+Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. The count comes from the lists the note reads as ~org-list-struct~ reads them, in ~crates/text/src/lists.rs~, the same lists the list commands use. A list ends at two blank lines and at text no deeper than its first item. An item counts itself and its parents. Other text counts the items it is indented under, and an item stops holding text at the first line no deeper than the item. The note keeps each block's indent. After an edit it reads them again only between the places around the edit where every list ends: a block outside any quote that is no item and not indented, or that two blank lines part from the block above. The page reads a block's place only from its block decorations, which do not change with the caret, and places the block from them alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
 
 * Positions at a soft wrap
 
@@ -80,8 +80,8 @@ CPU time a key, the least disturbed run of each case, on an 8-core machine with 
 | 5,000-line note               | 4.4 to 7.0 ms   | 0.57 to 0.83 ms    |
 | Paragraph of 5,000 bytes      | 16 ms           | 1.5 ms             |
 | Paragraph of 20,000 bytes     | 47 ms           | 4.3 ms             |
-| List of 1,250 sub-items       | 4.9 ms          | 0.51 ms            |
-| List of 5,000 sub-items       | 14 ms           | 1.6 ms             |
+| List of 1,250 sub-items       | 6.4 ms          | 0.67 ms            |
+| List of 5,000 sub-items       | 20 ms           | 2.1 ms             |
 | Code block of 500 lines       | 9.1 ms          | 0.93 ms            |
 | Code block of 2,000 lines     | 25 ms           | 2.8 ms             |
 

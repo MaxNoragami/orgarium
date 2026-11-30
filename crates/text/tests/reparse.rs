@@ -105,7 +105,7 @@ fn assert_same(note: &Note, history: &[(Range<usize>, String)]) {
 #[test]
 fn random_edits_read_as_the_whole_note_reads() {
     for (n, base) in testkit::fixed().iter().enumerate() {
-        for seed in 0..12u64 {
+        for seed in 0..400u64 {
             let mut rng = Rng::new(seed * 7919 + n as u64 + 1);
             let mut note = Note::new(base.text.as_str());
             let mut history = Vec::new();
