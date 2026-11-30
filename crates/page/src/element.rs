@@ -181,12 +181,15 @@ fn paint(
         for (n, rows) in layout.lines_in(b, visible.clone()) {
             let line = &b.lines[n];
             for r in rows {
-                for seg in &line.rows[r].segments {
-                    let origin = at + point(seg.x, line.top + lh * r as f32 + seg.drop);
+                let row = &line.rows[r];
+                let top = at + point(px(0.), line.top + lh * r as f32);
+                for seg in &row.segments {
+                    let origin = top + point(seg.x, seg.drop);
                     let _ = seg
                         .shaped
                         .paint(origin, lh, TextAlign::Left, None, window, cx);
                 }
+                paint_strokes(row, top, lh, window);
             }
         }
         let top = origin + point(px(0.), b.top);
@@ -209,6 +212,25 @@ fn paint(
         v.layout = layout;
         v.painted_chips = painted;
     });
+}
+
+/// The underlines and strikes of `row`, whose top left is at `top`: one height across the row, whatever size each segment is set at.
+fn paint_strokes(row: &super::line::RowText, top: Point<Pixels>, lh: Pixels, window: &mut Window) {
+    for stroke in &row.strokes {
+        let spans = row.stroke_spans(stroke);
+        if let Some(u) = &stroke.underline {
+            let y = row.stroke_y(lh, true);
+            for (a, b) in &spans {
+                window.paint_underline(top + point(*a, y), *b - *a, u);
+            }
+        }
+        if let Some(s) = &stroke.strike {
+            let y = row.stroke_y(lh, false);
+            for (a, b) in &spans {
+                window.paint_strikethrough(top + point(*a, y), *b - *a, s);
+            }
+        }
+    }
 }
 
 /// The cards behind quotes and code, under everything else: outer quotes first, so a nested one lies over its own.

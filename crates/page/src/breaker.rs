@@ -2,7 +2,7 @@
 use super::line::{Line, RowText};
 pub use super::measure::{Caches, Tabs};
 use super::measure::{Measure, RunCursor, expand_tabs, glyphs, key, shape_text};
-use super::segments::{RowIn, row, sizes};
+use super::segments::{RowIn, levels, row, sizes};
 use gpui::{Pixels, TextRun, Window, px};
 use std::ops::Range;
 use std::sync::Arc;
@@ -16,8 +16,8 @@ pub struct Wrap<'a> {
     pub code: &'a [Range<usize>],
     /// Shown ranges that hang left of the text after them, in order.
     pub hangs: &'a [Range<usize>],
-    /// The size of code in text of another face, and the ascent and descent of the text's face, whose baseline code sits on.
-    pub code_size: Option<CodeSize>,
+    /// The size of code set in text of another face.
+    pub code_size: Option<Pixels>,
     /// How far left of the text a hung prefix starts at least: a setting's key starts at the key column's left edge, and one wider than the column ends at the value.
     pub reach: Pixels,
     /// Where a line starts after hidden indentation, and how wide it is, in order.
@@ -30,30 +30,12 @@ pub struct Wrap<'a> {
     pub caches: &'a Caches,
 }
 
-/// Code set among text of another face: its size, and the text's ascent and descent at the block's size.
-#[derive(Clone, Copy)]
-pub struct CodeSize {
-    pub size: Pixels,
-    pub ascent: Pixels,
-    pub descent: Pixels,
-}
-
 impl Wrap<'_> {
     /// The size run `r` is set at: code among text of another face at the code size, and everything else at the block's.
     pub(super) fn size_of(&self, r: Option<&TextRun>) -> Pixels {
         match (self.code_size, r) {
-            (Some(c), Some(r)) if r.font.family.as_ref() == crate::style::MONO => c.size,
+            (Some(c), Some(r)) if r.font.family.as_ref() == crate::style::MONO => c,
             _ => self.size,
-        }
-    }
-
-    /// How far down a segment shaped at `shaped`'s size sits, so its baseline meets the text's: none for the text's own size.
-    fn drop_of(&self, shaped: &gpui::ShapedLine) -> Pixels {
-        match self.code_size {
-            Some(c) if shaped.font_size != self.size => {
-                (c.ascent - c.descent - shaped.ascent + shaped.descent) / 2.
-            }
-            _ => px(0.),
         }
     }
 }
@@ -84,10 +66,7 @@ impl LineIn<'_> {
         };
         (self.body, f32::from(self.hidden).to_bits()).hash(&mut h);
         f32::from(wrap.reach).to_bits().hash(&mut h);
-        (wrap
-            .code_size
-            .map(|c| [c.size, c.ascent, c.descent].map(|p| f32::from(p).to_bits())))
-        .hash(&mut h);
+        wrap.code_size.map(|c| f32::from(c).to_bits()).hash(&mut h);
         (
             f32::from(wrap.width).to_bits(),
             f32::from(wrap.tab).to_bits(),
@@ -174,7 +153,14 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     let opportunities: Vec<usize> = unicode_linebreak::linebreaks(drawn)
         .map(|(i, _)| i)
         .collect();
-    let measure = Measure::new(drawn, line.runs, &opportunities, tab, &|t, r| {
+    let plain: Vec<TextRun> = (line.runs.iter())
+        .map(|r| TextRun {
+            underline: None,
+            strikethrough: None,
+            ..r.clone()
+        })
+        .collect();
+    let measure = Measure::new(drawn, &plain, &opportunities, tab, &|t, r| {
         let size = wrap.size_of(r.first());
         let k = key(t, r, size, 0);
         wrap.caches
@@ -193,7 +179,7 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     let in_code = |d: usize| super::runs::code_at(line.code, d);
     let breaks = breaks(drawn, &opportunities, line.start, &in_code);
     let ends = fit.row_ends(&breaks, body, wrap.width);
-    let mut cursor = RunCursor::new(line.runs);
+    let mut cursor = RunCursor::new(&plain);
     let mut shape = |r: Range<usize>| {
         let origin = tab.origin + measure.at(r.start);
         let runs = cursor.take(r.clone());
@@ -213,10 +199,10 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
                 }
                 s
             });
-        let drop = wrap.drop_of(&shaped);
-        (shaped, drop)
+        shaped
     };
     let sizes = sizes(line.runs, wrap);
+    let levels = levels(drawn);
     let mut from = 0;
     let mut rows = Vec::new();
     for &end in ends.iter().chain([&part.len()]) {
@@ -226,6 +212,8 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
             soft: end < part.len(),
             hang,
             sizes: &sizes,
+            levels: &levels,
+            runs: line.runs,
         };
         rows.push(row(drawn, row_in, &mut shape));
         from = end;

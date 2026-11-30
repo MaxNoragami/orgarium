@@ -234,3 +234,67 @@ impl TextPage {
         cx.notify();
     }
 }
+
+impl TextPage {
+    /// The row that shows text offset `at`: its block, line and row.
+    fn row_at(&self, at: usize) -> Option<(&crate::layout::Block, &crate::line::Line, usize)> {
+        let b = self
+            .layout
+            .blocks
+            .iter()
+            .find(|b| b.source.start <= at && at <= b.source.end)?;
+        let d = b.to_shown(at);
+        let line = b.lines.iter().rfind(|l| l.start <= d)?;
+        Some((b, line, line.row_of(d - line.start, false)))
+    }
+
+    /// Where each segment of the row that shows `at` has its baseline, in the window (for tests and tools).
+    pub fn baselines_at(&self, at: usize) -> Vec<Pixels> {
+        let Some((b, line, r)) = self.row_at(at) else {
+            return Vec::new();
+        };
+        let lh = b.style.line_height;
+        let top = b.top + line.top + lh * r as f32;
+        (line.rows[r].segments.iter())
+            .map(|s| {
+                let pad = (lh - s.shaped.ascent - s.shaped.descent) / 2.;
+                self.to_window(point(px(0.), top + s.drop + pad + s.shaped.ascent))
+                    .y
+            })
+            .collect()
+    }
+
+    /// The underlines of the row that shows `at`, as drawn: each span's left, right, and height, in the window (for tests and tools).
+    pub fn underlines_at(&self, at: usize) -> Vec<[Pixels; 3]> {
+        let Some((b, line, r)) = self.row_at(at) else {
+            return Vec::new();
+        };
+        let lh = b.style.line_height;
+        let row = &line.rows[r];
+        let top = b.top + line.top + lh * r as f32;
+        let y = row.stroke_y(lh, true);
+        (row.strokes.iter().filter(|s| s.underline.is_some()))
+            .flat_map(|s| row.stroke_spans(s))
+            .map(|(a, z)| {
+                let p = self.to_window(point(b.left + a, top + y));
+                [p.x, self.to_window(point(b.left + z, top)).x, p.y]
+            })
+            .collect()
+    }
+}
+
+impl TextPage {
+    /// Where the grapheme that starts at text offset `at` is drawn, in the window (for tests and tools).
+    pub fn grapheme_box(&self, at: usize) -> Option<gpui::Bounds<Pixels>> {
+        let (b, line, r) = self.row_at(at)?;
+        let d = b.to_shown(at) - line.start;
+        let c = line.rows[r]
+            .clusters
+            .iter()
+            .find(|c| c.range.start == d && c.w > px(0.))?;
+        let lh = b.style.line_height;
+        let top = b.top + line.top + lh * r as f32;
+        let origin = self.to_window(point(b.left + c.x, top));
+        Some(gpui::Bounds::new(origin, gpui::size(c.w, lh)))
+    }
+}

@@ -30,6 +30,7 @@ mod reuse;
 mod rows;
 mod runs;
 mod segments;
+pub use segments::row_work;
 pub mod style;
 mod view;
 
