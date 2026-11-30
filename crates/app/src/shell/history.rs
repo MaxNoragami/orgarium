@@ -77,9 +77,14 @@ impl Shell {
         }
     }
 
+    /// Whether the open note may be left: nothing on the page holds a draft or a choice, and the note is saved.
+    fn may_leave(&mut self, cx: &mut Context<Self>) -> bool {
+        !self.page.read(cx).has_overlay() && self.save(cx)
+    }
+
     /// Follow a link: notes open here, everything else in the system.
     pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.save(cx) {
+        if !self.may_leave(cx) {
             return;
         }
         match self.index.resolve(target, &self.path) {
@@ -99,7 +104,7 @@ impl Shell {
         let Some(to) = self.history.next(step).cloned() else {
             return;
         };
-        if !self.save(cx) {
+        if !self.may_leave(cx) {
             return;
         }
         let here = self.here(cx);

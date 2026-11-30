@@ -1,0 +1,86 @@
+//! Back, Forward, and F6 leave no open picker, menu, or link field behind.
+use super::Shell;
+use super::history::Step;
+use super::nav_tests::{B, chain, path};
+use super::tests::{app, cmd, follow, open, step_key};
+use gpui::{Entity, Focusable, Modifiers, MouseButton, NavigationDirection, VisualTestContext};
+
+/// The platform's key for inserting a date: Alt on Linux, Ctrl on macOS.
+fn date_key() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "ctrl-."
+    } else {
+        "alt-."
+    }
+}
+
+fn open_overlay(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
+    shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay())
+}
+
+fn page_focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| {
+        let page = shell.read(cx).page.clone();
+        page.focus_handle(cx).is_focused(window)
+    })
+}
+
+/// Press the mouse's Back side button over the page.
+fn side_back(cx: &mut VisualTestContext) {
+    let at = gpui::point(gpui::px(400.), gpui::px(300.));
+    let back = MouseButton::Navigate(NavigationDirection::Back);
+    cx.simulate_mouse_down(at, back, Modifiers::none());
+    cx.simulate_mouse_up(at, back, Modifiers::none());
+    cx.run_until_parked();
+}
+
+/// Open b from a, so there is a note to go back to.
+fn at_b(dir: &std::path::Path) -> (TestApp, std::path::PathBuf, std::path::PathBuf) {
+    let [a, b, _, _] = chain(dir);
+    (app(), a, b)
+}
+
+type TestApp = gpui::TestAppContext;
+
+/// Back and Forward from the keys and the mouse stay on the note while an overlay is open, and leave its focus alone.
+fn stays_while_open(shell: &Entity<Shell>, cx: &mut VisualTestContext, b: &std::path::Path) {
+    assert!(open_overlay(shell, cx));
+    let focus_on_page = page_focused(shell, cx);
+    cx.simulate_keystrokes(step_key(Step::Back));
+    assert_eq!(path(shell, cx), b, "the key leaves the draft open");
+    side_back(cx);
+    assert_eq!(path(shell, cx), b, "the side button leaves the draft open");
+    assert!(open_overlay(shell, cx));
+    assert_eq!(page_focused(shell, cx), focus_on_page, "the focus stays");
+    cx.simulate_keystrokes("escape");
+    assert!(!open_overlay(shell, cx), "Escape closes it");
+}
+
+#[test]
+fn back_waits_while_the_link_field_holds_a_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, a, b) = at_b(dir.path());
+    let (shell, cx) = open(&mut app, a.clone());
+    follow(&shell, cx, "to b");
+    let page = shell.read_with(cx, |s, _| s.page.clone());
+    page.update(cx, |p, cx| p.set_caret(B.find("to c").unwrap() + 1, cx));
+    cx.simulate_keystrokes(&cmd("k"));
+    cx.run_until_parked();
+    cx.simulate_input("draft");
+    stays_while_open(&shell, cx, &b);
+    cx.simulate_keystrokes(step_key(Step::Back));
+    assert_eq!(path(&shell, cx), a);
+}
+
+#[test]
+fn back_waits_while_the_date_picker_is_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, a, b) = at_b(dir.path());
+    let (shell, cx) = open(&mut app, a.clone());
+    follow(&shell, cx, "to b");
+    cx.simulate_keystrokes(date_key());
+    cx.run_until_parked();
+    stays_while_open(&shell, cx, &b);
+    cx.simulate_keystrokes(step_key(Step::Back));
+    assert_eq!(path(&shell, cx), a);
+}

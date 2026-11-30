@@ -43,6 +43,14 @@ impl TextPage {
         cx.notify();
     }
 
+    /// Whether a menu, the date picker, the edit menu, or the link field is open: something that holds a choice or a draft outside the text.
+    pub fn has_overlay(&self) -> bool {
+        self.menu.is_some()
+            || self.picker.is_some()
+            || self.context.is_some()
+            || self.links.field.is_some()
+    }
+
     /// Whether `[[` completion is offered (for tests and tools).
     pub fn is_completing(&self) -> bool {
         self.links.completion.is_some()

@@ -7,13 +7,14 @@ use gpui::{
 use std::{fs, path::Path, path::PathBuf};
 use ui_kit::Controls;
 
-const A: &str = "Go [[id:b][to b]].\n";
-const B: &str = "* B\n:PROPERTIES:\n:ID: b\n:END:\nGo [[id:c][to c]] or [[id:d][to d]].\n";
-const C: &str = "Text\n* C\n:PROPERTIES:\n:ID: c\n:END:\n";
-const D: &str = "* D\n:PROPERTIES:\n:ID: d\n:END:\n";
+pub(super) const A: &str = "Go [[id:b][to b]].\n";
+pub(super) const B: &str =
+    "* B\n:PROPERTIES:\n:ID: b\n:END:\nGo [[id:c][to c]] or [[id:d][to d]].\n";
+pub(super) const C: &str = "Text\n* C\n:PROPERTIES:\n:ID: c\n:END:\n";
+pub(super) const D: &str = "* D\n:PROPERTIES:\n:ID: d\n:END:\n";
 
 /// Notes a to d in `dir`: a links to b, and b to c and d.
-fn chain(dir: &Path) -> [PathBuf; 4] {
+pub(super) fn chain(dir: &Path) -> [PathBuf; 4] {
     let names = ["a", "b", "c", "d"];
     let texts = [A, B, C, D];
     names.map(|n| {
@@ -24,12 +25,15 @@ fn chain(dir: &Path) -> [PathBuf; 4] {
     })
 }
 
-fn path(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBuf {
+pub(super) fn path(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBuf {
     shell.read_with(cx, |s, _| s.path.clone())
 }
 
 /// The notes behind and ahead, by path.
-fn stacks(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub(super) fn stacks(
+    shell: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let paths = |v: &Vec<Visit>| v.iter().map(|v| v.path.clone()).collect();
     shell.read_with(cx, |s, _| {
         (paths(&s.history.back), paths(&s.history.forward))
@@ -42,11 +46,11 @@ fn enabled(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (bool, bool) {
     })
 }
 
-fn bounds(cx: &mut VisualTestContext, name: &str) -> Bounds<Pixels> {
+pub(super) fn bounds(cx: &mut VisualTestContext, name: &str) -> Bounds<Pixels> {
     cx.update(|_, cx| Controls::get(cx, name)).expect(name)
 }
 
-fn press(cx: &mut VisualTestContext, name: &str) {
+pub(super) fn press(cx: &mut VisualTestContext, name: &str) {
     let at = bounds(cx, name).center();
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
@@ -230,7 +234,7 @@ fn contrast(a: gpui::Hsla, b: gpui::Hsla) -> f32 {
 }
 
 /// Press and release `name`: a button clicks on the release.
-fn key(cx: &mut VisualTestContext, name: &str) {
+pub(super) fn key(cx: &mut VisualTestContext, name: &str) {
     let keystroke = gpui::Keystroke::parse(name).unwrap();
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke: keystroke.clone(),
@@ -241,7 +245,7 @@ fn key(cx: &mut VisualTestContext, name: &str) {
     cx.run_until_parked();
 }
 
-fn focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Control> {
+pub(super) fn focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Control> {
     cx.update(|window, cx| {
         let s = shell.read(cx);
         Control::ALL

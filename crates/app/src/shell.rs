@@ -1,4 +1,6 @@
 //! Window shell: client-side frame, draggable header, autosave.
+#[cfg(test)]
+mod guard_tests;
 pub mod header;
 mod history;
 #[cfg(test)]
