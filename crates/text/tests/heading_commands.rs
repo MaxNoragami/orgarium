@@ -45,10 +45,13 @@ fn a_priority_goes_after_the_state_whatever_the_spaces() {
 #[test]
 fn removing_a_state_or_priority_keeps_the_rest() {
     let (text, h) = after("* TODO :a:\n", |e| e.set_todo(0, None, now()));
-    assert_eq!(text, "* :a:\n", "as org-todo writes it");
+    assert_eq!(
+        text, "*      :a:\n",
+        "the tags keep their column, as org-todo keeps them in its own"
+    );
     assert_eq!(meta(&h), (None, None, "".into(), vec!["a".into()]));
     let (text, h) = after("* [#A] :a:\n", |e| e.set_priority(0, None));
-    assert_eq!(text, "* :a:\n", "as org-priority writes it");
+    assert_eq!(text, "*      :a:\n", "the tags keep their column");
     assert_eq!(meta(&h), (None, None, "".into(), vec!["a".into()]));
     let (text, h) = after("*  TODO  [#B]  x\n", |e| e.set_todo(0, None, now()));
     assert_eq!(text, "*  [#B]  x\n");

@@ -5,10 +5,10 @@ use org_syntax::{HeadingParts, TodoKeywords};
 use std::ops::Range;
 
 /// A heading's line: where it starts, where its text ends before any `\r`, and its parts.
-struct Line {
-    at: usize,
-    end: usize,
-    parts: HeadingParts,
+pub(crate) struct Line {
+    pub(crate) at: usize,
+    pub(crate) end: usize,
+    pub(crate) parts: HeadingParts,
 }
 
 impl Line {
@@ -26,7 +26,7 @@ impl Line {
 }
 
 impl TextEditor {
-    fn heading_line(&self, h: usize) -> Option<Line> {
+    pub(crate) fn heading_line(&self, h: usize) -> Option<Line> {
         let (block, lines) = self.note.block(h)?;
         let BlockKind::Heading(head) = &block.kind else {
             return None;
@@ -42,6 +42,10 @@ impl TextEditor {
 
     /// Give heading `h` the state `keyword`, or none; becoming done adds `CLOSED:` with `now`, leaving done removes it.
     pub fn set_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
+        self.one_step(|e| e.keeping_tags(h, |e| e.write_todo(h, keyword, now)));
+    }
+
+    fn write_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
         let Some(l) = self.heading_line(h) else {
             return;
         };
@@ -76,6 +80,10 @@ impl TextEditor {
 
     /// Give heading `h` the priority `p`, or none; a priority Org cannot read changes nothing.
     pub fn set_priority(&mut self, h: usize, p: Option<char>) {
+        self.one_step(|e| e.keeping_tags(h, |e| e.write_priority(h, p)));
+    }
+
+    fn write_priority(&mut self, h: usize, p: Option<char>) {
         let Some(l) = self.heading_line(h) else {
             return;
         };
@@ -119,5 +127,78 @@ impl TextEditor {
             (None, true) => {}
         }
         self.keep_caret();
+    }
+}
+
+impl TextEditor {
+    /// Run `f` on heading `h`, then take spaces from before its tags or give them back, so the tags end in the column they ended in; one space always stays.
+    pub(crate) fn keeping_tags(&mut self, h: usize, f: impl FnOnce(&mut Self)) {
+        let column = self.tags_end(h);
+        f(self);
+        let (Some(was), Some(now)) = (column, self.tags_end(h)) else {
+            return;
+        };
+        let Some((at, spaces)) = self.heading_line(h).and_then(|l| {
+            let at = l.at + l.parts.tags?.start;
+            let before = &self.text()[l.at..at];
+            Some((at, before.len() - before.trim_end_matches(' ').len()))
+        }) else {
+            return;
+        };
+        if now > was {
+            let cut = (now - was).min(spaces.saturating_sub(1));
+            self.edit(at - cut..at, "");
+        } else if now < was {
+            self.edit(at..at, &" ".repeat(was - now));
+        }
+    }
+
+    /// The column heading `h`'s tags end in.
+    fn tags_end(&self, h: usize) -> Option<usize> {
+        let l = self.heading_line(h)?;
+        let t = l.parts.tags?;
+        Some(org_syntax::columns(&self.text()[l.at..l.at + t.end]))
+    }
+
+    /// The heading the caret is under: its own line, its planning line, or the text below it.
+    pub fn heading_at_caret(&self) -> Option<usize> {
+        self.heading_of(self.note.block_at(self.sel.head)?)
+    }
+
+    /// Heading `h`'s next or previous state, through none, as Org's `org-todo` with `right` or `left`.
+    pub fn cycle_todo(&mut self, h: usize, forward: bool, now: Moment) {
+        let Some(l) = self.heading_line(h) else {
+            return;
+        };
+        let current = l
+            .parts
+            .keyword
+            .clone()
+            .map(|r| self.text()[l.range(r)].to_owned());
+        let next = TodoKeywords::of(self.note.doc()).next(current.as_deref(), forward);
+        self.set_todo(h, next.as_deref(), now);
+    }
+
+    /// Heading `h`'s priority one higher or lower, as Org's `org-priority-up` and `-down`: none goes to the default, and past the highest or lowest goes to none.
+    pub fn shift_priority(&mut self, h: usize, up: bool) {
+        let Some(BlockKind::Heading(head)) = self.note.doc().blocks.get(h).map(|b| &b.kind) else {
+            return;
+        };
+        let range = org_syntax::priorities(self.note.doc());
+        let next = match head.priority {
+            None => Some(range.default),
+            Some(p) => char::from_u32(if up { p as u32 - 1 } else { p as u32 + 1 })
+                .filter(|n| (range.highest..=range.lowest).contains(n)),
+        };
+        self.set_priority(h, next);
+    }
+
+    /// Where the caret goes to edit heading `h`'s tags: in the last tag, before its closing colon, or at the end of the line when it has none.
+    pub fn tags_caret(&self, h: usize) -> Option<usize> {
+        let l = self.heading_line(h)?;
+        Some(match l.parts.tags {
+            Some(t) => l.at + t.end - 1,
+            None => l.end,
+        })
     }
 }

@@ -66,7 +66,22 @@ impl TextEditor {
         self.edit(range, &text);
     }
 
-    /// Tick or untick the checkbox of list item `i`.
+    /// Tick or untick the checkbox of the list item the caret is in; false when it has none.
+    pub fn toggle_checkbox_at_caret(&mut self) -> bool {
+        let Some(i) = self.note.block_at(self.sel.head) else {
+            return false;
+        };
+        let has_box = matches!(
+            &self.note.doc().blocks[i].kind,
+            BlockKind::ListItem(item) if item.checkbox.is_some()
+        );
+        if has_box {
+            self.toggle_checkbox(i);
+        }
+        has_box
+    }
+
+    /// Tick or untick the checkbox of list item `i`: a ticked box goes empty, any other is ticked, as `org-toggle-checkbox` does.
     pub fn toggle_checkbox(&mut self, i: usize) {
         let Some((
             Block {
@@ -81,7 +96,7 @@ impl TextEditor {
         let (Some(box_at), Some(c)) = (item.checkbox, item.checkbox()) else {
             return;
         };
-        let mark = if c == ' ' { "X" } else { " " };
+        let mark = if c == 'X' { " " } else { "X" };
         let at = lines.start + item.indent.len() + box_at + 1;
         self.edit(at..at + 1, mark);
         self.keep_caret();
@@ -114,8 +129,14 @@ impl TextEditor {
         };
     }
 
-    /// Tab and Shift+Tab on list items: two spaces more or less.
+    /// Tab and Shift+Tab on list items: two spaces more or less, as one undo step.
     pub fn indent_items(&mut self, outdent: bool) -> bool {
+        let mut done = false;
+        self.one_step(|e| done = e.indent_lines(outdent));
+        done
+    }
+
+    fn indent_lines(&mut self, outdent: bool) -> bool {
         let first = self.note.block_at(self.sel.range().start);
         let last = self.note.block_at(self.sel.range().end);
         let (Some(a), Some(b)) = (first, last) else {
@@ -202,23 +223,30 @@ mod tests {
 
     #[test]
     fn state_priority_and_tags_change_only_their_text() {
-        let mut e = TextEditor::new("* Plan   :x:\nBody\n");
+        let mut e = TextEditor::new("* Plan            :x:\nBody\n");
         e.set_todo(0, Some("TODO"), now());
-        assert_eq!(e.text(), "* TODO Plan   :x:\nBody\n");
+        assert_eq!(
+            e.text(),
+            "* TODO Plan       :x:\nBody\n",
+            "the tags keep their column"
+        );
         e.set_priority(0, Some('A'));
-        assert_eq!(e.text(), "* TODO [#A] Plan   :x:\nBody\n");
+        assert_eq!(e.text(), "* TODO [#A] Plan  :x:\nBody\n");
         e.set_tags(0, &["x".into(), "y".into()]);
-        assert_eq!(e.text(), "* TODO [#A] Plan   :x:y:\nBody\n");
+        assert_eq!(e.text(), "* TODO [#A] Plan  :x:y:\nBody\n");
         e.set_todo(0, Some("DONE"), now());
         assert_eq!(
             e.text(),
-            "* DONE [#A] Plan   :x:y:\nCLOSED: [2026-11-27 Fri 10:05]\nBody\n"
+            "* DONE [#A] Plan  :x:y:\nCLOSED: [2026-11-27 Fri 10:05]\nBody\n"
         );
         e.set_todo(0, None, now());
-        assert_eq!(e.text(), "* [#A] Plan   :x:y:\nBody\n");
+        assert_eq!(e.text(), "* [#A] Plan       :x:y:\nBody\n");
         e.set_priority(0, None);
         e.set_tags(0, &[]);
         assert_eq!(e.text(), "* Plan\nBody\n");
+        let mut e = TextEditor::new("* Plan :x:\n");
+        e.set_todo(0, Some("TODO"), now());
+        assert_eq!(e.text(), "* TODO Plan :x:\n", "one space always stays");
     }
 
     #[test]

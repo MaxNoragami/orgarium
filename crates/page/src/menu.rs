@@ -70,7 +70,8 @@ impl Menu {
                 (h.keyword.clone(), choices.collect())
             }
             MenuKind::Priority => {
-                let choices = ('A'..=org_syntax::lowest_priority(doc)).map(|p| Choice {
+                let range = org_syntax::priorities(doc);
+                let choices = (range.highest..=range.lowest).map(|p| Choice {
                     value: Some(p.to_string()),
                     label: p.to_string(),
                     colors: chips::priority(p),

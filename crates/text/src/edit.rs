@@ -164,6 +164,18 @@ impl TextEditor {
         self.history.close();
     }
 
+    /// Run `f` as one command: all its edits are one undo step.
+    pub(crate) fn one_step(&mut self, f: impl FnOnce(&mut Self)) {
+        let outer = self.history.in_command();
+        if !outer {
+            self.history.command(true);
+        }
+        f(self);
+        if !outer {
+            self.history.command(false);
+        }
+    }
+
     /// Replace `range` with `with`; the caret ends after it.
     pub(crate) fn replace_text(&mut self, range: Range<usize>, with: &str, group: Group) {
         let text = self.note.text();

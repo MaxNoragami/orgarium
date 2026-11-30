@@ -22,17 +22,30 @@ pub use resume::{Above, Partial, parse_from};
 pub use table::separator_columns;
 pub use todo::{TodoKeywords, todo_declarations, todo_line, todo_name};
 
-/// Lowest priority given by `#+PRIORITIES: A C B`, or C by default.
-pub fn lowest_priority(doc: &Document) -> char {
-    doc.blocks
-        .iter()
-        .find_map(|b| match &b.kind {
-            org_model::BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("priorities") => {
-                k.value.text.split_whitespace().nth(1)?.chars().next()
-            }
-            _ => None,
-        })
-        .unwrap_or('C')
+/// The priorities a note uses: highest, lowest, and the default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Priorities {
+    pub highest: char,
+    pub lowest: char,
+    pub default: char,
+}
+
+/// The priorities `#+PRIORITIES: A C B` gives, each missing one as Org's own: A, C, and B.
+pub fn priorities(doc: &Document) -> Priorities {
+    let given = doc.blocks.iter().find_map(|b| match &b.kind {
+        org_model::BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("priorities") => {
+            Some(k.value.text.clone())
+        }
+        _ => None,
+    });
+    let given = given.unwrap_or_default();
+    let mut words = given.split_whitespace().map(|w| w.chars().next());
+    let mut next = |or: char| words.next().flatten().unwrap_or(or);
+    Priorities {
+        highest: next('A'),
+        lowest: next('C'),
+        default: next('B'),
+    }
 }
 
 pub fn parse(src: &str) -> Document {
