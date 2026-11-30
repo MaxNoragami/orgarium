@@ -8,8 +8,7 @@ use gpui::{
     AccessibleAction, Animation, AnimationExt, App, Bounds, Div, ElementId, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, PathBuilder, Pixels, Point, RenderOnce, Role, Stateful,
-    StatefulInteractiveElement, Styled, Window, canvas, div, ease_out_quint, point,
-    prelude::FluentBuilder, px,
+    StatefulInteractiveElement, Styled, Window, canvas, div, ease_out_quint, point, px,
 };
 use std::{cell::Cell, f32::consts::PI, rc::Rc};
 
@@ -80,36 +79,45 @@ impl Clock {
         self
     }
 
-    /// The hour or minute in the header; pressing it picks that field. While the clock has focus, the field the keys change shows the focus ring.
-    fn field(&self, mode: Mode, text: String, focused: bool) -> Stateful<Div> {
+    /// The hour or minute in the header; pressing it picks that field. The
+    /// field the dial sets is chosen; while the keyboard is in use, it shows
+    /// the keyboard's fill instead.
+    fn field(&self, mode: Mode, text: String, keyboard: bool) -> Stateful<Div> {
         let p = &self.palette;
         let s = &self.state;
         let send = self.send(ClockEvent::Mode(mode));
         let on = s.mode() == mode;
         let name = if mode == Mode::Hour { "Hour" } else { "Minute" };
-        div()
+        let ink = if s.is_chosen() { p.ink } else { p.muted };
+        // A suggested time takes the track's grey as its chosen fill.
+        let chosen = if s.is_chosen() {
+            p.chosen
+        } else {
+            (p.muted, p.hover)
+        };
+        let state = crate::look::State {
+            chosen: on,
+            cursor: on && keyboard,
+            hovered: false,
+        };
+        let fills = crate::look::Fills {
+            text: ink,
+            chosen,
+            cursor: crate::calendar::shades(p).cursor,
+        };
+        let d = div()
             .id(name)
             .child(crate::probe(name))
             .role(Role::SpinButton)
             .aria_label(format!("{name} {text}"))
-            .px_2()
+            .px(px(10.))
+            .py(px(2.))
             .rounded(px(8.))
             .cursor_pointer()
-            .text_size(px(40.))
-            .text_color(match (s.is_chosen(), on) {
-                (false, _) => p.faint,
-                (true, true) => p.accent,
-                (true, false) => p.ink,
-            })
-            .when(on && s.is_chosen(), |d| {
-                d.bg(crate::solid(p.range, p.paper))
-            })
-            .when(on && !s.is_chosen(), |d| d.bg(p.hover))
+            .text_size(px(36.))
+            .line_height(px(44.));
+        crate::look::item(d, name, state, fills, p.paper, true, p)
             .child(text)
-            .when(focused && on, |d| {
-                d.shadow(crate::ring(p.ring))
-                    .child(crate::probe::ring(name, p.ring, p.paper))
-            })
             .on_click(move |_, w, cx| send(w, cx))
     }
 
@@ -218,12 +226,19 @@ impl Clock {
                         label(text, spot(k, r), small(r)).text_color(color)
                     }),
             )
-            .child(
-                label(picked, at, small(r))
-                    .rounded_full()
-                    .bg(ink)
-                    .text_color(p.on_accent),
-            );
+            .child({
+                let state = crate::look::State {
+                    chosen: true,
+                    ..Default::default()
+                };
+                let fills = crate::look::Fills {
+                    text: p.on_accent,
+                    chosen: (p.on_accent, ink),
+                    cursor: ink,
+                };
+                let value = label(picked, at, small(r)).rounded_full();
+                crate::look::item(value, "dial-value", state, fills, p.hover, false, &p)
+            });
         let face = match self.motion.step {
             Some(d) => face
                 .with_animation(
@@ -287,18 +302,18 @@ impl Clock {
 }
 
 impl RenderOnce for Clock {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let s = &self.state;
         let p = self.palette;
-        let focused = self.focus.is_focused(window);
+        let keyboard = self.focus.is_focused(window) && crate::look::keyboard(window, cx);
         let header = div()
             .flex()
             .items_center()
             .justify_center()
             .gap_1()
-            .child(self.field(Mode::Hour, format!("{:02}", s.hour()), focused))
-            .child(div().text_size(px(40.)).text_color(p.muted).child(":"))
-            .child(self.field(Mode::Minute, format!("{:02}", s.minute()), focused));
+            .child(self.field(Mode::Hour, format!("{:02}", s.hour()), keyboard))
+            .child(div().text_size(px(36.)).text_color(p.muted).child(":"))
+            .child(self.field(Mode::Minute, format!("{:02}", s.minute()), keyboard));
         let dial = self.dial();
         let (up, down) = (
             self.send(ClockEvent::Step(1)),

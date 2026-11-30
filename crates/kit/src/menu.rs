@@ -1,5 +1,5 @@
-//! An anchored list of choices with pastel tints for selected items.
-use crate::{Icon, Palette, button::Button, raised};
+//! An anchored list of choices; the chosen one takes its tint as a fill.
+use crate::{Palette, button::Button, raised};
 use gpui::{
     AnyElement, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Role,
     SharedString, Stateful, StatefulInteractiveElement, Styled, anchored, deferred, px,
@@ -47,7 +47,7 @@ pub fn choice(
         .tint(tint)
         .on(on)
         .pointed(pointed)
-        .mark(Icon::Check, on)
+        .justify_start()
 }
 
 /// A command in a menu, named `menu-{label}`. A disabled one is drawn
@@ -59,4 +59,5 @@ pub fn command(label: SharedString, enabled: bool, pointed: bool, palette: Palet
         .focusable(false)
         .disabled(!enabled)
         .pointed(pointed && enabled)
+        .justify_start()
 }

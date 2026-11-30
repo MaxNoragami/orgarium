@@ -271,7 +271,11 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     follow(&shell, cx, "to b");
     cx.simulate_keystrokes("f6");
     assert_eq!(focused(&shell, cx), Some(Control::Back));
-    let ring = cx.update(|_, cx| cx.global::<Controls>().rings.get("back").copied());
+    let ring = cx.update(|_, cx| {
+        (cx.global::<Controls>().marks.iter().rev())
+            .find(|(name, mark)| name.as_ref() == "back" && mark.ring)
+            .map(|(_, mark)| (mark.color, mark.ground))
+    });
     let (color, ground) = ring.expect("a focus ring on Back");
     assert!(contrast(color, ground) >= 3., "the ring has 3:1");
     key(cx, "enter");
