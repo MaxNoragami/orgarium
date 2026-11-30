@@ -53,6 +53,8 @@ pub struct TextLayout {
     final_newline: bool,
     today: chrono::NaiveDate,
     caches: Caches,
+    /// How many rows the page has looked at, to find one or to paint, so far.
+    pub(crate) looked: std::cell::Cell<usize>,
 }
 
 /// A row as drawn: in a block's line, or a blank line.

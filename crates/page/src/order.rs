@@ -1,10 +1,13 @@
 //! The page's rows in order down the page, found from the blocks and the blank lines where they are, so an edit leaves no list of rows to rebuild.
-use super::layout::{Row, TextLayout};
+use super::layout::{Block, Row, TextLayout};
+use super::line::Line;
 use gpui::Pixels;
+use std::ops::Range;
 
 impl TextLayout {
     /// Where `row` is down the page, and how tall.
     pub fn place_of(&self, row: Row) -> (Pixels, Pixels) {
+        self.looked.set(self.looked.get() + 1);
         match row {
             Row::Gap(k) => (self.gaps[k].top, self.gaps[k].height),
             Row::Text { block, line, row } => {
@@ -126,20 +129,57 @@ impl TextLayout {
     /// The first row whose bottom is at or below `y`.
     pub fn row_from(&self, y: Pixels) -> Option<Row> {
         let k = self.blocks.partition_point(|b| b.top + b.height < y);
-        let text = self.blocks[k..].iter().enumerate().find_map(|(n, b)| {
-            let h = b.style.line_height;
-            b.lines.iter().enumerate().find_map(|(line, l)| {
-                let row = (0..l.rows.len()).find(|&r| b.top + l.top + h * r as f32 + h >= y)?;
-                Some(Row::Text {
-                    block: k + n,
-                    line,
-                    row,
-                })
+        let text = (k..self.blocks.len()).find_map(|k| {
+            let (line, rows) = self.lines_in(&self.blocks[k], y..Pixels::MAX).next()?;
+            Some(Row::Text {
+                block: k,
+                line,
+                row: rows.start,
             })
         });
         let g = self.gaps.partition_point(|g| g.top + g.height < y);
         let gap = (g < self.gaps.len()).then_some(Row::Gap(g));
         self.pick(text, gap, false)
+    }
+
+    /// The lines of block `b` with rows that reach into `visible`, each with those rows, found by halving: the rows of a block lie in order down the page.
+    pub fn lines_in<'a>(
+        &'a self,
+        b: &'a Block,
+        visible: Range<Pixels>,
+    ) -> impl Iterator<Item = (usize, Range<usize>)> + 'a {
+        let (h, start, end) = (b.style.line_height, visible.start, visible.end);
+        let top = move |line: &Line, r: usize| b.top + line.top + h * r as f32;
+        let lines = &b.lines;
+        let below = move |line: &Line, r: usize| top(line, r) + h >= start;
+        let past = move |line: &Line, r: usize| top(line, r) > end;
+        let first = self.first(lines.len(), |j| {
+            let l = &lines[j];
+            l.rows.is_empty() && top(l, 0) >= visible.start
+                || !l.rows.is_empty() && below(l, l.rows.len() - 1)
+        });
+        let end = self.first(lines.len(), |j| past(&lines[j], 0));
+        (first..end.max(first)).filter_map(move |j| {
+            let l = &lines[j];
+            let rows =
+                self.first(l.rows.len(), |r| below(l, r))..self.first(l.rows.len(), |r| past(l, r));
+            (!rows.is_empty()).then_some((j, rows))
+        })
+    }
+
+    /// The first of `0..n` where `past` holds, where it holds from some point on, found by halving; each look counts.
+    fn first(&self, n: usize, past: impl Fn(usize) -> bool) -> usize {
+        let (mut lo, mut hi) = (0, n);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            self.looked.set(self.looked.get() + 1);
+            if past(mid) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        lo
     }
 
     /// The rows from the first whose bottom is at or below `y` on, down the page, each with its top and height.

@@ -179,15 +179,10 @@ fn paint(
             crate::markers::paint(&g.marker, c, g.size, b.style.line_height, window, cx);
         }
         let lh = b.style.line_height;
-        for line in &b.lines {
-            let top = b.top + line.top;
-            let rows = line.rows.iter().enumerate();
-            let shown = rows.filter(|(r, _)| {
-                let y = top + lh * *r as f32;
-                y + lh >= visible.start && y <= visible.end
-            });
-            for (r, row) in shown {
-                for seg in &row.segments {
+        for (n, rows) in layout.lines_in(b, visible.clone()) {
+            let line = &b.lines[n];
+            for r in rows {
+                for seg in &line.rows[r].segments {
                     let origin = at + point(seg.x, line.top + lh * r as f32);
                     let _ = seg
                         .shaped
@@ -395,6 +390,11 @@ impl TextPage {
             super::layout::Row::Gap(_) => String::new(),
         })
         .collect()
+    }
+
+    /// How many rows the page has looked at so far, to find one or to paint (for tests and tools).
+    pub fn rows_looked_at(&self) -> usize {
+        self.layout.looked.get()
     }
 
     /// Where each row's text starts across the column, top to bottom; blank lines start at the column's edge (for tests and tools).

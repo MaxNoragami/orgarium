@@ -62,3 +62,31 @@ fn typing_in_a_long_nested_list_costs_less_than_its_length_grows() {
 fn typing_in_a_long_indented_code_block_grows_with_its_length_not_faster() {
     holds(&in_code(500), &in_code(2_000), 6, FRAME * 4);
 }
+
+/// A key in a short paragraph above a long code block, whose first rows show, looks at about the rows in view, not every row of the block.
+#[test]
+fn a_key_looks_at_the_rows_in_view_not_every_row_of_a_long_block() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let text = format!(
+        "Short.\n\n#+begin_src text\n{}#+end_src\n",
+        "a line\n".repeat(3_000)
+    );
+    let mut cx = common::app();
+    let (view, cx) = common::open(&mut cx, &text);
+    view.update(cx, |v, cx| v.set_caret(3, cx));
+    cx.run_until_parked();
+    let before = view.read_with(cx, |v, _| v.rows_looked_at());
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("right down up");
+    let looked = view.read_with(cx, |v, _| v.rows_looked_at()) - before;
+    let shown = view.read_with(cx, |v, _| {
+        v.rows()
+            .iter()
+            .filter(|(top, _)| *top < gpui::px(900.))
+            .count()
+    });
+    assert!(
+        looked < shown * 20,
+        "looked at {looked} rows for a key and three moves, with {shown} rows in view"
+    );
+}
