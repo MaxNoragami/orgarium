@@ -26,8 +26,6 @@ pub struct Chip {
     pub label: ShapedLine,
     /// The label in the deeper colour it takes on a selected chip.
     marked: ShapedLine,
-    /// A second, inverted part, as org-modern draws a date's time: the chip's colour as background, the paper as text.
-    pub tail: Option<ShapedLine>,
     /// Relative to the block: x within the text column, y from its top.
     pub bounds: Bounds<Pixels>,
     pub fg: Hsla,
@@ -55,7 +53,6 @@ impl Chip {
             kind,
             label,
             marked,
-            tail: None,
             bounds: Bounds::new(point(px(0.), px(0.)), size(w, px(HEIGHT))),
             fg,
             bg,
@@ -74,23 +71,6 @@ impl Chip {
         self.source
             .as_ref()
             .is_some_and(|s| sel.start < s.end && s.start < sel.end)
-    }
-
-    /// Add the inverted second part, unless `text` is empty.
-    pub fn with_tail(mut self, window: &Window, text: impl Into<SharedString>) -> Self {
-        let text = text.into();
-        if text.is_empty() {
-            return self;
-        }
-        let tail = shape(window, text, style::paper(), FontWeight::SEMIBOLD);
-        self.bounds.size.width += tail.width + px(PAD * 2.);
-        self.tail = Some(tail);
-        self
-    }
-
-    /// Where the tail starts, relative to the chip.
-    pub fn tail_offset(&self) -> Pixels {
-        self.label.width + px(PAD * 2.)
     }
 
     /// Its text and background colours as drawn, selected or not.
@@ -117,22 +97,6 @@ impl Chip {
         let text = bounds.origin + point(px(PAD), px(0.));
         let label = if selected { &self.marked } else { &self.label };
         let _ = label.paint(text, h, TextAlign::Left, None, window, cx);
-        if let Some(tail) = &self.tail {
-            let x = self.tail_offset();
-            let part = Bounds::new(
-                bounds.origin + point(x, px(0.)),
-                size(bounds.size.width - x, h),
-            );
-            let corners = gpui::Corners {
-                top_left: px(0.),
-                bottom_left: px(0.),
-                top_right: r,
-                bottom_right: r,
-            };
-            window.paint_quad(fill(part, fg).corner_radii(corners));
-            let at = part.origin + point(px(PAD), px(0.));
-            let _ = tail.paint(at, h, TextAlign::Left, None, window, cx);
-        }
         (fg, bg)
     }
 
