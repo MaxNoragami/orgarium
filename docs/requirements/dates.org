@@ -30,6 +30,8 @@ The app reads, shows, and edits every Org timestamp kind:
 - Closing the picker without a change leaves the text exactly as written, whether by Escape, a click outside, Done, or Enter.
 - A new date, such as a deadline Alt+D adds, is written on Done or Enter even when it stays as suggested.
 - Each Enter or click in the calendar edits one end: the end while you edit it, otherwise the start. After a click picks a day, the keyboard cursor goes to the start.
+- A press on a day starts a range, a drag shows it as a band, and the release picks it: the start on the earlier day and the end on the later one, each keeping its time. A press and release on one day is a click. A heading's planning date is one day, so a drag there picks the day it ends on.
+- Shift with an arrow key moves the end by the arrow's step, from the start when there is no end yet. Back on the start's day, the date is one day again. The end never goes before the start. The keys then edit the end, so Enter keeps it.
 - The pointer is on a day anywhere in the grid of days. Each day's area reaches halfway to its neighbors, so the band and the hover follow the pointer between days.
 - Removing an end takes effect only if what is left is in order.
 - All day drops the time at both ends and writes the date.

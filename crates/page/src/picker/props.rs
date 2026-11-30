@@ -189,12 +189,22 @@ fn check(was: &PickState, a: &Action, now: &PickState, out: &Outcome, written: &
     if ends_early(t) {
         assert_eq!(ends(t), ends(base), "a new end before its start");
     }
-    // Each action edits at most one end.
+    // Each action edits at most one end; a drag sets both, in order.
     let (before, after) = (ends(&was.stamp), ends(t));
-    assert!(
-        before.0 == after.0 || before.1 == after.1,
-        "both ends moved: {before:?} to {after:?}"
-    );
+    let drag = match (a, was.drag) {
+        (Action::Calendar(Cal::Release(at)), Some((x, y))) => {
+            let y = at.unwrap_or(y);
+            (x != y && was.can_range()).then_some((x.min(y), x.max(y)))
+        }
+        _ => None,
+    };
+    match drag {
+        Some((x, y)) => assert_eq!((date_of(t), end_date(t)), (Some(x), Some(y)), "a drag"),
+        None => assert!(
+            before.0 == after.0 || before.1 == after.1,
+            "both ends moved: {before:?} to {after:?}"
+        ),
+    }
     // A click on a disabled day changes nothing; on an enabled one, it
     // moves the edited end to that day and then edits the start.
     if let (Action::Calendar(Cal::Release(Some(d))), Some((x, _))) = (a, was.drag)
@@ -249,8 +259,17 @@ fn check(was: &PickState, a: &Action, now: &PickState, out: &Outcome, written: &
     }
 }
 
-/// Run one random sequence; returns how many actions it took.
-fn run(seed: u64) -> usize {
+/// How much a run did: actions, drags that set a range, and Shift steps
+/// that moved an end.
+#[derive(Default)]
+struct Tally {
+    steps: usize,
+    drags: usize,
+    extends: usize,
+}
+
+/// Run one random sequence.
+fn run(seed: u64, n: &mut Tally) {
     let mut r = Rng::new(seed);
     let new = r.one_in(6);
     let written = match new {
@@ -276,19 +295,39 @@ fn run(seed: u64) -> usize {
                     .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
                 panic!("seed {seed}, {written} as {kind:?} (new: {new}), after {steps:#?}: {why:?}")
             });
+            n.steps += 1;
+            let moved = ends(&was.stamp) != ends(&s.stamp);
+            match a {
+                Action::Calendar(Cal::Release(_)) if moved && end_date(&s.stamp).is_some() => {
+                    n.drags += usize::from(was.drag.is_some_and(|(x, y)| x != y))
+                }
+                Action::Calendar(Cal::Key(_, true)) if moved => n.extends += 1,
+                _ => {}
+            }
             if out != Outcome::Open {
-                return steps.len();
+                return;
             }
         }
     }
-    steps.len()
 }
 
 #[test]
 fn random_actions_keep_every_date_rule() {
     let cases = testkit::cases(3000);
-    let steps: usize = (0..cases as u64).map(run).sum();
+    let mut n = Tally::default();
+    for seed in 0..cases as u64 {
+        run(seed, &mut n);
+    }
+    let Tally {
+        steps,
+        drags,
+        extends,
+    } = n;
     assert!(steps > cases * 5, "the sequences are long enough: {steps}");
+    assert!(
+        drags > cases / 20 && extends > cases / 20,
+        "{drags} drags, {extends} Shift steps"
+    );
 }
 
 #[test]

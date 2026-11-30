@@ -2,6 +2,7 @@
 use super::element::pill_rects;
 use super::view::TextPage;
 use crate::picker::PickTarget;
+use chrono::NaiveDate;
 use gpui::{Context, Pixels, Point, Window, point, px};
 use org_text::{Piece, Widget};
 
@@ -58,6 +59,9 @@ impl TextPage {
     }
 }
 
+/// The first and last day of a band in the calendar.
+type Band = (NaiveDate, NaiveDate);
+
 impl TextPage {
     /// The date the open picker would write, as Org (for tests and tools).
     pub fn picking(&self) -> Option<String> {
@@ -69,6 +73,13 @@ impl TextPage {
     /// The open picker's warning line, if it shows one (for tests and tools).
     pub fn picker_warning(&self) -> Option<&'static str> {
         self.picker.as_ref()?.state.warning()
+    }
+
+    /// The day under the pointer in the open picker's calendar, and the
+    /// days it draws as one band (for tests and tools).
+    pub fn picker_days(&self) -> Option<(Option<NaiveDate>, Option<Band>)> {
+        let s = &self.picker.as_ref()?.state;
+        Some((s.calendar.hovered(), s.band()))
     }
 
     /// Where the picker's card goes: under the pill it opened on.

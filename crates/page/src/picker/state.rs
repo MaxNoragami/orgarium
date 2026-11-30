@@ -147,10 +147,13 @@ impl PickState {
         )
     }
 
-    /// The days drawn as one band: while the end is edited, from the start
-    /// to the day under the pointer (or the cursor) if the end can take it;
-    /// otherwise the range.
+    /// The days drawn as one band: a drag, or while the end is edited, from
+    /// the start to the day under the pointer (or the cursor) if the end
+    /// can take it; otherwise the range.
     pub fn band(&self) -> Option<(NaiveDate, NaiveDate)> {
+        if let Some((a, b)) = self.drag.filter(|(a, b)| a != b) {
+            return Some((a.min(b), a.max(b)));
+        }
         let start = date_of(&self.stamp)?;
         if self.end {
             let to = self.calendar.hovered().unwrap_or(self.calendar.cursor());
@@ -312,12 +315,15 @@ impl PickState {
                     drag.1 = d;
                 }
             }
-            // A press and a release on one day is a click.
             CalendarEvent::Release(at) => {
-                if let (Some((a, _)), Some(b)) = (self.drag.take(), at)
-                    && a == b
-                {
-                    self.pick_day(b);
+                if let Some((a, b)) = self.drag.take() {
+                    let b = at.unwrap_or(b);
+                    match a != b && self.can_range() {
+                        true => self.pick_range(a.min(b), a.max(b)),
+                        false => {
+                            self.pick_day(b);
+                        }
+                    }
                 }
             }
             CalendarEvent::Key(Nav::Pick, _) => {
@@ -327,6 +333,7 @@ impl PickState {
                     return self.done();
                 }
             }
+            CalendarEvent::Key(nav, true) if self.can_range() => self.extend(nav),
             _ => {}
         }
         Outcome::Open
@@ -348,6 +355,33 @@ impl PickState {
         if let Some(start) = date_of(&self.stamp) {
             self.calendar.show(start);
         }
+    }
+
+    /// A drag from `a` to the later day `b`: the date runs from one to the
+    /// other, each end keeping its time.
+    fn pick_range(&mut self, a: NaiveDate, b: NaiveDate) {
+        self.stamp = with_end_date(&with_date(&self.stamp, a), Some(b));
+        self.edit_start();
+    }
+
+    /// Shift with an arrow: the end moves by the arrow's step, from the
+    /// start if there is no end. Back on the start's day the date is one
+    /// day again; it never goes before the start.
+    fn extend(&mut self, nav: Nav) {
+        let Some(start) = date_of(&self.stamp) else {
+            return;
+        };
+        let last = end_date(&self.stamp);
+        let to = self.calendar.step(last.unwrap_or(start), nav);
+        match to {
+            Some(to) if to > start => self.stamp = with_end_date(&self.stamp, Some(to)),
+            Some(to) if to == start && last.is_some() => {
+                self.stamp = with_end_date(&self.stamp, None)
+            }
+            _ => {}
+        }
+        self.end = true;
+        self.calendar.show(end_date(&self.stamp).unwrap_or(start));
     }
 
     fn clock_event(&mut self, e: &ClockEvent) -> Outcome {

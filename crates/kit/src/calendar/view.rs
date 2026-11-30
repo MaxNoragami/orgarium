@@ -186,7 +186,7 @@ impl Calendar {
             let i = (s.first_day().num_days_from_monday() as usize + k) % 7;
             div()
                 .flex_1()
-                .h(px(24.))
+                .h(px(20.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -415,6 +415,10 @@ impl RenderOnce for Calendar {
         let el = on::<crate::Right>(el, f, Nav::Right, false);
         let el = on::<crate::Up>(el, f, Nav::Up, false);
         let el = on::<crate::Down>(el, f, Nav::Down, false);
+        let el = on::<crate::SelectLeft>(el, f, Nav::Left, true);
+        let el = on::<crate::SelectRight>(el, f, Nav::Right, true);
+        let el = on::<crate::SelectUp>(el, f, Nav::Up, true);
+        let el = on::<crate::SelectDown>(el, f, Nav::Down, true);
         let el = on::<crate::PageUp>(el, f, Nav::PageUp, false);
         let el = on::<crate::PageDown>(el, f, Nav::PageDown, false);
         let el = on::<crate::Home>(el, f, Nav::Home, false);

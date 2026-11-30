@@ -4,9 +4,9 @@ use chrono::NaiveDate;
 use gpui::{Bounds, Pixels, Point};
 
 /// The calendar's width; each day is a seventh of it.
-pub const WIDTH: f32 = 266.;
+pub const WIDTH: f32 = 252.;
 /// The height of a week's row. The rows touch, so the days tile the grid.
-pub const ROW: f32 = 34.;
+pub const ROW: f32 = 32.;
 /// The circle drawn for a day, centred in its cell.
 pub const DOT: f32 = 30.;
 
