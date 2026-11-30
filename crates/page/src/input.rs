@@ -98,7 +98,9 @@ impl EntityInputHandler for TextPage {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.put(range, text, cx);
+        if !self.popover_open() {
+            self.put(range, text, cx);
+        }
     }
 
     fn replace_and_mark_text_in_range(
@@ -109,6 +111,9 @@ impl EntityInputHandler for TextPage {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.popover_open() {
+            return;
+        }
         let start = self.put(range, text, cx);
         self.marked = (!text.is_empty()).then(|| start..start + text.len());
         if let Some(sel) = selected {

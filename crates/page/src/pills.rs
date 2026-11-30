@@ -92,7 +92,7 @@ impl TextPage {
         cx: &mut Context<Self>,
     ) {
         let Some(p) = self.picker.take() else { return };
-        if p.unchanged(&stamp) {
+        if p.unchanged(&stamp) || p.revision != self.editor.note.revision() {
             window.focus(&self.focus, cx);
             return cx.notify();
         }

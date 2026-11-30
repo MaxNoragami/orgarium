@@ -36,6 +36,7 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 - A command changes the least text it can. Setting a state, a priority, tags, or a date edits only that part of the line, and the rest stays as written.
 - State and priority chips open a menu. Tag chips open their source for editing. A checkbox click changes only its mark.
 - Date pills open the date picker. A planning date stays on the planning line under the heading.
+- While a menu or the date picker is open, it has the keys, and keys that would edit the text, Undo included, do nothing. If the text changes anyway, the menu or picker closes without writing.
 
 * Links
 

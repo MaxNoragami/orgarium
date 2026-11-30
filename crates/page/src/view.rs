@@ -203,7 +203,16 @@ impl TextPage {
         self.edited_at = Some(now);
     }
 
+    /// Whether a menu or the picker is open: it has the keys and holds offsets into the text, so the text takes no edit.
+    pub(crate) fn popover_open(&self) -> bool {
+        self.picker.is_some() || self.menu.is_some() || self.context.is_some()
+    }
+
+    /// Run `f` on the editor as one edit, unless a popover is open.
     pub(crate) fn edit(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut TextEditor)) {
+        if self.popover_open() {
+            return;
+        }
         self.before_edit(cx);
         f(&mut self.editor);
         self.marked = None;

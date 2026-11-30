@@ -144,3 +144,57 @@ fn the_picker_warns_of_odd_times_in_one_line() {
     let warning = view.read_with(cx, |v, _| v.picker_warning());
     assert_eq!(warning, Some("Ends before it starts"));
 }
+
+/// Open the picker on the first date of what the page holds now.
+fn press_pill(view: &gpui::Entity<note_page::TextPage>, cx: &mut gpui::VisualTestContext) {
+    cx.run_until_parked();
+    let text = org(view, cx);
+    let p = pill(view, cx, &text);
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    assert!(picking(view, cx));
+}
+
+#[test]
+fn undo_waits_while_the_picker_is_open() {
+    let mut cx = app();
+    let (view, cx) = common::open(&mut cx, "Meet <2026-11-28 Sat> here\n");
+    cx.simulate_keystrokes("ctrl-home");
+    cx.simulate_input("Big ");
+    press_pill(&view, cx);
+    cx.simulate_keystrokes("ctrl-z");
+    click(cx, "date-remove");
+    assert_eq!(org(&view, cx), "Big Meet  here\n");
+}
+
+#[test]
+fn a_picker_whose_text_changed_closes_without_writing() {
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, "Meet <2026-11-28 Sat> here\n");
+    click(cx, "day-2026-11-30");
+    view.update(cx, |v, _| {
+        v.editor.set_selection(org_text::Selection::caret(0));
+        v.editor.type_text("Big ");
+    });
+    click(cx, "date-done");
+    assert!(!picking(&view, cx));
+    assert_eq!(org(&view, cx), "Big Meet <2026-11-28 Sat> here\n");
+}
+
+#[test]
+fn a_menu_holds_the_text_while_open_and_closes_if_it_changes_anyway() {
+    let note = "* TODO [#A] Pack\nText\n";
+    let mut cx = app();
+    let (view, cx) = common::open(&mut cx, note);
+    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_input("!");
+    let priority = view.read_with(cx, |v, _| v.chip_point(0, 1)).unwrap();
+    cx.simulate_click(priority, Modifiers::none());
+    cx.simulate_keystrokes("ctrl-z");
+    click(cx, "menu-B");
+    assert_eq!(org(&view, cx), "* TODO [#B] Pack\nText\n!");
+    cx.simulate_click(priority, Modifiers::none());
+    view.update(cx, |v, _| v.editor.type_text("?"));
+    click(cx, "menu-C");
+    assert_eq!(org(&view, cx), "* TODO [#B] Pack\nText\n!?");
+}

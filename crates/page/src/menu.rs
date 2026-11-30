@@ -44,11 +44,13 @@ pub struct Menu {
     at: usize,
     focus: FocusHandle,
     current: Option<String>,
+    /// The note's revision when the menu opened; `block` counts blocks of that text.
+    revision: u64,
 }
 
 impl Menu {
     pub fn new(
-        doc: &Document,
+        (doc, revision): (&Document, u64),
         block: usize,
         kind: MenuKind,
         window: &mut Window,
@@ -92,6 +94,7 @@ impl Menu {
             at,
             focus,
             current,
+            revision,
         })
     }
 
@@ -151,7 +154,13 @@ impl TextPage {
                 .map(|kind| (i, kind))
         });
         let Some((i, kind)) = hit else { return false };
-        self.menu = Menu::new(self.editor.note.doc(), i, kind, window, cx);
+        self.menu = Menu::new(
+            (self.editor.note.doc(), self.editor.note.revision()),
+            i,
+            kind,
+            window,
+            cx,
+        );
         cx.notify();
         true
     }
@@ -181,6 +190,9 @@ impl TextPage {
 
     fn choose(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu.take() else { return };
+        if menu.revision != self.editor.note.revision() {
+            return self.close_menu(window, cx);
+        }
         let value = menu.value(n);
         match menu.kind {
             MenuKind::Todo => {

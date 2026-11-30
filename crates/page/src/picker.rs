@@ -38,6 +38,8 @@ pub struct Picker {
     /// The stamp as it was when the picker opened.
     pub base: Timestamp,
     pub step: Step,
+    /// The note's revision when the picker opened; its target holds offsets into that text.
+    pub revision: u64,
     pub(crate) calendar: Entity<CalendarState>,
     pub(crate) clock: Entity<ClockState>,
     /// The card itself, for the keyboard on the repeat tab.
@@ -159,6 +161,7 @@ impl TextPage {
             stamp: base.clone(),
             base,
             step: Step::Date,
+            revision: self.editor.note.revision(),
             focus: cx.focus_handle(),
             calendar,
             clock,
