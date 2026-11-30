@@ -402,3 +402,43 @@ fn a_note_behind_a_closed_folder_stays_in_the_history() {
     cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(path(&shell, cx), a);
 }
+
+#[test]
+fn a_link_to_where_the_caret_is_changes_no_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let [_, b, _, _] = chain(dir.path());
+    let s = dir.path().join("s.org");
+    let own =
+        "[[file:s.org][me]] [[id:h][head]] [[id:b][to b]].\n* H\n:PROPERTIES:\n:ID: h\n:END:\n";
+    fs::write(&s, own).unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, s.clone());
+    follow(&shell, cx, "to b");
+    cx.simulate_keystrokes(step_key(Step::Back));
+    assert_eq!(stacks(&shell, cx), (vec![], vec![b.clone()]));
+    let again = own.replace("me]]", "me again]]");
+    fs::write(&s, &again).unwrap();
+    let page = shell.read_with(cx, |s, _| s.page.clone());
+    page.update(cx, |p, cx| p.set_caret(0, cx));
+    cx.simulate_keystrokes(&super::tests::cmd("enter"));
+    assert_eq!(
+        super::tests::text(&shell, cx),
+        again,
+        "the link was followed"
+    );
+    assert_eq!(caret(&shell, cx), 0);
+    assert_eq!(
+        stacks(&shell, cx),
+        (vec![], vec![b]),
+        "same note, same caret"
+    );
+    follow(&shell, cx, "head");
+    assert_eq!(caret(&shell, cx), again.find("* H").unwrap());
+    assert_eq!(
+        stacks(&shell, cx),
+        (vec![s.clone()], vec![]),
+        "another caret is a visit"
+    );
+    cx.simulate_keystrokes(step_key(Step::Back));
+    assert_eq!(path(&shell, cx), s);
+}

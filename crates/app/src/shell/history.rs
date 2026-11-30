@@ -90,7 +90,7 @@ impl Shell {
         match self.index.resolve(target, &self.path) {
             Some(Destination::Note { path, id }) => {
                 let here = self.here(cx);
-                if self.go(path, Arrival::Id(id), window, cx).is_ok() {
+                if self.go(path, Arrival::Id(id), window, cx).is_ok() && self.here(cx) != here {
                     self.history.followed(here);
                 }
             }

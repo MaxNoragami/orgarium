@@ -34,7 +34,7 @@ A link to a note names a file or an ~:ID:~. The index says which file holds an I
 The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A visit is a note's path and the caret in it. It works as a browser's history does.
 
 - The app leaves a note only when the page has nothing open that holds a draft or a choice: a menu, the date picker, the edit menu, or the link field. ~TextPage::has_overlay~ says so, and following a link, Back, and Forward all ask it through one check before they save. A side button's press leaves the focus where it is.
-- Following a link to a note pushes the note left onto the back stack and empties the forward stack. A link that opens outside the app, or fails, changes neither.
+- Following a link to a note pushes the note left onto the back stack and empties the forward stack. A link that opens outside the app, fails, or lands on the same note at the same caret changes neither. A link to another place in the same note is a visit.
 - Back pops the back stack and pushes the note left onto the forward stack. Forward does the opposite.
 - A step reads the note again from its file and puts the caret where it was, moved back to the end if the note got shorter. The page then scrolls the caret into view. The history keeps no scroll position, because the page scrolls to the caret whenever it moves.
 - When reading the note a step goes to finds no file there, the app stays on the current note, drops that visit, and shows why. The next step goes past it. Dropping it keeps Back from failing on the same visit every time.
