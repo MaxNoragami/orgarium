@@ -284,8 +284,7 @@ fn press(
     cx: &mut gpui::Context<TextPage>,
 ) {
     if let MouseButton::Navigate(_) = e.button {
-        window.prevent_default();
-        return;
+        return window.prevent_default();
     }
     window.focus(&v.focus, cx);
     if v.context.is_some() {
