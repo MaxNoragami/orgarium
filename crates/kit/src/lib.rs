@@ -6,6 +6,7 @@ pub mod button;
 pub mod calendar;
 pub mod clock;
 pub mod dropdown;
+pub mod icon;
 pub mod menu;
 pub mod probe;
 pub mod segmented;
@@ -13,6 +14,7 @@ pub mod tooltip;
 
 pub use button::Button;
 pub use dropdown::{Dropdown, Item};
+pub use icon::Icon;
 pub use segmented::Segmented;
 
 pub use probe::{Controls, probe};
