@@ -16,7 +16,7 @@ mod write;
 
 pub use heading::{HeadingParts, heading_parts, priority_value};
 pub use lines::columns;
-use org_model::{Document, Planning, Rich, Table, Timestamp};
+use org_model::{Document, Rich, Table, Timestamp};
 pub use parse::Context;
 pub use resume::{Above, Partial, parse_from};
 pub use table::separator_columns;
@@ -60,11 +60,6 @@ pub fn write(doc: &Document) -> String {
 
 pub fn parse_inline(s: &str) -> Rich {
     inline::parse(s)
-}
-
-/// A planning line from its items, without its newline.
-pub fn write_planning(p: &Planning) -> String {
-    write::planning(p)
 }
 
 /// `t` aligned as `org-table-align` aligns it, cell text as written.

@@ -279,10 +279,12 @@ fn planning(indent: &str, rest: &str) -> Option<Planning> {
         .find_map(|(p, k)| trimmed.strip_prefix(p).map(|a| (k, a)))?;
         let at = after.trim_start();
         let (stamp, len) = crate::time::parse(at)?;
+        let offset = |part: &str| indent.len() + rest.len() - part.len();
         items.push(PlanningItem {
             kind,
             stamp,
-            source: Some(at[..len].to_owned()),
+            range: offset(trimmed)..offset(at) + len,
+            date: offset(at)..offset(at) + len,
         });
         s = &at[len..];
     }

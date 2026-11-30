@@ -149,7 +149,7 @@ impl Note {
                 out.push(hang(at..at + key));
                 out.push(style(at..at + key, Face::Muted));
             }
-            BlockKind::Planning(p) => planning(text, at, &p.items, &mut out),
+            BlockKind::Planning(p) => planning(at, &p.items, &mut out),
             BlockKind::Begin(_) | BlockKind::End(_) => {
                 out.push(conceal(at..at + text.len(), at..at + text.len(), None));
             }
@@ -326,26 +326,12 @@ fn tag_chips(start: usize, tags: &[String], out: &mut Vec<Deco>) {
 }
 
 /// `SCHEDULED: <…> DEADLINE: <…>`: each item a pill.
-fn planning(text: &str, at: usize, items: &[org_model::PlanningItem], out: &mut Vec<Deco>) {
-    let mut from = 0;
+fn planning(at: usize, items: &[org_model::PlanningItem], out: &mut Vec<Deco>) {
     for item in items {
-        let word = match item.kind {
-            PlanningKind::Scheduled => "SCHEDULED:",
-            PlanningKind::Deadline => "DEADLINE:",
-            PlanningKind::Closed => "CLOSED:",
-        };
-        let Some(start) = text[from..].find(word).map(|s| s + from) else {
-            continue;
-        };
-        let stamp = org_syntax::spans::spans(&text[start..])
-            .into_iter()
-            .find(|s| matches!(s.kind, SpanKind::Atom(AtomKind::Timestamp(_))));
-        let end = stamp.map_or(start + word.len(), |s| start + s.range.end);
         out.push(widget(
-            at + start..at + end,
+            at + item.range.start..at + item.range.end,
             Widget::Planning(item.kind, item.stamp.clone()),
         ));
-        from = end;
     }
 }
 

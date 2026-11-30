@@ -1,4 +1,4 @@
-//! What the parser reads in the sample note, and how it writes a planning line.
+//! What the parser reads in the sample note.
 use org_model::*;
 
 const SAMPLE: &str = include_str!("../../testkit/fixed/sample.org");
@@ -119,21 +119,26 @@ fn timestamps_and_objects_parse() {
 }
 
 #[test]
-fn a_planning_line_keeps_its_unchanged_items_and_writes_the_others() {
-    let doc = org_syntax::parse(
-        "* Task\nSCHEDULED: <2025-05-28  Wed> DEADLINE: <2025-05-28 Wed 23:00>\n",
-    );
-    let BlockKind::Planning(mut p) = doc.blocks[1].kind.clone() else {
+fn planning_items_know_where_they_are_in_their_line() {
+    let line = "  SCHEDULED: <2025-05-28  Wed>\tDEADLINE:  <2025-05-28 Wed 23:00> ";
+    let doc = org_syntax::parse(&format!("* Task\n{line}\n"));
+    let BlockKind::Planning(p) = &doc.blocks[1].kind else {
         panic!("a planning line")
     };
-    let When::At(m) = &mut p.items[1].stamp.when else {
-        panic!("a date")
-    };
-    m.date = m.date.succ_opt().unwrap();
-    p.items[1].source = None;
+    let parts: Vec<_> = p
+        .items
+        .iter()
+        .map(|it| (&line[it.range.clone()], &line[it.date.clone()]))
+        .collect();
     assert_eq!(
-        org_syntax::write_planning(&p),
-        "SCHEDULED: <2025-05-28  Wed> DEADLINE: <2025-05-29 Thu 23:00>"
+        parts,
+        [
+            ("SCHEDULED: <2025-05-28  Wed>", "<2025-05-28  Wed>"),
+            (
+                "DEADLINE:  <2025-05-28 Wed 23:00>",
+                "<2025-05-28 Wed 23:00>"
+            )
+        ]
     );
 }
 

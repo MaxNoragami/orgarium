@@ -1,7 +1,7 @@
 //! Commands as text edits: a heading's planning line, a date anywhere, a checkbox, emphasis, list indent.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
-use org_model::{Block, BlockKind, Planning, PlanningItem, PlanningKind, Timestamp};
+use org_model::{Block, BlockKind, PlanningKind, Timestamp};
 use std::ops::Range;
 
 impl TextEditor {
@@ -15,60 +15,46 @@ impl TextEditor {
         })
     }
 
-    /// Set, add or remove one item of heading `h`'s planning line. The
-    /// line is under the headline, as in Org; it is made or dropped as
-    /// needed.
+    /// Set, add or remove one item of heading `h`'s planning line, changing only that item's text. The line is under the headline, as in Org; it is made or dropped as needed.
     pub fn set_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
-        let next = h + 1;
-        let existing = match self.note.doc().blocks.get(next).map(|b| &b.kind) {
-            Some(BlockKind::Planning(p)) => Some(p.clone()),
-            _ => None,
+        let line = match self.note.block(h + 1) {
+            Some((b, r)) => match &b.kind {
+                BlockKind::Planning(p) => Some((p.items.clone(), r.start)),
+                _ => None,
+            },
+            None => None,
         };
-        let mut planning = existing.clone().unwrap_or(Planning {
-            indent: String::new(),
-            items: Vec::new(),
-            tail: String::new(),
-        });
-        match (planning.items.iter().position(|it| it.kind == kind), stamp) {
-            (Some(n), Some(s)) => {
-                planning.items[n].stamp = s;
-                planning.items[n].source = None;
-            }
-            (Some(n), None) => {
-                planning.items.remove(n);
-            }
+        let new = |s: &Timestamp| format!("{} {}", keyword(kind), org_syntax::write_timestamp(s));
+        let (items, start) = match (line, &stamp) {
+            (Some(found), _) => found,
             (None, Some(s)) => {
-                let item = PlanningItem {
-                    kind,
-                    stamp: s,
-                    source: None,
-                };
-                let at = if kind == PlanningKind::Closed {
-                    0
-                } else {
-                    planning.items.len()
-                };
-                planning.items.insert(at, item);
+                let (_, r) = self.note.block(h).expect("heading");
+                return self.edit(r.end..r.end, &format!("\n{}", new(s)));
             }
             (None, None) => return,
-        }
-        let line = if planning.items.is_empty() {
-            None
-        } else {
-            Some(org_syntax::write_planning(&planning))
         };
-        match (existing, line) {
-            (Some(_), Some(line)) => {
-                let (_, r) = self.note.block(next).expect("planning");
-                self.edit(r, &line);
-            }
-            (Some(_), None) => {
-                let (_, r) = self.note.block(next).expect("planning");
+        let at = |r: &Range<usize>| start + r.start..start + r.end;
+        match (items.iter().position(|it| it.kind == kind), stamp) {
+            (Some(n), Some(s)) => self.edit(at(&items[n].date), &org_syntax::write_timestamp(&s)),
+            (Some(_), None) if items.len() == 1 => {
+                let (_, r) = self.note.block(h + 1).expect("planning");
                 self.edit(r.start - 1..r.end, "");
             }
-            (None, Some(line)) => {
-                let (_, r) = self.note.block(h).expect("heading");
-                self.edit(r.end..r.end, &format!("\n{line}"));
+            (Some(n), None) if n + 1 < items.len() => self.edit(
+                start + items[n].range.start..start + items[n + 1].range.start,
+                "",
+            ),
+            (Some(n), None) => self.edit(
+                start + items[n - 1].range.end..start + items[n].range.end,
+                "",
+            ),
+            (None, Some(s)) if kind == PlanningKind::Closed => {
+                let first = start + items[0].range.start;
+                self.edit(first..first, &format!("{} ", new(&s)));
+            }
+            (None, Some(s)) => {
+                let last = start + items[items.len() - 1].range.end;
+                self.edit(last..last, &format!(" {}", new(&s)));
             }
             (None, None) => {}
         }
@@ -188,6 +174,15 @@ impl TextEditor {
     pub(crate) fn keep_caret(&mut self) {
         let s = self.sel;
         self.set_selection(s);
+    }
+}
+
+/// The word that starts a planning item of `kind`.
+fn keyword(kind: PlanningKind) -> &'static str {
+    match kind {
+        PlanningKind::Scheduled => "SCHEDULED:",
+        PlanningKind::Deadline => "DEADLINE:",
+        PlanningKind::Closed => "CLOSED:",
     }
 }
 

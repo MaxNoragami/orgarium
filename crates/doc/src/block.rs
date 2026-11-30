@@ -48,7 +48,10 @@ pub enum PlanningKind {
 pub struct PlanningItem {
     pub kind: PlanningKind,
     pub stamp: Timestamp,
-    pub source: Option<String>,
+    /// The item in its line, from its keyword to the end of its date.
+    pub range: std::ops::Range<usize>,
+    /// Its date in its line.
+    pub date: std::ops::Range<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

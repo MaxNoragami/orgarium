@@ -94,3 +94,48 @@ fn tags_go_after_the_title_and_replace_trailing_spaces() {
     assert_eq!(text, "*  TODO  [#B]  x\n", "as org-set-tags writes it");
     assert_eq!(meta(&h), (Some("TODO"), Some('B'), "x".into(), vec![]));
 }
+
+fn stamp(s: &str) -> org_model::Timestamp {
+    org_syntax::parse_timestamp(s).unwrap().0
+}
+
+#[test]
+fn a_planning_command_changes_only_its_own_item() {
+    use org_model::PlanningKind::{Closed, Deadline, Scheduled};
+    let line = "  SCHEDULED: <2025-05-28  Wed>\tDEADLINE:  <2025-05-28 Wed 23:00> ";
+    let note = format!("* Task\n{line}\nBody\n");
+    let cases: [(_, _, &str); 4] = [
+        (
+            Deadline,
+            Some("<2025-05-29 Thu 23:00>"),
+            "  SCHEDULED: <2025-05-28  Wed>\tDEADLINE:  <2025-05-29 Thu 23:00> ",
+        ),
+        (Scheduled, None, "  DEADLINE:  <2025-05-28 Wed 23:00> "),
+        (Deadline, None, "  SCHEDULED: <2025-05-28  Wed> "),
+        (
+            Closed,
+            Some("[2025-05-28 Wed 10:00]"),
+            "  CLOSED: [2025-05-28 Wed 10:00] SCHEDULED: <2025-05-28  Wed>\tDEADLINE:  <2025-05-28 Wed 23:00> ",
+        ),
+    ];
+    for (kind, date, after) in cases {
+        let mut e = TextEditor::new(note.as_str());
+        e.set_planning(0, kind, date.map(stamp));
+        assert_eq!(
+            e.text(),
+            format!("* Task\n{after}\nBody\n"),
+            "{kind:?} {date:?}"
+        );
+    }
+    let mut e = TextEditor::new("* Task\nSCHEDULED: <2025-05-28  Wed>\nBody\n");
+    e.set_planning(0, Deadline, Some(stamp("<2025-05-30 Fri>")));
+    assert_eq!(
+        e.text(),
+        "* Task\nSCHEDULED: <2025-05-28  Wed> DEADLINE: <2025-05-30 Fri>\nBody\n"
+    );
+    e.set_planning(0, Scheduled, None);
+    e.set_planning(0, Deadline, None);
+    assert_eq!(e.text(), "* Task\nBody\n");
+    e.set_planning(0, Scheduled, Some(stamp("<2025-05-28 Wed>")));
+    assert_eq!(e.text(), "* Task\nSCHEDULED: <2025-05-28 Wed>\nBody\n");
+}
