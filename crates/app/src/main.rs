@@ -6,7 +6,7 @@ use gpui::{
     App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
     WindowOptions, px, size,
 };
-use shell::{GoBack, Quit, SaveNow, Shell};
+use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
 const USAGE: &str = "usage: orgarium NOTE.org | orgarium --licenses";
@@ -90,17 +90,12 @@ fn init(cx: &mut App) {
     } else {
         "ctrl"
     };
+    let [back, forward] = shell::header::step_keys(cfg!(target_os = "macos"));
     cx.bind_keys([
         KeyBinding::new(&format!("{m}-q"), Quit, None),
         KeyBinding::new(&format!("{m}-s"), SaveNow, None),
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-["
-            } else {
-                "alt-left"
-            },
-            GoBack,
-            None,
-        ),
+        KeyBinding::new(back, GoBack, None),
+        KeyBinding::new(forward, GoForward, None),
     ]);
+    shell::header::bind_keys(cx);
 }

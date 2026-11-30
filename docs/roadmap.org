@@ -5,7 +5,7 @@
 The editor follows the architecture in [[file:./architecture.org][About the architecture]].
 
 - The core is ~org-text~ (~crates/text~), with the page that draws it, ~TextPage~, in ~crates/page~. Menus, the date picker, checkboxes, tags, and links work on it. It parses again only the blocks an edit touches.
-- The app opens, saves, and follows links in ~TextPage~. The block editor (~org-edit~ and ~PageView~), the playbook player, and the canonical writer are gone. Deleting them took the Rust sources from 32,917 lines to 21,660 (~git ls-files '*.rs' | xargs wc -l~).
+- The app opens, saves, and follows links in ~TextPage~, with back and forward through the notes followed. The block editor (~org-edit~ and ~PageView~), the playbook player, and the canonical writer are gone. Deleting them took the Rust sources from 32,917 lines to 21,660 (~git ls-files '*.rs' | xargs wc -l~).
 - The parser in ~crates/org~ is checked for losslessness on random input and the test corpus. Shared checks compare supported elements, inline objects, and table alignment with Org 9.8.13.
 
 * Next steps
