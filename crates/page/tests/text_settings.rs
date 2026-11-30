@@ -340,3 +340,14 @@ fn a_second_title_line_shows_as_a_title_row() {
     put_caret(&view, cx, 0);
     assert_eq!(view.read_with(cx, |v, _| v.shown_at(11)), "#+title: B");
 }
+
+#[test]
+fn file_tags_start_in_the_value_column() {
+    let org = "#+author: me\n#+filetags: :work:play:\n\nBody\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    put_caret(&view, cx, org.len());
+    let (chips, values) = view.read_with(cx, |v, _| (v.chip_boxes(), v.setting_value_xs()));
+    let first_tag = chips.iter().find(|c| c.left() > px(0.)).unwrap();
+    assert_eq!(first_tag.left(), values[0]);
+}

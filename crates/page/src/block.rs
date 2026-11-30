@@ -334,6 +334,7 @@ fn place_tags(
     }
     let all = tags().map(Chip::width).sum::<Pixels>() + px(chips::GAP) * (n - 1) as f32;
     let (end, mut y) = match lines.last() {
+        Some(l) if l.len == 0 && lines.len() == 1 => (left, px(0.)),
         Some(l) => {
             let r = l.rows.len() - 1;
             let row_top = l.top + style.line_height * r as f32;
@@ -346,10 +347,11 @@ fn place_tags(
         rows += 1;
         *y += style.line_height;
     };
-    let start = if lines.is_empty() && !(column && left + all <= width) {
+    let bare = lines.iter().all(|l| l.len == 0) && lines.len() <= 1;
+    let start = if bare && !(column && left + all <= width) {
         left
     } else if column && left + all <= width {
-        if !lines.is_empty() && end > width - all {
+        if !bare && end > width - all {
             below(&mut y);
         }
         width - all

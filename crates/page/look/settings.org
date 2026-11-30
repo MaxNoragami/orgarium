@@ -23,7 +23,7 @@ Tags of every heading end in one column at the right.
 :END:
 
 #+begin_quote
-A quote keeps its bar.
+A quote is a card.
 #+end_quote
 
 #+begin_src python
