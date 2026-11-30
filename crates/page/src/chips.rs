@@ -13,10 +13,8 @@ pub enum ChipKind {
     Tags(usize),
     /// Index of the item in the planning line.
     Planning(usize),
-    /// Folded drawer or settings; clicking unfolds.
-    Fold,
-    /// Shown only, e.g. file tags.
-    Label,
+    /// A setting's key: a click puts the caret on it.
+    Key,
     /// A code block's language: opens its `#+begin_src` line.
     Lang,
 }

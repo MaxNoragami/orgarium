@@ -1,0 +1,199 @@
+//! The settings block, a property drawer's chip, and the heading tags' column, as drawn, as they open, and under the pointer.
+mod common;
+use common::{app, open};
+use gpui::{Entity, Modifiers, Pixels, VisualTestContext, px};
+use note_page::TextPage;
+use org_text::Selection;
+
+const NOTE: &str = "#+title: Trip\n#+AUTHOR: me\n#+date: <2026-11-28 Sat>\n#+filetags: :travel:boat:\n\nBody text.\n";
+
+fn caret(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize) {
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection::caret(at));
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+fn labels(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |v, _| {
+        (v.chips_painted().iter())
+            .map(|c| c.0.to_string())
+            .collect()
+    })
+}
+
+fn heights(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<Pixels> {
+    view.read_with(cx, |v, _| v.block_boxes().iter().map(|b| b.1).collect())
+}
+
+#[test]
+fn the_settings_show_a_page_title_and_rows_of_keys_and_values() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, NOTE);
+    view.update(cx, |v, _| v.record_chips());
+    caret(&view, cx, NOTE.len());
+    let keys = ["AUTHOR", "date", "filetags", "travel", "boat"];
+    assert_eq!(
+        labels(&view, cx),
+        keys,
+        "keys as written, and tags as chips"
+    );
+    let (texts, lefts) = view.read_with(cx, |v, _| (v.row_texts(), v.row_lefts()));
+    assert_eq!(texts[..2], ["Trip", "me"]);
+    assert_eq!(lefts[0], px(0.), "the title at the body's left edge");
+    assert!(lefts[1] > px(80.), "a value right of the key column");
+    let h = heights(&view, cx);
+    assert_eq!(h[0], px(40.), "the title is large");
+    assert!(
+        h[1..4].iter().all(|h| *h >= px(28.)),
+        "rows of 28 px: {h:?}"
+    );
+    let pills = view.read_with(cx, |v, _| v.pills_drawn());
+    assert_eq!(pills.len(), 1, "the date is a pill");
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), NOTE);
+}
+
+#[test]
+fn a_note_without_a_title_shows_none() {
+    let org = "#+author: me\n\nBody\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    caret(&view, cx, org.len());
+    let texts = view.read_with(cx, |v, _| v.row_texts());
+    assert_eq!(texts, ["me", "", "Body", ""]);
+    assert_eq!(heights(&view, cx)[0], px(28.));
+}
+
+#[test]
+fn keywords_below_other_text_are_org_text() {
+    let org = "Body\n#+author: me\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    caret(&view, cx, 0);
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(5)), "#+author: me");
+}
+
+#[test]
+fn a_setting_under_the_pointer_is_tinted() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, NOTE);
+    caret(&view, cx, NOTE.len());
+    let me = view.read_with(cx, |v, _| v.point_of(NOTE.find("me").unwrap()).unwrap());
+    cx.simulate_mouse_move(me, None, Modifiers::none());
+    cx.run_until_parked();
+    let (tint, boxes) = view.read_with(cx, |v, _| (v.hover_tint(), v.block_boxes()));
+    let tint = tint.expect("a tint behind the row");
+    assert_eq!((tint.top(), tint.size.height), boxes[1]);
+    let body = view.read_with(cx, |v, _| v.point_of(NOTE.find("Body").unwrap()).unwrap());
+    cx.simulate_mouse_move(body, None, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.hover_tint()), None);
+}
+
+#[test]
+fn a_click_on_a_value_puts_the_caret_there_and_opens_the_block() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, NOTE);
+    caret(&view, cx, NOTE.len());
+    let at = NOTE.find("me").unwrap() + 1;
+    let p = view.read_with(cx, |v, _| v.point_of(at).unwrap());
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel),
+        Selection::caret(at)
+    );
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), "#+title: Trip");
+    assert_eq!(view.read_with(cx, |v, _| v.point_of(at).unwrap()), p);
+}
+
+#[test]
+fn a_click_on_a_key_puts_the_caret_on_the_key() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, NOTE);
+    caret(&view, cx, NOTE.len());
+    let p = view.read_with(cx, |v, _| v.chip_point(1, 0).unwrap());
+    let line = NOTE.find("#+AUTHOR").unwrap();
+    let inside = |cx: &mut VisualTestContext| {
+        let head = view.read_with(cx, |v, _| v.editor.sel.head);
+        (line + 3..line + "#+AUTHOR".len()).contains(&head)
+    };
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    assert!(inside(cx), "the caret on the key");
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(line)), "#+AUTHOR: me");
+}
+
+#[test]
+fn a_click_on_a_file_tag_puts_the_caret_in_it() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, NOTE);
+    caret(&view, cx, NOTE.len());
+    let p = view.read_with(cx, |v, _| v.chip_point(3, 2).unwrap());
+    cx.simulate_click(p, Modifiers::none());
+    cx.run_until_parked();
+    let at = NOTE.find("boat").unwrap();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel),
+        Selection::caret(at)
+    );
+    let shown = view.read_with(cx, |v, _| v.shown_at(at));
+    assert_eq!(shown, "#+filetags: :travel:boat:");
+}
+
+const DRAWER: &str = "* Head\n:PROPERTIES:\n:ID: 1\n:CREATED: today\n:END:\nBody\n";
+
+#[test]
+fn a_property_drawer_is_a_chip_until_the_caret_enters() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, DRAWER);
+    let drawer = DRAWER.find(":PROPERTIES:").unwrap();
+    caret(&view, cx, DRAWER.len());
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_at(drawer)),
+        " 2 properties "
+    );
+    let closed = heights(&view, cx)[1];
+    caret(&view, cx, 0);
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    let head = view.read_with(cx, |v, _| v.editor.sel.head);
+    assert!(head >= drawer, "Down from the heading enters the drawer");
+    let open_text = &DRAWER[drawer..DRAWER.find("\nBody").unwrap()];
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(drawer)), open_text);
+    assert!(heights(&view, cx)[1] >= closed * 4., "a row for each line");
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), DRAWER);
+}
+
+#[test]
+fn other_drawers_stay_org_text() {
+    let org = "* Head\n:LOGBOOK:\n- note\n:END:\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    caret(&view, cx, 0);
+    let at = org.find(":LOGBOOK:").unwrap();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_at(at)),
+        ":LOGBOOK:\n- note\n:END:"
+    );
+}
+
+#[test]
+fn heading_tags_end_in_one_column_at_the_right() {
+    let long = "A heading with a title long enough to need the whole row of the column, and more";
+    let org = format!("* Short :a:\n** Longer heading here :bb:cc:\n* {long} :dd:\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    caret(&view, cx, org.len());
+    let chips = view.read_with(cx, |v, _| v.chip_boxes());
+    let rights: Vec<Pixels> = [0, 2, 3].iter().map(|&k| chips[k].right()).collect();
+    assert!(rights.windows(2).all(|w| w[0] == w[1]), "{rights:?}");
+    assert!(chips[1].right() < chips[2].left(), "tags in order");
+    let boxes = view.read_with(cx, |v, _| v.block_boxes());
+    let last = boxes[2];
+    assert!(
+        chips[3].bottom() <= last.0 + last.1,
+        "the block holds its tags' row"
+    );
+}

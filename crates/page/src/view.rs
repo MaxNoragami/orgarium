@@ -47,6 +47,9 @@ pub struct TextPage {
     pub(crate) unit: Option<(Granularity, std::ops::Range<usize>)>,
     pub(crate) context: Option<ContextMenu>,
     pub(crate) links: Links,
+    /// Where the pointer is in the window while it is over the page, and the setting under it.
+    pub(crate) pointer: Option<Point<Pixels>>,
+    pub(crate) hovered: Option<usize>,
     revision: u64,
     edited_at: Option<Instant>,
 }
@@ -87,6 +90,8 @@ impl TextPage {
             unit: None,
             context: None,
             links: Links::default(),
+            pointer: None,
+            hovered: None,
             edited_at: None,
         };
         Blink::pause(&mut page, cx);

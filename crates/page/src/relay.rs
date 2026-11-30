@@ -2,16 +2,15 @@
 use super::block::{Pass, Place};
 use super::down::Down;
 use super::layout::{
-    Block, Gap, QUOTE_INDENT, QuoteSpan, Span, blank_lines, block_at, body_line, indent_x,
+    Block, Gap, QUOTE_INDENT, QuoteSpan, Span, blank_lines, block_at, body_line, indent_x, look,
 };
 use gpui::{Pixels, Window, px};
-use org_model::BlockKind;
-use org_text::{Note, Reveal};
+use org_text::{Look, Note, Reveal};
 
 /// Where the page goes on below block `b`.
 pub fn below(b: &Block) -> Down {
     let y = b.down + Down::of(b.height);
-    if b.boxed { y + Down::of(px(12.)) } else { y }
+    if b.boxed() { y + Down::of(px(12.)) } else { y }
 }
 
 /// Where row `row` of `line` of block `b` starts down the page.
@@ -57,9 +56,11 @@ impl Part {
         pass: &Pass,
         window: &Window,
     ) {
-        let (block, source) = note.block(i).expect("a block");
+        let (_, source) = note.block(i).expect("a block");
         self.gaps_until(note.text(), source.start, None, window);
-        if let BlockKind::End(_) = block.kind
+        let decos = note.block_decorations(i);
+        let look = look(&decos);
+        if look == Look::QuoteClose
             && let Some((top, begin)) = self.open.pop()
         {
             self.closed.push(QuoteSpan {
@@ -72,13 +73,14 @@ impl Part {
         }
         let place = Place {
             depth: self.open.len(),
-            indent: indent_x(&note.block_decorations(i)),
+            indent: indent_x(&decos),
+            look,
         };
         let mut b = block_at(note, i, old, place, reveals, pass, window);
         self.y = self.y + Down::of(b.style.above);
         b.set_down(self.y);
         self.y = below(&b);
-        if let BlockKind::Begin(_) = block.kind {
+        if look == Look::QuoteOpen {
             self.open.push((self.y, i));
         }
         self.read = (source.end + 1).min(note.text().len());

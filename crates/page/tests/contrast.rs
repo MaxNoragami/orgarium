@@ -38,10 +38,11 @@ fn solid(c: Hsla) -> Rgba {
     over(c, style::paper())
 }
 
-/// The grounds page text sits on: paper, code, chip and a selection.
+/// The grounds page text sits on: paper, a setting under the pointer, code, chip and a selection.
 fn grounds() -> Vec<(&'static str, Rgba)> {
     vec![
         ("paper", solid(style::paper())),
+        ("hovered setting", solid(style::hover())),
         ("chip", solid(style::chip())),
         ("code", solid(style::code_bg())),
         ("selection", over(style::selection(), style::paper())),

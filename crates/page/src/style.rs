@@ -1,6 +1,6 @@
 //! Typography and colors, and text runs for a block's display text.
 use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, hsla, px, rgb};
-use org_model::BlockKind;
+use org_text::Look;
 
 /// Prose face, bundled; the user's Emacs variable-pitch choice.
 pub const SERIF: &str = "ETbb";
@@ -36,6 +36,10 @@ pub fn accent() -> Hsla {
 /// Quiet warnings: a dark amber that still reads on the paper.
 pub fn warn() -> Hsla {
     rgb(0x8a590f).into()
+}
+/// Behind a setting's row under the pointer.
+pub fn hover() -> Hsla {
+    rgb(0xf5f2ec).into()
 }
 pub fn chip() -> Hsla {
     rgb(0xefece6).into()
@@ -84,8 +88,11 @@ pub struct BlockStyle {
 pub const BODY: f32 = 17.;
 /// Width of the key column of settings.
 pub const SETTING_KEYS: f32 = 104.;
+/// The height of a setting's row: at least 28 px, so the pointer finds it.
+pub const SETTING_ROW: f32 = 28.;
 
-pub fn block_style(kind: &BlockKind) -> BlockStyle {
+/// How a block of `look` is set.
+pub fn block_style(look: Look) -> BlockStyle {
     let body = BlockStyle {
         size: px(BODY),
         line_height: px(BODY * 1.6),
@@ -95,40 +102,42 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
         above: px(0.),
         indent: px(0.),
     };
-    match kind {
-        BlockKind::Heading(h) => heading(h.level),
-        BlockKind::Title(_) => BlockStyle {
+    match look {
+        Look::Heading(level) => heading(level),
+        Look::Title => BlockStyle {
             size: px(32.),
             line_height: px(40.),
             weight: FontWeight::BOLD,
-            above: px(0.),
             ..body
         },
-        BlockKind::ListItem(item) => BlockStyle {
-            indent: px(org_syntax::columns(&item.indent) as f32 * 9. + 26.),
-            ..body
-        },
-        BlockKind::Paragraph(p) => BlockStyle {
-            indent: px(org_syntax::columns(&p.indent) as f32 * 9.),
+        Look::Item => body,
+        Look::Paragraph => BlockStyle {
             above: px(2.),
             ..body
         },
-        BlockKind::Footnote(_) => BlockStyle {
+        Look::Footnote => BlockStyle {
             size: px(14.),
             line_height: px(14. * 1.6),
             indent: px(26.),
             color: muted(),
             ..body
         },
-        // Settings read as page properties: a key column, then the value.
-        BlockKind::Keyword(_) => BlockStyle {
+        // Settings read as page properties: a key column, then the value, in rows tall enough to point at.
+        Look::Setting => BlockStyle {
             size: px(14.),
-            line_height: px(22.),
+            line_height: px(SETTING_ROW),
             family: SANS,
             indent: px(SETTING_KEYS),
             ..body
         },
-        BlockKind::Verbatim(_) => BlockStyle {
+        Look::Planning => BlockStyle {
+            size: px(12.5),
+            line_height: px(26.),
+            family: SANS,
+            color: muted(),
+            ..body
+        },
+        Look::Code => BlockStyle {
             size: px(14.),
             line_height: px(14. * 1.55),
             family: MONO,
@@ -136,7 +145,7 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
             indent: px(12.),
             ..body
         },
-        _ => BlockStyle {
+        Look::QuoteOpen | Look::QuoteClose | Look::Literal => BlockStyle {
             size: px(13.5),
             line_height: px(13.5 * 1.5),
             family: MONO,

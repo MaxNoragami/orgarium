@@ -6,22 +6,27 @@ use super::line::Line;
 use crate::chips::{self, Chip, ChipKind};
 use crate::style::{self, BlockStyle};
 use gpui::{Hsla, Pixels, SharedString, Window, point, px};
-use org_model::BlockKind;
-use org_text::{Note, Piece, Reveal, Shown, Widget};
+use org_text::{Look, Note, Piece, Reveal, Shown, Widget};
 use std::ops::Range;
+
+/// Revealed ranges, each a start and an end.
+pub type Wide = Vec<(usize, usize)>;
 
 /// What every block of one layout is shaped with: the column's width, today, and what earlier layouts measured and shaped.
 pub struct Pass<'a> {
     pub width: Pixels,
     pub today: chrono::NaiveDate,
     pub caches: &'a Caches,
+    /// The revealed ranges, as last laid out and now, that reach past the block they start in.
+    pub wide: (Wide, Wide),
 }
 
-/// Where a block sits: inside how many quotes, and, under a list item, the x its text starts at.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, and its look.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub depth: usize,
     pub indent: Option<Pixels>,
+    pub look: Look,
 }
 
 pub struct Block {
@@ -40,20 +45,9 @@ pub struct Block {
     /// The chips, each standing for text counted from the block's start.
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
-    pub boxed: bool,
     pub place: Place,
     /// The caret's offset from a row's top and its height: the font's ascent and descent, centred as the text is.
     pub glyph: (Pixels, Pixels),
-}
-
-fn planning_style() -> BlockStyle {
-    BlockStyle {
-        size: px(12.5),
-        line_height: px(26.),
-        family: style::SANS,
-        color: style::muted(),
-        ..style::block_style(&BlockKind::Paragraph(Default::default()))
-    }
 }
 
 /// Where the caret stands in a row of `style` that is `line_height` tall: its top offset and its height, from the font's metrics.
@@ -65,13 +59,10 @@ pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) ->
     ((line_height - h) / 2., h)
 }
 
-fn block_style(kind: &BlockKind, place: Place) -> BlockStyle {
-    let mut s = match kind {
-        BlockKind::Planning(_) => planning_style(),
-        k => style::block_style(k),
-    };
+fn block_style(place: Place) -> BlockStyle {
+    let mut s = style::block_style(place.look);
     if let Some(x) = place.indent {
-        let pad = if matches!(kind, BlockKind::Verbatim(_)) {
+        let pad = if place.look == Look::Code {
             px(12.)
         } else {
             px(0.)
@@ -92,10 +83,11 @@ pub(super) fn shape(
     window: &Window,
 ) -> Block {
     let (width, today) = (pass.width, pass.today);
-    let (block, source) = note.block(i).expect("block to shape");
-    let heading = matches!(block.kind, BlockKind::Heading(_));
-    let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading, today));
-    let style = block_style(&block.kind, place);
+    let (_, source) = note.block(i).expect("block to shape");
+    let heading = matches!(place.look, Look::Heading(_));
+    let beside = heading || place.look == Look::Setting;
+    let shown = note.shown(i, reveal, &|w| super::runs::label(w, beside, today));
+    let style = block_style(place);
     let middle = optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
     let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, window);
     let left = left_chips_end.unwrap_or(style.indent);
@@ -109,12 +101,13 @@ pub(super) fn shape(
         (wrap, pass.caches),
         window,
     );
-    place_tags(&mut chips, &lines, left, width, &style);
-    let height = if lines.is_empty() {
+    let tag_rows = place_tags(&mut chips, &lines, (left, width, heading), &style);
+    let text = if lines.is_empty() {
         style.line_height
     } else {
         top
     };
+    let height = text + style.line_height * tag_rows as f32;
     let gutter = super::gutter::gutter(&shown, &style, middle, window);
     let glyph = glyph(&style, style.line_height, window);
     let pills = if heading {
@@ -129,7 +122,6 @@ pub(super) fn shape(
         down: Default::default(),
         height,
         left,
-        boxed: matches!(block.kind, BlockKind::Verbatim(_)),
         place,
         glyph,
         style,
@@ -163,6 +155,11 @@ impl Block {
     pub(crate) fn set_down(&mut self, down: super::down::Down) {
         self.down = down;
         self.top = down.px();
+    }
+
+    /// Whether the block sits on a card, as code does.
+    pub fn boxed(&self) -> bool {
+        self.place.look == Look::Code
     }
 
     /// Where text offset `at` shows in the block.
@@ -279,7 +276,7 @@ fn side_chips(
                 continue;
             }
             Widget::Key(k) => {
-                let key = Chip::new(window, k.clone(), ChipKind::Label, chips::setting());
+                let key = Chip::new(window, k.clone(), ChipKind::Key, chips::setting());
                 out.push(key.at(px(-chips::text_pad()), y).of(source.clone()));
                 continue;
             }
@@ -300,9 +297,20 @@ fn side_chips(
     (out, end)
 }
 
-/// Tags follow the title's last row, wrapping to a new row if needed.
-fn place_tags(chips: &mut [Chip], lines: &[Line], left: Pixels, width: Pixels, style: &BlockStyle) {
-    let (mut x, mut y) = match lines.last() {
+/// Where the tags go, and how many rows they add below the text: in a heading, at the right of the column, where Org's tag column puts them; in a setting, after the value. Tags that do not fit after the last row take rows of their own.
+fn place_tags(
+    chips: &mut [Chip],
+    lines: &[Line],
+    (left, width, column): (Pixels, Pixels, bool),
+    style: &BlockStyle,
+) -> usize {
+    let tags = || chips.iter().filter(|c| matches!(c.kind, ChipKind::Tags(_)));
+    let n = tags().count();
+    if n == 0 {
+        return 0;
+    }
+    let all = tags().map(Chip::width).sum::<Pixels>() + px(chips::GAP) * (n - 1) as f32;
+    let (end, mut y) = match lines.last() {
         Some(l) => {
             let r = l.rows.len() - 1;
             let row_top = l.top + style.line_height * r as f32;
@@ -310,16 +318,37 @@ fn place_tags(chips: &mut [Chip], lines: &[Line], left: Pixels, width: Pixels, s
         }
         None => (left, px(0.)),
     };
+    let mut rows = 0;
+    let mut below = |y: &mut Pixels| {
+        rows += 1;
+        *y += style.line_height;
+    };
+    let start = if lines.is_empty() {
+        left
+    } else if column && left + all <= width {
+        if end > width - all {
+            below(&mut y);
+        }
+        width - all
+    } else if !column && end + all <= width {
+        end
+    } else {
+        below(&mut y);
+        left
+    };
+    let mut x = start;
     for c in chips
         .iter_mut()
         .filter(|c| matches!(c.kind, ChipKind::Tags(_)))
     {
-        if x + c.width() > width {
+        if x + c.width() > width && x > left {
             x = left;
             y += style.line_height;
+            rows += 1;
         }
         let top = c.bounds.origin.y + y;
         c.bounds.origin = point(x, top);
         x += c.width() + px(chips::GAP);
     }
+    rows
 }

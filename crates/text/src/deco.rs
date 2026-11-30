@@ -1,5 +1,5 @@
 //! Decorations: what the page draws over the note's text. Every one says which range of text it covers and how the caret treats it; the page has no other rules for any kind of block.
-use crate::{Indent, Note};
+use crate::{Indent, Look, Note};
 use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
 use org_syntax::spans::{Span, SpanKind};
 use std::collections::BTreeSet;
@@ -32,6 +32,8 @@ pub enum DecoKind {
     Hang,
     /// Over a whole block: where it sits among the lists above it.
     Indent(Indent),
+    /// Over a whole block: how the page sets it.
+    Look(Look),
 }
 
 impl DecoKind {
@@ -65,8 +67,10 @@ pub enum Widget {
     Planning(PlanningKind, Timestamp),
     /// A heading's stars or a list item's marker, drawn in the margin.
     Bullet(Bullet),
-    /// A setting's key, drawn as a label in the settings' key column.
+    /// A setting's key as written, drawn as a label in the settings' key column.
     Key(String),
+    /// A property drawer, collapsed: how many properties it holds.
+    Properties(usize),
     /// A link without a description, a footnote reference, an entity, math, a statistics cookie: drawn from their text.
     Object(AtomKind),
 }
@@ -100,17 +104,6 @@ impl Note {
             .collect()
     }
 
-    /// The decorations over the whole of block `i`, which do not change with the caret: where it sits among the lists. They open [`Self::decorations`].
-    pub fn block_decorations(&self, i: usize) -> Vec<Deco> {
-        let Some((_, lines)) = self.block(i) else {
-            return Vec::new();
-        };
-        vec![Deco {
-            range: lines,
-            kind: DecoKind::Indent(self.indent(i)),
-        }]
-    }
-
     /// Decorations of block `i`, in text order: its block decorations, then those over its text.
     pub fn decorations(&self, i: usize) -> Vec<Deco> {
         let Some((block, lines)) = self.block(i) else {
@@ -135,19 +128,11 @@ impl Note {
                 self.inline(i, &mut out);
                 indents(text, at, 1..usize::MAX, usize::MAX, &mut out);
             }
-            BlockKind::Title(t) => {
-                let key = t.indent.len() + 2 + t.key.len() + 1 + t.gap.len();
-                out.push(conceal(at..at + key, at..at + text.len(), None));
-                out.push(hang(at..at + key));
-                out.push(style(at..at + key, Face::Muted));
-                self.inline(i, &mut out);
+            BlockKind::Title(_) | BlockKind::Keyword(_) if self.in_settings(i) => {
+                self.setting(i, text, at, &mut out);
             }
-            BlockKind::Keyword(k) => {
-                let key = k.indent.len() + 2 + k.key.len() + 1 + k.gap.len();
-                let name = Widget::Key(k.key.to_lowercase());
-                out.push(revealed(at..at + key, name, at..at + key));
-                out.push(hang(at..at + key));
-                out.push(style(at..at + key, Face::Muted));
+            BlockKind::Title(_) | BlockKind::Keyword(_) => {
+                out.push(style(at..at + text.len(), Face::Code));
             }
             BlockKind::Planning(p) => planning(at, &p.items, &mut out),
             BlockKind::Begin(_) | BlockKind::End(_) => {
@@ -170,10 +155,17 @@ impl Note {
                     indents(text, at, body, common, &mut out);
                 }
             }
+            BlockKind::Drawer(d) if d.is_properties() => {
+                let all = at..at + text.len();
+                let n = match &d.body {
+                    org_model::DrawerBody::Properties(p) => p.len(),
+                    org_model::DrawerBody::Lines(_) => 0,
+                };
+                out.push(revealed(all.clone(), Widget::Properties(n), all.clone()));
+                literal(text, at, &mut out);
+            }
             BlockKind::Table(_) | BlockKind::Literal(_) | BlockKind::Drawer(_) => {
-                out.push(style(at..at + text.len(), Face::Code));
-                let common = text.len() - text.trim_start_matches([' ', '\t']).len();
-                indents(text, at, 0..usize::MAX, common, &mut out);
+                literal(text, at, &mut out);
             }
         }
         out
@@ -190,7 +182,7 @@ impl Note {
             }
             BlockKind::Paragraph(_) | BlockKind::Footnote(_) => 0,
             BlockKind::ListItem(item) => item.indent.len() + item.marker.len(),
-            BlockKind::Title(t) => t.indent.len() + 2 + t.key.len() + 1 + t.gap.len(),
+            BlockKind::Title(_) | BlockKind::Keyword(_) => return self.setting_source(i),
             _ => return None,
         };
         Some(start + from..lines.end)
@@ -205,14 +197,21 @@ impl Note {
     }
 }
 
-fn conceal(range: Range<usize>, element: Range<usize>, label: Option<String>) -> Deco {
+/// Org text in the code face, its common indent hidden: a table, a drawer, a literal line.
+fn literal(text: &str, at: usize, out: &mut Vec<Deco>) {
+    out.push(style(at..at + text.len(), Face::Code));
+    let common = text.len() - text.trim_start_matches([' ', '\t']).len();
+    indents(text, at, 0..usize::MAX, common, out);
+}
+
+pub(crate) fn conceal(range: Range<usize>, element: Range<usize>, label: Option<String>) -> Deco {
     Deco {
         range,
         kind: DecoKind::Conceal { element, label },
     }
 }
 
-fn hang(range: Range<usize>) -> Deco {
+pub(crate) fn hang(range: Range<usize>) -> Deco {
     Deco {
         range,
         kind: DecoKind::Hang,
@@ -250,14 +249,14 @@ fn indents(text: &str, at: usize, lines: Range<usize>, limit: usize, out: &mut V
     }
 }
 
-fn style(range: Range<usize>, face: Face) -> Deco {
+pub(crate) fn style(range: Range<usize>, face: Face) -> Deco {
     Deco {
         range,
         kind: DecoKind::Style(face),
     }
 }
 
-fn widget(range: Range<usize>, w: Widget) -> Deco {
+pub(crate) fn widget(range: Range<usize>, w: Widget) -> Deco {
     Deco {
         range,
         kind: DecoKind::Widget {
@@ -267,7 +266,7 @@ fn widget(range: Range<usize>, w: Widget) -> Deco {
     }
 }
 
-fn revealed(range: Range<usize>, w: Widget, reveal: Range<usize>) -> Deco {
+pub(crate) fn revealed(range: Range<usize>, w: Widget, reveal: Range<usize>) -> Deco {
     Deco {
         range,
         kind: DecoKind::Widget {
@@ -336,7 +335,7 @@ fn planning(at: usize, items: &[org_model::PlanningItem], out: &mut Vec<Deco>) {
 }
 
 /// An inline object: dates and the like as widgets; emphasis and links as styled text whose delimiters (or target) hide away from the caret.
-fn span(sp: Span, at: usize, out: &mut Vec<Deco>) {
+pub(crate) fn span(sp: Span, at: usize, out: &mut Vec<Deco>) {
     let range = at + sp.range.start..at + sp.range.end;
     match sp.kind {
         SpanKind::Atom(AtomKind::Timestamp(t)) => out.push(widget(range, Widget::Date(t))),
@@ -364,7 +363,7 @@ mod tests {
     fn shown(note: &Note, i: usize) -> Vec<(String, &'static str)> {
         note.decorations(i)
             .into_iter()
-            .filter(|d| !matches!(d.kind, DecoKind::Indent(_)))
+            .filter(|d| !matches!(d.kind, DecoKind::Indent(_) | DecoKind::Look(_)))
             .map(|d| {
                 let t = note.text()[d.range.clone()].to_owned();
                 let k = match d.kind {
@@ -373,6 +372,7 @@ mod tests {
                     DecoKind::Widget { .. } => "widget",
                     DecoKind::Hang => "hang",
                     DecoKind::Indent(_) => "indent",
+                    DecoKind::Look(_) => "look",
                 };
                 (t, k)
             })

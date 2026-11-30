@@ -155,19 +155,46 @@ impl Note {
             self.indents.splice(old.clone(), blank);
             self.read_indents(new.clone());
         }
-        let ids = self.same_ids((&old_blocks, &old_indents, &old_ids), new.clone());
-        self.ids.splice(new, ids);
+        let was = std::mem::replace(&mut self.settings, crate::settings::run(&self.doc.blocks));
+        let rel = was.start.saturating_sub(old.start)..was.end.saturating_sub(old.start);
+        let ids = self.same_ids((&old_blocks, &old_indents, &old_ids), rel, new.clone());
+        self.ids.splice(new.clone(), ids);
+        self.settings_moved(was, old, new);
     }
 
-    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists. Every other block gets a new id.
+    /// New ids for the blocks outside `new` that the edit took into the settings block or out of it, where `was` held the settings before `old` became `new`.
+    fn settings_moved(&mut self, was: Range<usize>, old: Range<usize>, new: Range<usize>) {
+        let now = self.settings.clone();
+        let old_index = |j: usize| match j {
+            j if j < new.start => Some(j),
+            j if j >= new.end => Some(j + old.len() - new.len()),
+            _ => None,
+        };
+        let reach = now.end.max(was.end + new.len());
+        for (j, id) in self.ids.iter_mut().enumerate().take(reach) {
+            if let Some(k) = old_index(j)
+                && was.contains(&k) != now.contains(&j)
+            {
+                *id = crate::next_id();
+            }
+        }
+    }
+
+    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists, and in the settings block where it was, as `settings` held the old blocks. Every other block gets a new id.
     pub(crate) fn same_ids(
         &self,
         (old, indents, ids): (&[Block], &[Indent], &[u64]),
+        settings: Range<usize>,
         new: Range<usize>,
     ) -> Vec<u64> {
         let blocks = &self.doc.blocks[new.clone()];
-        let now = &self.indents[new];
-        let same = |k: usize, j: usize| old[k] == blocks[j] && indents.get(k) == now.get(j);
+        let now = &self.indents[new.clone()];
+        let member = |j: usize| self.settings.contains(&(new.start + j));
+        let same = |k: usize, j: usize| {
+            old[k] == blocks[j]
+                && indents.get(k) == now.get(j)
+                && settings.contains(&k) == member(j)
+        };
         let (m, n) = (old.len(), blocks.len());
         let front = (0..m.min(n)).take_while(|&k| same(k, k)).count();
         let back = (0..(m - front).min(n - front))

@@ -1,0 +1,153 @@
+//! What the page draws, read back for tests and tools: rows, blocks, chips, pastels, quote bars, and the points to press.
+use super::element::pill_rects;
+use super::view::TextPage;
+use gpui::{Bounds, Pixels, Point, point, px};
+
+impl TextPage {
+    /// Rows as drawn: top and height in the page (for tests and tools).
+    pub fn rows(&self) -> Vec<(Pixels, Pixels)> {
+        self.layout.rows().iter().map(|&(t, h, _)| (t, h)).collect()
+    }
+
+    /// The selection as drawn: each rectangle's left, top, right and bottom in the page (for tests and tools).
+    pub fn selection_boxes(&self) -> Vec<[Pixels; 4]> {
+        let all = px(f32::MIN)..px(f32::MAX);
+        let rects = self.layout.selection(self.editor.sel.range(), &all);
+        rects
+            .into_iter()
+            .map(|r| [r.left(), r.top(), r.right(), r.bottom()])
+            .collect()
+    }
+
+    /// The text each row shows, top to bottom; blank lines show nothing (for tests and tools).
+    pub fn row_texts(&self) -> Vec<String> {
+        let rows = self.layout.rows().into_iter();
+        rows.map(|(_, _, row)| match row {
+            super::layout::Row::Text { block, line, row } => {
+                let b = &self.layout.blocks[block];
+                let l = &b.lines[line];
+                let r = &l.rows[row].range;
+                b.shown.text[l.start + r.start..l.start + r.end].to_owned()
+            }
+            super::layout::Row::Gap(_) => String::new(),
+        })
+        .collect()
+    }
+
+    /// How many rows the page has looked at so far, to find one or to paint (for tests and tools).
+    pub fn rows_looked_at(&self) -> usize {
+        self.layout.looked.get()
+    }
+
+    /// Where each row's text starts across the column, top to bottom; blank lines start at the column's edge (for tests and tools).
+    pub fn row_lefts(&self) -> Vec<Pixels> {
+        let rows = self.layout.rows().into_iter();
+        rows.map(|(_, _, row)| match row {
+            super::layout::Row::Text { block, line, row } => {
+                let b = &self.layout.blocks[block];
+                let l = &b.lines[line];
+                b.left + l.x(row, l.rows[row].range.start)
+            }
+            super::layout::Row::Gap(_) => px(0.),
+        })
+        .collect()
+    }
+
+    /// The marker drawn in the margin of the block at text offset `at`, named, and the window point at its centre (for tests and tools).
+    pub fn margin_marker(&self, at: usize) -> Option<(String, Point<Pixels>)> {
+        use crate::markers::Marker;
+        let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
+        let g = b.gutter.as_ref()?;
+        let name = match &g.marker {
+            Marker::Heading(level) => format!("heading {level}"),
+            Marker::Bullet(depth) => format!("bullet {depth}"),
+            Marker::Check(c) => format!("check {c}"),
+            Marker::Number(label) => label.text.to_string(),
+        };
+        Some((name, self.to_window(g.center + point(px(0.), b.top))))
+    }
+
+    /// The pastels drawn behind widgets, in window coordinates (for tests and tools).
+    pub fn pills_drawn(&self) -> Vec<Bounds<Pixels>> {
+        let blocks = self.layout.blocks.iter();
+        let rects = blocks.flat_map(|b| {
+            b.pills
+                .iter()
+                .flat_map(move |(r, _)| pill_rects(b, r.clone()))
+        });
+        rects
+            .map(|r| Bounds::new(self.to_window(r.origin), r.size))
+            .collect()
+    }
+
+    /// Each quote bar's top, bottom and left in the page, top to bottom (for tests and tools).
+    pub fn quote_bars(&self) -> Vec<[Pixels; 3]> {
+        let mut bars: Vec<[Pixels; 3]> = (self.layout.quotes.iter())
+            .map(|q| [q.top.px(), q.bottom.px(), q.x])
+            .collect();
+        bars.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        bars
+    }
+
+    /// Each block's top and height in the page (for tests and tools).
+    pub fn block_boxes(&self) -> Vec<(Pixels, Pixels)> {
+        self.layout
+            .blocks
+            .iter()
+            .map(|b| (b.top, b.height))
+            .collect()
+    }
+
+    /// Window point at the middle of chip `n` of block `block`.
+    pub fn chip_point(&self, block: usize, n: usize) -> Option<Point<Pixels>> {
+        let b = self.layout.blocks.get(block)?;
+        let c = b.chips.get(n)?;
+        Some(self.to_window(c.bounds.center() + point(px(0.), b.top)))
+    }
+
+    /// The row the caret is in, by index into [`Self::rows`].
+    pub fn caret_row(&self) -> Option<usize> {
+        let (p, h) = self.layout.caret_at(self.head())?;
+        let y = p.y + h / 2.;
+        self.rows()
+            .iter()
+            .position(|(t, rh)| y >= *t && y < *t + *rh)
+    }
+
+    /// Window point at the middle of row `n`, `x` into the column.
+    pub fn row_point(&self, n: usize, x: Pixels) -> Option<Point<Pixels>> {
+        let (t, h) = *self.rows().get(n)?;
+        Some(self.to_window(point(x, t + h / 2.)))
+    }
+
+    /// Text the page shows for the block at text offset `at`.
+    pub fn shown_at(&self, at: usize) -> String {
+        self.layout
+            .blocks
+            .iter()
+            .find(|b| b.source.start <= at && at <= b.source.end)
+            .map_or_else(String::new, |b| b.shown.text.clone())
+    }
+
+    /// Window point of text offset `at` (for tests and tools).
+    pub fn point_of(&self, at: usize) -> Option<Point<Pixels>> {
+        self.layout
+            .caret(at)
+            .map(|(p, h)| self.to_window(p + point(px(0.), h / 2.)))
+    }
+}
+
+impl TextPage {
+    /// Each chip's box in the page, block by block in order (for tests and tools).
+    pub fn chip_boxes(&self) -> Vec<Bounds<Pixels>> {
+        let blocks = self.layout.blocks.iter();
+        let chips =
+            blocks.flat_map(|b| b.chips.iter().map(move |c| c.bounds + point(px(0.), b.top)));
+        chips.collect()
+    }
+
+    /// The tint behind the setting under the pointer, in the page (for tests and tools).
+    pub fn hover_tint(&self) -> Option<Bounds<Pixels>> {
+        self.hover_box()
+    }
+}

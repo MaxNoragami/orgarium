@@ -142,7 +142,7 @@ fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (origin, visible, rects, caret, sel, layout) = view.update(cx, |v, _| {
+    let (origin, visible, rects, caret, sel, hover, layout) = view.update(cx, |v, _| {
         let origin = v.to_window(point(px(0.), px(0.)));
         let visible = v.scroll - px(40.)..v.scroll + bounds.size.height + px(40.);
         let rects = v.layout.selection(v.editor.sel.range(), &visible);
@@ -150,15 +150,13 @@ fn paint(
             .then(|| v.layout.caret_at(v.head()))
             .flatten();
         let sel = v.editor.sel.range();
-        (
-            origin,
-            visible,
-            rects,
-            caret,
-            sel,
-            std::mem::take(&mut v.layout),
-        )
+        let hover = v.hover_box();
+        let layout = std::mem::take(&mut v.layout);
+        (origin, visible, rects, caret, sel, hover, layout)
     });
+    if let Some(r) = hover {
+        window.paint_quad(fill(r + origin, style::hover()).corner_radii(px(6.)));
+    }
     paint_backdrops(&layout, origin, &visible, window);
     for r in rects {
         window.paint_quad(fill(r + origin, style::selection()));
@@ -231,7 +229,7 @@ fn paint_backdrops(
         );
         window.paint_quad(fill(bar, style::faint()).corner_radii(px(1.5)));
     }
-    for b in layout.blocks_in(visible).iter().filter(|b| b.boxed) {
+    for b in layout.blocks_in(visible).iter().filter(|b| b.boxed()) {
         let r = Bounds::from_corners(
             origin + point(b.left - px(12.), b.top - px(2.)),
             origin + point(layout.width + px(10.), b.top + b.height + px(8.)),
@@ -331,11 +329,16 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
         v.update(cx, |v, cx| press(v, e, window, cx));
     });
     let v = view.clone();
-    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-        if phase != DispatchPhase::Bubble || !e.dragging() {
+    let over = hitbox.clone();
+    window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble {
             return;
         }
-        v.update(cx, |v, cx| v.mouse_drag(e.position, cx));
+        let at = over.is_hovered(window).then_some(e.position);
+        v.update(cx, |v, cx| match e.dragging() {
+            true => v.mouse_drag(e.position, cx),
+            false => v.hover(at, cx),
+        });
     });
     let v = view.clone();
     window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
@@ -359,138 +362,4 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
             cx.notify();
         });
     });
-}
-
-impl TextPage {
-    /// Rows as drawn: top and height in the page (for tests and tools).
-    pub fn rows(&self) -> Vec<(Pixels, Pixels)> {
-        self.layout.rows().iter().map(|&(t, h, _)| (t, h)).collect()
-    }
-
-    /// The selection as drawn: each rectangle's left, top, right and bottom in the page (for tests and tools).
-    pub fn selection_boxes(&self) -> Vec<[Pixels; 4]> {
-        let all = px(f32::MIN)..px(f32::MAX);
-        let rects = self.layout.selection(self.editor.sel.range(), &all);
-        rects
-            .into_iter()
-            .map(|r| [r.left(), r.top(), r.right(), r.bottom()])
-            .collect()
-    }
-
-    /// The text each row shows, top to bottom; blank lines show nothing (for tests and tools).
-    pub fn row_texts(&self) -> Vec<String> {
-        let rows = self.layout.rows().into_iter();
-        rows.map(|(_, _, row)| match row {
-            super::layout::Row::Text { block, line, row } => {
-                let b = &self.layout.blocks[block];
-                let l = &b.lines[line];
-                let r = &l.rows[row].range;
-                b.shown.text[l.start + r.start..l.start + r.end].to_owned()
-            }
-            super::layout::Row::Gap(_) => String::new(),
-        })
-        .collect()
-    }
-
-    /// How many rows the page has looked at so far, to find one or to paint (for tests and tools).
-    pub fn rows_looked_at(&self) -> usize {
-        self.layout.looked.get()
-    }
-
-    /// Where each row's text starts across the column, top to bottom; blank lines start at the column's edge (for tests and tools).
-    pub fn row_lefts(&self) -> Vec<Pixels> {
-        let rows = self.layout.rows().into_iter();
-        rows.map(|(_, _, row)| match row {
-            super::layout::Row::Text { block, line, row } => {
-                let b = &self.layout.blocks[block];
-                let l = &b.lines[line];
-                b.left + l.x(row, l.rows[row].range.start)
-            }
-            super::layout::Row::Gap(_) => px(0.),
-        })
-        .collect()
-    }
-
-    /// The marker drawn in the margin of the block at text offset `at`, named, and the window point at its centre (for tests and tools).
-    pub fn margin_marker(&self, at: usize) -> Option<(String, Point<Pixels>)> {
-        use crate::markers::Marker;
-        let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
-        let g = b.gutter.as_ref()?;
-        let name = match &g.marker {
-            Marker::Heading(level) => format!("heading {level}"),
-            Marker::Bullet(depth) => format!("bullet {depth}"),
-            Marker::Check(c) => format!("check {c}"),
-            Marker::Number(label) => label.text.to_string(),
-        };
-        Some((name, self.to_window(g.center + point(px(0.), b.top))))
-    }
-
-    /// The pastels drawn behind widgets, in window coordinates (for tests and tools).
-    pub fn pills_drawn(&self) -> Vec<Bounds<Pixels>> {
-        let blocks = self.layout.blocks.iter();
-        let rects = blocks.flat_map(|b| {
-            b.pills
-                .iter()
-                .flat_map(move |(r, _)| pill_rects(b, r.clone()))
-        });
-        rects
-            .map(|r| Bounds::new(self.to_window(r.origin), r.size))
-            .collect()
-    }
-
-    /// Each quote bar's top, bottom and left in the page, top to bottom (for tests and tools).
-    pub fn quote_bars(&self) -> Vec<[Pixels; 3]> {
-        let mut bars: Vec<[Pixels; 3]> = (self.layout.quotes.iter())
-            .map(|q| [q.top.px(), q.bottom.px(), q.x])
-            .collect();
-        bars.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        bars
-    }
-
-    /// Each block's top and height in the page (for tests and tools).
-    pub fn block_boxes(&self) -> Vec<(Pixels, Pixels)> {
-        self.layout
-            .blocks
-            .iter()
-            .map(|b| (b.top, b.height))
-            .collect()
-    }
-
-    /// Window point at the middle of chip `n` of block `block`.
-    pub fn chip_point(&self, block: usize, n: usize) -> Option<Point<Pixels>> {
-        let b = self.layout.blocks.get(block)?;
-        let c = b.chips.get(n)?;
-        Some(self.to_window(c.bounds.center() + point(px(0.), b.top)))
-    }
-
-    /// The row the caret is in, by index into [`Self::rows`].
-    pub fn caret_row(&self) -> Option<usize> {
-        let (p, h) = self.layout.caret_at(self.head())?;
-        let y = p.y + h / 2.;
-        self.rows()
-            .iter()
-            .position(|(t, rh)| y >= *t && y < *t + *rh)
-    }
-
-    /// Window point at the middle of row `n`, `x` into the column.
-    pub fn row_point(&self, n: usize, x: Pixels) -> Option<Point<Pixels>> {
-        let (t, h) = *self.rows().get(n)?;
-        Some(self.to_window(point(x, t + h / 2.)))
-    }
-
-    /// Text the page shows for the block at text offset `at`.
-    pub fn shown_at(&self, at: usize) -> String {
-        self.layout
-            .blocks
-            .iter()
-            .find(|b| b.source.start <= at && at <= b.source.end)
-            .map_or_else(String::new, |b| b.shown.text.clone())
-    }
-
-    /// Window point of text offset `at` (for tests and tools).
-    pub fn point_of(&self, at: usize) -> Option<Point<Pixels>> {
-        self.layout
-            .caret(at)
-            .map(|(p, h)| self.to_window(p + point(px(0.), h / 2.)))
-    }
 }

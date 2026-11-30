@@ -238,7 +238,7 @@ impl TextLayout {
     }
 }
 
-/// The widget a heading's chip at `p` stands for.
+/// The widget a chip at `p` stands for: a heading's state, priority, or tag, or a setting's key.
 fn chip_source(b: &Block, p: Point<Pixels>) -> Option<Range<usize>> {
     let local = p - point(px(0.), b.top);
     let chip = b.chips.iter().find(|c| c.bounds.contains(&local))?;
@@ -254,6 +254,7 @@ fn chip_source(b: &Block, p: Point<Pixels>) -> Option<Range<usize>> {
         ChipKind::Tags(n) => widgets
             .filter_map(|(r, w)| matches!(w, Widget::Tag(_)).then_some(r))
             .nth(n),
+        ChipKind::Key => widgets.find_map(|(r, w)| matches!(w, Widget::Key(_)).then_some(r)),
         _ => None,
     }
 }

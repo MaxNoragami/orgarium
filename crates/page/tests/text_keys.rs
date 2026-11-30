@@ -113,26 +113,40 @@ fn undo_takes_back_a_word_or_a_burst_of_typing_at_a_time() {
 }
 
 #[test]
-fn opening_a_setting_or_the_title_shifts_no_value() {
+fn opening_the_settings_moves_no_value_and_only_the_title() {
     let org = "#+title: Trip\n#+author: me\n\nBody\n";
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
-    for (key, value) in [("#+title: ", "Trip"), ("#+author: ", "me")] {
-        let line = org.find(key).unwrap();
-        let at = line + key.len();
-        let x_at = |cx: &mut gpui::VisualTestContext, caret| {
-            view.update(cx, |v, cx| {
-                v.editor.set_selection(Selection::caret(caret));
-                cx.notify();
-            });
-            cx.run_until_parked();
-            view.read_with(cx, |v, _| (v.shown_at(line), v.point_of(at).unwrap().x))
-        };
-        let (away, x_away) = x_at(cx, org.len());
-        let (open, x_open) = x_at(cx, at);
-        assert_eq!(away, value);
-        assert_eq!(open, format!("{key}{value}"), "the key shows as text");
-        assert_eq!(x_open, x_away, "{key} opens without moving {value}");
+    let title = "#+title: ".len();
+    let me = org.find("me").unwrap();
+    let place = |cx: &mut gpui::VisualTestContext, caret| {
+        view.update(cx, |v, cx| {
+            v.editor.set_selection(Selection::caret(caret));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| {
+            let shown = (v.shown_at(0), v.shown_at(me));
+            let at = (v.point_of(title).unwrap(), v.point_of(me).unwrap());
+            (shown, at, v.block_boxes(), v.rows())
+        })
+    };
+    let (away, (title_away, me_away), boxes, rows) = place(cx, org.len());
+    assert_eq!(away, ("Trip".into(), "me".into()));
+    for caret in [0, title + 2, me, me + 2] {
+        let (open, (title_open, me_open), boxes_open, rows_open) = place(cx, caret);
+        let want = ("#+title: Trip".to_owned(), "#+author: me".to_owned());
+        assert_eq!(
+            open, want,
+            "the whole block opens with the caret at {caret}"
+        );
+        assert_eq!(me_open, me_away, "a setting's value stays put");
+        assert_eq!(title_open.y, title_away.y, "the title keeps its row");
+        assert!(
+            title_open.x > title_away.x,
+            "the title moves right of its key"
+        );
+        assert_eq!((boxes_open, rows_open), (boxes.clone(), rows.clone()));
     }
 }
 

@@ -5,14 +5,16 @@ use org_model::{AtomKind, MarkKind, PlanningKind};
 use org_text::{Face, Piece, Shown, Widget};
 use std::ops::Range;
 
-/// What a widget says on the page. Heading chips (state, priority, tags) are drawn beside the title, so they say nothing in the text.
-pub fn label(w: &Widget, in_heading: bool, today: chrono::NaiveDate) -> String {
+/// What a widget says on the page. The chips of a heading or a setting (state, priority, tags) are drawn beside its text, so they say nothing in the text.
+pub fn label(w: &Widget, beside: bool, today: chrono::NaiveDate) -> String {
     match w {
-        Widget::Todo(_) | Widget::Priority(_) | Widget::Tag(_) if in_heading => String::new(),
+        Widget::Todo(_) | Widget::Priority(_) | Widget::Tag(_) if beside => String::new(),
         Widget::Todo(k) => k.clone(),
         Widget::Priority(p) => p.to_string(),
         Widget::Tag(t) => t.clone(),
         Widget::Bullet(_) | Widget::Key(_) => String::new(),
+        Widget::Properties(1) => " 1 property ".to_owned(),
+        Widget::Properties(n) => format!(" {n} properties "),
         Widget::Date(t) => format!(" {} ", crate::dates::label(t, today)),
         Widget::Planning(kind, t) => {
             let name = match kind {

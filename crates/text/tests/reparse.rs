@@ -148,6 +148,28 @@ fn blocks_an_edit_leaves_alone_keep_their_ids() {
     assert_eq!(after[4], before[4]);
 }
 
+/// A keyword that an edit takes into the settings block or out of it is set otherwise, so it is no longer the same block for whoever drew it.
+#[test]
+fn keywords_that_join_or_leave_the_settings_get_new_ids() {
+    let text = "#+title: T\nText\n#+a: 1\n#+b: 2\n#+c: 3\n#+d: 4\n\nBody\n";
+    let mut note = Note::new(text);
+    let before = note.ids().to_vec();
+    let at = text.find("Text").unwrap();
+    note.replace(at..at + 5, "");
+    assert_same(&note, &[]);
+    let after = note.ids().to_vec();
+    assert_eq!(after[0], before[0], "the title stays in the settings");
+    for (k, id) in after.iter().enumerate().take(5).skip(1) {
+        assert!(!before.contains(id), "keyword {k} joins the settings");
+    }
+    assert_eq!(after[5], before[6], "the body is where it was");
+    note.replace(at..at, "Text\n");
+    assert_same(&note, &[]);
+    for (k, id) in note.ids().iter().enumerate().take(6).skip(2) {
+        assert!(!after.contains(id), "keyword {k} leaves them");
+    }
+}
+
 /// A second blank line above an item's text ends the list: the text after it leaves the list, so it is no longer the same block for whoever drew it, even where the edit read it again and found it equal.
 #[test]
 fn text_that_leaves_a_list_gets_new_ids() {
