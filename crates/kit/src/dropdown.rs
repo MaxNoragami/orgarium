@@ -122,7 +122,7 @@ impl Dropdown {
                 .role(Role::MenuItemRadio)
                 .focusable(false)
                 .on(i == self.current)
-                .mark(Icon::Check, i == self.current)
+                .justify_start()
                 .disabled(self.off.contains(&i))
                 .pointed(i == at)
                 .when_some(item.tint, |b, t| b.tint(t))

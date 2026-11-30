@@ -75,10 +75,12 @@ While the caret is on any line of the settings block, or beside it, the whole bl
 
 * Colors
 
-- Text has at least 4.5:1 contrast with what it sits on: paper, a setting under the pointer, a quote's card and a card inside it, a chip, code, a chosen fill, or the selection.
-- The focus ring and what marks a chosen item, its text or its check on the chosen fill, have at least 3:1 against what they sit on. A border at rest is quiet and needs no 3:1, because the fill, the text, or the shadow already sets the control apart.
-- A chosen item keeps its pastel tint, a fill darker than the paper. When contrast is too low, the text on the tint gets darker, and the tint stays.
-- ~crates/page/tests/contrast.rs~ checks these.
+- Text has at least 4.5:1 contrast with what it sits on: paper, a setting under the pointer, a quote's card at any depth, a chip, code, a chosen fill, a keyboard fill, or the selection, a selection over a quote included.
+- The focus ring is a thin line, so it has at least 3:1 against what it sits on, as WCAG asks of a line that shows a state. A border at rest is quiet and needs no 3:1, because the fill, the text, or the shadow already sets the control apart.
+- A keyboard fill covers the whole item, many times the area of a ring, so it needs only a step the eye sees at a glance. It stands off what it sits on at least as far as the calendar's band stands off the paper, about 1.2:1, the faintest fill that already says something.
+- A chosen item keeps its tint, a fill darker than what it sits on. With the keyboard on it, the fill steps darker by 1.3:1 (~ui_kit::look::deeper~), so the cursor shows on the one fill.
+- Text on any fill keeps the fill: when its contrast is under 4.5:1, ~ui_kit::look::readable~ moves the text toward the ink or the paper, whichever reads better there, until it is 4.5:1. A disabled day's faded number and a suggested time's grey are made readable this way when the cursor's fill is under them.
+- ~crates/page/tests/contrast.rs~ checks the colors. ~mark_problems~ in ~crates/page/tests/common/mod.rs~ checks each mark as it was painted.
 - ~faint~ is for decoration and disabled items only, never for text.
 
 * Fonts and icons are bundled
@@ -94,13 +96,23 @@ While the caret is on any line of the settings block, or beside it, the whole bl
 
 Every control is a ~ui-kit~ component in ~crates/kit~: ~Button~ (quiet or primary), ~Segmented~ (radio choices or tabs between views), ~Dropdown~ (a button that opens its choices as a popover under it), ~menu::popover~ with ~menu::choice~ and ~menu::command~ rows, ~tooltip::tip~, the calendar, and the clock.
 
-- Each control has a ~probe~ name, a role, and an accessible label. It is at least 24 px, takes Tab, Enter, and Space, and shows hover, press, and a focus ring.
+- Each control has a ~probe~ name, a role, and an accessible label. It is at least 24 px, takes Tab, Enter, and Space, and shows hover, press, and keyboard focus.
 - A border at rest is 1 px in the quiet ~edge~ color.
-- Keyboard focus shows a thin ring in the ~ring~ color: 2 px around a button that the keyboard moved focus to, such as the calendar's month arrows and its month and year buttons, and around the clock's hour or minute while the clock has focus. Where the items touch, the ring is 1.5 px inside: the calendar's keyboard cursor, and the row the keyboard points at in a menu, a dropdown list, or a list of notes. The cursor's ring is drawn apart from its day, so a disabled day's fading leaves the ring whole. A control with a ring around it has an opaque fill, the paper if it has none, because GPUI paints a shadow under the whole box.
-- A chosen item shows a fill, never an outline: ~chosen~ from the palette or the item's own chip tint, with a check at the right end in menus and dropdown lists. A chosen row the keyboard points at shows the ring as well, so the two read apart.
-- The calendar's picked day takes the band's tint with its number in the accent and an accent dot under it, so it reads as picked whether or not the calendar has focus. The days inside a band keep their text color and have no dot. Today has its number in bold accent and no fill. The picked month and year take the band's tint and the accent.
+- Every control takes its state's look from ~ui_kit::look::item~, so the look is written once. An item shows one mark at most, picked from its state:
+  - Chosen: a darker fill, lifted by a soft small shadow, with no border. It is ~chosen~ from the palette, or the item's own chip tint. A segmented tab, a dropdown and its rows, a menu row, the clock's field and the dial's value, and the calendar's picked day share it. The picked day's fill is the accent, darker than the band it ends. Menus and dropdown lists draw no check: the fill alone marks the chosen row, and the row's role still reads it out as selected. GPUI paints a shadow under the whole box, so every chosen fill is opaque.
+  - Chosen with the keyboard on it: the chosen fill one step darker, the same shape, with no ring.
+  - The keyboard on it: the cursor's fill. In a list it is the hover fill. In the calendar it is a middle shade, darker than the band.
+  - Hover: a lighter fill only, the ink laid thinly over what is under it. The pointer never replaces a chosen or a cursor fill.
+- The keyboard's marks show only after a key. They go when the pointer moves, presses, or turns the wheel. GPUI's ~last_input_was_keyboard~ counts a move or a press, and ~ui_kit::look~ counts the wheel itself while a popover shows. Focus never shows a mark on its own, so a picker opened by a click shows none. A picker opened by its key shows the cursor on the chosen day.
+- A ring is only for a plain button, one with no chosen state and no list row: Done, Remove, All day, Add end date, the end's remove button, and the calendar's arrows. It is 1.5 px in the ~ring~ color, with an opaque fill under it. These buttons have no fill states, so a ring is their one mark. Every button given a chosen state (~Button::on~) or a list row (~Button::pointed~) shows keyboard focus as a fill instead, the calendar's month and year buttons included.
+- The calendar has three fills, each darker than the one under it: the band, the cursor, and the picked day.
+  - The band is painted once a week, under the days, as one bar. It is round at the band's first and last day, under their caps. Where the band goes on into the week before or after, it runs flat to the week's edge. No line divides the days inside it.
+  - A picked day is in the accent with its number in the paper color. An end of a band is a cap: round on the side away from the band, flat on the side toward it. A day alone, or a range that starts and ends on one day, is a circle.
+  - The keyboard's cursor is a rounded square in a middle shade, with its number in the ink. On a picked day the cursor darkens the picked fill a step, in the cap's shape. While you pick an end with the keys, the end the band runs to is under the cursor.
+  - Today has its number in bold accent and no fill. The chosen month and year take the picked day's fill.
+- The clock's hour or minute that the dial sets takes the chosen fill, or the track's grey while the time is only a suggestion. After a key, the fill steps darker. The keyboard's cursor is on that field; the dial's value shows the chosen fill only. Its text is 36 px, with no border.
 - Popovers, menus, dropdown lists, and tooltips sit on ~ui_kit::raised~: the paper, a quiet 1 px edge, a 6 px radius, and a small soft shadow. The date picker's card has an 8 px radius.
-- Each ring and each picked day's dot is recorded as it is drawn, with what it sits on. ~crates/page/tests/focus.rs~ checks that each is drawn where it should be and has 3:1 against its ground.
+- Each mark is recorded when it is painted, from the colors ~look::item~ gives it: why it shows, its fill or ring, its ground, the text color it sets, its shadow, its corners, and any border. Each bar of the band is recorded from the quad painted. ~mark_problems~ in ~crates/page/tests/common/mod.rs~ checks the marks of each frame the picker, menu, and dropdown tests look at: text on each fill, a ring at 3:1, a keyboard fill's step, a chosen fill darker than its ground and without a border, and one mark an item. ~crates/page/tests/focus.rs~ checks when the keyboard's marks show and go, and ~crates/page/tests/chosen.rs~ checks the chosen look, the caps, and that one bar covers each pair of days side by side.
 - The calendar and the clock draw the state their owner gives them and send each press, move, release, and key as one event. The calendar's days tile its grid with no gap between them.
 - A label is one or two words. What the control does goes in its tooltip (~about~), which is also its accessible description.
 - The type dropdown closes on a press outside its list. A press on its own button toggles it instead, so the press does not close it and the click reopen it.
@@ -110,4 +122,4 @@ Every control is a ~ui-kit~ component in ~crates/kit~: ~Button~ (quiet or primar
 Three exceptions are allowed:
 
 - ~crates/page/src/element.rs~ may use ~on_mouse_event~. It is the text surface. A press there lands on a text offset or a widget's range, so no kit component applies.
-- ~crates/app/src/shell.rs~ may use ~on_mouse_down~. The window frame and header drag and resize the window, and the window buttons stop that press from starting a drag.
+- ~crates/app/src/shell.rs~ may use ~on_mouse_down~. The window frame and header drag and resize the window, and the header's buttons stop that press from starting a drag. The window also takes the mouse's back and forward side buttons, which no kit component handles.

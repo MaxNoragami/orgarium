@@ -5,15 +5,16 @@
 //!
 //! Derived from GPUI Kit's `gpui-base` calendar and the `gpui-component`
 //! styled facade (Apache-2.0); see NOTICE.
-use super::grid::{DOT, ROW, WIDTH, day_at, halves};
+use super::day::{SQUIRCLE, band_bars, cap, shades};
+use super::grid::{DOT, ROW, WIDTH, day_at};
 use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
-use crate::{Button, CONTEXT, Icon, Palette, ring_inside, solid};
+use crate::{Button, CONTEXT, Icon, Palette, look};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
     AccessibleAction, Action, App, Bounds, Div, ElementId, FocusHandle, FontWeight, Hsla,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, Window, canvas, div, prelude::FluentBuilder, px, relative,
+    Styled, Window, canvas, div, prelude::FluentBuilder, px,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -105,8 +106,7 @@ impl Calendar {
 }
 
 /// A pressable item with an accessible name.
-fn item(id: impl Into<ElementId>, label: impl Into<SharedString>, p: &Palette) -> Stateful<Div> {
-    let hover = p.hover;
+fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id.into())
         .role(Role::Button)
@@ -117,48 +117,28 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>, p: &Palette) -
         .justify_center()
         .rounded(px(6.))
         .cursor_pointer()
-        .hover(move |d| d.bg(hover))
 }
 
-/// Fill the chosen month or year, named `name`, and ring the keyboard cursor while the calendar has focus.
-fn mark(d: Stateful<Div>, name: String, chosen: bool, cursor: bool, p: &Palette) -> Stateful<Div> {
-    let picked = solid(p.range, p.paper);
-    d.when(chosen, |d| {
-        d.bg(picked)
-            .text_color(p.accent)
-            .font_weight(FontWeight::SEMIBOLD)
-    })
-    .when(cursor, |d| {
-        let ground = if chosen { picked } else { p.paper };
-        d.shadow(ring_inside(p.ring))
-            .child(crate::probe::ring(name, p.ring, ground))
-    })
-}
-
-/// The keyboard cursor's ring over a day of `ground`, drawn apart from the day so a disabled day's fading leaves it whole.
-fn day_ring(name: String, ground: Hsla, p: &Palette) -> Div {
-    div()
-        .absolute()
-        .top(px((ROW - DOT) / 2.))
-        .left(relative(0.5))
-        .ml(px(-DOT / 2.))
-        .size(px(DOT))
-        .rounded_full()
-        .shadow(ring_inside(p.ring))
-        .child(crate::probe::ring(name, p.ring, ground))
-}
-
-/// The mark under a picked day's number: an accent dot, so it reads as picked with or without the fill.
-fn picked_dot(name: String, p: &Palette) -> Div {
-    div()
-        .absolute()
-        .bottom(px(4.))
-        .left(relative(0.5))
-        .ml(px(-2.))
-        .size(px(4.))
-        .rounded_full()
-        .bg(p.accent)
-        .child(crate::probe::mark(name, p.accent, solid(p.range, p.paper)))
+/// Fill the chosen month or year, named `name`, as a picked day; with the keyboard in use, the cursor is on it.
+fn mark(
+    d: Stateful<Div>,
+    name: String,
+    (chosen, keyboard): (bool, bool),
+    text: Hsla,
+    p: &Palette,
+) -> Stateful<Div> {
+    let state = look::State {
+        chosen,
+        cursor: chosen && keyboard,
+        hovered: false,
+    };
+    let fills = look::Fills {
+        text,
+        chosen: (p.on_accent, shades(p).picked),
+        cursor: shades(p).cursor,
+    };
+    look::item(d, name, state, fills, p.paper, true, p)
+        .when(chosen, |d| d.font_weight(FontWeight::SEMIBOLD))
 }
 
 fn on<A: Action>(el: Stateful<Div>, f: &Handler, nav: Nav, shift: bool) -> Stateful<Div> {
@@ -212,7 +192,7 @@ impl Calendar {
             .child(arrow("calendar-next", Icon::ChevronRight, true))
     }
 
-    fn days(&self, focused: bool) -> Div {
+    fn days(&self, keyboard: bool) -> Div {
         let s = &self.state;
         let p = self.palette;
         let names = div().flex().children((0..7).map(|k| {
@@ -229,11 +209,9 @@ impl Calendar {
         }));
         let weeks = s.weeks();
         let rows = weeks.iter().map(|week| {
-            div().flex().children(
-                week.iter()
-                    .enumerate()
-                    .map(|(col, day)| self.day(*day, col, focused)),
-            )
+            div()
+                .flex()
+                .children(week.iter().map(|day| self.day(*day, keyboard)))
         });
         div()
             .flex()
@@ -243,11 +221,14 @@ impl Calendar {
     }
 
     /// The weeks as one surface: the pointer is always on a day inside it,
-    /// so moving between days never leaves the grid.
+    /// so moving between days never leaves the grid. The band is painted
+    /// on it, under the days.
     fn grid(&self, weeks: Vec<[NaiveDate; 7]>) -> Stateful<Div> {
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let (band, fill) = (self.band, shades(&self.palette).band);
         let hovered = self.state.hovered();
         let weeks = Rc::new(weeks);
+        let painted = weeks.clone();
         let at = {
             let (bounds, weeks) = (bounds.clone(), weeks.clone());
             move |p| day_at(bounds.get(), &weeks, p)
@@ -266,9 +247,25 @@ impl Calendar {
             .flex()
             .flex_col()
             .child(
-                canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
+                canvas(
+                    move |b, _, _| bounds.set(b),
+                    move |b, _, window, cx| {
+                        for bar in band_bars(b, &painted, band) {
+                            let r = |round| if round { px(DOT / 2.) } else { px(0.) };
+                            let (left, right) = (r(bar.round_left), r(bar.round_right));
+                            let corners = gpui::Corners {
+                                top_left: left,
+                                bottom_left: left,
+                                top_right: right,
+                                bottom_right: right,
+                            };
+                            let quad = gpui::fill(bar.bounds, fill).corner_radii(corners);
+                            look::paint_bar(quad, window, cx);
+                        }
+                    },
+                )
+                .absolute()
+                .size_full(),
             )
             .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, w, cx| {
                 if let Some(d) = a1(e.position) {
@@ -297,77 +294,62 @@ impl Calendar {
             })
     }
 
-    /// One day: a circle over the band; a picked one takes the band's tint, made opaque, and the accent.
-    fn day(&self, day: NaiveDate, col: usize, focused: bool) -> Stateful<Div> {
+    /// One day: its number, with at most one mark over the band.
+    fn day(&self, day: NaiveDate, keyboard: bool) -> Stateful<Div> {
         let s = &self.state;
         let p = self.palette;
-        let end = self.marks.contains(&day);
-        let (left, right) = halves(self.band, day, col);
-        // Days inside a band keep the ink, as on the paper.
-        let inside = self.band.is_some_and(|(a, b)| a < day && day < b);
+        let shade = shades(&p);
+        let picked = self.marks.contains(&day);
         let allowed = !self.disabled.contains(&day);
-        let strip = (left || right).then(|| {
-            div()
-                .absolute()
-                .top(px((ROW - DOT) / 2.))
-                .bottom(px((ROW - DOT) / 2.))
-                .map(|d| {
-                    if left {
-                        d.left_0()
-                    } else {
-                        d.left(relative(0.5))
-                    }
-                })
-                .map(|d| {
-                    if right {
-                        d.right_0()
-                    } else {
-                        d.right(relative(0.5))
-                    }
-                })
-                .bg(p.range)
-                .when(left && col == 0, |d| d.rounded_l(px(DOT / 2.)))
-                .when(right && col == 6, |d| d.rounded_r(px(DOT / 2.)))
-        });
-        let name = format!("day-{day}");
+        let banded = self
+            .band
+            .is_some_and(|(a, b)| a < b && a <= day && day <= b);
+        let ground = if banded { shade.band } else { p.paper };
         let hovered = allowed && s.hovered() == Some(day);
-        let ground = match (end, hovered, inside) {
-            (true, ..) => solid(p.range, p.paper),
-            (false, true, _) => p.hover,
-            (false, false, true) => solid(p.range, p.paper),
-            _ => p.paper,
+        let state = look::State {
+            chosen: picked,
+            cursor: keyboard && day == s.cursor(),
+            hovered: hovered && !keyboard,
         };
-        let ring = (focused && day == s.cursor()).then(|| day_ring(name.clone(), ground, &p));
-        let circle = div()
-            .relative()
+        let name = format!("day-{day}");
+        // Days inside a band keep the ink, as on the paper. A disabled day
+        // fades its number; the fade is in the color the look paints and records.
+        let text = match () {
+            _ if day == s.today() => p.accent,
+            _ if day.month() != s.month() && !banded => other_month(&p),
+            _ => p.ink,
+        };
+        let text = if allowed || picked {
+            text
+        } else {
+            text.opacity(0.35)
+        };
+        let fills = look::Fills {
+            text,
+            chosen: (p.on_accent, shade.picked),
+            cursor: shade.cursor,
+        };
+        let face = div()
             .size(px(DOT))
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
-            .map(|d| match (end, hovered) {
-                (true, _) => d
-                    .bg(solid(p.range, p.paper))
-                    .text_color(p.accent)
-                    .font_weight(FontWeight::SEMIBOLD),
-                (false, true) => d.bg(p.hover),
-                _ => d,
+            .map(|d| match (picked, cap(day, self.band)) {
+                (false, _) => d.rounded(px(SQUIRCLE)),
+                (true, (true, true)) => d.rounded_full(),
+                (true, (true, false)) => d.rounded_l(px(DOT / 2.)),
+                (true, _) => d.rounded_r(px(DOT / 2.)),
             })
-            .when(day.month() != s.month() && !end && !inside, |d| {
-                d.text_color(other_month(&p))
-            })
-            .when(day == s.today() && !end, |d| {
-                d.text_color(p.accent).font_weight(FontWeight::BOLD)
-            })
-            .when(!allowed && !end, |d| d.opacity(0.35))
-            .child(day.day().to_string())
-            .when(end, |d| d.child(picked_dot(name.clone(), &p)));
+            .map(|d| look::item(d, name.clone(), state, fills, ground, false, &p))
+            .when(picked, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .when(day == s.today(), |d| d.font_weight(FontWeight::BOLD))
+            .child(day.day().to_string());
         let activate = self.send(CalendarEvent::Activate(day));
         div()
             .id(("calendar-day", day.num_days_from_ce() as usize))
             .role(Role::Button)
             .aria_label(day.format("%A %-d %B %Y").to_string())
-            .aria_selected(end)
+            .aria_selected(picked)
             .on_a11y_action(AccessibleAction::Click, move |_, w, cx| activate(w, cx))
             .when(day == s.cursor(), |d| d.aria_active_descendant())
             .child(crate::probe(name))
@@ -378,12 +360,10 @@ impl Calendar {
             .items_center()
             .justify_center()
             .when(allowed, |d| d.cursor_pointer())
-            .children(strip)
-            .child(circle)
-            .children(ring)
+            .child(face)
     }
 
-    fn months(&self, focused: bool) -> Div {
+    fn months(&self, keyboard: bool) -> Div {
         let p = self.palette;
         let current = self.state.month();
         div()
@@ -395,22 +375,16 @@ impl Calendar {
                 let d = item(
                     ("calendar-pick-month", m as usize),
                     FULL_MONTHS[m as usize - 1],
-                    &p,
                 )
                 .h(px(40.))
+                .child(crate::probe(format!("month-{m}")))
                 .child(MONTHS[m as usize - 1])
                 .on_click(move |_, w, cx| send(w, cx));
-                mark(
-                    d,
-                    format!("month-{m}"),
-                    m == current,
-                    focused && m == current,
-                    &p,
-                )
+                mark(d, format!("month-{m}"), (m == current, keyboard), p.ink, &p)
             }))
     }
 
-    fn years(&self, focused: bool) -> Div {
+    fn years(&self, keyboard: bool) -> Div {
         let s = &self.state;
         let p = self.palette;
         let current = s.year();
@@ -420,30 +394,28 @@ impl Calendar {
             .gap(px(4.))
             .children(s.years_on_page().map(|y| {
                 let send = self.send(CalendarEvent::Year(y));
-                let d = item(("calendar-pick-year", y as usize), y.to_string(), &p)
+                let d = item(("calendar-pick-year", y as usize), y.to_string())
                     .h(px(36.))
                     .child(crate::probe(format!("year-{y}")))
-                    .when(y == s.today().year(), |d| d.text_color(p.accent))
                     .child(y.to_string())
                     .on_click(move |_, w, cx| send(w, cx));
-                mark(
-                    d,
-                    format!("year-{y}"),
-                    y == current,
-                    focused && y == current,
-                    &p,
-                )
+                let text = if y == s.today().year() {
+                    p.accent
+                } else {
+                    p.ink
+                };
+                mark(d, format!("year-{y}"), (y == current, keyboard), text, &p)
             }))
     }
 }
 
 impl RenderOnce for Calendar {
-    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
-        let focused = self.focus.is_focused(window);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let keyboard = self.focus.is_focused(window) && look::keyboard(window, cx);
         let body = match self.state.view() {
-            CalendarView::Day => self.days(focused),
-            CalendarView::Month => self.months(focused),
-            CalendarView::Year => self.years(focused),
+            CalendarView::Day => self.days(keyboard),
+            CalendarView::Month => self.months(keyboard),
+            CalendarView::Year => self.years(keyboard),
         };
         let p = self.palette;
         let el = div()

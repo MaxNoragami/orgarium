@@ -37,9 +37,9 @@ pub fn accent() -> Hsla {
 pub fn warn() -> Hsla {
     rgb(0x8a590f).into()
 }
-/// Behind a setting's row under the pointer.
+/// Behind a setting's row under the pointer: the kit's hover fill, the lighter of the marks.
 pub fn hover() -> Hsla {
-    rgb(0xf5f2ec).into()
+    ui_kit::look::hover(&palette())
 }
 /// Behind a quote: a warm tint laid over what is below it, so a nested quote's card is a shade deeper.
 pub fn quote_bg() -> Hsla {

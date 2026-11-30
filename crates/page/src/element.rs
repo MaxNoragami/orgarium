@@ -275,13 +275,16 @@ pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bound
         .collect()
 }
 
-/// A press on the page: a right press opens the edit menu; a first press closes what is open or works a control; then it selects.
+/// A press on the page: a side button is the app's and leaves the focus where it is; a right press opens the edit menu; a first press closes what is open or works a control; then it selects.
 fn press(
     v: &mut TextPage,
     e: &MouseDownEvent,
     window: &mut Window,
     cx: &mut gpui::Context<TextPage>,
 ) {
+    if let MouseButton::Navigate(_) = e.button {
+        return window.prevent_default();
+    }
     window.focus(&v.focus, cx);
     if v.context.is_some() {
         v.close_context(window, cx);

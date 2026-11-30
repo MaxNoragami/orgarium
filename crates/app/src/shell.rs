@@ -1,19 +1,29 @@
 //! Window shell: client-side frame, draggable header, autosave.
 #[cfg(test)]
+mod alias_tests;
+#[cfg(test)]
+mod guard_tests;
+pub mod header;
+mod history;
+#[cfg(test)]
+mod nav_tests;
+#[cfg(test)]
 mod tests;
 
 use gpui::{
-    AppContext, Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, HitboxBehavior,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Render, ResizeEdge,
-    Size, Styled, Subscription, Task, Window, actions, canvas, div, point, prelude::FluentBuilder,
-    px,
+    AppContext, Context, CursorStyle, Decorations, Entity, FocusHandle, Focusable, FontWeight,
+    HitboxBehavior, InteractiveElement, IntoElement, MouseButton, NavigationDirection,
+    ParentElement, Pixels, Point, Render, ResizeEdge, Size, Styled, Subscription, Task, Window,
+    actions, canvas, div, point, prelude::FluentBuilder, px,
 };
+use header::{Control, FocusPage, NextControl, PrevControl, SwitchFocus};
+use history::{History, Step};
 use note_page::{NoteRef, PageEvent, TextPage, style};
-use notebook::{Destination, Index, Place};
+use notebook::{Index, Place};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-actions!(app, [Quit, SaveNow, GoBack]);
+actions!(app, [Quit, SaveNow, GoBack, GoForward]);
 
 const FRAME: Pixels = px(8.);
 const HEADER: Pixels = px(40.);
@@ -25,9 +35,23 @@ pub struct Shell {
     error: Option<String>,
     pending: Option<Task<()>>,
     index: Index,
-    /// Notes left by following links, with the caret to restore.
-    history: Vec<(PathBuf, usize)>,
+    /// Notes behind and ahead, with the caret to restore.
+    history: History,
+    /// Focus of each header button, in `Control::ALL` order.
+    controls: Vec<FocusHandle>,
     _events: Subscription,
+}
+
+/// The file `path` names, with symbolic links resolved, so an alias and its note are one note and a save writes the note; for a file not there yet, its folder resolved.
+fn real(path: &Path) -> PathBuf {
+    if let Ok(p) = std::fs::canonicalize(path) {
+        return p;
+    }
+    let dir = path.parent().and_then(|d| std::fs::canonicalize(d).ok());
+    match (dir, path.file_name()) {
+        (Some(dir), Some(name)) => dir.join(name),
+        _ => path.to_path_buf(),
+    }
 }
 
 /// The note at `path`, empty when it does not exist yet.
@@ -45,7 +69,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::io::Result<Self> {
-        let path = std::path::absolute(path)?;
+        let path = real(&std::path::absolute(path)?);
         let saved = read(&path)?;
         let index = Index::scan(&notebook::root_for(&path));
         let page = Self::page(&path, saved.clone(), &index, cx);
@@ -58,7 +82,8 @@ impl Shell {
             error: None,
             pending: None,
             index,
-            history: Vec::new(),
+            history: History::default(),
+            controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
             _events: events,
         })
     }
@@ -86,32 +111,6 @@ impl Shell {
         }
     }
 
-    /// Follow a link: notes open here, everything else in the system.
-    pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.save(cx) {
-            return;
-        }
-        match self.index.resolve(target, &self.path) {
-            Some(Destination::Note { path, id }) => {
-                let previous = (self.path.clone(), self.page.read(cx).editor.sel.head);
-                if self.go(path, Arrival::Id(id), window, cx) {
-                    self.history.push(previous);
-                }
-            }
-            Some(Destination::External(url)) => cx.open_url(&url),
-            None => self.fail(format!("No note for {target}"), cx),
-        }
-    }
-
-    pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((path, caret)) = self.history.last().cloned()
-            && self.save(cx)
-            && self.go(path, Arrival::Caret(caret), window, cx)
-        {
-            self.history.pop();
-        }
-    }
-
     /// Open the note at `path`, read now, at `arrival`; on failure keep the page and say why.
     fn go(
         &mut self,
@@ -119,12 +118,16 @@ impl Shell {
         arrival: Arrival,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Result<(), Miss> {
+        let path = real(&path);
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) => {
                 self.fail(format!("{}: {e}", path.display()), cx);
-                return false;
+                return Err(match e.kind() {
+                    std::io::ErrorKind::NotFound => Miss::Gone,
+                    _ => Miss::Unread,
+                });
             }
         };
         let page = Self::page(&path, text.clone(), &self.index, cx);
@@ -135,7 +138,7 @@ impl Shell {
                 Ok(at) => at,
                 Err(e) => {
                     self.fail(e, cx);
-                    return false;
+                    return Err(Miss::NoId);
                 }
             },
         };
@@ -153,7 +156,7 @@ impl Shell {
         self.saved = text;
         self.error = None;
         cx.notify();
-        true
+        Ok(())
     }
 
     fn fail(&mut self, error: String, cx: &mut Context<Self>) {
@@ -200,21 +203,56 @@ impl Shell {
             .unwrap_or_default()
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let control = |id: &'static str, icon: ui_kit::Icon, name: &'static str| {
-            let pal = ui_kit::Palette {
-                ink: style::muted(),
-                ..style::palette()
-            };
-            ui_kit::Button::new(id, "", pal)
-                .icon(icon)
-                .label(name)
-                .min_w(px(36.))
-                .h(px(28.))
-                .text_color(style::muted())
+    /// The icon button for `control`, named `name`, focusable from the keyboard.
+    fn control(&self, control: Control, icon: ui_kit::Icon, name: &'static str) -> ui_kit::Button {
+        let pal = ui_kit::Palette {
+            ink: style::muted(),
+            ..style::palette()
+        };
+        ui_kit::Button::new(control.id(), "", pal)
+            .icon(icon)
+            .label(name)
+            .disabled(!self.enabled(control))
+            .track_focus(self.focus_of(control))
+            .min_w(px(36.))
+            .h(px(28.))
+    }
+
+    /// Back and Forward, each with its key in the tooltip.
+    fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let step = |shell: &Self, s: Step, control, icon, name| {
+            shell
+                .control(control, icon, name)
+                .about(header::about(s))
+                .on_click(cx.listener(move |shell, _, window, cx| shell.step(s, window, cx)))
         };
         div()
+            .flex()
+            .gap_1()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(step(
+                self,
+                Step::Back,
+                Control::Back,
+                ui_kit::Icon::ChevronLeft,
+                "Back",
+            ))
+            .child(step(
+                self,
+                Step::Forward,
+                Control::Forward,
+                ui_kit::Icon::ChevronRight,
+                "Forward",
+            ))
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
             .id("header")
+            .key_context(header::HEADER)
+            .on_action(cx.listener(|s, _: &NextControl, w, cx| s.next_control(1, w, cx)))
+            .on_action(cx.listener(|s, _: &PrevControl, w, cx| s.next_control(-1, w, cx)))
+            .on_action(cx.listener(|s, _: &FocusPage, w, cx| s.focus_page(w, cx)))
             .h(HEADER)
             .w_full()
             .flex()
@@ -236,6 +274,7 @@ impl Shell {
                     .gap_2()
                     .items_center()
                     .text_color(style::muted())
+                    .child(self.steps(cx))
                     .child(self.name())
                     .children(self.error.as_ref().map(|e| {
                         div()
@@ -251,21 +290,20 @@ impl Shell {
                     .gap_1()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
-                        control("minimize", ui_kit::Icon::Minus, "Minimize")
+                        self.control(Control::Minimize, ui_kit::Icon::Minus, "Minimize")
                             .on_click(|_, window, _| window.minimize_window()),
                     )
                     .child(
-                        control("maximize", ui_kit::Icon::Square, "Maximize")
+                        self.control(Control::Maximize, ui_kit::Icon::Square, "Maximize")
                             .on_click(|_, window, _| window.zoom_window()),
                     )
                     .child(
-                        control("close", ui_kit::Icon::X, "Close").on_click(cx.listener(
-                            |shell, _, window, cx| {
+                        self.control(Control::Close, ui_kit::Icon::X, "Close")
+                            .on_click(cx.listener(|shell, _, window, cx| {
                                 if shell.save(cx) {
                                     window.remove_window();
                                 }
-                            },
-                        )),
+                            })),
                     ),
             )
     }
@@ -316,7 +354,17 @@ impl Render for Shell {
             .on_action(cx.listener(|shell, _: &SaveNow, _, cx| {
                 shell.save(cx);
             }))
-            .on_action(cx.listener(|shell, _: &GoBack, window, cx| shell.back(window, cx)))
+            .on_action(cx.listener(|s, _: &GoBack, w, cx| s.step(Step::Back, w, cx)))
+            .on_action(cx.listener(|s, _: &GoForward, w, cx| s.step(Step::Forward, w, cx)))
+            .on_action(cx.listener(|s, _: &SwitchFocus, w, cx| s.switch_focus(w, cx)))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|s, _, w, cx| s.step(Step::Back, w, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|s, _, w, cx| s.step(Step::Forward, w, cx)),
+            )
             .on_action(cx.listener(|shell, _: &Quit, _, cx| {
                 if shell.save(cx) {
                     cx.quit();
@@ -369,6 +417,17 @@ fn find(
         Some(Place::Heading(i)) => Ok(note.block(i).map(|(_, r)| r.start)),
         None => Err(format!("{}: no ID {id}", path.display())),
     }
+}
+
+/// Why a note did not open.
+#[derive(Debug, PartialEq, Eq)]
+enum Miss {
+    /// Its file is not there.
+    Gone,
+    /// Its file is there but could not be read.
+    Unread,
+    /// It does not hold the ID the link names.
+    NoId,
 }
 
 /// Where the caret goes in a note opened by navigation.

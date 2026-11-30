@@ -1,13 +1,40 @@
-use super::Shell;
+use super::{Shell, Step};
 use gpui::{Entity, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use std::{fs, path::Path, path::PathBuf, time::Duration};
 
-fn app() -> TestAppContext {
+/// `key` with the platform's command modifier, as the app binds it: Cmd on macOS, Ctrl elsewhere.
+pub(super) fn cmd(key: &str) -> String {
+    let m = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    format!("{m}-{key}")
+}
+
+/// The platform's Back or Forward key, as the app binds it.
+pub(super) fn step_key(step: Step) -> &'static str {
+    let [back, forward] = super::header::step_keys(cfg!(target_os = "macos"));
+    match step {
+        Step::Back => back,
+        Step::Forward => forward,
+    }
+}
+
+/// The temporary folder `dir`, with symbolic links resolved, as the app names the notes in it.
+pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
+    dir.path().canonicalize().unwrap()
+}
+
+pub(super) fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
     TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
 }
 
-fn open(app: &mut TestAppContext, path: PathBuf) -> (Entity<Shell>, &mut VisualTestContext) {
+pub(super) fn open(
+    app: &mut TestAppContext,
+    path: PathBuf,
+) -> (Entity<Shell>, &mut VisualTestContext) {
     app.update(crate::init);
     let (shell, cx) = app.add_window_view(move |window, cx| Shell::open(path, window, cx).unwrap());
     cx.simulate_resize(size(px(900.), px(800.)));
@@ -15,24 +42,24 @@ fn open(app: &mut TestAppContext, path: PathBuf) -> (Entity<Shell>, &mut VisualT
     (shell, cx)
 }
 
-fn text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
+pub(super) fn text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
     shell.read_with(cx, |s, cx| s.page.read(cx).text().to_owned())
 }
 
-fn caret(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
+pub(super) fn caret(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize {
     shell.read_with(cx, |s, cx| s.page.read(cx).editor.sel.head)
 }
 
 /// Put the caret inside the first `label` of the open note and follow the link there.
-fn follow(shell: &Entity<Shell>, cx: &mut VisualTestContext, label: &str) -> usize {
+pub(super) fn follow(shell: &Entity<Shell>, cx: &mut VisualTestContext, label: &str) -> usize {
     let at = text(shell, cx).find(label).unwrap() + 1;
     let page = shell.read_with(cx, |s, _| s.page.clone());
     page.update(cx, |p, cx| p.set_caret(at, cx));
-    cx.simulate_keystrokes("ctrl-enter");
+    cx.simulate_keystrokes(&cmd("enter"));
     at
 }
 
-fn notes(dir: &Path, a: &str, b: &str) -> (PathBuf, PathBuf) {
+pub(super) fn notes(dir: &Path, a: &str, b: &str) -> (PathBuf, PathBuf) {
     let (pa, pb) = (dir.join("a.org"), dir.join("b.org"));
     fs::write(&pa, a).unwrap();
     fs::write(&pb, b).unwrap();
@@ -42,29 +69,29 @@ fn notes(dir: &Path, a: &str, b: &str) -> (PathBuf, PathBuf) {
 #[test]
 fn saves_exact_source_and_autosaves_edits() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("note.org");
+    let path = real(&dir).join("note.org");
     let source = "\n#+TiTlE: Sample  \n\nText with *bold* and λ";
     fs::write(&path, source).unwrap();
     let mut app = app();
     let clock = app.executor();
     let (_, cx) = open(&mut app, path.clone());
-    cx.simulate_keystrokes("ctrl-s");
+    cx.simulate_keystrokes(&cmd("s"));
     assert_eq!(fs::read_to_string(&path).unwrap(), source);
-    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("!");
     assert_eq!(fs::read_to_string(&path).unwrap(), source);
     clock.advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), format!("{source}!"));
     cx.simulate_input("?");
-    cx.simulate_keystrokes("ctrl-s");
+    cx.simulate_keystrokes(&cmd("s"));
     assert_eq!(fs::read_to_string(&path).unwrap(), format!("{source}!?"));
 }
 
 #[test]
 fn follows_a_saved_heading_id_and_restores_the_caret_on_back() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("note.org");
+    let path = real(&dir).join("note.org");
     let source = "Jump to [[id:new][there]].\n\n* Target\n:PROPERTIES:\n:ID: old\n:END:\n";
     fs::write(&path, source).unwrap();
     let mut app = app();
@@ -79,7 +106,7 @@ fn follows_a_saved_heading_id_and_restores_the_caret_on_back() {
         source.replace("old", "new")
     );
     assert_eq!(caret(&shell, cx), source.find("* Target").unwrap());
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(caret(&shell, cx), link_caret);
 }
 
@@ -87,7 +114,7 @@ fn follows_a_saved_heading_id_and_restores_the_caret_on_back() {
 fn an_id_opens_where_its_heading_is_now() {
     let dir = tempfile::tempdir().unwrap();
     let target = "* Other\n* Target\n:PROPERTIES:\n:ID: t\n:END:\n";
-    let (a, b) = notes(dir.path(), "See [[id:t][target]].\n", target);
+    let (a, b) = notes(&real(&dir), "See [[id:t][target]].\n", target);
     let mut app = app();
     let (shell, cx) = open(&mut app, a);
     let moved = format!("* New first\nText\n{target}");
@@ -102,7 +129,7 @@ fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
     let dir = tempfile::tempdir().unwrap();
     let a_text = "See [[id:t][target]].\n";
     let (a, b) = notes(
-        dir.path(),
+        &real(&dir),
         a_text,
         "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
     );
@@ -112,7 +139,7 @@ fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
     let at = follow(&shell, cx, "target");
     shell.read_with(cx, |s, _| {
         assert_eq!(s.path, a);
-        assert!(s.history.is_empty());
+        assert!(!s.history.can(Step::Back) && !s.history.can(Step::Forward));
         assert!(s.error.is_some(), "the failure shows");
     });
     assert_eq!(text(&shell, cx), a_text);
@@ -133,7 +160,7 @@ fn a_deleted_target_leaves_the_page_and_the_history() {
 fn back_reads_the_note_again_and_its_new_ids_lead_somewhere() {
     let dir = tempfile::tempdir().unwrap();
     let (a, _) = notes(
-        dir.path(),
+        &real(&dir),
         "See [[id:t][target]].\n",
         "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
     );
@@ -142,7 +169,7 @@ fn back_reads_the_note_again_and_its_new_ids_lead_somewhere() {
     follow(&shell, cx, "target");
     let grown = "See [[id:new][the new part]].\n* New\n:PROPERTIES:\n:ID: new\n:END:\n";
     fs::write(&a, grown).unwrap();
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(text(&shell, cx), grown);
     follow(&shell, cx, "the new part");
     shell.read_with(cx, |s, _| {
@@ -159,16 +186,16 @@ fn edits_in_two_notes_save_across_a_link_and_back() {
         "See [[id:t][target]].\n",
         "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
     );
-    let (a, b) = notes(dir.path(), a_text, b_text);
+    let (a, b) = notes(&real(&dir), a_text, b_text);
     let mut app = app();
     let clock = app.executor();
     let (shell, cx) = open(&mut app, a.clone());
-    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("A");
     let link = follow(&shell, cx, "target");
-    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("B");
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(caret(&shell, cx), link);
     clock.advance_clock(Duration::from_millis(500));
     cx.run_until_parked();

@@ -25,9 +25,20 @@ Fix such a bug by removing one of the two mechanisms. Making them agree in one m
 
 * Saving and following links
 
-The app saves the text exactly as the page holds it, so a note that was not edited is written back byte for byte. It saves half a second after the last edit, on Ctrl+S, before it follows a link or goes back, and when the window closes. A save writes a temporary file and renames it over the note.
+The app saves the text exactly as the page holds it, so a note that was not edited is written back byte for byte. It saves half a second after the last edit, on Ctrl+S, before it follows a link or goes back or forward, and when the window closes. A save writes a temporary file and renames it over the note. The app names a note by its file with symbolic links resolved. A link to an alias opens the note the alias points to, and a save writes that note beside it and leaves the alias as it is. The history counts the alias and the note as one note, and the header shows the note's own file name. When a save fails, the app stays on the note and shows why.
 
-A link to a note names a file or an ~:ID:~. The index says which file holds an ID. The app reads that file again and looks for the ID in what it read, so a heading that moved is still found. When the file is gone or no longer holds the ID, the app stays on the current note, keeps its history, and shows why. Back returns to the note left and puts the caret where it was.
+A link to a note names a file or an ~:ID:~. The index says which file holds an ID. The app reads that file again and looks for the ID in what it read, so a heading that moved is still found. When the file is gone or no longer holds the ID, the app stays on the current note, keeps its history, and shows why.
+
+** History
+
+The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A visit is a note's path and the caret in it. It works as a browser's history does.
+
+- The app leaves a note only when the page has nothing open that holds a draft or a choice: a menu, the date picker, the edit menu, or the link field. ~TextPage::has_overlay~ says so, and following a link, Back, and Forward all ask it through one check before they save. A side button's press leaves the focus where it is.
+- Following a link to a note pushes the note left onto the back stack and empties the forward stack. A link that opens outside the app, fails, or lands on the same note at the same caret changes neither. A link to another place in the same note is a visit.
+- Back pops the back stack and pushes the note left onto the forward stack. Forward does the opposite.
+- A step reads the note again from its file and puts the caret where it was, moved back to the end if the note got shorter. The page then scrolls the caret into view. The history keeps no scroll position, because the page scrolls to the caret whenever it moves.
+- When reading the note a step goes to finds no file there, the app stays on the current note, drops that visit, and shows why. The next step goes past it. Dropping it keeps Back from failing on the same visit every time.
+- Any other failure to read it, such as a folder the app may not open, keeps the visit and shows why, so a later step can try again. Only the read's own error decides, because a file in a folder the app may not open also looks missing to a check that it exists.
 
 * Decorations
 

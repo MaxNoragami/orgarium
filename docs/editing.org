@@ -72,11 +72,33 @@ Each key is one command and one undo step. On macOS, Option types a character, s
 - Typing ~[[~ offers the notes of the notebook whose titles match what follows. Up and Down choose, Enter or Tab writes the link, and Escape leaves the text as typed. No list shows while an input method is composing, and the keys reach the list only while it shows.
 - A note whose title holds ~]~ is written as Org's ~org-link-make-string~ writes it, with a zero-width space after each ~]~ that would end the link. A note whose target a link cannot hold is not offered.
 - Ctrl+K on a link edits its target. On a selection inside one link's label it edits that link's target. On a selection without links it makes the selection the label of a new link. A selection that takes in part of a link does nothing.
-- A plain click on a link places the caret in it and opens its text. Ctrl+Enter or Ctrl+click follows it, and Alt+Left goes back.
+- A plain click on a link places the caret in it and opens its text. Ctrl+Enter or Ctrl+click follows it.
 - Ctrl+Shift+K removes a link and keeps its label.
+- While the caret is in a link, a bar under it opens, edits, or removes the link. Each button's tooltip names its key.
+
+* Back and forward
+
+The app keeps a history of the notes that links led to, as a browser does. The Back and Forward buttons at the left of the header step through it, and each is disabled when there is nothing to go to.
+
+| Key                      | macOS          | What it does                                      |
+|--------------------------+----------------+---------------------------------------------------|
+| ~Ctrl+Enter~             | ~Cmd+Enter~    | Follows the link under the caret                  |
+| ~Alt+Left~               | ~Cmd+[~        | Goes back to the note left                        |
+| ~Alt+Right~              | ~Cmd+]~        | Goes forward again                                |
+| ~F6~                     | ~F6~           | Moves the focus between the page and the header   |
+
+- On Linux, the mouse's back and forward side buttons also go back and forward.
+- While a menu, the date picker, the edit menu, or the link field is open, Back, Forward, and following a link do nothing, so a draft in them is never lost. Close it first, with Escape or by finishing it.
+- On macOS, Alt with an arrow moves by words, so Back and Forward use ~Cmd+[~ and ~Cmd+]~, as in Safari.
+- F6 does nothing while a menu, the date picker, the edit menu, or the link field is open. It keeps the keys until it closes.
+- In the header, Tab, Shift+Tab, Left, and Right move between the buttons and skip disabled ones. Enter or Space presses a button. Escape returns to the page.
+- A press that opens a note puts the focus on its page. When a step leaves the pressed button disabled, the focus moves to the next button that works.
+- The tooltips of Back and Forward name their keys.
 
 * Date picker
 
 - Picking a range works like a booking site. While you pick the end, a band runs from the start to the day under the pointer or the keyboard cursor. Days the end cannot take are disabled.
+- The calendar's keyboard cursor shows once you press a key, and hides when you move, press, or scroll the mouse. With the mouse, the day under the pointer shows instead. A picker opened by its key shows the cursor on the chosen day at once.
+- Tab and Shift+Tab move between the Date, Time, and Repeat views. Up and Down move focus between the card's controls outside the calendar and the clock, where the arrows move the cursor instead.
 - The start and the end move independently. Changing one never moves the other.
 - The picker warns but does not refuse. An end before its start, such as ~11:30-01:00~, or a deadline at 00:00, which is the start of that day, shows one short line. The text stays as written.
