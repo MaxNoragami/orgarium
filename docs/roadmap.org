@@ -61,6 +61,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Markdown-style emphasis typed as ~*Bold*~ reads as Org reads it, with no hidden separator added.
 - [ ] Tables draw their cells, with links and emphasis, and edit as a grid.
 - [ ] Radio targets do not turn occurrences of their text into links.
+- [ ] Subscripts and superscripts read as text, so a command in a subscript, as in ~end_x\alpha{}~, keeps its ~{}~ where Org ends the subscript before it.
 - [ ] A plain URL inside emphasis in a link label has no separate link span.
 - [ ] Table alignment differs from Org for bare rows, malformed separators, and some invisible characters or tabs.
 - [ ] A ~#+end_~ line with no block open above it ends a paragraph and is a paragraph of its own. Org reads it as a line of the paragraph around it.
