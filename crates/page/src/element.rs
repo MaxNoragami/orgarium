@@ -182,7 +182,7 @@ fn paint(
             let line = &b.lines[n];
             for r in rows {
                 for seg in &line.rows[r].segments {
-                    let origin = at + point(seg.x, line.top + lh * r as f32);
+                    let origin = at + point(seg.x, line.top + lh * r as f32 + seg.drop);
                     let _ = seg
                         .shaped
                         .paint(origin, lh, TextAlign::Left, None, window, cx);

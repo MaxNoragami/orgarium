@@ -32,6 +32,8 @@ pub struct Segment {
     pub range: Range<usize>,
     /// Left edge, from the block's text column.
     pub x: Pixels,
+    /// How far below the row's top it is drawn, so its baseline meets the row's when it is set at another size.
+    pub drop: Pixels,
     pub shaped: ShapedLine,
 }
 

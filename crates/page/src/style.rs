@@ -138,8 +138,8 @@ pub fn block_style(look: Look) -> BlockStyle {
             ..body
         },
         Look::Code => BlockStyle {
-            size: px(14.),
-            line_height: px(14. * 1.55),
+            size: code_size(SERIF, px(BODY)),
+            line_height: px(22.),
             family: MONO,
             above: px(14.),
             indent: px(12.),
@@ -177,6 +177,21 @@ pub fn heading(level: usize) -> BlockStyle {
         above: px(above),
         indent: px(0.),
     }
+}
+
+/// The x-height of `family` in ems, from its regular face's `OS/2` table.
+pub fn x_height(family: &str) -> f32 {
+    match family {
+        SERIF => 0.433,
+        MONO => 0.516,
+        _ => 0.536,
+    }
+}
+
+/// The size to set code in among text of `family` at `size`: the size that gives IBM Plex Mono the same x-height, to a quarter pixel, so code sits in the line as its letters do. A code block takes it from the body text.
+pub fn code_size(family: &str, size: Pixels) -> Pixels {
+    let exact = f32::from(size) * x_height(family) / x_height(MONO);
+    px((exact * 4.).round() / 4.)
 }
 
 /// Each family the app ships, the weights it ships in, and whether it ships italics.

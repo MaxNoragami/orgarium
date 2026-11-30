@@ -153,7 +153,7 @@ impl TextPage {
 }
 
 impl TextPage {
-    /// The family and size that text offset `at` is set in, as the page shapes it (for tests and tools).
+    /// The family and size that text offset `at` is set in, as the page shapes and paints it (for tests and tools).
     pub fn face_at(&self, at: usize) -> Option<(String, Pixels)> {
         let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
         let d = b.to_shown(at);
@@ -163,7 +163,11 @@ impl TextPage {
             end += r.len;
             d < end
         })?;
-        Some((run.font.family.to_string(), b.style.size))
+        let line = b.lines.iter().rfind(|l| l.start <= d)?;
+        let i = d - line.start;
+        let row = &line.rows[line.row_of(i, false)];
+        let seg = row.segments.iter().find(|s| s.range.contains(&i))?;
+        Some((run.font.family.to_string(), seg.shaped.font_size))
     }
 }
 

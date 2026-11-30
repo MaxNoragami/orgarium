@@ -216,10 +216,25 @@ fn shape_lines(
         hidden: &hidden,
         tab: space * 8.,
         reach: if keep { style.indent } else { px(0.) },
+        code_size: code_size(style, window),
         atoms: &atoms,
         caches,
     };
     breaker::shape(&shown.text, runs, &wrap, window)
+}
+
+/// How code is set among the block's text: at the size that gives it the text's x-height, on the text's baseline. A block in the code face sets it at its own size.
+fn code_size(style: &BlockStyle, window: &Window) -> Option<breaker::CodeSize> {
+    if style.family == style::MONO {
+        return None;
+    }
+    let ts = window.text_system();
+    let id = ts.resolve_font(&style::face(style.family, style.weight, false));
+    Some(breaker::CodeSize {
+        size: style::code_size(style.family, style.size),
+        ascent: ts.ascent(id, style.size),
+        descent: ts.descent(id, style.size).abs(),
+    })
 }
 
 /// How wide a space is in the block's face: a tab stop is eight.

@@ -29,6 +29,7 @@ mod relay;
 mod reuse;
 mod rows;
 mod runs;
+mod segments;
 pub mod style;
 mod view;
 
