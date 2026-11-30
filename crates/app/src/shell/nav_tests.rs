@@ -1,6 +1,6 @@
 use super::header::{Control, about, shortcut, step_keys};
 use super::history::{Step, Visit};
-use super::tests::{app, caret, follow, open};
+use super::tests::{app, caret, follow, open, step_key};
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, NavigationDirection, Pixels, VisualTestContext,
 };
@@ -69,21 +69,21 @@ fn back_and_forward_walk_both_stacks_and_put_the_caret_back() {
     assert_eq!(stacks(&shell, cx), (vec![a.clone(), b.clone()], vec![]));
     assert_eq!(enabled(&shell, cx), (true, false));
 
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (b.clone(), in_b));
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (a.clone(), in_a));
     assert_eq!(stacks(&shell, cx), (vec![], vec![c.clone(), b.clone()]));
     assert_eq!(enabled(&shell, cx), (false, true));
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(path(&shell, cx), a, "nothing behind the first note");
 
-    cx.simulate_keystrokes("alt-right");
+    cx.simulate_keystrokes(step_key(Step::Forward));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (b.clone(), in_b));
     assert_eq!(enabled(&shell, cx), (true, true));
-    cx.simulate_keystrokes("alt-right");
+    cx.simulate_keystrokes(step_key(Step::Forward));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (c.clone(), in_c));
-    cx.simulate_keystrokes("alt-right");
+    cx.simulate_keystrokes(step_key(Step::Forward));
     assert_eq!(path(&shell, cx), c, "nothing ahead of the last note");
     assert_eq!(stacks(&shell, cx), (vec![a, b], vec![]));
 }
@@ -96,7 +96,7 @@ fn a_new_jump_from_the_middle_drops_what_was_ahead() {
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
     follow(&shell, cx, "to c");
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     follow(&shell, cx, "to d");
     assert_eq!(path(&shell, cx), d);
     assert_eq!(stacks(&shell, cx), (vec![a, b], vec![]));
@@ -113,18 +113,18 @@ fn a_note_gone_from_the_history_shows_why_and_is_skipped() {
     follow(&shell, cx, "to c");
     let in_c = caret(&shell, cx);
     fs::remove_file(&b).unwrap();
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (c.clone(), in_c));
     assert!(
         shell.read_with(cx, |s, _| s.error.is_some()),
         "the failure shows"
     );
     assert_eq!(stacks(&shell, cx), (vec![a.clone()], vec![]));
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (a.clone(), in_a));
     assert_eq!(shell.read_with(cx, |s, _| s.error.clone()), None);
     assert_eq!(stacks(&shell, cx), (vec![], vec![c.clone()]));
-    cx.simulate_keystrokes("alt-right");
+    cx.simulate_keystrokes(step_key(Step::Forward));
     assert_eq!(path(&shell, cx), c);
 }
 
@@ -136,12 +136,12 @@ fn a_note_that_cannot_be_read_stays_in_the_history() {
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
     fs::write(&a, [0xff, 0xfe]).unwrap();
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(path(&shell, cx), b);
     assert!(shell.read_with(cx, |s, _| s.error.is_some()));
     assert_eq!(stacks(&shell, cx), (vec![a.clone()], vec![]));
     fs::write(&a, A).unwrap();
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(path(&shell, cx), a);
 }
 

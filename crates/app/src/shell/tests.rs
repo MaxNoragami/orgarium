@@ -2,6 +2,25 @@ use super::{Shell, Step};
 use gpui::{Entity, TestAppContext, TestDispatcher, VisualTestContext, px, size};
 use std::{fs, path::Path, path::PathBuf, time::Duration};
 
+/// `key` with the platform's command modifier, as the app binds it: Cmd on macOS, Ctrl elsewhere.
+pub(super) fn cmd(key: &str) -> String {
+    let m = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    format!("{m}-{key}")
+}
+
+/// The platform's Back or Forward key, as the app binds it.
+pub(super) fn step_key(step: Step) -> &'static str {
+    let [back, forward] = super::header::step_keys(cfg!(target_os = "macos"));
+    match step {
+        Step::Back => back,
+        Step::Forward => forward,
+    }
+}
+
 pub(super) fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
     TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
@@ -31,7 +50,7 @@ pub(super) fn follow(shell: &Entity<Shell>, cx: &mut VisualTestContext, label: &
     let at = text(shell, cx).find(label).unwrap() + 1;
     let page = shell.read_with(cx, |s, _| s.page.clone());
     page.update(cx, |p, cx| p.set_caret(at, cx));
-    cx.simulate_keystrokes("ctrl-enter");
+    cx.simulate_keystrokes(&cmd("enter"));
     at
 }
 
@@ -51,16 +70,16 @@ fn saves_exact_source_and_autosaves_edits() {
     let mut app = app();
     let clock = app.executor();
     let (_, cx) = open(&mut app, path.clone());
-    cx.simulate_keystrokes("ctrl-s");
+    cx.simulate_keystrokes(&cmd("s"));
     assert_eq!(fs::read_to_string(&path).unwrap(), source);
-    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("!");
     assert_eq!(fs::read_to_string(&path).unwrap(), source);
     clock.advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), format!("{source}!"));
     cx.simulate_input("?");
-    cx.simulate_keystrokes("ctrl-s");
+    cx.simulate_keystrokes(&cmd("s"));
     assert_eq!(fs::read_to_string(&path).unwrap(), format!("{source}!?"));
 }
 
@@ -82,7 +101,7 @@ fn follows_a_saved_heading_id_and_restores_the_caret_on_back() {
         source.replace("old", "new")
     );
     assert_eq!(caret(&shell, cx), source.find("* Target").unwrap());
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(caret(&shell, cx), link_caret);
 }
 
@@ -145,7 +164,7 @@ fn back_reads_the_note_again_and_its_new_ids_lead_somewhere() {
     follow(&shell, cx, "target");
     let grown = "See [[id:new][the new part]].\n* New\n:PROPERTIES:\n:ID: new\n:END:\n";
     fs::write(&a, grown).unwrap();
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(text(&shell, cx), grown);
     follow(&shell, cx, "the new part");
     shell.read_with(cx, |s, _| {
@@ -166,12 +185,12 @@ fn edits_in_two_notes_save_across_a_link_and_back() {
     let mut app = app();
     let clock = app.executor();
     let (shell, cx) = open(&mut app, a.clone());
-    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("A");
     let link = follow(&shell, cx, "target");
-    cx.simulate_keystrokes("ctrl-end");
+    cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("B");
-    cx.simulate_keystrokes("alt-left");
+    cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(caret(&shell, cx), link);
     clock.advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
