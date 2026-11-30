@@ -230,12 +230,14 @@ impl TextPage {
                         d.child(
                             Button::new("no-time", "All day", pal)
                                 .about("No time of day")
+                                .disabled(s.without_times().is_none())
                                 .on_click(self.act(Action::AllDay, cx)),
                         )
                     })
                     .child(
                         Button::new("date-done", "Done", pal)
                             .primary()
+                            .when_some(self.picker.as_ref(), |b, p| b.track_focus(&p.done))
                             .about("Write the date  Enter")
                             .on_click(self.act(Action::Done, cx)),
                     ),

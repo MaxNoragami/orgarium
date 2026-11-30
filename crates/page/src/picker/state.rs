@@ -233,8 +233,10 @@ impl PickState {
             }
             Action::Done => self.done(),
             Action::AllDay => {
-                self.stamp = all_day(&self.stamp);
-                self.end = false;
+                if let Some(day) = self.without_times() {
+                    self.stamp = day;
+                    self.end = false;
+                }
                 Outcome::Open
             }
             Action::Escape | Action::Outside => Outcome::Close,
@@ -305,6 +307,12 @@ impl PickState {
             _ => with_end_date(&self.stamp, None),
         };
         limits::fits(&cut, &self.base).then_some(cut)
+    }
+
+    /// The date with no time at either end, if that leaves it in order.
+    pub fn without_times(&self) -> Option<Timestamp> {
+        let day = all_day(&self.stamp);
+        limits::fits(&day, &self.base).then_some(day)
     }
 
     fn show_tab(&mut self, tab: Tab) {

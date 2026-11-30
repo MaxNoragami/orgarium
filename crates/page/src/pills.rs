@@ -84,8 +84,12 @@ impl TextPage {
     }
 
     /// Open the picker on a new date at byte `at`, written there on Done
-    /// (for tests and tools; the date keys do the same).
+    /// (for tests and tools; the date keys do the same). An offset inside
+    /// a character or past the text opens nothing.
     pub fn insert_date_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.text().is_char_boundary(at) {
+            return;
+        }
         if let Some((p, h)) = self.layout.caret_at(crate::rows::Spot::at(at)) {
             self.picker_anchor = point(p.x, p.y + h + px(4.));
         }

@@ -129,3 +129,43 @@ fn a_new_date_is_written_on_done_or_enter_and_not_on_escape() {
     click(cx, "date-remove");
     assert_eq!(org(&view, cx), "Call  back\n", "nothing to remove");
 }
+
+#[test]
+fn enter_after_all_day_writes_the_date_without_a_time() {
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, "Meet <2026-11-28 Sat 10:00-11:30> here\n");
+    click(cx, "picker-time");
+    click(cx, "no-time");
+    // Enter as a keyboard sends it, down and up: a focused button acts on the release.
+    let enter = gpui::Keystroke::parse("enter").unwrap();
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: enter.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke: enter });
+    cx.run_until_parked();
+    assert!(!picking(&view, cx), "Enter is Done");
+    assert_eq!(org(&view, cx), "Meet <2026-11-28 Sat> here\n");
+}
+
+#[test]
+fn a_new_date_goes_only_between_characters_of_the_text() {
+    let note = "日本語 text\n";
+    for at in [1, 2, note.len() + 1, usize::MAX] {
+        let mut cx = app();
+        let (view, cx) = common::open(&mut cx, note);
+        view.update_in(cx, |v, window, cx| v.insert_date_at(at, window, cx));
+        cx.run_until_parked();
+        assert!(!picking(&view, cx), "no picker at byte {at}");
+        assert_eq!(org(&view, cx), note);
+    }
+    let today = chrono::Local::now().date_naive();
+    let mut cx = app();
+    let (view, cx) = new_date(&mut cx, note, "日本語".len());
+    click(cx, "date-done");
+    assert_eq!(
+        org(&view, cx),
+        format!("日本語<{}> text\n", today.format("%Y-%m-%d %a"))
+    );
+}

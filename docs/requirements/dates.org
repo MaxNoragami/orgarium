@@ -36,7 +36,7 @@ The app reads, shows, and edits every Org timestamp kind:
 - Shift with an arrow key moves the end by the arrow's step, from the start when there is no end yet. Back on the start's day, the date is one day again. The end never goes before the start. The keys then edit the end while there is one, so Enter keeps it; back on one day, they edit the start again. Shift extends only in the view of days, not of months or years.
 - The pointer is on a day anywhere in the grid of days. Each day's area reaches halfway to its neighbors, so the band and the hover follow the pointer between days.
 - Removing an end takes effect only if what is left is in order.
-- All day drops the time at both ends. Done or Enter writes it.
+- All day drops the time at both ends, if what is left is in order, and gives the keys to Done, so Enter writes it.
 - A click on the current tab gives its control the keys again.
 - An action from a control the card does not show or has disabled changes nothing.
 - Removing a new date writes nothing.

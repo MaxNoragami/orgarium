@@ -115,6 +115,30 @@ pub(super) fn time_pick(
     Some(when(t, w)).filter(|n| fine(n, base))
 }
 
+/// A time the edited end cannot take moves to the nearest one it can:
+/// the end's own time as opened if `h` is in its hour, else the other end's
+/// time on the same day. None if neither keeps the date in order.
+fn nearest(t: &Timestamp, base: &Timestamp, edit_end: bool, h: NaiveTime) -> Option<Timestamp> {
+    use chrono::Timelike;
+    let own = if edit_end { end(base).1 } else { start(base).1 };
+    if let Some(o) = own.filter(|o| o.hour() == h.hour())
+        && let Some(w) = time_pick(t, base, edit_end, o)
+    {
+        return Some(w);
+    }
+    let same_day = match &t.when {
+        When::At(_) => true,
+        When::Range(a, b) => a.date == b.date,
+        When::Diary(_) => false,
+    };
+    let bound = match (same_day, edit_end) {
+        (true, true) => start(t).1.map(|lo| h.max(lo)),
+        (true, false) => end(t).1.map(|hi| h.min(hi)),
+        _ => None,
+    };
+    time_pick(t, base, edit_end, bound.unwrap_or(h))
+}
+
 /// Shift with an arrow: the end goes to `to`, or the date is one day again
 /// back on its start, keeping a same-day end time that is in order.
 fn extend(t: &Timestamp, to: NaiveDate) -> Timestamp {
@@ -171,9 +195,9 @@ pub(super) fn expect(was: &PickState, a: &Action, now: &PickState, out: &Outcome
         Action::Clock(e) if was.tab == Tab::Time => {
             match was.clock.clone().apply(&e) {
                 Some(ClockPick::Changed(h) | ClockPick::Done(h)) => {
-                    if let Some(want) = time_pick(t, &was.base, was.end, h) {
-                        assert_eq!(n, &want, "the time chosen, {h}");
-                    }
+                    let want = time_pick(t, &was.base, was.end, h)
+                        .or_else(|| nearest(t, &was.base, was.end, h));
+                    assert_eq!(n, want.as_ref().unwrap_or(t), "the time for {h}");
                 }
                 None => assert_eq!(t, n, "the clock proposed nothing"),
             }
@@ -190,7 +214,17 @@ pub(super) fn expect(was: &PickState, a: &Action, now: &PickState, out: &Outcome
         },
         Action::AllDay if was.tab == Tab::Time => {
             assert_eq!(out, &Outcome::Open, "All day waits for Done");
-            assert_eq!((start(n), end(n)), ((start(t).0, None), (end(t).0, None)));
+            let day = ((start(t).0, None), (end(t).0, None));
+            let mut stays = t.clone();
+            match &mut stays.when {
+                When::At(m) => (m.time, m.until) = (None, None),
+                When::Range(a, b) => (a.time, b.time) = (None, None),
+                When::Diary(_) => {}
+            }
+            match fine(&stays, &was.base) {
+                true => assert_eq!((start(n), end(n)), day),
+                false => assert_eq!(t, n, "All day that would leave the date reversed"),
+            }
         }
         Action::Planning(k) if matches!(was.kind, Kind::Planning(_)) && !was.taken.contains(&k) => {
             assert_eq!(now.kind, Kind::Planning(k));

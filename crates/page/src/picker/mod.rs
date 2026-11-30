@@ -42,6 +42,8 @@ pub struct Picker {
     pub(crate) focus: FocusHandle,
     pub(crate) calendar: FocusHandle,
     pub(crate) clock: FocusHandle,
+    /// The Done button, which takes the keys after All day.
+    pub(crate) done: FocusHandle,
 }
 
 pub fn today() -> NaiveDate {
@@ -77,6 +79,7 @@ impl TextPage {
             focus: cx.focus_handle(),
             calendar,
             clock: cx.focus_handle(),
+            done: cx.focus_handle(),
         });
         cx.notify();
     }
@@ -108,7 +111,9 @@ impl TextPage {
                         | Action::Planning(_)
                         | Action::Active(_)
                 );
-                if refocus || p.state.tab != tab {
+                if a == Action::AllDay {
+                    window.focus(&p.done.clone(), cx);
+                } else if refocus || p.state.tab != tab {
                     self.focus_step(window, cx);
                 }
                 cx.notify();

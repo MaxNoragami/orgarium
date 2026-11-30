@@ -139,9 +139,11 @@ fn shown(s: &PickState, r: &mut Rng) -> Vec<Action> {
     if ends_row(s) {
         out.extend([Action::EditEnd(!r.one_in(3)), Action::RemoveEnd]);
     }
+    // The tab's own control half the time, else any control on the card.
     match s.tab {
-        Tab::Date => return gesture(s, r),
-        Tab::Time if r.below(3) > 0 => return vec![clock(r)],
+        Tab::Date if r.one_in(2) => return gesture(s, r),
+        Tab::Time if r.one_in(2) => return vec![clock(r)],
+        Tab::Date => {}
         Tab::Time => out.push(Action::AllDay),
         Tab::Repeat => {
             out.extend([
@@ -242,14 +244,49 @@ fn check(was: &PickState, a: &Action, now: &PickState, out: &Outcome, written: &
 }
 
 /// How much a run did: actions, hidden controls tried, drags that set a
-/// range, Shift steps that moved an end, and exact clock times.
+/// range, Shift steps that moved an end, and shown controls by family.
 #[derive(Default)]
 struct Tally {
     steps: usize,
     hidden: usize,
     drags: usize,
     extends: usize,
+    families: std::collections::BTreeMap<&'static str, usize>,
 }
+
+/// The family of a shown control `a` in state `s`, for coverage.
+fn family(s: &PickState, a: &Action) -> Option<&'static str> {
+    Some(match a {
+        Action::Calendar(Cal::Release(_) | Cal::Activate(_)) if s.tab == Tab::Date => "day",
+        Action::Calendar(Cal::Key(..)) if s.tab == Tab::Date => "calendar key",
+        Action::Clock(_) if s.tab == Tab::Time => "clock",
+        Action::AllDay if s.tab == Tab::Time => "all day",
+        Action::Repeat(_) if s.tab == Tab::Repeat => "repeat",
+        Action::RepeatKind(_) if s.tab == Tab::Repeat => "repeat kind",
+        Action::Remind(_) if s.tab == Tab::Repeat => "remind",
+        Action::Planning(_) | Action::Active(_) => "type",
+        Action::EditEnd(_) if ends_row(s) => "edit end",
+        Action::RemoveEnd if ends_row(s) => "remove end",
+        Action::Tab(_) | Action::NextTab(_) => "tab",
+        Action::Done | Action::Escape | Action::Outside | Action::Remove => "close",
+        _ => return None,
+    })
+}
+
+const FAMILIES: [&str; 12] = [
+    "day",
+    "calendar key",
+    "clock",
+    "all day",
+    "repeat",
+    "repeat kind",
+    "remind",
+    "type",
+    "edit end",
+    "remove end",
+    "tab",
+    "close",
+];
 
 /// Run one random sequence.
 fn run(seed: u64, n: &mut Tally) {
@@ -287,6 +324,9 @@ fn run(seed: u64, n: &mut Tally) {
                 panic!("seed {seed}, {written} as {kind:?} (new: {new}), after {steps:#?}: {why:?}")
             });
             n.steps += 1;
+            if let Some(f) = family(&was, &a) {
+                *n.families.entry(f).or_default() += 1;
+            }
             let ends = |t| (start(t), end(t));
             let moved = ends(&was.stamp) != ends(&s.stamp);
             match a {
@@ -321,15 +361,23 @@ fn random_actions_do_what_each_control_says() {
     for seed in 0..cases as u64 {
         run(seed, &mut n);
     }
+    for f in FAMILIES {
+        let got = n.families.get(f).copied().unwrap_or(0);
+        assert!(
+            got >= cases / 50,
+            "{f}: only {got} actions in {cases} sequences"
+        );
+    }
     let Tally {
         steps,
         hidden,
         drags,
         extends,
+        ..
     } = n;
     assert!(steps > cases * 5, "the sequences are long enough: {steps}");
     assert!(
-        hidden > cases / 10 && drags > cases / 20 && extends > cases / 20,
+        hidden > cases / 10 && drags > cases / 100 && extends > cases / 100,
         "{hidden} hidden controls, {drags} drags, {extends} Shift steps"
     );
 }
