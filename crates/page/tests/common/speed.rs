@@ -14,6 +14,13 @@ pub struct Case {
     pub name: String,
     pub text: String,
     pub at: usize,
+    /// A place after the block typed in, for the first key after a layout that left the block alone.
+    pub elsewhere: Option<usize>,
+}
+
+/// The offset of the line `End.` that closes a case's note.
+fn end_line(text: &str) -> Option<usize> {
+    text.rfind("\nEnd.").map(|n| n + 1)
 }
 
 /// One section of the synthetic note: 25 lines of the usual mix.
@@ -67,7 +74,12 @@ pub fn in_note(lines: usize, place: &str) -> Case {
         _ => text.len(),
     };
     let name = format!("{lines}-line note, {place}");
-    Case { name, text, at }
+    Case {
+        name,
+        text,
+        at,
+        elsewhere: None,
+    }
 }
 
 /// Typing at the start of a paragraph of about `len` bytes of words, some marked.
@@ -86,7 +98,13 @@ pub fn in_paragraph(len: usize) -> Case {
     let text = format!("#+title: Long paragraph\n\n{para}\n\nEnd.\n");
     let at = text.find("the river").expect("the paragraph");
     let name = format!("{len}-byte paragraph");
-    Case { name, text, at }
+    let elsewhere = end_line(&text);
+    Case {
+        name,
+        text,
+        at,
+        elsewhere,
+    }
 }
 
 /// Typing in the middle of a list of one item holding `n` sub-items, every tenth holding one more.
@@ -104,7 +122,13 @@ pub fn in_list(n: usize) -> Case {
         .expect("the item")
         + 2;
     let name = format!("list of {n} sub-items");
-    Case { name, text, at }
+    let elsewhere = end_line(&text);
+    Case {
+        name,
+        text,
+        at,
+        elsewhere,
+    }
 }
 
 /// Typing in the middle of a code block of `n` lines, indented under a list item.
@@ -118,7 +142,13 @@ pub fn in_code(n: usize) -> Case {
         .find(&format!("let value_{} ", n / 2))
         .expect("the line");
     let name = format!("{n}-line code block");
-    Case { name, text, at }
+    let elsewhere = end_line(&text);
+    Case {
+        name,
+        text,
+        at,
+        elsewhere,
+    }
 }
 
 /// Time this thread has run on a CPU, from `CLOCK_THREAD_CPUTIME_ID`.
@@ -182,6 +212,7 @@ pub struct Page<'a> {
     cx: &'a mut gpui::VisualTestContext,
     at: usize,
     typed: usize,
+    elsewhere: Option<usize>,
 }
 
 impl<'a> Page<'a> {
@@ -197,6 +228,7 @@ impl<'a> Page<'a> {
             cx,
             at: case.at,
             typed: 0,
+            elsewhere: case.elsewhere,
         }
     }
 
@@ -230,16 +262,67 @@ impl<'a> Page<'a> {
     }
 }
 
+impl Page<'_> {
+    fn caret(&mut self, at: usize) {
+        self.view.update(self.cx, |v, cx| {
+            v.editor.set_selection(Selection::caret(at));
+            cx.notify();
+        });
+        self.cx.run_until_parked();
+    }
+
+    /// A key typed elsewhere, which lays the page out and leaves the block alone, then the caret back in the block and one more key: the time from the caret's move to the painted key.
+    pub fn back_after_elsewhere(&mut self) -> Option<Duration> {
+        let elsewhere = self.elsewhere? + self.typed;
+        self.caret(elsewhere);
+        self.cx.simulate_input("y");
+        self.elsewhere = self.elsewhere.map(|e| e + 1);
+        let (start, clock) = (on_cpu(), Instant::now());
+        self.caret(self.at + self.typed);
+        self.cx.simulate_input("x");
+        let wall = clock.elapsed();
+        let spent = on_cpu()
+            .zip(start)
+            .and_then(|(end, start)| end.checked_sub(start));
+        self.typed += 1;
+        let shown = self.view.read_with(self.cx, |v, _| v.shown_at(self.at));
+        assert!(
+            shown.contains(&"x".repeat(self.typed)),
+            "the page drew the key"
+        );
+        Some(spent.filter(|t| !t.is_zero()).unwrap_or(wall))
+    }
+}
+
 /// The run that took least a key on average: the one the machine disturbed least.
 fn least(all: Vec<Typed>) -> Typed {
     all.into_iter().min_by_key(Typed::per_key).expect("one run")
 }
 
-/// `runs` runs of `KEYS` letters at `case`'s place, in one page; the least disturbed.
-pub fn best_of(case: &Case, runs: usize) -> Typed {
+/// What `runs` runs at one place took: the least disturbed run, the slowest key of all of them, and the slowest first key after a layout that left the block alone.
+pub struct Bench {
+    pub best: Typed,
+    pub slowest: Duration,
+    pub back: Option<Duration>,
+}
+
+/// `runs` runs of `KEYS` letters at `case`'s place, in one page, each followed by a key after an edit elsewhere when the case has a place for it.
+pub fn bench(case: &Case, runs: usize) -> Bench {
     let mut cx = app();
     let mut page = Page::open(&mut cx, case);
-    least((0..runs).map(|_| page.type_keys()).collect())
+    let (mut all, mut back) = (Vec::new(), None::<Duration>);
+    for _ in 0..runs {
+        all.push(page.type_keys());
+        if let Some(t) = page.back_after_elsewhere() {
+            back = Some(back.map_or(t, |b| b.max(t)));
+        }
+    }
+    let slowest = all.iter().map(Typed::slowest).max().unwrap_or_default();
+    Bench {
+        best: least(all),
+        slowest,
+        back,
+    }
 }
 
 /// `runs` runs in each of `short` and `long`, open side by side and typed in turns, so a change in the machine's load reaches both alike; the least disturbed of each.
