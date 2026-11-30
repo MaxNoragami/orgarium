@@ -17,6 +17,8 @@ pub struct Wrap<'a> {
     pub code: &'a [Range<usize>],
     /// Shown ranges that hang left of the text after them, in order.
     pub hangs: &'a [Range<usize>],
+    /// How far left of the text a hung prefix starts at least: a setting's key starts at the key column's left edge, and one wider than the column ends at the value.
+    pub reach: Pixels,
     /// Where a line starts after hidden indentation, and how wide it is, in order.
     pub hidden: &'a [(usize, Pixels)],
     /// How far apart tab stops are.
@@ -52,6 +54,7 @@ impl LineIn<'_> {
             (clip.start - self.start, clip.end - self.start)
         };
         (self.body, f32::from(self.hidden).to_bits()).hash(&mut h);
+        f32::from(wrap.reach).to_bits().hash(&mut h);
         (
             f32::from(wrap.width).to_bits(),
             f32::from(wrap.tab).to_bits(),
@@ -178,7 +181,8 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     let mut from = 0;
     let mut rows = Vec::new();
     for &end in ends.iter().chain([&part.len()]) {
-        rows.push(row(drawn, from..end, end < part.len(), body, &mut shape));
+        let hang = (body, wrap.reach);
+        rows.push(row(drawn, from..end, end < part.len(), hang, &mut shape));
         from = end;
     }
     rows
@@ -199,12 +203,12 @@ fn row_key(text: &str, runs: &[TextRun], size: Pixels, tabs: Tabs) -> u64 {
     key(text, runs, size, (stops ^ (stops >> 32)) as u32)
 }
 
-/// The row over `range` of `drawn`: its hung prefix up to `body` if it is the first, its text up to the ink, and its graphemes as they are placed.
+/// The row over `range` of `drawn`: its hung prefix up to `body` if it is the first, starting at least `reach` left of the text, its text up to the ink, and its graphemes as they are placed.
 fn row(
     drawn: &str,
     range: Range<usize>,
     soft: bool,
-    body: usize,
+    (body, reach): (usize, Pixels),
     shape: &mut impl FnMut(Range<usize>) -> gpui::ShapedLine,
 ) -> RowText {
     let from = range.start;
@@ -217,7 +221,7 @@ fn row(
     let mut segments = Vec::new();
     if from == 0 && body > 0 {
         let shaped = shape(0..body);
-        let x = -shaped.width();
+        let x = -shaped.width().max(reach);
         segments.push(Segment {
             range: 0..body,
             x,

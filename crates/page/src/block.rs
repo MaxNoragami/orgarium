@@ -21,7 +21,7 @@ pub struct Pass<'a> {
     pub wide: (Wide, Wide),
 }
 
-/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, and its look.
+/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, and its look. A setting or the title takes its column from its look alone, not from its indentation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub depth: usize,
@@ -61,7 +61,7 @@ pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) ->
 
 fn block_style(place: Place) -> BlockStyle {
     let mut s = style::block_style(place.look);
-    if let Some(x) = place.indent {
+    if let Some(x) = place.indent.filter(|_| !in_settings(place.look)) {
         let pad = if place.look == Look::Code {
             px(12.)
         } else {
@@ -98,7 +98,7 @@ pub(super) fn shape(
         &shown,
         &runs,
         &style,
-        (wrap, pass.caches, keeps_row(place.look)),
+        (wrap, pass.caches, in_settings(place.look)),
         window,
     );
     let tag_rows = place_tags(&mut chips, &lines, (left, width, heading), &style);
@@ -179,8 +179,8 @@ impl Block {
     }
 }
 
-/// Whether a block of `look` keeps a row with nothing to show, so the arrow keys stop on it and a click finds it: a setting or the title, whose key and value can all be hidden.
-fn keeps_row(look: Look) -> bool {
+/// Whether a block of `look` is in the settings block: a setting or the title. Its key and value can all be hidden, so it keeps a row with nothing to show, where the arrow keys stop and a click lands.
+fn in_settings(look: Look) -> bool {
     matches!(look, Look::Setting | Look::Title)
 }
 
@@ -215,6 +215,7 @@ fn shape_lines(
         hangs: &hangs,
         hidden: &hidden,
         tab: space * 8.,
+        reach: if keep { style.indent } else { px(0.) },
         atoms: &atoms,
         caches,
     };
@@ -281,7 +282,8 @@ fn side_chips(
                 continue;
             }
             Widget::Key(k) => {
-                let key = Chip::new(window, k.clone(), ChipKind::Key, chips::setting());
+                let most = px(style::SETTING_KEYS - chips::GAP + chips::text_pad());
+                let key = Chip::fitting(window, k, ChipKind::Key, chips::setting(), most);
                 out.push(key.at(px(-chips::text_pad()), y).of(source.clone()));
                 continue;
             }

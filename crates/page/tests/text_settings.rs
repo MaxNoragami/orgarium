@@ -273,3 +273,79 @@ fn a_click_beside_file_tags_puts_the_caret_at_the_value() {
         Selection::caret(at)
     );
 }
+
+/// Where the value of the setting on `line` starts, and where its key's `#+` starts, in the window.
+fn key_and_value(
+    view: &Entity<TextPage>,
+    cx: &mut VisualTestContext,
+    org: &str,
+    line: &str,
+) -> (Pixels, Pixels) {
+    let at = org.find(line).unwrap();
+    let key = at + line.find("#+").unwrap();
+    let value = at + line.find(": ").unwrap() + 2;
+    view.read_with(cx, |v, _| {
+        (v.point_of(key).unwrap().x, v.point_of(value).unwrap().x)
+    })
+}
+
+const KEYS: &str = "#+title: T\n#+AUTHOR: me\n#+date: today\n   #+indented: yes\n#+a_very_long_custom_keyword_name: me\n\nBody\n";
+
+#[test]
+fn values_stay_in_their_column_whatever_the_key() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, KEYS);
+    caret(&view, cx, KEYS.len());
+    let lines = [
+        "#+AUTHOR: me",
+        "#+date: today",
+        "   #+indented: yes",
+        "#+a_very_long_custom_keyword_name: me",
+    ];
+    let values: Vec<Pixels> = lines
+        .iter()
+        .map(|l| key_and_value(&view, cx, KEYS, l).1)
+        .collect();
+    assert!(
+        values.windows(2).all(|w| w[0] == w[1]),
+        "one value column: {values:?}"
+    );
+    let keys = view.read_with(cx, |v, _| v.chip_boxes());
+    let column = view.read_with(cx, |v, _| v.row_lefts()[1]);
+    for k in &keys {
+        assert!(
+            k.right() < column,
+            "a key's box ends before the value: {k:?} {column:?}"
+        );
+    }
+    caret(&view, cx, 0);
+    let open: Vec<(Pixels, Pixels)> = lines
+        .iter()
+        .map(|l| key_and_value(&view, cx, KEYS, l))
+        .collect();
+    assert!(
+        open.iter().all(|(_, v)| *v == values[0]),
+        "values do not move: {open:?}"
+    );
+    let (first, _) = open[0];
+    assert_eq!(open[1].0, first, "open keys start at one x");
+    assert!(
+        open[2].0 > first,
+        "an indented key keeps its indent after that x"
+    );
+    assert!(
+        open[3].0 < first,
+        "a key wider than the column starts left of it"
+    );
+}
+
+#[test]
+fn a_key_wider_than_its_column_is_cut_with_an_ellipsis() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, KEYS);
+    view.update(cx, |v, _| v.record_chips());
+    caret(&view, cx, KEYS.len());
+    let labels = labels(&view, cx);
+    assert_eq!(labels[..3], ["AUTHOR", "date", "indented"]);
+    assert!(labels[3].starts_with("a_") && labels[3].ends_with('\u{2026}'), "{labels:?}");
+}
