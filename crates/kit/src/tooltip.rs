@@ -20,7 +20,6 @@ impl Render for Tip {
             .max_w(px(260.))
             .px_2()
             .py_1()
-            .rounded(px(4.))
             .text_color(p.ink)
             .font_family(p.font)
             .text_size(px(12.))

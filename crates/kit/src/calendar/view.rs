@@ -7,7 +7,7 @@
 //! styled facade (Apache-2.0); see NOTICE.
 use super::grid::{DOT, ROW, WIDTH, day_at, halves};
 use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
-use crate::{CONTEXT, Icon, Palette, ring_inside, solid};
+use crate::{Button, CONTEXT, Icon, Palette, ring_inside, solid};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
     AccessibleAction, Action, App, Bounds, Div, ElementId, FocusHandle, FontWeight, Hsla,
@@ -120,14 +120,45 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>, p: &Palette) -
         .hover(move |d| d.bg(hover))
 }
 
-/// Fill the chosen month or year, and ring the keyboard cursor while the calendar has focus.
-fn mark(d: Stateful<Div>, chosen: bool, cursor: bool, p: &Palette) -> Stateful<Div> {
+/// Fill the chosen month or year, named `name`, and ring the keyboard cursor while the calendar has focus.
+fn mark(d: Stateful<Div>, name: String, chosen: bool, cursor: bool, p: &Palette) -> Stateful<Div> {
+    let picked = solid(p.range, p.paper);
     d.when(chosen, |d| {
-        d.bg(solid(p.range, p.paper))
+        d.bg(picked)
             .text_color(p.accent)
             .font_weight(FontWeight::SEMIBOLD)
     })
-    .when(cursor, |d| d.shadow(ring_inside(p.ring)))
+    .when(cursor, |d| {
+        let ground = if chosen { picked } else { p.paper };
+        d.shadow(ring_inside(p.ring))
+            .child(crate::probe::ring(name, p.ring, ground))
+    })
+}
+
+/// The keyboard cursor's ring over a day of `ground`, drawn apart from the day so a disabled day's fading leaves it whole.
+fn day_ring(name: String, ground: Hsla, p: &Palette) -> Div {
+    div()
+        .absolute()
+        .top(px((ROW - DOT) / 2.))
+        .left(relative(0.5))
+        .ml(px(-DOT / 2.))
+        .size(px(DOT))
+        .rounded_full()
+        .shadow(ring_inside(p.ring))
+        .child(crate::probe::ring(name, p.ring, ground))
+}
+
+/// The mark under a picked day's number: an accent dot, so it reads as picked with or without the fill.
+fn picked_dot(name: String, p: &Palette) -> Div {
+    div()
+        .absolute()
+        .bottom(px(4.))
+        .left(relative(0.5))
+        .ml(px(-2.))
+        .size(px(4.))
+        .rounded_full()
+        .bg(p.accent)
+        .child(crate::probe::mark(name, p.accent, solid(p.range, p.paper)))
 }
 
 fn on<A: Action>(el: Stateful<Div>, f: &Handler, nav: Nav, shift: bool) -> Stateful<Div> {
@@ -140,23 +171,23 @@ impl Calendar {
         let s = &self.state;
         let p = &self.palette;
         let (view, month, year) = (s.view(), s.month(), s.year());
+        let muted = Palette { ink: p.muted, ..*p };
         let arrow = |key: &'static str, icon: Icon, forward: bool| {
             let label = if forward { "Next" } else { "Previous" };
             let send = self.send(CalendarEvent::Page(forward));
-            item(key, label, p)
-                .child(crate::probe(key))
+            Button::new(key, "", muted)
+                .icon(icon)
+                .label(label)
                 .w(px(32.))
-                .child(icon.draw(16., p.muted))
+                .h(px(32.))
                 .on_click(move |_, w, cx| send(w, cx))
         };
         let toggle = |key: &'static str, text: String, to: CalendarView| {
             let send = self.send(CalendarEvent::View(to));
-            item(key, text.clone(), p)
-                .child(crate::probe(key))
-                .px_2()
+            Button::new(key, text, *p)
+                .on(view == to)
+                .h(px(32.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .when(view == to, |d| d.bg(p.hover))
-                .child(text)
                 .on_click(move |_, w, cx| send(w, cx))
         };
         div()
@@ -298,13 +329,23 @@ impl Calendar {
                 .when(left && col == 0, |d| d.rounded_l(px(DOT / 2.)))
                 .when(right && col == 6, |d| d.rounded_r(px(DOT / 2.)))
         });
+        let name = format!("day-{day}");
+        let hovered = allowed && s.hovered() == Some(day);
+        let ground = match (end, hovered, inside) {
+            (true, ..) => solid(p.range, p.paper),
+            (false, true, _) => p.hover,
+            (false, false, true) => solid(p.range, p.paper),
+            _ => p.paper,
+        };
+        let ring = (focused && day == s.cursor()).then(|| day_ring(name.clone(), ground, &p));
         let circle = div()
+            .relative()
             .size(px(DOT))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
-            .map(|d| match (end, allowed && s.hovered() == Some(day)) {
+            .map(|d| match (end, hovered) {
                 (true, _) => d
                     .bg(solid(p.range, p.paper))
                     .text_color(p.accent)
@@ -319,10 +360,8 @@ impl Calendar {
                 d.text_color(p.accent).font_weight(FontWeight::BOLD)
             })
             .when(!allowed && !end, |d| d.opacity(0.35))
-            .when(focused && day == s.cursor(), |d| {
-                d.shadow(ring_inside(p.ring))
-            })
-            .child(day.day().to_string());
+            .child(day.day().to_string())
+            .when(end, |d| d.child(picked_dot(name.clone(), &p)));
         let activate = self.send(CalendarEvent::Activate(day));
         div()
             .id(("calendar-day", day.num_days_from_ce() as usize))
@@ -331,7 +370,7 @@ impl Calendar {
             .aria_selected(end)
             .on_a11y_action(AccessibleAction::Click, move |_, w, cx| activate(w, cx))
             .when(day == s.cursor(), |d| d.aria_active_descendant())
-            .child(crate::probe(format!("day-{day}")))
+            .child(crate::probe(name))
             .relative()
             .flex_1()
             .h(px(ROW))
@@ -341,6 +380,7 @@ impl Calendar {
             .when(allowed, |d| d.cursor_pointer())
             .children(strip)
             .child(circle)
+            .children(ring)
     }
 
     fn months(&self, focused: bool) -> Div {
@@ -360,7 +400,13 @@ impl Calendar {
                 .h(px(40.))
                 .child(MONTHS[m as usize - 1])
                 .on_click(move |_, w, cx| send(w, cx));
-                mark(d, m == current, focused && m == current, &p)
+                mark(
+                    d,
+                    format!("month-{m}"),
+                    m == current,
+                    focused && m == current,
+                    &p,
+                )
             }))
     }
 
@@ -380,7 +426,13 @@ impl Calendar {
                     .when(y == s.today().year(), |d| d.text_color(p.accent))
                     .child(y.to_string())
                     .on_click(move |_, w, cx| send(w, cx));
-                mark(d, y == current, focused && y == current, &p)
+                mark(
+                    d,
+                    format!("year-{y}"),
+                    y == current,
+                    focused && y == current,
+                    &p,
+                )
             }))
     }
 }

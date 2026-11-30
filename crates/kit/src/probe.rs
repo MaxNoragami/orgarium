@@ -1,7 +1,7 @@
 //! Named controls and where they were drawn, for tests and checks:
 //! a person finds a button by its name; so can a script, and a check can
 //! tell whether it is inside the window and big enough to hit.
-use gpui::{App, Bounds, Global, IntoElement, Pixels, SharedString, Styled, canvas};
+use gpui::{App, Bounds, Global, Hsla, IntoElement, Pixels, SharedString, Styled, canvas};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -14,6 +14,10 @@ pub struct Controls {
     pub shown: BTreeSet<SharedString>,
     /// The text each button showed, by name.
     pub texts: BTreeMap<SharedString, SharedString>,
+    /// The focus or cursor rings drawn, by control: the ring's color and what it sits on.
+    pub rings: BTreeMap<SharedString, (Hsla, Hsla)>,
+    /// Marks that set a picked item apart, by name: the mark's color and what it sits on.
+    pub marks: BTreeMap<SharedString, (Hsla, Hsla)>,
 }
 
 impl Global for Controls {}
@@ -26,6 +30,8 @@ impl Controls {
         c.over.clear();
         c.shown.clear();
         c.texts.clear();
+        c.rings.clear();
+        c.marks.clear();
     }
 
     pub fn get(cx: &App, name: &str) -> Option<Bounds<Pixels>> {
@@ -76,4 +82,36 @@ pub fn note(name: impl Into<SharedString>) -> impl IntoElement {
         },
         |_, _, _, _| {},
     )
+}
+
+/// A child that records a ring of `color` drawn on `ground` for the control `name`.
+pub fn ring(name: impl Into<SharedString>, color: Hsla, ground: Hsla) -> impl IntoElement {
+    let name = name.into();
+    canvas(
+        move |_, _, cx| {
+            let rings = &mut cx.default_global::<Controls>().rings;
+            rings.insert(name, (color, ground));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// A child that records a mark of `color` on `ground` setting `name` apart as picked.
+pub fn mark(name: impl Into<SharedString>, color: Hsla, ground: Hsla) -> impl IntoElement {
+    let name = name.into();
+    canvas(
+        move |_, _, cx| {
+            let marks = &mut cx.default_global::<Controls>().marks;
+            marks.insert(name, (color, ground));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }

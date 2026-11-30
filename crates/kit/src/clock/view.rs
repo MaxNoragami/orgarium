@@ -80,8 +80,8 @@ impl Clock {
         self
     }
 
-    /// The hour or minute in the header; pressing it picks that field.
-    fn field(&self, mode: Mode, text: String) -> Stateful<Div> {
+    /// The hour or minute in the header; pressing it picks that field. While the clock has focus, the field the keys change shows the focus ring.
+    fn field(&self, mode: Mode, text: String, focused: bool) -> Stateful<Div> {
         let p = &self.palette;
         let s = &self.state;
         let send = self.send(ClockEvent::Mode(mode));
@@ -104,6 +104,10 @@ impl Clock {
             .when(on && s.is_chosen(), |d| d.bg(p.range))
             .when(on && !s.is_chosen(), |d| d.bg(p.hover))
             .child(text)
+            .when(focused && on, |d| {
+                d.shadow(crate::ring(p.ring))
+                    .child(crate::probe::ring(name, p.ring, p.paper))
+            })
             .on_click(move |_, w, cx| send(w, cx))
     }
 
@@ -281,17 +285,18 @@ impl Clock {
 }
 
 impl RenderOnce for Clock {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let s = &self.state;
         let p = self.palette;
+        let focused = self.focus.is_focused(window);
         let header = div()
             .flex()
             .items_center()
             .justify_center()
             .gap_1()
-            .child(self.field(Mode::Hour, format!("{:02}", s.hour())))
+            .child(self.field(Mode::Hour, format!("{:02}", s.hour()), focused))
             .child(div().text_size(px(40.)).text_color(p.muted).child(":"))
-            .child(self.field(Mode::Minute, format!("{:02}", s.minute())));
+            .child(self.field(Mode::Minute, format!("{:02}", s.minute()), focused));
         let dial = self.dial();
         let (up, down) = (
             self.send(ClockEvent::Step(1)),

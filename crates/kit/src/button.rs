@@ -1,7 +1,7 @@
 //! A button: an action, or one choice among others shown in a pastel tint.
 //! Built on GPUI Kit's headless button, which brings focus, Enter and
 //! Space, and the accessible role.
-use crate::{Controls, Icon, Palette, probe, tooltip::tip};
+use crate::{Controls, Icon, Palette, probe, solid, tooltip::tip};
 use gpui::{
     App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
     Refineable, RenderOnce, Role, SharedString, StatefulInteractiveElement, StyleRefinement,
@@ -41,6 +41,8 @@ pub struct Button {
     focusable: bool,
     pub(crate) role: Role,
     tint: Option<(Hsla, Hsla)>,
+    /// What the button sits on, for its focus ring; the paper by default.
+    pub(crate) ground: Option<Hsla>,
     palette: Palette,
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
@@ -78,6 +80,7 @@ impl Button {
             focusable: true,
             role: Role::Button,
             tint: None,
+            ground: None,
             palette,
             focus: None,
             handler: None,
@@ -237,10 +240,27 @@ fn content(
     (main, detail, end)
 }
 
+/// The ring a button draws, if any: around it while the keyboard has focus on it, or inside the row the keyboard points at in a list; and the color it sits on.
+fn ring_of(b: &Button, focus: &FocusHandle, bg: Hsla, window: &Window) -> Option<(bool, Hsla)> {
+    let p = &b.palette;
+    let focused = b.focusable && focus.is_focused(window) && window.last_input_was_keyboard();
+    match (b.disabled, focused, b.pointed) {
+        (true, ..) => None,
+        (false, true, _) => Some((true, b.ground.unwrap_or(p.paper))),
+        (false, false, true) => Some((false, solid(bg, p.paper))),
+        _ => None,
+    }
+}
+
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.palette;
         let (fg, bg, hover) = self.colors();
+        let focus = self.focus.clone().unwrap_or_else(|| {
+            let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle());
+            state.read(cx).clone()
+        });
+        let ring = ring_of(&self, &focus, bg, window);
         let strong = self.on || self.tone == Tone::Primary;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
         if !self.text.is_empty() {
@@ -275,7 +295,14 @@ impl RenderOnce for Button {
             .when(!self.disabled, |b| {
                 b.hover(move |s| s.bg(hover))
                     .active(move |s| s.opacity(0.8))
-                    .focus_visible(move |s| s.shadow(crate::ring(p.ring)))
+            })
+            .when_some(ring, |b, (outside, ground)| {
+                b.shadow(if outside {
+                    crate::ring(p.ring)
+                } else {
+                    crate::ring_inside(p.ring)
+                })
+                .child(crate::probe::ring(self.id.clone(), p.ring, ground))
             })
             .when(self.grow, |b| {
                 b.flex_1()
@@ -284,7 +311,7 @@ impl RenderOnce for Button {
                     .overflow_hidden()
                     .whitespace_nowrap()
             })
-            .when_some(self.focus, |b, f| b.track_focus(&f))
+            .when(self.focusable, |b| b.track_focus(&focus))
             .when_some(self.expanded, |b, open| b.aria_expanded(open))
             .when_some(self.about.clone(), |b, about| {
                 let open = self.expanded == Some(true);

@@ -145,7 +145,9 @@ fn the_focus_ring_and_chosen_marks_meet_three_to_one() {
     check("picked day".into(), style::accent(), picked_day());
     for (name, (fg, bg)) in tints() {
         check(format!("{name}'s check in the menu"), fg, solid(bg));
+        check(format!("keyboard ring on {name}"), style::ring(), solid(bg));
     }
+    check("picked day's dot".into(), style::accent(), picked_day());
     assert!(fails.is_empty(), "below 3:1: {fails:#?}");
 }
 

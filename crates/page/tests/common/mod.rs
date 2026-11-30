@@ -79,3 +79,34 @@ pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
     }
     out
 }
+
+/// WCAG contrast of `fg`, laid over `bg` by its alpha, against `bg` (taken as opaque).
+pub fn contrast(fg: gpui::Hsla, bg: gpui::Hsla) -> f32 {
+    let (f, b) = (gpui::Rgba::from(fg), gpui::Rgba::from(bg));
+    let lin = |c: f32| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lum = |r: f32, g: f32, b: f32| 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    let mix = |x: f32, y: f32| x * f.a + y * (1. - f.a);
+    let a = lum(mix(f.r, b.r), mix(f.g, b.g), mix(f.b, b.b));
+    let c = lum(b.r, b.g, b.b);
+    (a.max(c) + 0.05) / (a.min(c) + 0.05)
+}
+
+/// Colors drawn by control: a ring's or a mark's, and what it sits on.
+pub type Drawn = std::collections::BTreeMap<gpui::SharedString, (gpui::Hsla, gpui::Hsla)>;
+
+/// The rings and the picked marks drawn in the last frame, by control.
+pub fn drawn_marks(cx: &mut VisualTestContext) -> (Drawn, Drawn) {
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let c = cx.try_global::<ui_kit::Controls>();
+        let rings = c.map(|c| c.rings.clone()).unwrap_or_default();
+        let marks = c.map(|c| c.marks.clone()).unwrap_or_default();
+        (rings, marks)
+    })
+}
