@@ -1,4 +1,5 @@
 //! Georgic: open an Org note and edit it.
+mod licenses;
 mod shell;
 
 use gpui::{
@@ -8,24 +9,38 @@ use gpui::{
 use shell::{GoBack, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: georgic NOTE.org";
+const USAGE: &str = "usage: georgic NOTE.org | georgic --licenses";
 
 fn fail(msg: impl std::fmt::Display) -> ! {
     eprintln!("georgic: {msg}");
     std::process::exit(2);
 }
 
-/// The note to open.
-fn path() -> PathBuf {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    match args.as_slice() {
-        [note] => PathBuf::from(note),
-        _ => fail(USAGE),
+/// What the command line asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    Open(PathBuf),
+    Licenses,
+}
+
+fn command(args: &[std::ffi::OsString]) -> Option<Command> {
+    match args {
+        [flag] if flag == "--licenses" => Some(Command::Licenses),
+        [note] => Some(Command::Open(PathBuf::from(note))),
+        _ => None,
     }
 }
 
 fn main() {
-    let path = path();
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let path = match command(&args) {
+        Some(Command::Open(path)) => path,
+        Some(Command::Licenses) => {
+            print!("{}", licenses::text());
+            return;
+        }
+        None => fail(USAGE),
+    };
     if let Err(e) = std::fs::metadata(&path).and_then(|_| std::fs::read_to_string(&path))
         && e.kind() != std::io::ErrorKind::NotFound
     {
