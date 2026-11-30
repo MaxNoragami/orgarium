@@ -1,5 +1,7 @@
 #+title: Orgarium
 
+#+html: <p align="center"><img src="crates/app/logo/seal-orange.svg" alt="Orgarium logo" width="160"/></p>
+
 Orgarium is a native notes app that edits plain Org files. It draws Org as a page with chips, pickers, and toggles, and saves exactly the text you would get from Emacs.
 
 The name is a new Latin word built like /herbarium/, a cabinet of pressed plants: /orgarium/, a place where Org notes are kept and tended.

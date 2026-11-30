@@ -15,6 +15,7 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 3. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
 4. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
 5. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+6. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
 
 * Tests to carry over to TextPage
 

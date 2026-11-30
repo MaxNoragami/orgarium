@@ -1,0 +1,16 @@
+#+title: Logos
+
+The mark is an italic O drawn as a coil of wire, with an r woven through it. The letters are ETbb outlines, so the files need no fonts.
+
+| File                | Use                          | Colours                                |
+|---------------------+------------------------------+----------------------------------------|
+| ~seal-orange.svg~   | Logo, the default            | Cream O and r on a rust disc           |
+| ~seal-org-dark.svg~ | Logo                         | Cream O and r on Org's dark teal       |
+| ~tile-orange.svg~   | App icon, the default        | Orange O, cream r, on ink              |
+| ~tile-org-teal.svg~ | App icon                     | Org's sage O, cream r, on ink          |
+| ~tile-org-dark.svg~ | App icon                     | Org's sage O, cream r, on dark teal    |
+| ~tile-org-mane.svg~ | App icon                     | Orange O, cream r, on dark teal        |
+
+The seal always keeps the O and the r cream. Only its disc changes colour.
+
+~draw.py~ draws every file. Change the colours or the layout there and run it again. Its first lines say how to run it.
