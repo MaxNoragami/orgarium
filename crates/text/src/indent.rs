@@ -1,4 +1,4 @@
-//! Where each block sits among the lists above it: how many list items hold its text, and how far its first line is indented. Kept with the note, read forward with a stack, and read again after an edit only between the list breaks around it.
+//! Where each block sits among the lists above it: how many list items hold its text, as the lists of `lists.rs` say, and how far its first line is indented. Kept with the note, and read again after an edit only between the places around it where every list ends.
 use crate::Note;
 use org_model::BlockKind;
 use std::ops::Range;
@@ -25,38 +25,55 @@ impl Note {
         (org_syntax::columns(ws), item)
     }
 
-    /// Whether block `j` ends every list above it: no item, not indented.
-    pub(crate) fn breaks_lists(&self, j: usize) -> bool {
-        self.own_indent(j) == (0, false)
+    /// Whether every list ends at block `j`, with `depth` quotes open above it: a block outside any quote that is no item and not indented, or that two blank lines part from the block above, unless `gap_known` says those lines may have changed.
+    fn ends_every_list(&self, j: usize, depth: usize, gap_known: bool) -> bool {
+        if depth > 0 {
+            return false;
+        }
+        let (block, _) = self.block(j).expect("a block");
+        let flat = self.own_indent(j) == (0, false) && !matches!(block.kind, BlockKind::End(_));
+        let gap = || {
+            let (lines, above) = (&self.lines[j], &self.lines[j - 1]);
+            crate::lists::ends_lists(&self.text()[above.end..lines.start])
+        };
+        flat || (j > 0 && gap_known && gap())
     }
 
-    /// Read the indents of the blocks in `changed` again, and of those after them up to the next list break; the stack starts empty at the last list break before them.
-    pub(crate) fn read_indents(&mut self, changed: Range<usize>) {
+    /// The blocks to read again after `changed` was read: from the last block at or above it where every list ends to the first such block below it.
+    fn list_span(&self, changed: Range<usize>) -> Range<usize> {
         let n = self.doc().blocks.len();
-        self.indents.resize(n, Indent::default());
-        let from = (0..changed.start.min(n))
+        let (start, end) = (changed.start.min(n), changed.end.min(n));
+        let blocks = &self.doc().blocks;
+        let heading = (0..start)
             .rev()
-            .find(|&j| self.breaks_lists(j))
-            .unwrap_or(0);
-        let mut open: Vec<usize> = Vec::new();
-        for j in from..n {
-            let (columns, item) = self.own_indent(j);
-            if j >= changed.end && !item && columns == 0 {
-                break;
+            .find(|&k| matches!(blocks[k].kind, BlockKind::Heading(_)));
+        let first = heading.unwrap_or(0);
+        let (mut from, mut depth) = (first, 0usize);
+        for (j, block) in blocks.iter().enumerate().skip(first) {
+            if j <= start && self.ends_every_list(j, depth, true) {
+                from = j;
             }
-            while open.last().is_some_and(|&c| c >= columns) {
-                open.pop();
+            if j >= end && self.ends_every_list(j, depth, j > end) {
+                return from..j + 1;
             }
-            if !item && columns == 0 {
-                open.clear();
+            match block.kind {
+                BlockKind::Begin(_) => depth += 1,
+                BlockKind::End(_) => depth = depth.saturating_sub(1),
+                _ => {}
             }
-            self.indents[j] = Indent {
-                items: open.len() + usize::from(item),
-                columns,
-            };
-            if item {
-                open.push(columns);
-            }
+        }
+        from..n
+    }
+
+    /// Read the indents of the blocks in `changed` again, with those around them up to where every list ends: how many items hold each, from [`Self::holders`], and its own indent.
+    pub(crate) fn read_indents(&mut self, changed: Range<usize>) {
+        self.indents
+            .resize(self.doc().blocks.len(), Indent::default());
+        let span = self.list_span(changed);
+        let held = self.holders(span.clone());
+        for (j, items) in span.zip(held) {
+            let columns = self.own_indent(j).0;
+            self.indents[j] = Indent { items, columns };
         }
     }
 }
@@ -81,6 +98,48 @@ mod tests {
         );
         assert_eq!(indents("* H\n  - item\n"), [(0, 0), (1, 2)]);
         assert_eq!(indents("   indented, no list\n"), [(0, 3)]);
+    }
+
+    /// Lists end as `org-list-struct` ends them: at two blank lines, and at text no deeper than the list's first item.
+    #[test]
+    fn items_hold_text_only_until_their_list_ends() {
+        assert_eq!(indents("- a\n\n\n  text\n"), [(1, 0), (0, 2)]);
+        assert_eq!(indents("- a\n\n  text\n"), [(1, 0), (1, 2)]);
+        assert_eq!(
+            indents("  - a\n  text\n    - b\n"),
+            [(1, 2), (0, 2), (1, 4)]
+        );
+        assert_eq!(
+            indents("- a\n  - b\n\n   t\n\n  u\n"),
+            [(1, 0), (2, 2), (2, 3), (1, 2)]
+        );
+        assert_eq!(
+            indents("- a\n  - b\n\n t\n\n   u\n"),
+            [(1, 0), (2, 2), (1, 1), (1, 3)]
+        );
+        assert_eq!(
+            indents("- a\n  #+begin_quote\n  - q\n  t\n  #+end_quote\n  more\n"),
+            [(1, 0), (1, 2), (2, 2), (1, 2), (1, 2), (1, 2)]
+        );
+    }
+
+    /// Blank lines added above an item's text end its list there, and the text after it too leaves the list.
+    #[test]
+    fn a_second_blank_line_ends_the_list_for_everything_below() {
+        let mut note = Note::new("- a\n\n  t1\n\n  t2\n- b\n");
+        note.replace(4..4, "\n");
+        let mine: Vec<_> = (0..note.doc().blocks.len())
+            .map(|i| note.indent(i))
+            .collect();
+        let fresh = Note::new(note.text());
+        let theirs: Vec<_> = (0..fresh.doc().blocks.len())
+            .map(|i| fresh.indent(i))
+            .collect();
+        assert_eq!(mine, theirs);
+        assert_eq!(
+            theirs.iter().map(|i| i.items).collect::<Vec<_>>(),
+            [1, 0, 0, 1]
+        );
     }
 
     #[test]

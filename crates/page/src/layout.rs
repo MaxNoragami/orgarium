@@ -103,9 +103,9 @@ impl TextLayout {
         };
         let mut candidates = super::reuse::candidates(
             std::mem::take(&mut self.blocks),
-            if same_style { &self.ids } else { &[] },
-            note.ids(),
+            (if same_style { &self.ids } else { &[] }, note.ids()),
             same_style && same_source,
+            |b| b.give_back(&caches),
         );
         self.gaps.clear();
         self.quotes.clear();
@@ -131,10 +131,8 @@ impl TextLayout {
                 depth: open.len(),
                 indent: indent_x(&note.block_decorations(i)),
             };
-            let mut b = candidates
-                .next()
-                .flatten()
-                .and_then(|b| b.reuse(&source, place, &self.revealed, reveal))
+            let old = candidates.next().flatten();
+            let mut b = Block::reused(old, &source, place, (&self.revealed, reveal), &caches)
                 .unwrap_or_else(|| shape(note, i, reveal, place, &pass, window));
             y += b.style.above;
             b.top = y;
@@ -164,6 +162,7 @@ impl TextLayout {
         self.ids.extend_from_slice(note.ids());
         self.revealed.clone_from(reveal);
         self.rows = self.build_rows();
+        drop(candidates);
         self.caches = caches;
     }
 

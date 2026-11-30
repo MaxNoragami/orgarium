@@ -1,15 +1,17 @@
 //! Reuse the unchanged prefix and suffix of the previous layout after an edit.
 use super::block::Place;
+use super::breaker::Caches;
 use super::layout::Block;
 use org_text::{Piece, Reveal};
 use std::ops::Range;
 
-pub fn candidates(
+/// The old block for each new one, where the ids say it is the same; `dropped` takes the old blocks that have none.
+pub fn candidates<F: FnMut(Block)>(
     blocks: Vec<Block>,
-    old: &[u64],
-    new: &[u64],
+    (old, new): (&[u64], &[u64]),
     same_source: bool,
-) -> impl Iterator<Item = Option<Block>> + use<> {
+    mut dropped: F,
+) -> impl Iterator<Item = Option<Block>> + use<F> {
     let same = |(a, b): (&u64, &u64)| a == b;
     let prefix = if same_source {
         new.len()
@@ -26,13 +28,10 @@ pub fn candidates(
     let skip = old.len() - prefix - suffix;
     let mut blocks = blocks.into_iter();
     (0..new.len()).map(move |i| {
-        if i < prefix || i > tail {
-            blocks.next()
-        } else if i == tail {
-            blocks.nth(skip)
-        } else {
-            None
+        if i == prefix {
+            blocks.by_ref().take(skip).for_each(&mut dropped);
         }
+        (i < prefix || i >= tail).then(|| blocks.next()).flatten()
     })
 }
 
@@ -43,19 +42,27 @@ fn local_reveal(reveal: &Reveal, source: Range<usize>) -> impl Iterator<Item = (
 }
 
 impl Block {
-    pub fn reuse(
-        mut self,
+    /// `old` moved to `source`, if it shows the same there; otherwise its rows go back to `caches`.
+    pub fn reused(
+        old: Option<Self>,
         source: &Range<usize>,
         place: Place,
-        old: &Reveal,
-        new: &Reveal,
+        (was, now): (&Reveal, &Reveal),
+        caches: &Caches,
     ) -> Option<Self> {
-        if self.place != place
-            || self.source.len() != source.len()
-            || !local_reveal(old, self.source.clone()).eq(local_reveal(new, source.clone()))
-        {
+        let old = old?;
+        let same = old.place == place
+            && old.source.len() == source.len()
+            && local_reveal(was, old.source.clone()).eq(local_reveal(now, source.clone()));
+        if !same {
+            old.give_back(caches);
             return None;
         }
+        Some(old.moved_to(source))
+    }
+
+    /// The block with its ranges moved to start where `source` does.
+    fn moved_to(mut self, source: &Range<usize>) -> Self {
         if self.source.start != source.start {
             let (from, to) = (self.source.start, source.start);
             let rebase = |r: &mut Range<usize>| *r = to + (r.start - from)..to + (r.end - from);
@@ -72,6 +79,13 @@ impl Block {
                 .for_each(rebase);
             self.source = source.clone();
         }
-        Some(self)
+        self
+    }
+
+    /// Give the rows of a block the page no longer shows back to the line cache, so the block that replaces it shapes only the lines that changed.
+    pub fn give_back(self, caches: &Caches) {
+        for line in self.lines {
+            caches.lines.offer(line.key, line.rows);
+        }
     }
 }

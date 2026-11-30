@@ -1,6 +1,7 @@
 //! A page in a test window, with the platform's real text shaping.
 #![allow(dead_code)]
 pub mod pick;
+pub mod speed;
 use gpui::{
     Bounds, Entity, Focusable, Pixels, TestAppContext, TestDispatcher, VisualTestContext, px, size,
 };

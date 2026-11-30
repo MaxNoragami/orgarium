@@ -104,6 +104,8 @@ pub struct Line {
     /// Top, from the block's top.
     pub top: Pixels,
     pub rows: std::sync::Arc<Vec<RowText>>,
+    /// What the rows are kept under between layouts.
+    pub key: u64,
 }
 
 impl Line {

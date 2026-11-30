@@ -41,7 +41,7 @@ A decoration covers a range of the text and says what the page shows there, how 
 
 Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
 
-Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. The note keeps each block's indent, read forward with a stack of the open items. After an edit it reads them again only from the last block before the edit that ends every list, a block that is no item and not indented, to the next such block after it. The page reads a block's place only from its block decorations, which do not change with the caret, and places the block from them alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
+Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. The count comes from the lists the note reads as ~org-list-struct~ reads them, in ~crates/text/src/lists.rs~, the same lists the list commands use. A list ends at two blank lines and at text no deeper than its first item. An item counts itself and its parents. Other text counts the items it is indented under, and an item stops holding text at the first line no deeper than the item. The note keeps each block's indent. After an edit it reads them again only between the places around the edit where every list ends: a block outside any quote that is no item and not indented, or that two blank lines part from the block above. The page reads a block's place only from its block decorations, which do not change with the caret, and places the block from them alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
 
 * Positions at a soft wrap
 
@@ -65,30 +65,44 @@ A property test runs random sequences of actions and checks every rule after eve
 
 * Speed
 
-~crates/page/tests/text_speed.rs~ holds typing in a 5,000-line note to a headless CPU budget of one frame (16 ms) in ~make check~. The test types 40 letters at the start, the middle, and the end of a synthetic note of headings, paragraphs, lists, code, tables, quotes, dates, and links. Each key goes through the page as typing does: the text is edited, laid out, and painted again.
+A key, from input to the painted page, takes less than a frame (16 ms at 60 Hz) and leaves room for the renderer. Two kinds of test hold this.
 
-The test runs in GPUI's headless test window. Text is shaped by the real platform text system, but no GPU renderer draws the frame and nothing is presented to a screen. The numbers below leave out that part of a real frame. ~make check~ does not measure the real latency of a frame on a display.
+- ~make check~ runs ~crates/page/tests/text_speed.rs~ in a debug build, beside Clippy and the other tests. It checks how the cost of a key grows. Typing in a 5,000-line note may cost at most four times what it costs in a 250-line note of the same sections, at the start, the middle, and the end. A paragraph of 20,000 bytes may cost at most six times one of 5,000 bytes, a list of 5,000 sub-items six times one of 1,250, and a code block of 2,000 lines six times one of 500, where linear growth costs four times. Each long case also has a ceiling a key: one frame in the 5,000-line note, ten frames in the paragraph, and four in the list and the code block.
+- ~make bench~ runs ~crates/page/tests/text_bench.rs~ in a release build and prints a table of the same cases. It fails when a case takes more than half a frame a key on average in its least disturbed run, or its slowest key in any run takes more than a frame. In the paragraph, the list, and the code block, it also types a key below the block after each run, which lays the page out and leaves the block alone. It then puts the caret back and times the next key, which must also fit in a frame. Before a dropped block gave its rows back to the cache, that key took 72 ms in the 2,000-line code block in a release build. The other half of the frame is left for the renderer, which the tests leave out.
 
-Wall-clock times per key on an idle machine:
+Each test opens its notes in GPUI's headless test window. Text is shaped by the real platform text system, but no GPU renderer draws the frame and nothing is presented to a screen. The tests do not measure the real latency of a frame on a display.
 
-| Build   | Parse          | Median           | 90th percentile |
-|---------+----------------+------------------+-----------------|
-| debug   | whole note     | 25 to 27 ms      | 28 to 34 ms     |
-| debug   | touched blocks | 3.8 to 4.9 ms    | 4.1 to 6.6 ms   |
-| release | whole note     | 2.8 to 3.1 ms    | 3.2 to 4.6 ms   |
-| release | touched blocks | 0.49 to 0.73 ms  | 0.59 to 1.1 ms  |
+CPU time a key, the least disturbed run of each case, on an 8-core machine with no build running:
 
-Each range runs over the three places in the note. The 90th percentile is the nearest-rank one.
+| Case                          | Debug           | Release            |
+|-------------------------------+-----------------+--------------------|
+| 250-line note                 | 1.8 to 3.0 ms   | 0.19 to 0.32 ms    |
+| 5,000-line note               | 4.4 to 7.0 ms   | 0.57 to 0.83 ms    |
+| Paragraph of 5,000 bytes      | 16 ms           | 1.5 ms             |
+| Paragraph of 20,000 bytes     | 47 ms           | 4.3 ms             |
+| List of 1,250 sub-items       | 6.4 ms          | 0.67 ms            |
+| List of 5,000 sub-items       | 20 ms           | 2.1 ms             |
+| Code block of 500 lines       | 9.1 ms          | 0.93 ms            |
+| Code block of 2,000 lines     | 25 ms           | 2.8 ms             |
 
-More tests type into large blocks and long lists. A paragraph of 20,000 bytes may cost at most six times one of 5,000 bytes per key, and a list of 5,000 sub-items at most six times one of 1,250, where linear growth costs about four times. Each may cost at most four frames a key, as may a code block of 2,000 indented lines. A block is laid out again on every key, so its cost grows with its size. The page keeps between layouts the measured pieces of each line, the shaped rows, and each line's rows, so a key lays out again only the line it edits and the rows that move. The 20,000-byte paragraph still costs about 50 ms a key in a debug build, because typing near its start moves every row after it.
+Each range runs over the three places in the note.
 
-** What the latency test checks
+** How the speed tests measure
 
-The test is a CPU regression budget, not a latency measurement. It fails when the mean CPU work per key passes 16 ms at any of the three places. It reads the test thread's ~CLOCK_THREAD_CPUTIME_ID~ clock once before and once after the 40 keys, so the mean also counts the test's check after each key that the page drew it. The thread's time covers the page's work, because GPUI's test dispatcher runs its tasks on the calling thread and text shaping on Linux is synchronous.
+Each case types 40 letters at one place. Each key is timed from input to the painted page on the test thread's ~CLOCK_THREAD_CPUTIME_ID~ clock: the text is edited, laid out, and painted again. The check that the page drew the key runs between keys, outside the timed part. Each case types three runs of 40 keys into one open page, five in the bench, and counts the run with the lowest mean.
 
-- Wall-clock time measures the scheduler as much as the page. ~make check~ runs clippy and other test binaries beside this test. With 8 busy loops on 8 cores, the wall-clock 90th percentile rose to 19 to 26 ms, while the CPU time stayed at 6 to 7 ms a key. The test prints the wall-clock median and 90th percentile as diagnostics only.
-- When the clock is missing or does not move, the test holds the wall-clock median to 16 ms instead.
-- A debug build meets the budget, so both builds use the same 16 ms. Parsing the whole note on every key costs 24 to 29 ms a key in a debug build, and the test fails on it.
+- The thread's time covers the page's work, because GPUI's test dispatcher runs its tasks on the calling thread and text shaping on Linux is synchronous.
+- Wall-clock time measures the scheduler as much as the page. The tests print the wall-clock median and 90th percentile as diagnostics only.
+- When the clock is missing or does not move, the tests use the wall-clock median instead.
+
+** Why make check holds ratios
+
+The CPU time of the same work still grows with the load on the machine. Other threads share a core's hyperthreads and caches, and the clock speed changes. In the same debug build, the 20,000-byte paragraph measured 47 ms a key alone and 65 ms with eight busy loops on eight cores. A bound set within a few milliseconds of the measured cost fails on a busy machine.
+
+- A ratio cancels most of the load. The short and the long note are open side by side and typed in turns, so a change in load reaches both. With eight busy loops, the paragraph cost two fifths more a key, and its ratio stayed at 2.9. The ratios of all cases stayed between 1.7 and 3.0.
+- The ratios catch a cost that grows with the note. Parsing the whole note again on every key makes the 5,000-line note cost eight times the 250-line note, and the test fails.
+- The ceilings catch a slowdown that reaches short and long alike. Each lies at least twice above the cost measured with eight busy loops.
+- The frame budgets need a quiet machine and a release build, so ~make bench~ holds them and ~make check~ does not.
 
 ** How a note is read
 
@@ -99,21 +113,29 @@ Block structure does not depend on the TODO states, but every heading's state do
 ~Note::replace~ parses again only the blocks an edit touches, and gives the same blocks as a full parse.
 
 1. It drops the part of the edit that leaves the text alone at either end. Undo replaces the whole text, so this makes undo a small edit too.
-2. It starts at the last heading above the edited line, or at the top of the note when there is no heading above it.
+2. It starts at the last block that starts above the edited line. When that block is inside a quote, center, or special block, it starts at the block's opener. When a block between the last heading above and that block opens a fence that found no closer, it starts at the first such block, or at the opener that holds it.
 3. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
 4. It parses the whole note instead when the blocks it read again hold other ~#+TODO:~ style keywords than the blocks they replace, counting those inside dynamic blocks and drawers. ~org_syntax::todo_declarations~ collects them, for this check and for a full parse alike. Those keywords give the states that every heading reads with. A ~#+TODO:~ line inside a source or example block is not a keyword, as in Emacs, so editing it changes no heading.
 
 This gives the same blocks because of how far the parser looks:
 
+- A block reads its own lines and the first line of the block after it, which tells it where it ends. Only an opener looks further: ~#+begin_~, ~#+begin:~, ~\begin{~, and a drawer's ~:NAME:~ look ahead for their closer. ~org_syntax::open_ended~ says whether a block opened such a fence and found no closer. An opener that found its closer keeps it, because a fence closes at the first closer.
 - A heading ends the section above it. A block cannot look past the next heading for a closing fence, even when its opener is on the line directly above that heading.
 - An edit below a heading cannot change the blocks above it unless it changes the note's TODO declarations.
+- An edit cannot change a block that ends before the block that starts above the edited line, unless an opener above it still looks for its closer. A long list or section without headings is therefore read again from the edited item, not from its top.
 - A block reads only the two blocks above it and whether every block so far is a comment, which decides where property drawers count.
 
-~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. It also checks that adding a closer below a heading cannot close a block above it.
+~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. Some edits put an opener at a line's start and its closer a few lines below. Others check that adding a closer below a heading cannot close a block above it, and that closing an opener far above an edit in a list reads the opener again.
 
 ** What the page does per key
 
 Each block has an id that it keeps while edits leave it alone. The page keeps a block's layout while its id stays the same, and shapes only the blocks that were parsed again with a change. It still walks every block and rebuilds the row list on each key, which takes about 2.5 ms of a debug keystroke on 5,000 lines. Painting takes about 1 ms. These grow with the note and are the next costs to cut.
+
+A block is laid out again on every key that changes it, so its cost grows with its size. The page keeps between layouts the measured pieces of each line, the shaped rows, and each line's rows, so a key lays out again only the line it edits.
+
+- A line's rows are kept under a key of everything they depend on. When the page drops a block, because it changed or shows differently, it gives the block's rows back to that cache, so the block that replaces it finds them. Without this, a block that a layout left alone loses its rows, and the next key in it shapes every line of it again.
+- A row's shape is kept under its text and style. Its place in the line counts only when it holds a tab, whose stops depend on where the row starts. Typing near the start of a long line moves every row after it, and those rows are found again where their text did not change.
+- A paragraph is one line, so typing in it still measures, breaks, and places every row of the paragraph again. That is most of the 47 ms a key in the 20,000-byte paragraph.
 
 * Why the parser is our own
 

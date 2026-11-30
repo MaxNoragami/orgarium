@@ -58,6 +58,41 @@ pub fn drawer_name(rest: &str) -> Option<&str> {
     (ok && !inner.eq_ignore_ascii_case("end")).then_some(inner)
 }
 
+/// A line that opens a fence, which the parser closes at the first closer it finds before the next heading.
+#[derive(Debug, PartialEq)]
+pub enum Opener<'a> {
+    /// `#+begin_NAME`, its name in lower case.
+    Block(String),
+    /// `#+begin:`, a dynamic block.
+    Dynamic,
+    /// `\begin{NAME}`.
+    Latex(&'a str),
+    /// `:NAME:`.
+    Drawer(&'a str),
+}
+
+/// The fence `rest`, a line without its indentation, opens, if any.
+pub fn opener(rest: &str) -> Option<Opener<'_>> {
+    if let Some(name) = drawer_name(rest) {
+        return Some(Opener::Drawer(name));
+    }
+    if let Some((name, _)) = rest
+        .strip_prefix("\\begin{")
+        .and_then(|r| r.split_once('}'))
+    {
+        return Some(Opener::Latex(name));
+    }
+    let head = rest.get(..8)?;
+    if head.eq_ignore_ascii_case("#+begin:") {
+        return Some(Opener::Dynamic);
+    }
+    if !head.eq_ignore_ascii_case("#+begin_") {
+        return None;
+    }
+    let name = rest[8..].split_whitespace().next()?;
+    Some(Opener::Block(name.to_ascii_lowercase()))
+}
+
 pub fn drawer_end(line: &str) -> bool {
     content(line).trim().eq_ignore_ascii_case(":end:")
 }
