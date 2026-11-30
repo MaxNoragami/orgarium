@@ -30,5 +30,8 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = 
 [profile.dev]
 debug = "line-tables-only"
 
+# Dependencies (GPUI, shaping) build lightly optimized, so debug tests that
+# open large notes run in reasonable time.
 [profile.dev.package."*"]
 debug = false
+opt-level = 1
