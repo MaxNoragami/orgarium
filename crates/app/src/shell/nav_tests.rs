@@ -176,28 +176,26 @@ fn the_header_buttons_step_and_are_disabled_with_nothing_to_go_to() {
 }
 
 #[test]
-fn the_mouse_side_buttons_go_back_and_forward() {
+fn each_click_of_a_mouse_side_button_steps_once() {
     let dir = tempfile::tempdir().unwrap();
-    let [a, b, _, _] = chain(&real(&dir));
+    let [a, b, c, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
     follow(&shell, cx, "to b");
+    follow(&shell, cx, "to c");
     let on_page = gpui::point(gpui::px(400.), gpui::px(300.));
-    let side = |d| MouseButton::Navigate(d);
-    cx.simulate_mouse_down(on_page, side(NavigationDirection::Back), Modifiers::none());
-    cx.simulate_mouse_up(on_page, side(NavigationDirection::Back), Modifiers::none());
-    assert_eq!(path(&shell, cx), a);
-    cx.simulate_mouse_down(
-        on_page,
-        side(NavigationDirection::Forward),
-        Modifiers::none(),
-    );
-    cx.simulate_mouse_up(
-        on_page,
-        side(NavigationDirection::Forward),
-        Modifiers::none(),
-    );
-    assert_eq!(path(&shell, cx), b);
+    let click = |cx: &mut VisualTestContext, d| {
+        let button = MouseButton::Navigate(d);
+        cx.simulate_mouse_down(on_page, button, Modifiers::none());
+        cx.simulate_mouse_up(on_page, button, Modifiers::none());
+        cx.run_until_parked();
+    };
+    let (back, forward) = (NavigationDirection::Back, NavigationDirection::Forward);
+    for (d, to) in [(back, &b), (back, &a), (forward, &b), (forward, &c)] {
+        click(cx, d);
+        assert_eq!(&path(&shell, cx), to, "one click, one step {d:?}");
+    }
+    assert_eq!(stacks(&shell, cx), (vec![a, b], vec![]));
 }
 
 #[test]
