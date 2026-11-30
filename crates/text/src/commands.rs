@@ -147,8 +147,6 @@ impl TextEditor {
         if items.is_empty() {
             return false;
         }
-        let caret = self.sel;
-        let mut shift = 0isize;
         for i in items.into_iter().rev() {
             let (_, lines) = self.note.block(i).expect("item");
             let line_starts: Vec<usize> = std::iter::once(lines.start)
@@ -166,23 +164,15 @@ impl TextEditor {
                         .take_while(|c| *c == ' ')
                         .count();
                     self.edit(s..s + n, "");
-                    shift -= n as isize;
                 } else {
                     self.edit(s..s, "  ");
-                    shift += 2;
                 }
             }
         }
-        let move_by = |o: usize| o.saturating_add_signed(shift.signum() * shift.abs().min(2));
-        self.sel = Selection {
-            anchor: move_by(caret.anchor),
-            head: move_by(caret.head),
-        };
         true
     }
 
-    /// One text edit as its own undo step, the caret left where it was
-    /// (callers place it).
+    /// One text edit as its own undo step, the selection kept on the text it was on: after the edit it moves with the text, inside the replaced range it goes to its start.
     pub(crate) fn edit(&mut self, range: Range<usize>, with: &str) {
         let sel = self.sel;
         self.replace_text(range.clone(), with, Group::Other);
@@ -191,7 +181,7 @@ impl TextEditor {
             if o >= range.end {
                 o.saturating_add_signed(delta)
             } else {
-                o.min(range.start.max(o))
+                o.min(range.start)
             }
         };
         self.sel = Selection {
