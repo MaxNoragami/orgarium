@@ -228,6 +228,11 @@ impl TextPage {
         }
         let link = self.editor.link_at(self.editor.sel.head)?;
         let at = self.link_anchor(link.label.as_ref().map_or(link.range.start, |r| r.start))?;
+        let m = if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Ctrl"
+        };
         let bar = card()
             .flex()
             .items_center()
@@ -245,12 +250,14 @@ impl TextPage {
                 Button::new("link-open", "", style::palette())
                     .icon(ui_kit::Icon::ExternalLink)
                     .label("Open link")
+                    .about(format!("Open link ({m}+Enter)"))
                     .on_click(cx.listener(|v, _, _, cx| v.open_link(cx))),
             )
             .child(
                 Button::new("link-edit", "", style::palette())
                     .icon(ui_kit::Icon::Pencil)
                     .label("Edit link")
+                    .about(format!("Edit link ({m}+K)"))
                     .on_click(cx.listener(|v, _, w, cx| v.edit_link(w, cx))),
             )
             .when(!link.plain, |d| {
@@ -258,6 +265,7 @@ impl TextPage {
                     Button::new("link-remove", "", style::palette())
                         .icon(ui_kit::Icon::Unlink)
                         .label("Remove link")
+                        .about(format!("Remove link ({m}+Shift+K)"))
                         .on_click(cx.listener(|v, _, _, cx| v.edit(cx, |e| e.remove_link()))),
                 )
             });

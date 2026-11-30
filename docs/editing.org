@@ -70,6 +70,7 @@ Each key is one command and one undo step. On macOS, Option types a character, s
 - Ctrl+K on a link edits its target. On a selection inside one link's label it edits that link's target. On a selection without links it makes the selection the label of a new link. A selection that takes in part of a link does nothing.
 - A plain click on a link places the caret in it and opens its text. Ctrl+Enter or Ctrl+click follows it.
 - Ctrl+Shift+K removes a link and keeps its label.
+- While the caret is in a link, a bar under it opens, edits, or removes the link. Each button's tooltip names its key.
 
 * Back and forward
 

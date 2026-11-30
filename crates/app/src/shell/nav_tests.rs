@@ -311,11 +311,15 @@ fn tip_on(cx: &mut VisualTestContext, name: &str) -> bool {
 }
 
 #[test]
-fn back_shows_a_tooltip() {
+fn back_and_the_link_bar_show_tooltips_with_their_keys() {
     let dir = tempfile::tempdir().unwrap();
     let [a, _, _, _] = chain(dir.path());
     let mut app = app();
     let (shell, cx) = open(&mut app, a);
+    let page = shell.read_with(cx, |s, _| s.page.clone());
+    page.update(cx, |p, cx| p.set_caret(A.find("to b").unwrap(), cx));
+    cx.run_until_parked();
+    assert!(tip_on(cx, "link-open"), "Open link names Ctrl+Enter");
     follow(&shell, cx, "to b");
     assert!(tip_on(cx, "back"));
 }
