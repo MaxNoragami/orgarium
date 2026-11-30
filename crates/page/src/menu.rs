@@ -62,7 +62,7 @@ impl Menu {
         let (current, mut choices): (_, Vec<Choice>) = match kind {
             MenuKind::Todo => {
                 let words = org_syntax::TodoKeywords::of(doc);
-                let choices = words.open.iter().chain(&words.done).map(|w| Choice {
+                let choices = words.order.iter().map(|w| Choice {
                     value: Some(w.clone()),
                     label: w.clone(),
                     colors: chips::todo(w, words.is_done(w)),
@@ -71,12 +71,13 @@ impl Menu {
             }
             MenuKind::Priority => {
                 let range = org_syntax::priorities(doc);
-                let choices = (range.highest..=range.lowest).map(|p| Choice {
+                let all = (range.highest.0..=range.lowest.0).map(org_model::Priority);
+                let choices = all.filter(|p| p.settable()).map(|p| Choice {
                     value: Some(p.to_string()),
                     label: p.to_string(),
                     colors: chips::priority(p),
                 });
-                (h.priority.map(String::from), choices.collect())
+                (h.priority.map(|p| p.to_string()), choices.collect())
             }
         };
         choices.push(Choice {
@@ -201,7 +202,7 @@ impl TextPage {
             }
             MenuKind::Priority => {
                 self.edit(cx, |e| {
-                    e.set_priority(menu.block, value.and_then(|v| v.chars().next()))
+                    e.set_priority(menu.block, value.and_then(org_model::Priority::parse))
                 });
             }
         }

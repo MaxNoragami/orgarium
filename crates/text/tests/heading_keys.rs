@@ -85,7 +85,7 @@ fn states_cycle_through_none_and_priorities_stop_at_the_ends() {
     let mut e = TextEditor::new("* x\n");
     let mut seen = Vec::new();
     for _ in 0..3 {
-        e.shift_priority(0, true);
+        e.shift_priority(0, true, false);
         seen.push(e.text().trim_end().to_owned());
     }
     assert_eq!(seen, ["* [#B] x", "* [#A] x", "* x"]);
@@ -101,4 +101,28 @@ fn the_checkbox_at_the_caret_toggles_only_its_mark() {
     let mut e = caret_at("- [-] a\n", "a");
     e.toggle_checkbox_at_caret();
     assert_eq!(e.text(), "- [X] a\n", "a partial box is ticked, as in Org");
+}
+
+#[test]
+fn a_state_change_from_the_body_maps_the_caret_through_every_edit() {
+    let text = "* DONE a             :t:\nCLOSED: [2026-11-01 Sun 10:00]\nbody\n* b\n";
+    let mut e = caret_at(text, "body");
+    for _ in 0..4 {
+        e.cycle_todo(0, true, now());
+        let at = e.text().find("body").unwrap();
+        assert_eq!(e.sel, Selection::caret(at), "{:?}", e.text());
+        assert_eq!(e.heading_at_caret(), Some(0));
+    }
+}
+
+#[test]
+fn moving_a_planning_date_to_another_kind_is_one_undo_step() {
+    use org_model::PlanningKind::{Deadline, Scheduled};
+    let text = "* a\nSCHEDULED: <2026-11-20 Fri> DEADLINE: <2026-12-01 Tue>\n";
+    let mut e = TextEditor::new(text);
+    let stamp = org_syntax::parse_timestamp("<2026-11-21 Sat>").unwrap().0;
+    e.move_planning(0, Scheduled, Deadline, stamp);
+    assert_eq!(e.text(), "* a\nDEADLINE: <2026-11-21 Sat>\n");
+    e.undo();
+    assert_eq!(e.text(), text);
 }

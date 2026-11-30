@@ -29,12 +29,10 @@ pub fn heading_parts(line: &str, level: usize, is_keyword: impl Fn(&str) -> bool
     }
     let mut priority = None;
     if let Some(p) = line[i..].strip_prefix("[#")
-        && let Some(c) = p.chars().next()
-        && priority_value(c)
-        && p[1..].starts_with(']')
+        && let Some(n) = (1..=2).find(|&n| p.get(n..n + 1) == Some("]") && priority_text(&p[..n]))
     {
-        priority = Some(i..i + 4);
-        i = blank(i + 4);
+        priority = Some(i..i + 3 + n);
+        i = blank(i + 3 + n);
     }
     let tail = i + line[i..].trim_end_matches([' ', '\t', '\r']).len();
     let body = &line[i..tail];
@@ -55,9 +53,9 @@ pub fn heading_parts(line: &str, level: usize, is_keyword: impl Fn(&str) -> bool
     }
 }
 
-/// A priority Org reads in one character: a letter, as `org-priority-value-regexp` reads it with case folding, or a digit.
-pub fn priority_value(c: char) -> bool {
-    c.is_ascii_alphanumeric()
+/// Whether `[#text]` holds a priority Org reads: a letter in either case, or a number from 0 to 64.
+pub fn priority_text(text: &str) -> bool {
+    org_model::Priority::parse(text).is_some()
 }
 
 fn is_tags(token: &str) -> bool {
@@ -97,7 +95,7 @@ pub fn heading(line: &str, level: usize, todo: &[String]) -> Heading {
         keyword: parts.keyword.map(|k| line[k].to_owned()),
         priority: parts
             .priority
-            .and_then(|p| line[p.start + 2..].chars().next()),
+            .and_then(|p| org_model::Priority::parse(&line[p.start + 2..p.end - 1])),
         title: crate::inline::parse(&line[parts.title.clone()]),
         tags,
         tags_gap: line[parts.title.end..gap_end].to_owned(),

@@ -77,7 +77,9 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Dates in text draw as two-part pills, like heading dates.
 - [ ] Property drawers, tables, and LaTeX environments get their own editors. They open as editable Org text today.
 - [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does. Today it becomes DONE with ~CLOSED:~. Org 9.8.13 moves every repeating date in the entry, drops a ~SCHEDULED:~ date without a repeat, sets ~:LAST_REPEAT:~ in the property drawer, and adds a ~- State "DONE" from "TODO" [time]~ line under it, inside ~:LOGBOOK:~ only when the file has ~#+STARTUP: logdrawer~. ~crates/text/tests/commands.el~ can compare it once the command exists.
-- [ ] Ticking a checkbox leaves the statistics cookies above it, such as ~[1/2]~, as written. Org counts them again.
+- [x] Ticking a checkbox updates the parent boxes and the statistics cookies, such as ~[1/2]~, as Org does.
+- [ ] A cookie inside a drawer or a quote counts the boxes of the whole section, where Org counts only those in its container, and ~:COOKIE_DATA:~ is not read. State changes do not count TODO cookies again.
+- [ ] ~#+STARTUP: odd~ is not read, so promoting and demoting step by one star, where Org steps by two.
 - [ ] Tags are not aligned to Org's tags column. A command keeps them in the column they were in, and a heading whose tags were not aligned stays that way, where Org aligns them.
 - [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
 - [x] The parser survives random input.

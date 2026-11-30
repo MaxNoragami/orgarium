@@ -23,21 +23,24 @@ fn after(text: &str, f: impl FnOnce(&mut TextEditor)) -> (String, Heading) {
 /// A heading's state, priority, title text and tags.
 fn meta(h: &Heading) -> (Option<&str>, Option<char>, String, Vec<String>) {
     let title = h.title.text.clone();
-    (h.keyword.as_deref(), h.priority, title, h.tags.clone())
+    let p = h.priority.map(|p| p.to_string().chars().next().unwrap());
+    (h.keyword.as_deref(), p, title, h.tags.clone())
 }
+
+const A: Option<org_model::Priority> = Some(org_model::Priority(b'A'));
 
 #[test]
 fn a_priority_goes_after_the_state_whatever_the_spaces() {
-    let (text, h) = after("*  TODO x\n", |e| e.set_priority(0, Some('A')));
+    let (text, h) = after("*  TODO x\n", |e| e.set_priority(0, A));
     assert_eq!(text, "*  TODO [#A] x\n", "as org-priority writes it");
     assert_eq!(meta(&h), (Some("TODO"), Some('A'), "x".into(), vec![]));
-    let (text, h) = after("*  TODO  [#B]  x  :a:\n", |e| e.set_priority(0, Some('A')));
+    let (text, h) = after("*  TODO  [#B]  x  :a:\n", |e| e.set_priority(0, A));
     assert_eq!(text, "*  TODO  [#A]  x  :a:\n");
     assert_eq!(
         meta(&h),
         (Some("TODO"), Some('A'), "x".into(), vec!["a".into()])
     );
-    let (text, h) = after("* TODO \n", |e| e.set_priority(0, Some('A')));
+    let (text, h) = after("* TODO \n", |e| e.set_priority(0, A));
     assert_eq!(text, "* TODO [#A]\n");
     assert_eq!(meta(&h), (Some("TODO"), Some('A'), "".into(), vec![]));
 }
@@ -63,7 +66,7 @@ fn a_state_or_priority_before_bare_tags_keeps_them_tags() {
     let (text, h) = after("* :a:\n", |e| e.set_todo(0, Some("TODO"), now()));
     assert_eq!(text, "* TODO :a:\n", "as org-todo writes it");
     assert_eq!(meta(&h), (Some("TODO"), None, "".into(), vec!["a".into()]));
-    let (text, h) = after("* :a:\n", |e| e.set_priority(0, Some('A')));
+    let (text, h) = after("* :a:\n", |e| e.set_priority(0, A));
     assert_eq!(text, "* [#A] :a:\n", "as org-priority writes it");
     assert_eq!(meta(&h), (None, Some('A'), "".into(), vec!["a".into()]));
     let (text, h) = after("* [#A]\n", |e| e.set_tags(0, &["b".into()]));
@@ -72,15 +75,22 @@ fn a_state_or_priority_before_bare_tags_keeps_them_tags() {
 }
 
 #[test]
-fn a_state_alone_is_a_state_and_a_priority_org_cannot_read_is_not_written() {
+fn a_state_alone_is_a_state_and_a_priority_cookie_org_cannot_read_is_text() {
     let (text, h) = after("* x\n", |e| e.set_todo(0, Some("TODO"), now()));
     assert_eq!(text, "* TODO x\n");
     assert_eq!(meta(&h).0, Some("TODO"));
     let (_, h) = after("* TODO\n", |_| {});
     assert_eq!(meta(&h), (Some("TODO"), None, "".into(), vec![]));
-    let (text, h) = after("* x\n", |e| e.set_priority(0, Some('字')));
-    assert_eq!(text, "* x\n");
-    assert_eq!(meta(&h).1, None);
+    for text in ["* [#字] x\n", "* [#07] x\n", "* [#65] x\n", "* [#AB] x\n"] {
+        let (_, h) = after(text, |_| {});
+        assert_eq!(meta(&h).1, None, "{text:?}");
+    }
+    let (_, h) = after("* [#64] x\n", |_| {});
+    assert_eq!(
+        h.priority,
+        Some(org_model::Priority(64)),
+        "a number up to 64"
+    );
 }
 
 #[test]

@@ -75,11 +75,12 @@ fn inside(text: &str, out: &mut Vec<Keyword>) {
     out.extend(todo_declarations(&doc.blocks));
 }
 
-/// TODO states: open ones, then done ones.
+/// TODO states: the open ones, the done ones, and all of them in the order the declarations give them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TodoKeywords {
     pub open: Vec<String>,
     pub done: Vec<String>,
+    pub order: Vec<String>,
 }
 
 impl TodoKeywords {
@@ -88,6 +89,7 @@ impl TodoKeywords {
         Self::declared(&doc.blocks).unwrap_or_else(|| Self {
             open: vec!["TODO".into()],
             done: vec!["DONE".into()],
+            order: vec!["TODO".into(), "DONE".into()],
         })
     }
 
@@ -97,23 +99,24 @@ impl TodoKeywords {
         if declarations.is_empty() {
             return None;
         }
-        let (mut open, mut done) = (Vec::new(), Vec::new());
+        let (mut open, mut done, mut order) = (Vec::new(), Vec::new(), Vec::new());
         for k in declarations {
             let (o, d) = todo_line(&k.value.text);
+            order.extend(o.iter().chain(&d).cloned());
             open.extend(o);
             done.extend(d);
         }
-        Some(Self { open, done })
+        Some(Self { open, done, order })
     }
 
-    /// Every state, open ones first.
+    /// Every state, in declaration order.
     pub fn words(&self) -> Vec<String> {
-        self.open.iter().chain(&self.done).cloned().collect()
+        self.order.clone()
     }
 
-    /// The state after `current`, cycling through none at the end.
+    /// The state after `current` in declaration order, across every declaration, then none, as `org-todo` with `right` and `left` cycles.
     pub fn next(&self, current: Option<&str>, forward: bool) -> Option<String> {
-        let all: Vec<&String> = self.open.iter().chain(&self.done).collect();
+        let all: Vec<&String> = self.order.iter().collect();
         let at = current.and_then(|c| all.iter().position(|k| *k == c));
         let n = all.len() as isize + 1;
         let i = at.map_or(0, |i| i as isize + 1);

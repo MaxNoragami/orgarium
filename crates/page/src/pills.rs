@@ -102,10 +102,7 @@ impl TextPage {
             (PickTarget::Source { start, end }, _) => e.set_date(start..end, stamp.as_ref()),
             (PickTarget::Planning { heading, kind }, PickTarget::Planning { kind: to, .. }) => {
                 if let Some(stamp) = stamp {
-                    if kind != to {
-                        e.set_planning(heading, kind, None);
-                    }
-                    e.set_planning(heading, to, Some(stamp));
+                    e.move_planning(heading, kind, to, stamp);
                 } else {
                     e.set_planning(heading, kind, None);
                 }

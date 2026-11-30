@@ -24,7 +24,7 @@ fn sample_structure() {
     let doc = org_syntax::parse(SAMPLE);
     let h = headings(&doc);
     assert_eq!(h[0].keyword.as_deref(), Some("NEXT"));
-    assert_eq!(h[0].priority, Some('A'));
+    assert_eq!(h[0].priority, Some(org_model::Priority(b'A')));
     assert_eq!(h[0].tags, ["work", "@home"]);
     assert_eq!(h[1].keyword.as_deref(), Some("CANCELLED"));
     assert_eq!(h[3].tags, ["tagsonly"]);

@@ -57,7 +57,10 @@ fn tints() -> Vec<(String, (Hsla, Hsla))> {
     out.push(("DONE".into(), chips::todo("DONE", true)));
     out.push(("CANCELLED".into(), chips::todo("CANCELLED", true)));
     for p in ['A', 'B', 'C', 'D'] {
-        out.push((format!("[#{p}]"), chips::priority(p)));
+        out.push((
+            format!("[#{p}]"),
+            chips::priority(org_model::Priority(p as u8)),
+        ));
     }
     out.push(("overdue".into(), chips::overdue()));
     out.push(("due today".into(), chips::due_today()));

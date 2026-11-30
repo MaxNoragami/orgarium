@@ -204,3 +204,46 @@ fn backspace_at_the_start_of_a_quote_unwraps_it_on_the_page() {
     assert_eq!(org(&view, cx), "Before\n\nQuoted\n");
     assert_eq!(head(&view, cx), "Before\n\n".len());
 }
+
+#[test]
+fn on_macos_an_option_chord_types_its_character_and_ctrl_runs_the_command() {
+    let mut cx = app();
+    let (view, cx) = common::open_with(&mut cx, "* Plan\n", true);
+    caret(&view, cx, 2);
+    let option_s = gpui::Keystroke {
+        modifiers: gpui::Modifiers {
+            alt: true,
+            ..Default::default()
+        },
+        key: "s".into(),
+        key_char: Some("ß".into()),
+    };
+    cx.update(|window, cx| window.dispatch_keystroke(option_s, cx));
+    cx.run_until_parked();
+    assert!(!picking(&view, cx), "Option+S opens no picker");
+    assert_eq!(org(&view, cx), "* ßPlan\n", "Option+S types ß");
+    cx.simulate_keystrokes("ctrl-s");
+    assert!(picking(&view, cx), "Ctrl+S opens the picker");
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("ctrl-t");
+    assert_eq!(org(&view, cx), "* TODO ßPlan\n");
+}
+
+#[test]
+fn the_state_key_from_a_task_body_keeps_the_caret_in_the_body() {
+    let text = "* DONE a\nCLOSED: [2026-11-01 Sun 10:00]\nbody\n* b\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, text);
+    caret(&view, cx, text.find("body").unwrap());
+    for n in 0..4 {
+        cx.simulate_keystrokes("alt-t");
+        let now = org(&view, cx);
+        assert_eq!(
+            head(&view, cx),
+            now.find("body").unwrap(),
+            "after {} keys: {now:?}",
+            n + 1
+        );
+    }
+    assert_eq!(org(&view, cx), "* a\nbody\n* b\n");
+}

@@ -1,4 +1,4 @@
-//! Commands as text edits: a heading's planning line, a date anywhere, a checkbox, emphasis, list indent.
+//! Commands as text edits: a heading's planning line, a date anywhere, emphasis, list indent.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
 use org_model::{Block, BlockKind, PlanningKind, Timestamp};
@@ -17,6 +17,26 @@ impl TextEditor {
 
     /// Set, add or remove one item of heading `h`'s planning line, changing only that item's text. The line is under the headline, as in Org; it is made or dropped as needed.
     pub fn set_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
+        self.one_step(|e| e.write_planning(h, kind, stamp));
+    }
+
+    /// Move heading `h`'s planning item `from` to `to` with the date `stamp`, as one undo step: `from` goes and `to` is set.
+    pub fn move_planning(
+        &mut self,
+        h: usize,
+        from: PlanningKind,
+        to: PlanningKind,
+        stamp: Timestamp,
+    ) {
+        self.one_step(|e| {
+            if from != to {
+                e.write_planning(h, from, None);
+            }
+            e.write_planning(h, to, Some(stamp));
+        });
+    }
+
+    fn write_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
         let line = match self.note.block(h + 1) {
             Some((b, r)) => match &b.kind {
                 BlockKind::Planning(p) => Some((p.items.clone(), r.start)),
@@ -35,6 +55,10 @@ impl TextEditor {
         };
         let at = |r: &Range<usize>| start + r.start..start + r.end;
         match (items.iter().position(|it| it.kind == kind), stamp) {
+            (Some(n), Some(s)) if kind == PlanningKind::Closed && n > 0 => {
+                self.write_planning(h, kind, None);
+                self.write_planning(h, kind, Some(s));
+            }
             (Some(n), Some(s)) => self.edit(at(&items[n].date), &org_syntax::write_timestamp(&s)),
             (Some(_), None) if items.len() == 1 => {
                 let (_, r) = self.note.block(h + 1).expect("planning");
@@ -64,42 +88,6 @@ impl TextEditor {
     pub fn set_date(&mut self, range: Range<usize>, stamp: Option<&Timestamp>) {
         let text = stamp.map(org_syntax::write_timestamp).unwrap_or_default();
         self.edit(range, &text);
-    }
-
-    /// Tick or untick the checkbox of the list item the caret is in; false when it has none.
-    pub fn toggle_checkbox_at_caret(&mut self) -> bool {
-        let Some(i) = self.note.block_at(self.sel.head) else {
-            return false;
-        };
-        let has_box = matches!(
-            &self.note.doc().blocks[i].kind,
-            BlockKind::ListItem(item) if item.checkbox.is_some()
-        );
-        if has_box {
-            self.toggle_checkbox(i);
-        }
-        has_box
-    }
-
-    /// Tick or untick the checkbox of list item `i`: a ticked box goes empty, any other is ticked, as `org-toggle-checkbox` does.
-    pub fn toggle_checkbox(&mut self, i: usize) {
-        let Some((
-            Block {
-                kind: BlockKind::ListItem(item),
-                ..
-            },
-            lines,
-        )) = self.note.block(i)
-        else {
-            return;
-        };
-        let (Some(box_at), Some(c)) = (item.checkbox, item.checkbox()) else {
-            return;
-        };
-        let mark = if c == 'X' { " " } else { "X" };
-        let at = lines.start + item.indent.len() + box_at + 1;
-        self.edit(at..at + 1, mark);
-        self.keep_caret();
     }
 
     /// Emphasis on the selection: delimiters around it, or taken away if
@@ -280,7 +268,7 @@ mod tests {
             "* TODO Plan       :x:\nBody\n",
             "the tags keep their column"
         );
-        e.set_priority(0, Some('A'));
+        e.set_priority(0, Some(org_model::Priority(b'A')));
         assert_eq!(e.text(), "* TODO [#A] Plan  :x:\nBody\n");
         e.set_tags(0, &["x".into(), "y".into()]);
         assert_eq!(e.text(), "* TODO [#A] Plan  :x:y:\nBody\n");

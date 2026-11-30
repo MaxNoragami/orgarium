@@ -384,7 +384,7 @@ fn tinted(
         .map(|(label, _, bg)| {
             let on = [
                 chips::todo("TODO", false),
-                chips::priority('A'),
+                chips::priority(org_model::Priority(b'A')),
                 chips::neutral(),
             ]
             .iter()

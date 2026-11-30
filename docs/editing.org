@@ -34,7 +34,7 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 
 * Heading, checkbox, and date keys
 
-Each key is one command and one undo step. On macOS, ~Ctrl+Shift~ replaces ~Alt+Shift~ for the subtree keys.
+Each key is one command and one undo step. On macOS, Option types a character, such as ~ß~ for Option+S, so ~Ctrl~ replaces ~Alt~ in every key below: ~Ctrl+T~, ~Ctrl+Shift+P~, ~Ctrl+Shift+Right~, and so on.
 
 | Key                        | Where the caret is                     | What it does                                          |
 |----------------------------+----------------------------------------+-------------------------------------------------------|
@@ -51,7 +51,8 @@ Each key is one command and one undo step. On macOS, ~Ctrl+Shift~ replaces ~Alt+
 - "Under a heading" means on its line, its planning line, or the text below it, up to the next heading.
 - Marking a heading done adds ~CLOSED:~ with the time, and leaving done removes it.
 - A new date from ~Alt+S~, ~Alt+D~, or ~Alt+.~ is written on Done or Enter, even as suggested. Escape writes nothing.
-- The next state after the last is none, and so is the priority above the highest or below the lowest. A heading without a priority gets the default.
+- The next state after the last is none, and so is the priority above the highest or below the lowest. A heading without a priority gets the default, or the lowest or highest when the same key was pressed just before.
+- Ticking a box updates the boxes of the items above it and the statistics cookies, such as ~[1/2]~, in the same step.
 - [[file:./org-rules.org][Org rules]] gives the text each command writes, and ~crates/text/tests/command_parity.rs~ compares it with Org.
 
 * Commands

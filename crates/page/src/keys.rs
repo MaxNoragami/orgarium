@@ -47,12 +47,8 @@ impl TextPage {
         let el = bind::<CycleTodoBack>(el, cx, |v, _, c| {
             v.on_heading(c, |e, h| e.cycle_todo(h, false, now()))
         });
-        let el = bind::<PriorityUp>(el, cx, |v, _, c| {
-            v.on_heading(c, |e, h| e.shift_priority(h, true))
-        });
-        let el = bind::<PriorityDown>(el, cx, |v, _, c| {
-            v.on_heading(c, |e, h| e.shift_priority(h, false))
-        });
+        let el = bind::<PriorityUp>(el, cx, |v, _, c| v.priority_key(true, c));
+        let el = bind::<PriorityDown>(el, cx, |v, _, c| v.priority_key(false, c));
         let el = bind::<EditTags>(el, cx, |v, _, c| v.edit_tags(c));
         let el = bind::<ScheduleDate>(el, cx, |v, w, c| v.pick_planning(Scheduled, w, c));
         let el = bind::<DeadlineDate>(el, cx, |v, w, c| v.pick_planning(Deadline, w, c));
@@ -73,6 +69,14 @@ impl TextPage {
         if let Some(h) = self.editor.heading_at_caret() {
             self.edit(cx, |e| f(e, h));
         }
+    }
+
+    /// A priority key: pressed again with nothing else between, a heading without a priority goes to the lowest or highest, as Org's repeated command does.
+    fn priority_key(&mut self, up: bool, cx: &mut Context<Self>) {
+        let again =
+            self.last_priority_key == Some((up, self.editor.note.revision(), self.editor.sel));
+        self.on_heading(cx, |e, h| _ = e.shift_priority(h, up, again));
+        self.last_priority_key = Some((up, self.editor.note.revision(), self.editor.sel));
     }
 
     /// One level deeper or higher for the heading on the caret's line, or its subtree; false off a heading line.

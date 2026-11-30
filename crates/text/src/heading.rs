@@ -1,6 +1,6 @@
 //! A heading's state, priority and tags as text edits at the parts the parser finds; Org's writes where it has them.
 use crate::edit::TextEditor;
-use org_model::{BlockKind, Moment, PlanningKind, Timestamp, When};
+use org_model::{BlockKind, Moment, PlanningKind, Priority, Timestamp, When};
 use org_syntax::{HeadingParts, TodoKeywords};
 use std::ops::Range;
 
@@ -43,6 +43,7 @@ impl TextEditor {
     /// Give heading `h` the state `keyword`, or none; becoming done adds `CLOSED:` with `now`, leaving done removes it.
     pub fn set_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
         self.one_step(|e| e.keeping_tags(h, |e| e.write_todo(h, keyword, now)));
+        self.keep_caret();
     }
 
     fn write_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
@@ -53,7 +54,6 @@ impl TextEditor {
         let current = l.parts.keyword.clone().map(|r| &self.text()[l.range(r)]);
         let was_done = current.is_some_and(|k| words.is_done(k));
         let now_done = keyword.is_some_and(|k| words.is_done(k));
-        let caret = self.sel;
         match (l.parts.keyword.clone(), keyword) {
             (Some(r), Some(k)) => self.edit(l.range(r), k),
             (Some(r), None) => self.edit(l.at + r.start..l.at + l.after_keyword(), ""),
@@ -74,22 +74,18 @@ impl TextEditor {
         } else if was_done && !now_done {
             self.set_planning(h, PlanningKind::Closed, None);
         }
-        self.sel = caret;
+    }
+
+    /// Give heading `h` the priority `p`, or none.
+    pub fn set_priority(&mut self, h: usize, p: Option<Priority>) {
+        self.one_step(|e| e.keeping_tags(h, |e| e.write_priority(h, p)));
         self.keep_caret();
     }
 
-    /// Give heading `h` the priority `p`, or none; a priority Org cannot read changes nothing.
-    pub fn set_priority(&mut self, h: usize, p: Option<char>) {
-        self.one_step(|e| e.keeping_tags(h, |e| e.write_priority(h, p)));
-    }
-
-    fn write_priority(&mut self, h: usize, p: Option<char>) {
+    fn write_priority(&mut self, h: usize, p: Option<Priority>) {
         let Some(l) = self.heading_line(h) else {
             return;
         };
-        if p.is_some_and(|p| !org_syntax::priority_value(p)) {
-            return;
-        }
         let title = l.parts.title.clone();
         match (l.parts.priority.clone(), p) {
             (Some(r), Some(p)) => self.edit(l.range(r), &format!("[#{p}]")),
@@ -101,7 +97,6 @@ impl TextEditor {
             }
             (None, None) => {}
         }
-        self.keep_caret();
     }
 
     /// Give heading `h` exactly these tags, after its title, with no space after them.
@@ -131,25 +126,34 @@ impl TextEditor {
 }
 
 impl TextEditor {
-    /// Run `f` on heading `h`, then take spaces from before its tags or give them back, so the tags end in the column they ended in; one space always stays.
+    /// Run `f` on heading `h`, then take spaces from before its tags or give them back, so the tags end in the column they ended in; one space always stays. A gap with a tab that has to change is written again as spaces.
     pub(crate) fn keeping_tags(&mut self, h: usize, f: impl FnOnce(&mut Self)) {
         let column = self.tags_end(h);
         f(self);
         let (Some(was), Some(now)) = (column, self.tags_end(h)) else {
             return;
         };
-        let Some((at, spaces)) = self.heading_line(h).and_then(|l| {
+        let Some((line, gap)) = self.heading_line(h).and_then(|l| {
             let at = l.at + l.parts.tags?.start;
             let before = &self.text()[l.at..at];
-            Some((at, before.len() - before.trim_end_matches(' ').len()))
+            Some((l.at, l.at + before.trim_end_matches([' ', '\t']).len()..at))
         }) else {
             return;
         };
-        if now > was {
-            let cut = (now - was).min(spaces.saturating_sub(1));
-            self.edit(at - cut..at, "");
+        let text = self.text();
+        if now == was {
+            return;
+        }
+        if text[gap.clone()].contains('\t') {
+            let from = org_syntax::columns(&text[line..gap.start]);
+            let width = now - org_syntax::columns(&text[line..gap.end]);
+            let spaces = (was.saturating_sub(width)).saturating_sub(from).max(1);
+            self.edit(gap, &" ".repeat(spaces));
+        } else if now > was {
+            let cut = (now - was).min(gap.len().saturating_sub(1));
+            self.edit(gap.end - cut..gap.end, "");
         } else if now < was {
-            self.edit(at..at, &" ".repeat(was - now));
+            self.edit(gap.end..gap.end, &" ".repeat(was - now));
         }
     }
 
@@ -179,18 +183,26 @@ impl TextEditor {
         self.set_todo(h, next.as_deref(), now);
     }
 
-    /// Heading `h`'s priority one higher or lower, as Org's `org-priority-up` and `-down`: none goes to the default, and past the highest or lowest goes to none.
-    pub fn shift_priority(&mut self, h: usize, up: bool) {
+    /// Heading `h`'s priority one higher or lower, as Org's `org-priority-up` and `-down`: none goes to the default, or with `again`, the same key pressed again, to the lowest or highest; past the highest or lowest goes to none. False when Org refuses and nothing changes.
+    pub fn shift_priority(&mut self, h: usize, up: bool, again: bool) -> bool {
         let Some(BlockKind::Heading(head)) = self.note.doc().blocks.get(h).map(|b| &b.kind) else {
-            return;
+            return false;
         };
         let range = org_syntax::priorities(self.note.doc());
-        let next = match head.priority {
-            None => Some(range.default),
-            Some(p) => char::from_u32(if up { p as u32 - 1 } else { p as u32 + 1 })
-                .filter(|n| (range.highest..=range.lowest).contains(n)),
+        let current = head.priority;
+        let next = match (current, again, up) {
+            (Some(p), _, true) => p.0.checked_sub(1),
+            (Some(p), _, false) => p.0.checked_add(1),
+            (None, true, true) => Some(range.lowest.0),
+            (None, true, false) => Some(range.highest.0),
+            (None, false, _) => Some(range.default.0),
         };
+        let next = next.map(Priority).filter(|p| range.allow(*p));
+        if next.is_none() && current.is_none() {
+            return false;
+        }
         self.set_priority(h, next);
+        true
     }
 
     /// Where the caret goes to edit heading `h`'s tags: in the last tag, before its closing colon, or at the end of the line when it has none.

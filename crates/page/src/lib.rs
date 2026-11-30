@@ -112,9 +112,14 @@ pub const CONTEXT: &str = "Page";
 
 /// Everything the page needs once per app: GPUI Kit, fonts, key bindings.
 pub fn init(cx: &mut App) {
+    init_for(cx, cfg!(target_os = "macos"));
+}
+
+/// As [`init`], with the key bindings of macOS or of Linux.
+pub fn init_for(cx: &mut App, mac: bool) {
     gpui_base::init(cx);
     load_fonts(cx);
-    bind_keys(cx);
+    bind_keys_for(cx, mac);
 }
 
 /// Every face the page names, as shipped in `fonts/`.
@@ -143,18 +148,18 @@ pub fn load_fonts(cx: &mut App) {
 
 /// Key bindings for the page; `ctrl` on Linux, `cmd` on macOS.
 pub fn bind_keys(cx: &mut App) {
-    let m = if cfg!(target_os = "macos") {
-        "cmd"
+    bind_keys_for(cx, cfg!(target_os = "macos"));
+}
+
+/// The key bindings of macOS or of Linux.
+pub fn bind_keys_for(cx: &mut App, mac: bool) {
+    let (m, word) = if mac {
+        ("cmd", "alt")
     } else {
-        "ctrl"
-    };
-    let word = if cfg!(target_os = "macos") {
-        "alt"
-    } else {
-        "ctrl"
+        ("ctrl", "ctrl")
     };
     ui_kit::bind_keys(cx);
-    bind_command_keys(cx);
+    bind_command_keys(cx, mac);
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("left", Left, ctx),
@@ -207,26 +212,24 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// Key bindings for the heading, checkbox, date, and page keys.
-fn bind_command_keys(cx: &mut App) {
-    let subtree = if cfg!(target_os = "macos") {
-        "ctrl-shift"
-    } else {
-        "alt-shift"
-    };
+/// Key bindings for the heading, checkbox, date, and page keys: with Alt on Linux, and with Ctrl on macOS, where Option types a character.
+fn bind_command_keys(cx: &mut App, mac: bool) {
+    let k = if mac { "ctrl" } else { "alt" };
     let ctx = Some(CONTEXT);
     cx.bind_keys([
-        KeyBinding::new("alt-t", CycleTodo, ctx),
-        KeyBinding::new("alt-shift-t", CycleTodoBack, ctx),
-        KeyBinding::new("alt-p", PriorityUp, ctx),
-        KeyBinding::new("alt-shift-p", PriorityDown, ctx),
-        KeyBinding::new("alt-q", EditTags, ctx),
-        KeyBinding::new("alt-s", ScheduleDate, ctx),
-        KeyBinding::new("alt-d", DeadlineDate, ctx),
-        KeyBinding::new("alt-.", InsertDate, ctx),
-        KeyBinding::new("alt-x", ToggleCheckbox, ctx),
-        KeyBinding::new(&format!("{subtree}-right"), DemoteSubtree, ctx),
-        KeyBinding::new(&format!("{subtree}-left"), PromoteSubtree, ctx),
+        KeyBinding::new(&format!("{k}-t"), CycleTodo, ctx),
+        KeyBinding::new(&format!("{k}-shift-t"), CycleTodoBack, ctx),
+        KeyBinding::new(&format!("{k}-p"), PriorityUp, ctx),
+        KeyBinding::new(&format!("{k}-shift-p"), PriorityDown, ctx),
+        KeyBinding::new(&format!("{k}-q"), EditTags, ctx),
+        KeyBinding::new(&format!("{k}-s"), ScheduleDate, ctx),
+        KeyBinding::new(&format!("{k}-d"), DeadlineDate, ctx),
+        KeyBinding::new(&format!("{k}-."), InsertDate, ctx),
+        KeyBinding::new(&format!("{k}-x"), ToggleCheckbox, ctx),
+        KeyBinding::new(&format!("{k}-shift-right"), DemoteSubtree, ctx),
+        KeyBinding::new(&format!("{k}-shift-left"), PromoteSubtree, ctx),
+    ]);
+    cx.bind_keys([
         KeyBinding::new("pageup", PageUp, ctx),
         KeyBinding::new("pagedown", PageDown, ctx),
         KeyBinding::new("shift-pageup", SelectPageUp, ctx),

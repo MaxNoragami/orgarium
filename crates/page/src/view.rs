@@ -34,6 +34,8 @@ pub struct TextPage {
     pub(crate) picker_anchor: Point<Pixels>,
     /// The open picker's target and the note's revision, when it holds a new date that Done writes even as suggested.
     pub(crate) new_date: Option<(crate::picker::PickTarget, u64)>,
+    /// The last priority key, up or not, with the revision and selection it left.
+    pub(crate) last_priority_key: Option<(bool, u64, Selection)>,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
     /// The caret stands at the end of its row, not the start of the next.
@@ -74,6 +76,7 @@ impl TextPage {
             painted_chips: None,
             picker_anchor: Point::default(),
             new_date: None,
+            last_priority_key: None,
             marked: None,
             follow: true,
             affinity: false,

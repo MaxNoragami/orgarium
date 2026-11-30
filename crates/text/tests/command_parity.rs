@@ -1,4 +1,4 @@
-//! Each heading and list command writes the text Org's own command writes, compared with Org in Emacs.
+//! Each heading and list command, alone or pressed again and again, writes the text Org's own command writes and fails where Org's fails, compared with Org in Emacs.
 use org_model::Moment;
 use org_text::{Selection, TextEditor};
 use std::path::Path;
@@ -9,107 +9,227 @@ fn aligned(head: &str, tags: &str) -> String {
     format!("{head}{}{tags}", " ".repeat(pad))
 }
 
-/// Each case: a command, the text, and the text the caret starts at.
-fn cases() -> Vec<(&'static str, String, &'static str)> {
-    let done = "* DONE x\nCLOSED: [2026-11-01 Sun 10:00]\nbody\n";
-    let mut c: Vec<(&str, String, &str)> = vec![
-        ("todo-right", "* x\n".into(), "x"),
-        ("todo-right", "* TODO x\nbody\n".into(), "x"),
-        ("todo-right", "* TODO x\nbody\n".into(), "body"),
-        ("todo-right", done.into(), "x"),
-        (
-            "todo-right",
-            "* TODO x\nSCHEDULED: <2026-11-20 Fri>\n".into(),
-            "x",
-        ),
-        ("todo-left", "* TODO [#A] x\n".into(), "x"),
-        (
-            "todo-left",
-            "* DONE x\nCLOSED: [2026-11-01 Sun 10:00] DEADLINE: <2026-12-01 Tue>\n".into(),
-            "x",
-        ),
-        (
-            "todo-right",
-            "#+TODO: NEXT WAIT | DONE\n* WAIT x\n".into(),
-            "x",
-        ),
-        (
-            "todo-left",
-            "#+TODO: NEXT WAIT | DONE\n* NEXT x\n".into(),
-            "x",
-        ),
-        ("priority-up", "* x\n".into(), "x"),
-        ("priority-down", "* x\n".into(), "x"),
-        ("priority-up", "* [#A] x\n".into(), "x"),
-        ("priority-up", "* [#C] x\n".into(), "x"),
-        ("priority-down", "* [#C] x\n".into(), "x"),
-        (
-            "priority-down",
-            "#+PRIORITIES: A E C\n* [#D] x\n".into(),
-            "x",
-        ),
-        ("priority-up", "#+PRIORITIES: A E C\n* x\n".into(), "x"),
-        ("checkbox", "- [ ] a\n- [-] b\n- [X] c\n".into(), "a"),
-        ("checkbox", "- [ ] a\n- [-] b\n- [X] c\n".into(), "b"),
-        ("checkbox", "- [ ] a\n- [-] b\n- [X] c\n".into(), "c"),
-        ("checkbox", "1. [ ] one\n".into(), "one"),
-        ("checkbox", "- plain\n".into(), "plain"),
-        ("demote", "* a\n** b\n".into(), "a"),
-        ("promote", "* a\n** b\n".into(), "b"),
-        ("promote", "* a\n".into(), "a"),
-        (
-            "demote",
-            "* a\nSCHEDULED: <2026-11-20 Fri>\nbody\n".into(),
-            "a",
-        ),
-        ("demote-subtree", "* a\n** b\n*** c\n* d\n".into(), "a"),
-        ("promote-subtree", "** a\n*** b\nbody\n** c\n".into(), "a"),
-        ("promote-subtree", "* a\n** b\n".into(), "a"),
-    ];
-    let tagged = format!("{}\n** b\n", aligned("* TODO a", ":t:"));
-    c.push(("demote", tagged.clone(), "a"));
-    c.push(("demote-subtree", tagged, "a"));
-    c.push(("todo-left", format!("{}\n", aligned("* x", ":a:")), "x"));
-    c.push((
-        "todo-right",
-        format!("{}\n", aligned("* TODO x", ":a:b:")),
-        "x",
-    ));
-    c.push((
-        "priority-up",
-        format!("{}\n", aligned("* TODO [#B] x", ":a:")),
-        "x",
-    ));
-    c.push(("priority-down", format!("{}\n", aligned("* x", ":a:")), "x"));
-    let deep = format!("* a\n{}\n", aligned("** b", ":t:x:"));
-    c.push(("promote", deep, "b"));
-    c
+/// A case: the commands one after another, the text, the text the caret starts at, and each command's status, `ok` or `error`.
+type Case = (&'static str, String, &'static str, &'static str);
+
+fn case(commands: &'static str, text: &str, at: &'static str, status: &'static str) -> Case {
+    (commands, text.to_owned(), at, status)
 }
 
-/// Where the app writes other text than Org, on purpose: a command, the text, the text the caret starts at, what the app writes, and why.
-const EXCEPTIONS: [(&str, &str, &str, &str, &str); 3] = [
-    (
-        "todo-left",
-        "* x :a:\n",
-        "x",
-        "* DONE x :a:\nCLOSED: [2026-11-27 Fri 10:05]\n",
-        "Org aligns tags to its tags column; the app keeps them in the column they were in",
-    ),
-    (
-        "priority-up",
-        "* TODO [#B] x :a:\n",
-        "x",
-        "* TODO [#A] x :a:\n",
-        "Org aligns tags to its tags column; the app keeps them in the column they were in",
-    ),
-    (
-        "checkbox",
-        "- [ ] long\n  more\n",
-        "more",
-        "- [X] long\n  more\n",
-        "Org toggles only from an item's first line; the app from any line of the item",
-    ),
-];
+fn heading_cases() -> Vec<Case> {
+    let done = "* DONE x\nCLOSED: [2026-11-01 Sun 10:00]\nbody\n";
+    let late = "* TODO x\nDEADLINE: <2026-12-01 Tue> CLOSED: [2026-11-01 Sun 10:00]\n";
+    let seqs = "#+TODO: TODO | DONE\n#+TODO: IDEA | SHIPPED\n* x\n";
+    let r5 = "todo-right todo-right todo-right todo-right todo-right";
+    let l5 = "todo-left todo-left todo-left todo-left todo-left";
+    vec![
+        case("todo-right", "* x\n", "x", "ok"),
+        case("todo-right", "* TODO x\nbody\n", "body", "ok"),
+        case("todo-right", done, "x", "ok"),
+        case(
+            "todo-right",
+            "* TODO x\nSCHEDULED: <2026-11-20 Fri>\n",
+            "x",
+            "ok",
+        ),
+        case("todo-right", late, "x", "ok"),
+        case(
+            "todo-right",
+            "#+TODO: A | B C\n* B x\nCLOSED: [2026-11-01 Sun 10:00]\n",
+            "x",
+            "ok",
+        ),
+        case("todo-left", "* TODO [#A] x\n", "x", "ok"),
+        case(
+            "todo-left",
+            "* DONE x\nCLOSED: [2026-11-01 Sun 10:00] DEADLINE: <2026-12-01 Tue>\n",
+            "x",
+            "ok",
+        ),
+        case(
+            "todo-right",
+            "#+TODO: NEXT WAIT | DONE\n* WAIT x\n",
+            "x",
+            "ok",
+        ),
+        case(r5, seqs, "x", "ok ok ok ok ok"),
+        case(l5, seqs, "x", "ok ok ok ok ok"),
+        case(
+            "todo-right todo-right todo-left",
+            "* x\nbody\n* y\n",
+            "body",
+            "ok ok ok",
+        ),
+    ]
+}
+
+fn priority_cases() -> Vec<Case> {
+    let ups = "priority-up priority-up priority-up priority-up";
+    let downs = "priority-down priority-down priority-down priority-down";
+    vec![
+        case(ups, "* x\n", "x", "ok ok ok ok"),
+        case(downs, "* x\n", "x", "ok ok ok ok"),
+        case("priority-up priority-down", "* x\n", "x", "ok ok"),
+        case("priority-up", "* [#C] x\n", "x", "ok"),
+        case(
+            "priority-down",
+            "#+PRIORITIES: A E C\n* [#D] x\n",
+            "x",
+            "ok",
+        ),
+        case("priority-up", "#+PRIORITIES: A E C\n* x\n", "x", "ok"),
+        case("priority-up", "#+PRIORITIES: A C D\n* x\n", "x", "error"),
+        case("priority-up", "#+PRIORITIES: A C\n* x\n", "x", "ok"),
+        case(
+            "priority-up priority-up",
+            "#+PRIORITIES: 1 20 12\n* [#12] x\n",
+            "x",
+            "ok ok",
+        ),
+        case("priority-down", "#+PRIORITIES: 1 20 12\n* x\n", "x", "ok"),
+        case(
+            "priority-up priority-up",
+            "#+PRIORITIES: 1 20 12\n* [#2] x\n",
+            "x",
+            "ok ok",
+        ),
+        case(
+            "priority-down",
+            "#+PRIORITIES: 1 20 12\n* [#20] x\n",
+            "x",
+            "ok",
+        ),
+        case("priority-up", "* [#5] x\n", "x", "ok"),
+        case("priority-up", "* TODO [#b] x\n", "x", "ok"),
+    ]
+}
+
+fn level_cases() -> Vec<Case> {
+    vec![
+        case("demote", "* a\n** b\n", "a", "ok"),
+        case("promote", "* a\n** b\n", "b", "ok"),
+        case("promote", "* a\n", "a", "error"),
+        case(
+            "demote",
+            "* a\nSCHEDULED: <2026-11-20 Fri>\nbody\n",
+            "a",
+            "ok",
+        ),
+        case("demote-subtree", "* a\n** b\n*** c\n* d\n", "a", "ok"),
+        case("promote-subtree", "** a\n*** b\nbody\n** c\n", "a", "ok"),
+        case("promote-subtree", "* a\n** b\n", "a", "error"),
+    ]
+}
+
+fn checkbox_cases() -> Vec<Case> {
+    let tree = "* h [/] [%]\n- [-] p [0/2]\n  - [X] a\n  - [ ] b\n- [ ] q\n";
+    vec![
+        case("checkbox", "- [ ] a\n- [-] b\n- [X] c\n", "a", "ok"),
+        case("checkbox", "- [ ] a\n- [-] b\n- [X] c\n", "b", "ok"),
+        case("checkbox", "- [ ] a\n- [-] b\n- [X] c\n", "c", "ok"),
+        case("checkbox", "1. [ ] one\n", "one", "ok"),
+        case("checkbox", "- plain\n", "plain", "ok"),
+        case("checkbox", tree, "] b", "ok"),
+        case("checkbox checkbox", tree, "] b", "ok ok"),
+        case("checkbox", tree, "] a", "ok"),
+        case("checkbox", tree, "] p", "ok"),
+        case("checkbox", tree, "] q", "ok"),
+        case(
+            "checkbox",
+            "* h [/]\n- [ ] p\n  - [ ] a\n  - [ ] b\n",
+            "] p",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [/]\n- plain [/]\n  - [ ] a\n  - [ ] b\n* next [/]\n- [ ] z\n",
+            "] a",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            "* h [%]\nText [/] here.\n- [ ] a\n- [X] b\n\nMore\n- [ ] c\n",
+            "] a",
+            "ok",
+        ),
+        case("checkbox", "- [ ] a\n  - [X] b\n  - [ ] c\n", "] c", "ok"),
+    ]
+}
+
+fn tag_cases() -> Vec<Case> {
+    let tagged = format!("{}\n** b\n", aligned("* TODO a", ":t:"));
+    let tabbed = format!("* TODO x{}:abc:\n", "\t".repeat(8));
+    vec![
+        case("demote", &tagged, "a", "ok"),
+        case("demote-subtree", &tagged, "a", "ok"),
+        case(
+            "todo-left",
+            &format!("{}\n", aligned("* x", ":a:")),
+            "x",
+            "ok",
+        ),
+        case(
+            "todo-right",
+            &format!("{}\n", aligned("* TODO x", ":a:b:")),
+            "x",
+            "ok",
+        ),
+        case(
+            "priority-up",
+            &format!("{}\n", aligned("* TODO [#B] x", ":a:")),
+            "x",
+            "ok",
+        ),
+        case(
+            "priority-down",
+            &format!("{}\n", aligned("* x", ":a:")),
+            "x",
+            "ok",
+        ),
+        case(
+            "promote",
+            &format!("* a\n{}\n", aligned("** b", ":t:x:")),
+            "b",
+            "ok",
+        ),
+        case("todo-right", &tabbed, "x", "ok"),
+        case("demote", &tabbed, "x", "ok"),
+        case(
+            "todo-right",
+            &format!("* x{}:abc:\n", "\t".repeat(9)),
+            "x",
+            "ok",
+        ),
+        case(
+            "checkbox",
+            &format!("{}\n- [ ] a\n", aligned("* h [/]", ":t:")),
+            "] a",
+            "ok",
+        ),
+    ]
+}
+
+/// Where the app writes other text than Org, on purpose: the case, what the app writes, and why.
+fn exceptions() -> Vec<(Case, &'static str, &'static str)> {
+    let tags = "Org aligns tags to its tags column; the app keeps them in the column they were in";
+    vec![
+        (
+            case("todo-left", "* x :a:\n", "x", "ok"),
+            "* DONE x :a:\nCLOSED: [2026-11-27 Fri 10:05]\n",
+            tags,
+        ),
+        (
+            case("priority-up", "* TODO [#B] x :a:\n", "x", "ok"),
+            "* TODO [#A] x :a:\n",
+            tags,
+        ),
+        (
+            case("checkbox", "- [ ] long\n  more\n", "more", "error"),
+            "- [X] long\n  more\n",
+            "Org toggles only from an item's first line; the app from any line of the item",
+        ),
+    ]
+}
 
 fn now() -> Moment {
     Moment {
@@ -119,24 +239,40 @@ fn now() -> Moment {
     }
 }
 
-/// Run `command` as the page's key for it does.
-fn run(command: &str, text: &str, at: usize) -> String {
+/// Run each command of `commands` as the page's key for it does, the same key again telling the priority keys so; each command's status, and the text.
+fn run(commands: &str, text: &str, at: usize) -> String {
     let mut e = TextEditor::new(text);
     e.set_selection(Selection::caret(at));
-    let h = e.heading_at_caret();
-    match (command, h) {
-        ("checkbox", _) => _ = e.toggle_checkbox_at_caret(),
-        ("todo-right", Some(h)) => e.cycle_todo(h, true, now()),
-        ("todo-left", Some(h)) => e.cycle_todo(h, false, now()),
-        ("priority-up", Some(h)) => e.shift_priority(h, true),
-        ("priority-down", Some(h)) => e.shift_priority(h, false),
-        ("demote", Some(h)) => _ = e.shift_level(h, true, false),
-        ("promote", Some(h)) => _ = e.shift_level(h, false, false),
-        ("demote-subtree", Some(h)) => _ = e.shift_level(h, true, true),
-        ("promote-subtree", Some(h)) => _ = e.shift_level(h, false, true),
-        _ => panic!("{command} has no heading in {text:?}"),
+    let mut statuses = Vec::new();
+    let mut last = "";
+    for command in commands.split(' ') {
+        let h = e.heading_at_caret();
+        let again = last == command;
+        let ok = match (command, h) {
+            ("checkbox", _) => {
+                e.toggle_checkbox_at_caret();
+                true
+            }
+            ("todo-right", Some(h)) => {
+                e.cycle_todo(h, true, now());
+                true
+            }
+            ("todo-left", Some(h)) => {
+                e.cycle_todo(h, false, now());
+                true
+            }
+            ("priority-up", Some(h)) => e.shift_priority(h, true, again),
+            ("priority-down", Some(h)) => e.shift_priority(h, false, again),
+            ("demote", Some(h)) => e.shift_level(h, true, false),
+            ("promote", Some(h)) => e.shift_level(h, false, false),
+            ("demote-subtree", Some(h)) => e.shift_level(h, true, true),
+            ("promote-subtree", Some(h)) => e.shift_level(h, false, true),
+            _ => panic!("{command} has no heading in {text:?}"),
+        };
+        statuses.push(if ok { "ok" } else { "error" });
+        last = command;
     }
-    e.text().to_owned()
+    format!("{}\n{}", statuses.join(" "), e.text())
 }
 
 #[test]
@@ -145,29 +281,44 @@ fn heading_and_checkbox_commands_write_what_org_writes() {
         Ok(e) => e,
         Err(why) => return testkit::skipped("Org commands", &why),
     };
-    let mut cases = cases();
+    let mut cases = heading_cases();
+    cases.extend(priority_cases());
+    cases.extend(level_cases());
+    cases.extend(checkbox_cases());
+    cases.extend(tag_cases());
     let named = cases.len();
-    cases.extend(EXCEPTIONS.map(|(c, t, n, _, _)| (c, t.to_owned(), n)));
+    let odd = exceptions();
+    cases.extend(odd.iter().map(|(c, _, _)| c.clone()));
     let docs: Vec<String> = cases
         .iter()
-        .map(|(cmd, text, needle)| format!("{cmd}\n{}\n{text}", text.find(needle).unwrap()))
+        .map(|(cmd, text, at, _)| format!("{cmd}\n{}\n{text}", text.find(at).unwrap()))
         .collect();
     let docs: Vec<&str> = docs.iter().map(String::as_str).collect();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/commands.el");
     let (_, theirs) = emacs.run(&script, &docs);
     let mut wrong = Vec::new();
-    let (theirs, odd) = theirs.split_at(named);
-    for ((cmd, text, needle), org) in cases.iter().zip(theirs) {
-        let ours = run(cmd, text, text.find(needle).unwrap());
-        if ours != *org {
+    for ((cmd, text, at, status), org) in cases.iter().zip(&theirs) {
+        let org_status = org.split('\n').next().unwrap_or_default();
+        if org_status != *status {
             wrong.push(format!(
-                "{cmd} at {needle:?} in {text:?}:\n ours {ours:?}\n  org {org:?}"
+                "{cmd} at {at:?} in {text:?}: Org's status {org_status:?}, expected {status:?}"
             ));
         }
     }
-    for ((cmd, text, needle, app, why), org) in EXCEPTIONS.iter().zip(odd) {
-        assert_ne!(app, org, "{why}: Org now writes what the app does");
-        assert_eq!(run(cmd, text, text.find(needle).unwrap()), *app, "{why}");
+    for ((cmd, text, at, _), org) in cases[..named].iter().zip(&theirs) {
+        let ours = run(cmd, text, text.find(at).unwrap());
+        if ours != *org {
+            wrong.push(format!(
+                "{cmd} at {at:?} in {text:?}:\n ours {ours:?}\n  org {org:?}"
+            ));
+        }
+    }
+    for (((cmd, text, at, status), app, why), org) in odd.iter().zip(&theirs[named..]) {
+        let org_text = org.split_once('\n').map_or("", |(_, t)| t);
+        assert_ne!(app, &org_text, "{why}: Org now writes what the app does");
+        let ours = run(cmd, text, text.find(at).unwrap());
+        assert_eq!(ours.split_once('\n').map(|(_, t)| t), Some(*app), "{why}");
+        let _ = status;
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
