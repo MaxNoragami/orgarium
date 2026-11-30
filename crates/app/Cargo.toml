@@ -6,7 +6,7 @@ license.workspace = true
 
 # The product's name, for the command and the window.
 [[bin]]
-name = "georgic"
+name = "orgarium"
 path = "src/main.rs"
 
 [dependencies]

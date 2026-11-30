@@ -4,7 +4,7 @@ The tests aim to prove properties of every note, not to list cases one by one. T
 
 * Parser checks share their inputs
 
-The same parser checks run on examples, generated documents, and real notes. The tests that use Emacs compare the syntax Georgic supports, with the named differences in [[file:./org-rules.org][Org rules]].
+The same parser checks run on examples, generated documents, and real notes. The tests that use Emacs compare the syntax Orgarium supports, with the named differences in [[file:./org-rules.org][Org rules]].
 
 The checks:
 

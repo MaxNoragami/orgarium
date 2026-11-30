@@ -1,4 +1,4 @@
-//! Georgic: open an Org note and edit it.
+//! Orgarium: open an Org note and edit it.
 mod licenses;
 mod shell;
 
@@ -9,10 +9,10 @@ use gpui::{
 use shell::{GoBack, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: georgic NOTE.org | georgic --licenses";
+const USAGE: &str = "usage: orgarium NOTE.org | orgarium --licenses";
 
 fn fail(msg: impl std::fmt::Display) -> ! {
-    eprintln!("georgic: {msg}");
+    eprintln!("orgarium: {msg}");
     std::process::exit(2);
 }
 
@@ -44,7 +44,7 @@ fn main() {
     if let Err(e) = std::fs::metadata(&path).and_then(|_| std::fs::read_to_string(&path))
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        eprintln!("georgic: {}: {e}", path.display());
+        eprintln!("orgarium: {}: {e}", path.display());
         std::process::exit(1);
     }
     gpui_platform::application().run(move |cx: &mut App| {
@@ -53,19 +53,19 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("Georgic".into()),
+                title: Some("Orgarium".into()),
                 appears_transparent: true,
                 ..Default::default()
             }),
             window_decorations: Some(WindowDecorations::Client),
             window_min_size: Some(size(px(360.), px(240.))),
-            app_id: Some("georgic".into()),
+            app_id: Some("orgarium".into()),
             ..Default::default()
         };
         let opened = cx.open_window(options, move |window, cx| {
             let shell = cx.new(|cx| {
                 Shell::open(path.clone(), window, cx).unwrap_or_else(|e| {
-                    eprintln!("georgic: {}: {e}", path.display());
+                    eprintln!("orgarium: {}: {e}", path.display());
                     std::process::exit(1)
                 })
             });
@@ -76,7 +76,7 @@ fn main() {
             shell
         });
         if let Err(e) = opened {
-            eprintln!("georgic: could not open a window: {e}");
+            eprintln!("orgarium: could not open a window: {e}");
             cx.quit();
         }
         cx.activate(true);

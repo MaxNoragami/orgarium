@@ -3,7 +3,7 @@
 * Run the app
 
 #+begin_src sh
-cargo run --bin georgic -- path/to/note.org
+cargo run --bin orgarium -- path/to/note.org
 #+end_src
 
 - Run ~cargo run -p note-page --example text_page -- path/to/note.org~ to open the page on its own.

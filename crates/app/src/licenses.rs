@@ -1,9 +1,9 @@
-//! The licenses and notices of the app and of everything bundled into it, printed by `georgic --licenses`.
+//! The licenses and notices of the app and of everything bundled into it, printed by `orgarium --licenses`.
 
 /// Each bundled license or notice: what it covers, and its full text.
 pub const LICENSES: [(&str, &str); 8] = [
     (
-        "Georgic: GNU General Public License v3",
+        "Orgarium: GNU General Public License v3",
         include_str!("../../../LICENSE"),
     ),
     ("ui-kit: notice", include_str!("../../kit/NOTICE")),
@@ -66,7 +66,7 @@ mod tests {
             let body = std::fs::read_to_string(&file).unwrap();
             assert!(
                 text.contains(body.trim()),
-                "{} is not in `georgic --licenses`",
+                "{} is not in `orgarium --licenses`",
                 file.display()
             );
         }

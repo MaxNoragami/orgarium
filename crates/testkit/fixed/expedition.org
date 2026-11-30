@@ -1,4 +1,4 @@
-#+author: Georgic
+#+author: Orgarium
 #+startup: overview
 * TODO [#A] Prepare the river expedition :travel:outdoor:
 DEADLINE: <2025-07-04 Fri 09:00>
