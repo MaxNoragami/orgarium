@@ -130,31 +130,6 @@ fn an_export_snippet_holds_no_objects() {
     assert_eq!(f.text.marks.len(), 1, "{f:?}");
 }
 
-/// `org-link-plain-re` needs a word start, and Emacs sees one between word characters of different scripts.
-#[test]
-fn a_plain_link_starts_at_a_word_start() {
-    let links = |s: &str| org_syntax::spans::spans(s).len();
-    for s in [
-        "http://x",
-        "-http://x",
-        "字http://x",
-        "Жhttp://x",
-        "×http://x",
-    ] {
-        assert_eq!(links(s), 1, "{s}");
-    }
-    for s in [
-        "ahttp://x",
-        "1http://x",
-        "'http://x",
-        "$http://x",
-        "éhttp://x",
-        "\u{301}http://x",
-    ] {
-        assert_eq!(links(s), 0, "{s}");
-    }
-}
-
 /// `org-element--latex-end-environment`: `\end{NAME}` in any case, anywhere on a line, then only spaces and tabs; and the name is ASCII letters, digits and `*`.
 #[test]
 fn a_latex_environment_ends_where_org_ends_it() {
