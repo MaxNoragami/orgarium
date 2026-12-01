@@ -72,6 +72,8 @@ pub enum Widget {
     Properties(usize),
     /// A link without a description, a footnote reference, an entity, math, a statistics cookie: drawn from their text.
     Object(AtomKind),
+    /// A line break in a link's target, with the spaces around it: the one space Org reads it as, a single stop for the caret.
+    Space,
 }
 
 #[derive(Clone, Debug, PartialEq)]

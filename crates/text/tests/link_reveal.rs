@@ -429,3 +429,34 @@ fn a_letter_deleted_from_a_label_writes_the_label_again_with_the_escapes_it_need
     assert_eq!(e.sel.head, at(e.text(), "]]\n"), "the caret ends the label");
     assert_eq!(extents(&e), vec![0..e.text().len() - 1]);
 }
+
+#[test]
+fn a_line_break_in_a_target_is_one_stop_for_the_arrows() {
+    let text = "See [[file:a\n    b][label]] here.\n";
+    let mut e = TextEditor::new(text);
+    let a = at(text, "a\n") + 1;
+    e.set_selection(Selection::caret(a));
+    e.move_caret(Dir::Forward, Unit::Grapheme, false);
+    assert_eq!(
+        e.sel.head,
+        at(text, "b]"),
+        "over the break and its indentation at once"
+    );
+    e.move_caret(Dir::Back, Unit::Grapheme, false);
+    assert_eq!(e.sel.head, a);
+}
+
+#[test]
+fn a_closed_link_with_escapes_maps_its_closing_brackets_to_its_end() {
+    let text = "a [[file:a\\[1\\].org]] b\n";
+    let note = Note::new(text);
+    let shown = note.shown(0, &Reveal::new(), &|_| "a[1].org".to_owned());
+    let at_: Vec<usize> = (0..text.len()).map(|o| shown.to_shown(o)).collect();
+    assert!(at_.windows(2).all(|w| w[0] <= w[1]), "in order: {at_:?}");
+    let close = at(text, "]] b") + 1;
+    assert_eq!(
+        shown.to_shown(close),
+        shown.to_shown(close + 1),
+        "between the brackets, at the end"
+    );
+}

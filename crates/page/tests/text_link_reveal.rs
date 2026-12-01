@@ -422,3 +422,21 @@ fn opening_a_link_near_the_top_of_a_long_note_lays_out_only_its_block() {
         );
     }
 }
+
+#[test]
+fn a_line_break_in_an_open_links_target_is_lit_as_its_space() {
+    let org = "See [[file:a\n    b][label]] here.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    let a = org.find("a\n").unwrap() + 1;
+    view.update(cx, |v, cx| v.set_caret(a, cx));
+    cx.simulate_keystrokes("shift-right");
+    cx.run_until_parked();
+    let (sel, boxes) = view.read_with(cx, |v, _| (v.editor.sel.range(), v.selection_boxes()));
+    assert_eq!(&org[sel], "\n    ", "the break and its indentation, as one");
+    assert_eq!(boxes.len(), 1, "{boxes:?}");
+    assert!(
+        boxes[0][2] - boxes[0][0] > px(2.),
+        "lit as the space it shows: {boxes:?}"
+    );
+}
