@@ -30,6 +30,7 @@ impl TextPage {
         notes.retain(|n| org_text::valid_target(&n.target));
         self.links.notes = notes;
         self.update_links();
+        self.field_notes_changed(cx);
         cx.notify();
     }
 

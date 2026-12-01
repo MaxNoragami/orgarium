@@ -1,6 +1,7 @@
 //! The link field: Ctrl+K types a link's target, or finds a note by its title.
 use super::notes::matches;
 use super::view::TextPage;
+use crate::NoteRef;
 use crate::style::card;
 use crate::{Cancel, Down, Enter, Indent, LineBreak, Outdent, Up, style};
 use gpui::{
@@ -8,14 +9,16 @@ use gpui::{
     Subscription, Window, point, px,
 };
 use gpui_base::input::{Input, InputEvent, InputState};
-use org_text::LinkEdit;
+use org_text::{LinkDraft, LinkEdit};
 use ui_kit::Button;
 
 pub(crate) struct Field {
     input: Entity<InputState>,
     _events: Subscription,
-    /// The notes whose titles match what is typed, and the one Enter takes.
-    choices: Vec<usize>,
+    /// What the field changes, with the text it covered when it opened.
+    draft: LinkDraft,
+    /// The notes whose titles match what is typed, as the notes were when it was typed, and the one Enter takes.
+    choices: Vec<NoteRef>,
     selected: usize,
 }
 
@@ -27,10 +30,12 @@ fn is_query(text: &str) -> bool {
 impl TextPage {
     /// Open the field on the link at the caret, or on the selection to make it a link.
     pub(crate) fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let target = match self.editor.link_edit() {
-            Some(LinkEdit::Retarget(link)) => link.target,
-            Some(LinkEdit::Wrap(_)) => String::new(),
-            None => return,
+        let Some(draft) = self.editor.link_draft() else {
+            return;
+        };
+        let target = match &draft.edit {
+            LinkEdit::Retarget(link) => link.target.clone(),
+            LinkEdit::Wrap(_) => String::new(),
         };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(target));
         let events = cx.subscribe_in(
@@ -58,18 +63,29 @@ impl TextPage {
         self.links.field = Some(Field {
             input,
             _events: events,
+            draft,
             choices: Vec::new(),
             selected: 0,
         });
         cx.notify();
     }
 
+    /// Offer the notes again from the list as it is now, after it changed under the field.
+    pub(crate) fn field_notes_changed(&mut self, cx: &mut Context<Self>) {
+        let typed = (self.links.field.as_ref()).map(|f| f.input.read(cx).value().to_string());
+        if let Some(typed) = typed {
+            self.field_search(&typed, cx);
+        }
+    }
+
     /// The notes whose titles match `typed`, while it reads as a title.
     fn field_search(&mut self, typed: &str, cx: &mut Context<Self>) {
-        let choices = if is_query(typed) {
-            matches(&self.links.notes, typed.trim())
-        } else {
-            Vec::new()
+        let notes = &self.links.notes;
+        let choices = match is_query(typed) {
+            true => (matches(notes, typed.trim()).into_iter())
+                .map(|i| notes[i].clone())
+                .collect(),
+            false => Vec::new(),
         };
         if let Some(f) = self.links.field.as_mut() {
             f.selected = 0;
@@ -78,17 +94,22 @@ impl TextPage {
         }
     }
 
-    /// Enter or Tab: the chosen note's target while notes are offered, else the text as typed.
+    /// Enter or Tab: the chosen note's target, labelled with its title where a label is needed, while notes are offered; else the text as typed. It writes where the field opened, and nothing when the text there changed.
     fn field_accept(&mut self, typed: String, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = (self.links.field.as_ref())
-            .and_then(|f| f.choices.get(f.selected))
-            .map(|&i| self.links.notes[i].target.clone());
+        let Some(field) = self.links.field.as_ref() else {
+            return;
+        };
+        let chosen = field.choices.get(field.selected).cloned();
         if chosen.is_none() && is_query(&typed) {
             return;
         }
-        let target = chosen.unwrap_or(typed);
+        let draft = field.draft.clone();
         self.dismiss_link_field(window, cx);
-        self.edit(cx, |e| e.set_link(&target));
+        let (target, title) = match &chosen {
+            Some(note) => (note.target.clone(), Some(note.title.to_string())),
+            None => (typed, None),
+        };
+        self.edit(cx, |e| _ = e.apply_link(&draft, &target, title.as_deref()));
     }
 
     fn field_move(&mut self, down: bool, cx: &mut Context<Self>) {
@@ -122,9 +143,8 @@ impl TextPage {
         let typed = |v: &TextPage, cx: &Context<TextPage>| {
             (v.links.field.as_ref()).map(|f| f.input.read(cx).value().to_string())
         };
-        let rows = field.choices.iter().enumerate().map(|(n, &i)| {
-            let note = &self.links.notes[i];
-            Button::new(format!("target-{i}"), note.title.clone(), style::palette())
+        let rows = field.choices.iter().enumerate().map(|(n, note)| {
+            Button::new(format!("target-{n}"), note.title.clone(), style::palette())
                 .role(gpui::Role::ListBoxOption)
                 .focusable(false)
                 .detail(note.detail.clone())

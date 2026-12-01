@@ -96,7 +96,7 @@ impl TextPage {
 
     /// The tags of the heading the caret is under, open as text with the caret in the last one, as a click on a tag opens them.
     fn edit_tags(&mut self, cx: &mut Context<Self>) {
-        if self.popover_open() {
+        if self.has_overlay() {
             return;
         }
         let at = self
@@ -110,7 +110,7 @@ impl TextPage {
 
     /// On a heading's line or its planning line, open its scheduled date or deadline in the picker, a new one if it has none; elsewhere insert a date at the caret.
     fn pick_planning(&mut self, kind: PlanningKind, window: &mut Window, cx: &mut Context<Self>) {
-        if self.popover_open() {
+        if self.has_overlay() {
             return;
         }
         let here = self.editor.note.block_at(self.editor.sel.head);
@@ -137,7 +137,7 @@ impl TextPage {
 
     /// Insert a date at the caret through the picker: Done writes it, Escape writes nothing. In a date, open that date in the picker.
     fn insert_date(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.popover_open() {
+        if self.has_overlay() {
             return;
         }
         let head = self.editor.sel.head;

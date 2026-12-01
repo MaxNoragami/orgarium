@@ -272,7 +272,7 @@ fn the_link_bar_names_the_note_and_its_buttons_work_by_mouse_and_by_key() {
     press(cx, "link-edit");
     assert!(control(cx, "link-field").is_some());
     cx.simulate_input("pack");
-    assert!(control(cx, "target-1").is_some(), "the note is offered");
+    assert!(control(cx, "target-0").is_some(), "the note is offered");
     cx.simulate_keystrokes("enter");
     let text = view.read_with(cx, |v, _| v.text().to_owned());
     assert!(text.starts_with("Read [[id:pack][the plan]] now"), "{text}");
@@ -341,4 +341,61 @@ fn a_click_on_a_date_pill_opens_the_picker_alone_and_the_arrows_open_its_text() 
         }
         cx.simulate_keystrokes("escape");
     }
+}
+
+/// A page on `org` with the notes `notes` and the link field open on the link at `needle`.
+fn field_on<'a>(
+    cx: &'a mut gpui::TestAppContext,
+    org: &str,
+    needle: &str,
+    notes: Vec<NoteRef>,
+) -> (Entity<TextPage>, &'a mut VisualTestContext) {
+    let (view, cx) = open(cx, org);
+    view.update(cx, |v, cx| v.set_notes(notes, cx));
+    view.update(cx, |v, cx| v.set_caret(org.find(needle).unwrap(), cx));
+    cx.simulate_keystrokes("ctrl-k");
+    cx.run_until_parked();
+    (view, cx)
+}
+
+#[test]
+fn the_field_finds_notes_in_the_list_as_it_is_when_notes_change_under_it() {
+    let org = "Read [[id:abc][the plan]] now.\n";
+    let mut cx = app();
+    let notes = vec![note("Trip plans", "id:abc"), note("Packing", "id:pack")];
+    let (view, cx) = field_on(&mut cx, org, "plan", notes);
+    cx.simulate_input("pack");
+    view.update(cx, |v, cx| {
+        v.set_notes(vec![note("Packing list", "id:pack2")], cx)
+    });
+    cx.simulate_keystrokes("enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert_eq!(text, "Read [[id:pack2][the plan]] now.\n");
+}
+
+#[test]
+fn page_keys_leave_the_text_alone_while_the_field_is_open_and_the_field_writes_only_where_it_opened()
+ {
+    let org = "Read [[id:abc][the plan]] now.\n";
+    let mut cx = app();
+    let (view, cx) = field_on(&mut cx, org, "plan", vec![]);
+    cx.simulate_input("id:new");
+    cx.simulate_keystrokes("ctrl-shift-k ctrl-b");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        org,
+        "no edit behind the field"
+    );
+    view.update(cx, |v, _| {
+        v.editor.set_selection(org_text::Selection::caret(0));
+        v.editor.type_text("Do ");
+    });
+    cx.simulate_keystrokes("enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert_eq!(
+        text,
+        format!("Do {org}"),
+        "the text under the field changed, so Enter writes nothing"
+    );
+    assert!(control(cx, "link-field").is_none(), "and closes the field");
 }
