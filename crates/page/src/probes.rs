@@ -326,21 +326,20 @@ impl TextPage {
 /// Painted text: each piece with its color.
 pub(crate) type Inks = Vec<(gpui::SharedString, gpui::Hsla)>;
 
-/// The text of `seg`, a painted segment of `line` in block `b`, piece by piece in the colors of the runs it was shaped from, added to `out`.
-pub(crate) fn inks(
-    b: &crate::block::Block,
-    line: &crate::line::Line,
-    seg: &crate::line::Segment,
-    out: &mut Inks,
-) {
-    let painted = line.start + seg.range.start..line.start + seg.range.end;
-    let mut at = 0;
-    for run in crate::runs::runs(&b.shown, &b.style) {
-        let (a, z) = (at.max(painted.start), (at + run.len).min(painted.end));
-        at += run.len;
-        let text = b.shown.text.get(a..z).unwrap_or_default();
-        if a < z && !text.trim().is_empty() {
-            out.push((text.to_owned().into(), run.color));
+/// The text `seg` paints, piece by piece in the colors of the runs it was shaped with, added to `out`; nothing in a build without the `probes` feature.
+pub(crate) fn inks(seg: &crate::line::Segment, out: &mut Inks) {
+    #[cfg(feature = "probes")]
+    {
+        let text = &seg.shaped.text;
+        let mut at = 0;
+        for &(len, color) in &seg.inks {
+            let piece = text.get(at..(at + len).min(text.len())).unwrap_or_default();
+            at += len;
+            if !piece.trim().is_empty() {
+                out.push((piece.to_owned().into(), color));
+            }
         }
     }
+    #[cfg(not(feature = "probes"))]
+    let _ = (seg, out);
 }

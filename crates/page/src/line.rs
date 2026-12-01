@@ -35,7 +35,27 @@ pub struct Segment {
     /// How far below the row's top it is drawn, so its baseline meets the row's when it is set at another size.
     pub drop: Pixels,
     pub shaped: ShapedLine,
+    /// The colors of the runs it was shaped with, recorded in a build with the `probes` feature.
+    #[cfg_attr(not(feature = "probes"), expect(dead_code))]
+    pub inks: Inks,
 }
+
+/// Each run's length and color, as a segment was shaped with them; nothing in a build without the `probes` feature.
+#[cfg(feature = "probes")]
+pub type Inks = Vec<(usize, gpui::Hsla)>;
+/// Each run's length and color, as a segment was shaped with them; nothing in a build without the `probes` feature.
+#[cfg(not(feature = "probes"))]
+pub type Inks = ();
+
+/// The colors of `runs`, kept for a segment shaped with them.
+#[cfg(feature = "probes")]
+pub fn inks_of(runs: &[gpui::TextRun]) -> Inks {
+    runs.iter().map(|r| (r.len, r.color)).collect()
+}
+
+/// The colors of `runs`, kept for a segment shaped with them: nothing here.
+#[cfg(not(feature = "probes"))]
+pub fn inks_of(_: &[gpui::TextRun]) -> Inks {}
 
 /// An underline or a strike over a range of a row, drawn by the page at one height across the row's segments.
 #[derive(Clone, Debug, PartialEq)]

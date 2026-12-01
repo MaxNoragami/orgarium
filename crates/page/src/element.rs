@@ -190,7 +190,7 @@ fn paint(
                         .shaped
                         .paint(origin, lh, TextAlign::Left, None, window, cx);
                     if let Some(t) = texts.as_mut() {
-                        crate::probes::inks(b, line, seg, t);
+                        crate::probes::inks(seg, t);
                     }
                 }
                 paint_strokes(row, top, lh, window);
