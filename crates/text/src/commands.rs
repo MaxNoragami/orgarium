@@ -99,7 +99,8 @@ impl TextEditor {
     }
 
     /// Emphasis on the selection: delimiters around it, or taken away if
-    /// it is already exactly that. With no selection, a pair to type in.
+    /// it is already exactly that. With no selection, a pair to type in,
+    /// or, between an empty pair, the pair taken away; a heading's stars stay.
     pub fn toggle_mark(&mut self, delimiter: char) {
         let r = self.sel.range();
         let text = self.text();
@@ -107,7 +108,13 @@ impl TextEditor {
         let wrapped = r.start >= d
             && text[..r.start].ends_with(delimiter)
             && text[r.end..].starts_with(delimiter);
-        if wrapped && !r.is_empty() {
+        let empty_pair = wrapped && r.is_empty() && {
+            let (before, after) = (&text[..r.start - d], &text[r.end + d..]);
+            let alone = !before.ends_with(delimiter) && !after.starts_with(delimiter);
+            let line_start = before.is_empty() || before.ends_with('\n');
+            alone && !(line_start && after.starts_with([' ', '\t']))
+        };
+        if wrapped && (!r.is_empty() || empty_pair) {
             let inner = text[r.clone()].to_owned();
             self.edit(r.start - d..r.end + d, &inner);
             self.sel = Selection {
@@ -343,6 +350,20 @@ mod tests {
         );
         e.undo();
         assert_eq!(e.text(), before);
+    }
+
+    #[test]
+    fn a_mark_at_the_caret_toggles_and_heading_stars_stay() {
+        let mut e = TextEditor::new("Say \n** Two\n");
+        e.set_selection(Selection::caret(4));
+        e.toggle_mark('*');
+        assert_eq!(e.text(), "Say **\n** Two\n");
+        e.toggle_mark('*');
+        assert_eq!(e.text(), "Say \n** Two\n");
+        assert_eq!(e.sel, Selection::caret(4));
+        e.set_selection(Selection::caret(6));
+        e.toggle_mark('*');
+        assert_eq!(e.text(), "Say \n**** Two\n", "between a heading's stars");
     }
 
     #[test]
