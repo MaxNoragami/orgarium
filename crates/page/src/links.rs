@@ -1,37 +1,27 @@
-//! Complete, edit and follow links in the source page.
+//! Complete and follow links in the source page, and the overlays over a link: the completion list, the link bar, and the link field.
+use super::link_field::Field;
 use super::notes::matches;
 use super::view::TextPage;
 use crate::style::card;
-use crate::{
-    Cancel, Down, EditLink, Enter, Indent, LineBreak, NoteRef, OpenLink, Outdent, PageEvent,
-    RemoveLink, Up, style,
-};
+use crate::{Cancel, CopyLink, EditLink, NoteRef, OpenLink, PageEvent, RemoveLink, style};
 use gpui::{
-    AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    Pixels, Point, Styled, Subscription, Window, anchored, deferred, div, point,
-    prelude::FluentBuilder, px,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Styled,
+    Window, anchored, deferred, div, point, prelude::FluentBuilder, px,
 };
-use gpui_base::input::{Input, InputEvent, InputState};
-use org_text::LinkEdit;
 use ui_kit::Button;
 
 #[derive(Default)]
 pub(crate) struct Links {
-    notes: Vec<NoteRef>,
+    pub(crate) notes: Vec<NoteRef>,
     completion: Option<Completion>,
     dismissed: Option<usize>,
-    field: Option<Field>,
+    pub(crate) field: Option<Field>,
 }
 
 struct Completion {
     start: usize,
     choices: Vec<usize>,
     selected: usize,
-}
-
-struct Field {
-    input: Entity<InputState>,
-    _events: Subscription,
 }
 
 impl TextPage {
@@ -138,54 +128,15 @@ impl TextPage {
         true
     }
 
-    fn open_link(&self, cx: &mut Context<Self>) {
+    pub(crate) fn open_link(&self, cx: &mut Context<Self>) {
         if let Some(link) = self.editor.link_at(self.editor.sel.head) {
             cx.emit(PageEvent::Open(link.target));
         }
     }
 
-    fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let target = match self.editor.link_edit() {
-            Some(LinkEdit::Retarget(link)) => link.target,
-            Some(LinkEdit::Wrap(_)) => String::new(),
-            None => return,
-        };
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(target));
-        let events = cx.subscribe_in(&input, window, |page, input, event, window, cx| {
-            if let InputEvent::PressEnter { .. } = event {
-                let target = input.read(cx).value().to_string();
-                page.dismiss_link_field(window, cx);
-                page.edit(cx, |e| e.set_link(&target));
-            }
-        });
-        let focus = input.clone();
-        window.defer(cx, move |window, cx| {
-            focus.update(cx, |i, cx| i.focus(window, cx))
-        });
-        self.links.field = Some(Field {
-            input,
-            _events: events,
-        });
-        cx.notify();
-    }
-
-    pub(crate) fn dismiss_link_field(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.links.field.take().is_none() {
-            return false;
-        }
-        window.focus(&self.focus, cx);
-        cx.notify();
-        true
-    }
-
-    fn cancel_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.dismiss_link_field(window, cx)
-            && let Some(c) = self.links.completion.take()
-        {
+    /// Escape on `[[` completion: the query stays as typed.
+    pub(crate) fn dismiss_completion(&mut self, cx: &mut Context<Self>) {
+        if let Some(c) = self.links.completion.take() {
             self.links.dismissed = Some(c.start);
             cx.notify();
         }
@@ -195,6 +146,7 @@ impl TextPage {
         el.on_action(cx.listener(|v, _: &Cancel, w, cx| v.cancel_link(w, cx)))
             .on_action(cx.listener(|v, _: &OpenLink, _, cx| v.open_link(cx)))
             .on_action(cx.listener(|v, _: &EditLink, w, cx| v.edit_link(w, cx)))
+            .on_action(cx.listener(|v, _: &CopyLink, _, cx| v.copy_link(cx)))
             .on_action(cx.listener(|v, _: &RemoveLink, _, cx| v.edit(cx, |e| e.remove_link())))
     }
 
@@ -204,20 +156,11 @@ impl TextPage {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if let Some(field) = &self.links.field {
-            let at = self.field_anchor();
-            let field = card()
-                .key_context("LinkEdit")
-                .on_action(cx.listener(|v, _: &Cancel, w, cx| v.cancel_link(w, cx)))
-                .on_action(|_: &Enter, _, _| {})
-                .on_action(|_: &LineBreak, _, _| {})
-                .on_action(|_: &Indent, _, _| {})
-                .on_action(|_: &Outdent, _, _| {})
-                .on_action(|_: &Up, _, _| {})
-                .on_action(|_: &Down, _, _| {})
-                .w(px(360.))
-                .p_2()
-                .child(Input::new(&field.input));
-            return Some(overlay(at, field, "link-field"));
+            return Some(overlay(
+                self.field_anchor(),
+                self.field_view(field, cx),
+                "link-field",
+            ));
         }
         if !self.focus.is_focused(window) || self.picker.is_some() || self.menu.is_some() {
             return None;
@@ -226,76 +169,19 @@ impl TextPage {
             let (c, at) = self.shown_completion()?;
             return Some(overlay(at, self.completion_list(c, cx), "completion"));
         }
-        if !self.editor.sel.is_empty()
-            || self
-                .mouse_selection
-                .as_ref()
-                .is_some_and(|m| m.last.is_some())
-        {
-            return None;
-        }
-        let link = self.editor.link_at(self.editor.sel.head)?;
-        let at = self.link_anchor(link.label.as_ref().map_or(link.range.start, |r| r.start))?;
-        let m = if cfg!(target_os = "macos") {
-            "Cmd"
-        } else {
-            "Ctrl"
-        };
-        let bar = card()
-            .flex()
-            .items_center()
-            .gap_1()
-            .p_1()
-            .max_w(px(460.))
-            .child(
-                div()
-                    .flex_1()
-                    .overflow_hidden()
-                    .text_color(style::muted())
-                    .child(link.target),
-            )
-            .child(
-                Button::new("link-open", "", style::palette())
-                    .icon(ui_kit::Icon::ExternalLink)
-                    .label("Open link")
-                    .about(format!("Open link ({m}+Enter)"))
-                    .on_click(cx.listener(|v, _, _, cx| v.open_link(cx))),
-            )
-            .child(
-                Button::new("link-edit", "", style::palette())
-                    .icon(ui_kit::Icon::Pencil)
-                    .label("Edit link")
-                    .about(format!("Edit link ({m}+K)"))
-                    .on_click(cx.listener(|v, _, w, cx| v.edit_link(w, cx))),
-            )
-            .when(!link.plain, |d| {
-                d.child(
-                    Button::new("link-remove", "", style::palette())
-                        .icon(ui_kit::Icon::Unlink)
-                        .label("Remove link")
-                        .about(format!("Remove link ({m}+Shift+K)"))
-                        .on_click(cx.listener(|v, _, _, cx| v.edit(cx, |e| e.remove_link()))),
-                )
-            });
+        let (bar, at) = self.link_bar(cx)?;
         Some(overlay(at, bar, "link-bar"))
     }
 
-    /// Under the selection's start, kept inside the page so the field shows while it has the keys.
-    fn field_anchor(&self) -> Point<Pixels> {
-        let at = self.editor.sel.range().start;
-        let (p, h) = self.layout.caret(at).unwrap_or_default();
-        let anchor = self.to_window(p + point(px(0.), h));
-        let y = anchor.y.clamp(
-            self.bounds.top(),
-            self.bounds.bottom().max(self.bounds.top()),
-        );
-        point(anchor.x, y)
+    /// Under offset `at`, while that is in view.
+    pub(crate) fn link_anchor(&self, at: usize) -> Option<Point<Pixels>> {
+        let (p, h) = self.layout.caret(at)?;
+        self.in_view(p + point(px(0.), h))
     }
 
-    /// Under offset `at`, while that is in view.
-    fn link_anchor(&self, at: usize) -> Option<Point<Pixels>> {
-        let (p, h) = self.layout.caret(at)?;
-        let anchor = self.to_window(p + point(px(0.), h));
+    /// Page point `p` in the window, while it is in view.
+    pub(crate) fn in_view(&self, p: Point<Pixels>) -> Option<Point<Pixels>> {
+        let anchor = self.to_window(p);
         (anchor.y >= self.bounds.top() && anchor.y <= self.bounds.bottom()).then_some(anchor)
     }
 
@@ -326,7 +212,7 @@ impl TextPage {
     }
 }
 
-fn overlay(at: Point<Pixels>, content: gpui::Div, probe: &'static str) -> AnyElement {
+pub(crate) fn overlay(at: Point<Pixels>, content: gpui::Div, probe: &'static str) -> AnyElement {
     deferred(
         anchored()
             .position(at)
