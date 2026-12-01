@@ -183,10 +183,29 @@ fn end_drawer(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     (end && !matches!(b.kind, BlockKind::Drawer(_))).then(|| format!("x{source}"))
 }
 
-/// Org reads `#+::x` as a keyword named `:`; we read text.
+/// Org reads `#+::x` as a keyword named `:`, and `#+:[fn:e]` as one named `:[fn`, also where it ends a paragraph; we read text.
 fn colon_keyword(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
-    let odd = source.trim_start().starts_with("#+::");
-    (odd && matches!(b.kind, BlockKind::Paragraph(_))).then(|| format!("x{source}"))
+    let text = matches!(
+        b.kind,
+        BlockKind::Paragraph(_) | BlockKind::ListItem(_) | BlockKind::Footnote(_)
+    );
+    let odd = |line: &str| {
+        let name = line.trim_start().strip_prefix("#+:").unwrap_or_default();
+        name.split(char::is_whitespace)
+            .next()
+            .is_some_and(|n| n.contains(':'))
+    };
+    if !text || !source.split('\n').any(odd) {
+        return None;
+    }
+    let lines: Vec<String> = source
+        .split('\n')
+        .map(|line| match odd(line) {
+            true => format!("x{line}"),
+            false => line.to_owned(),
+        })
+        .collect();
+    Some(lines.join("\n"))
 }
 
 /// We read `#+begin: x` with no `#+end:` as a keyword; Org reads an unclosed block opener as a paragraph.
@@ -219,17 +238,22 @@ fn link_bracket(_: &Block, _: Option<&Block>, source: &str) -> Option<String> {
         .then(|| source.replace("][]", "] []"))
 }
 
-/// Org reads `d_x\a{}` as a subscript `_x\a` that runs over letters, digits, `.`, `,` and backslashes, holding a fragment, with `{}` after it; we read no subscripts, so `\a{}` is one fragment. A space after the `_` or `^` makes the run plain text for both.
+/// Org reads `d_x\a{}` as a subscript `_x\a` that runs over letters, digits, `.`, `,` and backslashes, holding a fragment, with `{}` after it; and `d_http:/x` or `-_http:/x` as a subscript `_http` and text, with no link. We read no subscripts, so `\a{}` is one fragment and `http:/x` a link. A space after the `_` or `^` makes the run plain text for both.
 fn script_commands(doc: &str) -> String {
     let mut out = String::with_capacity(doc.len());
     let mut last = None;
     for (at, c) in doc.char_indices() {
         out.push(c);
-        let script = matches!(c, '_' | '^') && last.is_some_and(|p: char| p.is_alphanumeric());
-        let mut run = doc[at + c.len_utf8()..]
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || matches!(c, '.' | ',' | '\\'));
-        if script && run.any(|c| c == '\\') {
+        let after = &doc[at + c.len_utf8()..];
+        let mark = matches!(c, '_' | '^');
+        let run = after
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | ',' | '\\')))
+            .map_or(after, |end| &after[..end]);
+        let fragment = last.is_some_and(|p: char| p.is_alphanumeric()) && run.contains('\\');
+        let link = last.is_some_and(|p: char| !p.is_whitespace())
+            && !run.is_empty()
+            && after[run.len()..].starts_with(':');
+        if mark && (fragment || link) {
             out.push(' ');
         }
         last = Some(c);
