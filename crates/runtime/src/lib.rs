@@ -3,7 +3,9 @@ mod cancel;
 mod indexer;
 mod instance;
 mod io;
+mod lease;
 mod path;
+mod session;
 mod store;
 mod watcher;
 
@@ -14,10 +16,10 @@ pub use io::{
     ContentHash, GateController, IoPool, WriteCheck, WriterGate, atomic_write, compare_and_write,
     hash_bytes, read_existing, read_note,
 };
+pub use lease::{FlushItem, Lease, LeaveError, SaveError, SaveStatus, StoreEvent};
 pub use path::CanonicalPath;
-pub use store::{
-    AUTOSAVE_DELAY, DocumentStore, Lease, LeaveError, SaveError, SaveStatus, StoreEvent,
-};
+pub use session::{SessionEntry, default_session_path, load_session, save_session};
+pub use store::{AUTOSAVE_DELAY, DocumentStore};
 pub use watcher::{
     FolderWatcher, RawWatchEvent, WATCH_DEBOUNCE, WatchEvent, is_relevant_org, start_raw_watcher,
 };

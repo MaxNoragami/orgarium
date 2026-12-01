@@ -2,7 +2,8 @@
 use crate::cancel::{CancelFlag, CancelGuard};
 use crate::io::{IoPool, WriterGate};
 use crate::path::CanonicalPath;
-use gpui::{Context, EventEmitter, Priority, Task};
+use crate::watcher::{FolderWatcher, WatchEvent};
+use gpui::{Context, Entity, EventEmitter, Priority, Subscription, Task};
 use notebook::{IndexSnapshot, IndexState, Note, notes_in, walk_org_files};
 use org_model::Document;
 use std::collections::{BTreeSet, HashSet};
@@ -31,6 +32,7 @@ pub struct NotebookIndex {
     scan_task: Option<Task<()>>,
     pending_refresh: BTreeSet<PathBuf>,
     refresh_task: Option<Task<()>>,
+    watch_sub: Option<Subscription>,
 }
 
 impl EventEmitter<IndexEvent> for NotebookIndex {}
@@ -50,6 +52,7 @@ impl NotebookIndex {
             scan_task: None,
             pending_refresh: BTreeSet::new(),
             refresh_task: None,
+            watch_sub: None,
         }
     }
 
@@ -160,6 +163,17 @@ impl NotebookIndex {
         if self.state.set_ready(true) {
             self.publish(cx);
         }
+    }
+
+    /// Subscribe this index once to `watcher` so disk changes update the index regardless of window count.
+    pub fn attach_watcher(&mut self, watcher: &Entity<FolderWatcher>, cx: &mut Context<Self>) {
+        self.watch_sub = Some(cx.subscribe(
+            watcher,
+            |idx, _, event: &WatchEvent, cx| match event {
+                WatchEvent::Rescan => idx.start_scan(cx),
+                WatchEvent::Changed(paths) => idx.apply_disk_changes(paths.clone(), cx),
+            },
+        ));
     }
 
     /// Re-read and re-parse changed `.org` files from disk, removing any that were deleted.

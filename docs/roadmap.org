@@ -111,7 +111,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] ~#+STARTUP: odd~ is not read, so promoting and demoting step by one star, where Org steps by two.
 - [ ] Tags are not written in Org's tags column. The page draws them in one column, but a command keeps them in the column they were written in, and a heading whose tags were not aligned stays that way, where Org aligns them.
 - [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
-- [ ] After the app is killed, it does not reopen the same notebook and note. Acceptance asks for at most one second of text lost.
+- [x] After the app is killed, it does not reopen the same notebook and note. Open notes and carets persist to ~$XDG_STATE_HOME/orgarium/session~ and reopen when ~orgarium~ starts with no arguments, with autosave capping text loss at 500 ms.
 - [ ] Typing at the outer edge of a mark is not kept inside the mark, and deleting the last marked text leaves its delimiters.
 - [ ] Images are not drawn. An image should render at the width its ~#+attr_org~ line gives.
 - [ ] Alt+Up and Alt+Down do not move a block or a subtree.

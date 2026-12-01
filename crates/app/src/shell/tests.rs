@@ -403,3 +403,73 @@ fn open_or_focus_reuses_existing_window_and_opens_second_for_another_note() {
     });
     app.run_until_parked();
 }
+
+#[test]
+fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = notes(&real(&dir), "#+title: A\n", "#+title: B\n");
+    let ca = runtime::CanonicalPath::resolve(&a).unwrap();
+    let cb = runtime::CanonicalPath::resolve(&b).unwrap();
+    let app = app();
+    let (w1, w2) = app.update(|cx| {
+        crate::init(cx);
+        crate::open_or_focus(ca.clone(), cx);
+        crate::open_or_focus(cb.clone(), cx);
+        let wins: Vec<_> = cx
+            .windows()
+            .into_iter()
+            .filter_map(|w| w.downcast::<Shell>())
+            .collect();
+        assert_eq!(wins.len(), 2);
+        (wins[0], wins[1])
+    });
+    app.run_until_parked();
+
+    // Both windows share the exact same NotebookIndex entity.
+    let (idx1, idx2, lease2) = app.update(|cx| {
+        let i1 = w1.read_with(cx, |s, _| s.index.entity_id()).unwrap();
+        let i2 = w2.read_with(cx, |s, _| s.index.entity_id()).unwrap();
+        let lease = w2
+            .read_with(cx, |s, cx| s.store.read(cx).lease(&s.path).unwrap())
+            .unwrap();
+        (i1, i2, lease)
+    });
+    assert_eq!(idx1, idx2, "shared NotebookIndex per notebook root");
+
+    // Edit both notes; a lease on window 2 prevents window 1's request_quit from flushing/quitting.
+    app.update(|cx| {
+        let _ = w1.update(cx, |s, _, cx| {
+            s.page.update(cx, |p, cx| {
+                p.editor.type_text("A1");
+                p.editor.note.revision();
+                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
+            });
+        });
+        let _ = w2.update(cx, |s, _, cx| {
+            s.page.update(cx, |p, cx| {
+                p.editor.type_text("B1");
+                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
+            });
+        });
+        let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));
+    });
+    app.run_until_parked();
+    assert_eq!(fs::read_to_string(&a).unwrap(), "#+title: A\n");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "#+title: B\n");
+
+    // Dropping window 2's lease lets request_quit flush BOTH windows to disk.
+    drop(lease2);
+    app.update(|cx| {
+        let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));
+    });
+    app.run_until_parked();
+    assert!(fs::read_to_string(&a).unwrap().contains("A1"));
+    assert!(fs::read_to_string(&b).unwrap().contains("B1"));
+
+    app.update(|cx| {
+        for w in cx.windows() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+    });
+    app.run_until_parked();
+}

@@ -1,7 +1,8 @@
 use gpui::{AppContext, TestAppContext};
 use runtime::{
-    AUTOSAVE_DELAY, CancelGuard, CanonicalPath, DocumentStore, IoPool, LeaveError, SaveError,
-    SaveStatus, StoreEvent, WriteCheck, WriterGate, compare_and_write, hash_bytes, read_note,
+    AUTOSAVE_DELAY, CancelGuard, CanonicalPath, DocumentStore, FlushItem, IoPool, LeaveError,
+    SaveError, SaveStatus, SessionEntry, StoreEvent, WriteCheck, WriterGate, compare_and_write,
+    hash_bytes, load_session, read_note, save_session,
 };
 use std::fs;
 use std::sync::Arc;
@@ -224,4 +225,105 @@ fn blocking_pool_executes_off_the_calling_thread() {
     let caller = std::thread::current().id();
     let worker = futures::executor::block_on(blocking::unblock(|| std::thread::current().id()));
     assert_ne!(caller, worker);
+}
+
+#[test]
+fn session_round_trips_open_notes_and_carets() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let file = root.join("state/session");
+    assert!(load_session(&file).unwrap().is_empty());
+
+    let a = root.join("a.org");
+    let b = root.join("b.org");
+    fs::write(&a, "alpha").unwrap();
+    fs::write(&b, "beta").unwrap();
+    let entries = vec![
+        SessionEntry {
+            path: CanonicalPath::resolve(&a).unwrap(),
+            caret: 3,
+        },
+        SessionEntry {
+            path: CanonicalPath::resolve(&b).unwrap(),
+            caret: 42,
+        },
+    ];
+    save_session(&file, &entries).unwrap();
+    assert_eq!(load_session(&file).unwrap(), entries);
+}
+
+#[gpui::test]
+async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let a = CanonicalPath::resolve(&dir.path().join("a.org")).unwrap();
+    let b = CanonicalPath::resolve(&dir.path().join("b.org")).unwrap();
+    fs::write(a.as_path(), "a0").unwrap();
+    fs::write(b.as_path(), "b0").unwrap();
+    let (_, ha) = read_note(&a).unwrap().unwrap();
+    let (_, hb) = read_note(&b).unwrap().unwrap();
+
+    let (gate, ctrl) = WriterGate::pair();
+    let store = cx.new(|_| {
+        let mut s = DocumentStore::new(IoPool::Background).with_gate(gate);
+        s.register(a.clone(), Some(ha), 0);
+        s.register(b.clone(), Some(hb), 0);
+        s
+    });
+
+    // Pause both writes and advance past deadline -> flush_all times out cleanly.
+    let timed = store.update(cx, |s, cx| {
+        s.flush_all(
+            vec![
+                FlushItem {
+                    path: a.clone(),
+                    rev: 1,
+                    text: "a1".into(),
+                },
+                FlushItem {
+                    path: b.clone(),
+                    rev: 1,
+                    text: "b1".into(),
+                },
+            ],
+            Duration::from_millis(500),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(matches!(timed.await, Err(SaveError::Io(_))));
+
+    // Release the two paused writes so the store finishes them, then flush a second round cleanly.
+    ctrl.release();
+    ctrl.release();
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(a.as_path()).unwrap(), "a1");
+    assert_eq!(fs::read_to_string(b.as_path()).unwrap(), "b1");
+
+    let ok = store.update(cx, |s, cx| {
+        s.flush_all(
+            vec![
+                FlushItem {
+                    path: a.clone(),
+                    rev: 2,
+                    text: "a2".into(),
+                },
+                FlushItem {
+                    path: b.clone(),
+                    rev: 2,
+                    text: "b2".into(),
+                },
+            ],
+            Duration::from_secs(2),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    ctrl.release();
+    ctrl.release();
+    cx.run_until_parked();
+    assert_eq!(ok.await, Ok(()));
+    assert_eq!(fs::read_to_string(a.as_path()).unwrap(), "a2");
+    assert_eq!(fs::read_to_string(b.as_path()).unwrap(), "b2");
 }

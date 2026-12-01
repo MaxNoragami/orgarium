@@ -8,11 +8,12 @@ pub mod header;
 mod history;
 #[cfg(test)]
 mod nav_tests;
+mod registry;
 #[cfg(test)]
 mod tests;
 mod watch;
 
-pub use doc::init_store;
+pub use registry::{init_store, persist_session};
 
 use gpui::{
     Context, CursorStyle, Decorations, Div, Entity, FocusHandle, FontWeight, HitboxBehavior,

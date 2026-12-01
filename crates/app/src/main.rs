@@ -6,11 +6,11 @@ use gpui::{
     App, AppContext, Bounds, Global, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
     WindowOptions, px, size,
 };
-use runtime::{CanonicalPath, InstanceGuard, InstanceRole, IoPool, SingleInstance};
+use runtime::{CanonicalPath, InstanceGuard, InstanceRole, IoPool, SessionEntry, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: orgarium NOTE.org | orgarium --licenses";
+const USAGE: &str = "usage: orgarium [NOTE.org] | orgarium --licenses";
 
 /// Keeps the single-instance kernel lock alive for the lifetime of the primary process.
 struct PrimaryLock(#[allow(dead_code)] InstanceGuard);
@@ -26,42 +26,70 @@ fn fail(msg: impl std::fmt::Display) -> ! {
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Open(PathBuf),
+    Resume,
     Licenses,
 }
 
 fn command(args: &[std::ffi::OsString]) -> Option<Command> {
     match args {
+        [] => Some(Command::Resume),
         [flag] if flag == "--licenses" => Some(Command::Licenses),
         [note] => Some(Command::Open(PathBuf::from(note))),
         _ => None,
     }
 }
 
+fn initial_entries(cmd: Command) -> Vec<SessionEntry> {
+    match cmd {
+        Command::Licenses => {
+            print!("{}", licenses::text());
+            std::process::exit(0);
+        }
+        Command::Open(path) => {
+            if let Err(e) = std::fs::metadata(&path).and_then(|_| std::fs::read_to_string(&path))
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("orgarium: {}: {e}", path.display());
+                std::process::exit(1);
+            }
+            let canon = CanonicalPath::resolve(&path).unwrap_or_else(|e| {
+                eprintln!("orgarium: {}: {e}", path.display());
+                std::process::exit(1)
+            });
+            vec![SessionEntry {
+                path: canon,
+                caret: 0,
+            }]
+        }
+        Command::Resume => {
+            let entries: Vec<SessionEntry> = runtime::default_session_path()
+                .and_then(|f| runtime::load_session(&f).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|e| e.path.as_path().exists())
+                .collect();
+            if entries.is_empty() {
+                fail(USAGE);
+            }
+            entries
+        }
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let path = match command(&args) {
-        Some(Command::Open(path)) => path,
-        Some(Command::Licenses) => {
-            print!("{}", licenses::text());
-            return;
-        }
-        None => fail(USAGE),
-    };
-    if let Err(e) = std::fs::metadata(&path).and_then(|_| std::fs::read_to_string(&path))
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        eprintln!("orgarium: {}: {e}", path.display());
-        std::process::exit(1);
-    }
-    let canon = CanonicalPath::resolve(&path).unwrap_or_else(|e| {
-        eprintln!("orgarium: {}: {e}", path.display());
-        std::process::exit(1)
-    });
+    let cmd = command(&args).unwrap_or_else(|| fail(USAGE));
+    let entries = initial_entries(cmd);
     let primary = if std::env::var_os("ORGARIUM_STANDALONE").is_some() {
         None
     } else {
-        match SingleInstance::acquire(&canon) {
-            InstanceRole::HandedOff => return,
+        match SingleInstance::acquire(&entries[0].path) {
+            InstanceRole::HandedOff => {
+                for extra in &entries[1..] {
+                    let _ = SingleInstance::acquire(&extra.path);
+                }
+                return;
+            }
             InstanceRole::Primary { guard, incoming } => Some((guard, incoming)),
             InstanceRole::Standalone => None,
         }
@@ -77,9 +105,18 @@ fn main() {
             })
             .detach();
         }
-        if let Err(e) = open_window(canon.into_path_buf(), cx) {
-            eprintln!("orgarium: {e}");
+        let mut opened_any = false;
+        for entry in entries {
+            let caret = (entry.caret > 0).then_some(entry.caret);
+            match open_window(entry.path.into_path_buf(), caret, cx) {
+                Ok(()) => opened_any = true,
+                Err(e) => eprintln!("orgarium: {e}"),
+            }
+        }
+        if !opened_any {
             cx.quit();
+        } else {
+            shell::persist_session(cx);
         }
         cx.activate(true);
     });
@@ -98,13 +135,15 @@ pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
             return;
         }
     }
-    if let Err(e) = open_window(path.into_path_buf(), cx) {
+    if let Err(e) = open_window(path.into_path_buf(), None, cx) {
         eprintln!("orgarium: {e}");
+    } else {
+        shell::persist_session(cx);
     }
     cx.activate(true);
 }
 
-fn open_window(path: PathBuf, cx: &mut App) -> Result<(), String> {
+fn open_window(path: PathBuf, caret: Option<usize>, cx: &mut App) -> Result<(), String> {
     let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -121,7 +160,7 @@ fn open_window(path: PathBuf, cx: &mut App) -> Result<(), String> {
     let mut open_err: Option<String> = None;
     let opened = cx.open_window(options, |window, cx| {
         let shell = cx.new(|cx| {
-            Shell::open(path.clone(), window, cx).unwrap_or_else(|e| {
+            Shell::open_at(path.clone(), caret, window, cx).unwrap_or_else(|e| {
                 open_err = Some(format!("{}: {e}", path.display()));
                 Shell::open_empty(path.clone(), window, cx)
             })

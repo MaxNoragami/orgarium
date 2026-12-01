@@ -1,32 +1,36 @@
-//! Document store integration, page lifecycle, saving, and close/quit flushing.
+//! Shell page lifecycle, store/index event handling, saving, and multi-window close/quit flushing.
+use super::registry::{
+    Store, acquire_notebook, collect_session, live_other_shells, persist_entries, register_shell,
+};
 use super::{Arrival, Miss, Shell, header::Control};
-use gpui::{App, AppContext, Context, Entity, Global, Subscription, Window};
+use gpui::{App, AppContext, Context, Entity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, IndexSnapshot, Place};
 use runtime::{
-    CanonicalPath, ContentHash, DocumentStore, FolderWatcher, IndexEvent, IoPool, NotebookIndex,
-    SaveError, StoreEvent,
+    CanonicalPath, ContentHash, DocumentStore, FlushItem, IndexEvent, NotebookIndex, SaveError,
+    SessionEntry, StoreEvent,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-/// Shared process-wide document store installed as a GPUI global.
-pub struct Store(pub Entity<DocumentStore>);
-
-impl Global for Store {}
-
-/// Install the shared document store if not already configured (for example by tests).
-pub fn init_store(cx: &mut App, io: IoPool) {
-    if cx.try_global::<Store>().is_none() {
-        let store = cx.new(|_| DocumentStore::new(io));
-        cx.set_global(Store(store));
-    }
-}
+const QUIT_FLUSH_DEADLINE: Duration = Duration::from_secs(2);
 
 impl Shell {
-    /// Open `path` in a new shell. Fails if the file exists but can't be read.
+    /// Open `path` in a new shell (used by tests).
+    #[cfg(test)]
     pub fn open(
         path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<Self> {
+        Self::open_at(path, None, window, cx)
+    }
+
+    /// Open `path` in a new shell, restoring `caret` if provided.
+    pub fn open_at(
+        path: PathBuf,
+        caret: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::io::Result<Self> {
@@ -35,7 +39,7 @@ impl Shell {
             Some((t, h)) => (t, Some(h)),
             None => (String::new(), None),
         };
-        Ok(Self::build(path, text, base_hash, window, cx))
+        Ok(Self::build(path, text, base_hash, caret, window, cx))
     }
 
     /// Fallback empty shell used only when a secondary window open fails and is immediately removed.
@@ -43,34 +47,43 @@ impl Shell {
         let path = CanonicalPath::resolve(&path).unwrap_or_else(|_| {
             CanonicalPath::resolve(Path::new(".")).expect("current dir resolves")
         });
-        Self::build(path, String::new(), None, window, cx)
+        Self::build(path, String::new(), None, None, window, cx)
     }
 
     fn build(
         path: CanonicalPath,
         text: String,
         base_hash: Option<ContentHash>,
+        caret: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let store = cx.global::<Store>().0.clone();
         let io = store.read(cx).io();
         let root = notebook::root_for(path.as_path());
-        let index = cx.new(|_| NotebookIndex::new(root.clone(), io));
+        let (index, watcher) = acquire_notebook(root, io, cx);
         let snap = index.read(cx).snapshot();
         let page = Self::page(path.as_path(), text, &snap, cx);
         let doc = page.read(cx).editor.note.doc().clone();
         let rev = page.read(cx).editor.note.revision();
         index.update(cx, |idx, cx| idx.update_from_doc(&path, &doc, cx));
         let snap = index.read(cx).snapshot();
-        page.update(cx, |p, cx| offer(p, &snap, path.as_path(), cx));
+        page.update(cx, |p, cx| {
+            offer(p, &snap, path.as_path(), cx);
+            if let Some(at) = caret {
+                let len = p.text().len();
+                p.set_caret(p.text().floor_char_boundary(at.min(len)), cx);
+            }
+        });
         store.update(cx, |s, _| s.register(path.clone(), base_hash, rev));
         window.focus(&gpui::Focusable::focus_handle(&page, cx), cx);
         let events = cx.subscribe_in(&page, window, Self::on_page);
         let store_events = cx.subscribe(&store, Self::on_store);
         let index_events = cx.subscribe(&index, Self::on_index);
-        let (watcher, watch_events) = start_watcher(root, io, window, cx);
-        index.update(cx, |idx, cx| idx.start_scan(cx));
+        let watch_events = watcher
+            .as_ref()
+            .map(|w| cx.subscribe_in(w, window, Self::on_watch));
+        register_shell(cx.entity().downgrade(), cx);
         Self {
             path,
             page,
@@ -175,6 +188,22 @@ impl Shell {
         (page.editor.note.revision(), page.text().to_owned())
     }
 
+    /// Switch the shared notebook index and watcher when navigation enters a different notebook root.
+    fn sync_notebook(&mut self, path: &CanonicalPath, window: &mut Window, cx: &mut Context<Self>) {
+        let new_root = notebook::root_for(path.as_path());
+        if self.index.read(cx).root() == new_root.as_path() {
+            return;
+        }
+        let io = self.store.read(cx).io();
+        let (index, watcher) = acquire_notebook(new_root, io, cx);
+        self._index_events = cx.subscribe(&index, Self::on_index);
+        self._watch_events = watcher
+            .as_ref()
+            .map(|w| cx.subscribe_in(w, window, Self::on_watch));
+        self.index = index;
+        self._watcher = watcher;
+    }
+
     /// Single gate for swapping the active page; enforces leases and updates the store and index.
     pub(super) fn commit_open(
         &mut self,
@@ -188,6 +217,7 @@ impl Shell {
         if self.is_blocked(cx) {
             return Err(Miss::Leased);
         }
+        self.sync_notebook(&path, window, cx);
         let snap = self.index.read(cx).snapshot();
         let page = Self::page(path.as_path(), text, &snap, cx);
         let doc = page.read(cx).editor.note.doc().clone();
@@ -220,8 +250,18 @@ impl Shell {
         self.conflict = false;
         self.pending_reload = None;
         self.error = None;
+        self.save_session_now(cx);
         cx.notify();
         Ok(())
+    }
+
+    fn save_session_now(&self, cx: &mut Context<Self>) {
+        let current = SessionEntry {
+            path: self.path.clone(),
+            caret: self.page.read(cx).editor.sel.head,
+        };
+        let entries = collect_session(Some(current), Some(cx.entity_id()), cx);
+        persist_entries(entries, cx);
     }
 
     pub(super) fn fail(&mut self, error: String, cx: &mut Context<Self>) {
@@ -243,6 +283,7 @@ impl Shell {
         if self.is_blocked(cx) {
             return false;
         }
+        self.save_session_now(cx);
         if self.store.read(cx).is_clean(&self.path) {
             return true;
         }
@@ -259,43 +300,47 @@ impl Shell {
         false
     }
 
-    /// Quit the app immediately if clean, or flush dirty changes asynchronously and then quit.
+    /// Flush all dirty open windows concurrently within a deadline, persist the session, and quit.
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
         if self.is_blocked(cx) {
             return;
         }
-        if self.store.read(cx).is_clean(&self.path) {
+        let (rev, text) = self.snapshot(cx);
+        let mut items = vec![FlushItem {
+            path: self.path.clone(),
+            rev,
+            text,
+        }];
+        for shell in live_other_shells(Some(cx.entity_id()), cx) {
+            let s = shell.read(cx);
+            if s.is_blocked(cx) {
+                return;
+            }
+            let (rev, text) = s.snapshot(cx);
+            items.push(FlushItem {
+                path: s.path.clone(),
+                rev,
+                text,
+            });
+        }
+        self.save_session_now(cx);
+        let all_clean = {
+            let store = self.store.read(cx);
+            items.iter().all(|it| store.is_clean(&it.path))
+        };
+        if all_clean {
             cx.quit();
             return;
         }
-        let (rev, text) = self.snapshot(cx);
-        let path = self.path.clone();
-        let leave = self
+        let flush = self
             .store
-            .update(cx, |s, cx| s.prepare_leave(&path, rev, text, false, cx));
+            .update(cx, |s, cx| s.flush_all(items, QUIT_FLUSH_DEADLINE, cx));
         self.pending_close = Some(cx.spawn(async move |_, cx| {
-            if leave.await.is_ok() {
+            if flush.await.is_ok() {
                 cx.update(|cx| cx.quit());
             }
         }));
     }
-}
-
-/// Start a real OS folder watcher in production; tests drive `handle_watch_event` deterministically.
-fn start_watcher(
-    root: PathBuf,
-    io: IoPool,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> (Option<Entity<FolderWatcher>>, Option<Subscription>) {
-    if io != IoPool::Blocking {
-        return (None, None);
-    }
-    let Ok(watcher) = FolderWatcher::spawn(root, cx) else {
-        return (None, None);
-    };
-    let sub = cx.subscribe_in(&watcher, window, Shell::on_watch);
-    (Some(watcher), Some(sub))
 }
 
 /// Where `id` is on `page`, as just read from `path`.

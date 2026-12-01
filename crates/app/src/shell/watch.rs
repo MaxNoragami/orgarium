@@ -14,21 +14,26 @@ impl Shell {
         self.handle_watch_event(event, window, cx);
     }
 
-    /// Process a debounced filesystem event for the notebook index and open note.
+    /// Process a debounced filesystem event for the open note (and index in watcher-less tests).
     pub(super) fn handle_watch_event(
         &mut self,
         event: &WatchEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let drive_index = self._watcher.is_none();
         match event {
             WatchEvent::Rescan => {
-                self.index.update(cx, |idx, cx| idx.start_scan(cx));
+                if drive_index {
+                    self.index.update(cx, |idx, cx| idx.start_scan(cx));
+                }
                 self.check_open_note_on_disk(window, cx);
             }
             WatchEvent::Changed(paths) => {
-                self.index
-                    .update(cx, |idx, cx| idx.apply_disk_changes(paths.clone(), cx));
+                if drive_index {
+                    self.index
+                        .update(cx, |idx, cx| idx.apply_disk_changes(paths.clone(), cx));
+                }
                 let open_touched = paths.iter().any(|p| p == self.path.as_path());
                 if open_touched {
                     self.check_open_note_on_disk(window, cx);

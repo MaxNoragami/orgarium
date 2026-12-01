@@ -3,10 +3,10 @@ use crate::io::{
     ContentHash, IoPool, WriteCheck, WriterGate, atomic_write, compare_and_write, hash_bytes,
     read_existing,
 };
+use crate::lease::{FlushItem, Lease, LeaveError, SaveError, SaveStatus, StoreEvent};
 use crate::path::CanonicalPath;
 use gpui::{App, Context, EventEmitter, Task};
 use std::collections::BTreeMap;
-use std::fmt;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,68 +15,6 @@ use std::time::Duration;
 
 /// Pause after the last edit before autosave writes the note.
 pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(500);
-
-/// Save state of an open document.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SaveStatus {
-    Clean,
-    Dirty,
-    Saving,
-    Conflict,
-    Error(String),
-}
-
-/// Why a save did not complete.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SaveError {
-    Conflict,
-    Io(String),
-}
-
-impl fmt::Display for SaveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SaveError::Conflict => write!(f, "Not saved: file changed on disk"),
-            SaveError::Io(e) => write!(f, "Not saved: {e}"),
-        }
-    }
-}
-
-/// Why leaving a note was blocked.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LeaveError {
-    /// An open overlay holds a lease on this document.
-    Leased,
-    /// Saving dirty changes before leaving failed.
-    Save(SaveError),
-}
-
-/// Events emitted by [`DocumentStore`] when background writes finish.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StoreEvent {
-    Saved {
-        path: CanonicalPath,
-        rev: u64,
-    },
-    Conflict {
-        path: CanonicalPath,
-    },
-    Error {
-        path: CanonicalPath,
-        message: String,
-    },
-}
-
-/// RAII guard preventing a note from being replaced or reloaded while a draft is open.
-pub struct Lease {
-    count: Arc<AtomicUsize>,
-}
-
-impl Drop for Lease {
-    fn drop(&mut self) {
-        self.count.fetch_sub(1, Ordering::Release);
-    }
-}
 
 struct PendingWrite {
     rev: u64,
@@ -183,10 +121,7 @@ impl DocumentStore {
     /// Acquire a lease preventing `path` from being replaced while an overlay holds a draft.
     pub fn lease(&self, path: &CanonicalPath) -> Option<Lease> {
         let doc = self.docs.get(path)?;
-        doc.leases.fetch_add(1, Ordering::AcqRel);
-        Some(Lease {
-            count: Arc::clone(&doc.leases),
-        })
+        Some(Lease::acquire(&doc.leases))
     }
 
     pub fn is_leased(&self, path: &CanonicalPath) -> bool {
@@ -307,6 +242,65 @@ impl DocumentStore {
         }
         let save = self.save_now(path, rev, text, cx);
         cx.spawn(async move |_, _| save.await.map_err(LeaveError::Save))
+    }
+
+    /// Flush all provided dirty notes concurrently within `deadline`.
+    pub fn flush_all(
+        &mut self,
+        items: Vec<FlushItem>,
+        deadline: Duration,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), SaveError>> {
+        let tasks: Vec<Task<Result<(), SaveError>>> = items
+            .into_iter()
+            .map(|item| self.save_now(&item.path, item.rev, item.text, cx))
+            .collect();
+        if tasks.is_empty() {
+            return Task::ready(Ok(()));
+        }
+        let count = tasks.len();
+        cx.spawn(async move |_, cx| {
+            enum Done {
+                Saved(Result<(), SaveError>),
+                Timeout,
+            }
+            let (tx, rx) = async_channel::bounded(count + 1);
+            let _waiters: Vec<Task<()>> = tasks
+                .into_iter()
+                .map(|t| {
+                    let tx = tx.clone();
+                    cx.spawn(async move |_| {
+                        let _ = tx.send(Done::Saved(t.await)).await;
+                    })
+                })
+                .collect();
+            let _timer = {
+                let tx = tx.clone();
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(deadline).await;
+                    let _ = tx.send(Done::Timeout).await;
+                })
+            };
+            let mut first_err = None;
+            for _ in 0..count {
+                match rx.recv().await {
+                    Ok(Done::Saved(Ok(()))) => {}
+                    Ok(Done::Saved(Err(e))) => {
+                        if first_err.is_none() {
+                            first_err = Some(e);
+                        }
+                    }
+                    Ok(Done::Timeout) | Err(_) => {
+                        return Err(first_err
+                            .unwrap_or_else(|| SaveError::Io("shutdown flush timed out".into())));
+                    }
+                }
+            }
+            match first_err {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
+        })
     }
 
     /// Read an existing note off the UI thread.
