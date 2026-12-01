@@ -121,3 +121,46 @@ fn typing_at_a_marks_outer_edge_stays_inside() {
         assert_eq!(text(&view, cx), format!("A {d}bolder{d} word\n"), "{key}");
     }
 }
+
+#[test]
+fn two_presses_at_the_caret_give_the_text_back_anywhere_on_a_line() {
+    let places = [
+        (" word\n", 0, "before a space at the line's start"),
+        ("word\n", 0, "at the line's start"),
+        ("word\n", 2, "mid-word"),
+        ("Say   word\n", 4, "after spaces"),
+        ("a\n\nb\n", 2, "on an empty line"),
+        ("** Two\n", 1, "between a heading's stars"),
+    ];
+    for (key, d) in MARKS {
+        for (org, at, what) in places {
+            let mut cx = app();
+            let (view, cx) = open(&mut cx, org);
+            put_caret(&view, cx, at);
+            cx.simulate_keystrokes(key);
+            let once = text(&view, cx);
+            let pair = format!("{}{d}{d}{}", &org[..at], &org[at..]);
+            let heading = d == '*' && org[at..].trim_start_matches('*').starts_with(' ');
+            let heading = heading && org[..at].chars().all(|c| c == '*');
+            if heading {
+                assert_eq!(
+                    once, org,
+                    "{key} {what}: makes no heading and takes no star"
+                );
+            } else {
+                assert_eq!(once, pair, "{key} {what}: a pair at the caret");
+            }
+            cx.simulate_keystrokes(key);
+            assert_eq!(
+                text(&view, cx),
+                org,
+                "{key} {what}: twice gives the text back"
+            );
+            assert_eq!(
+                view.read_with(cx, |v, _| v.editor.sel.head),
+                at,
+                "{key} {what}"
+            );
+        }
+    }
+}

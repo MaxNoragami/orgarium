@@ -100,20 +100,22 @@ impl TextEditor {
 
     /// Emphasis on the selection: delimiters around it, or taken away if
     /// it is already exactly that. With no selection, a pair to type in,
-    /// or, between an empty pair, the pair taken away; a heading's stars stay.
+    /// or, between an empty pair, the pair taken away. Stars at a line's
+    /// start before a space are a heading's, so bold there does nothing.
     pub fn toggle_mark(&mut self, delimiter: char) {
         let r = self.sel.range();
         let text = self.text();
         let d = delimiter.len_utf8();
+        if delimiter == '*' && r.is_empty() && heading_stars(text, r.start) {
+            return;
+        }
         let wrapped = r.start >= d
             && text[..r.start].ends_with(delimiter)
             && text[r.end..].starts_with(delimiter);
-        let empty_pair = wrapped && r.is_empty() && {
-            let (before, after) = (&text[..r.start - d], &text[r.end + d..]);
-            let alone = !before.ends_with(delimiter) && !after.starts_with(delimiter);
-            let line_start = before.is_empty() || before.ends_with('\n');
-            alone && !(line_start && after.starts_with([' ', '\t']))
-        };
+        let empty_pair = wrapped
+            && r.is_empty()
+            && !text[..r.start - d].ends_with(delimiter)
+            && !text[r.end + d..].starts_with(delimiter);
         if wrapped && (!r.is_empty() || empty_pair) {
             let inner = text[r.clone()].to_owned();
             self.edit(r.start - d..r.end + d, &inner);
@@ -280,6 +282,16 @@ fn keyword(kind: PlanningKind) -> &'static str {
     }
 }
 
+/// Whether `at` is in or at the end of a run of stars that starts a line and a space or tab follows: a heading's stars, now or once more stars are typed there.
+fn heading_stars(text: &str, at: usize) -> bool {
+    let start = text[..at].rfind('\n').map_or(0, |n| n + 1);
+    let end = text[at..].find('\n').map_or(text.len(), |n| at + n);
+    text[start..at].chars().all(|c| c == '*')
+        && text[at..end]
+            .trim_start_matches('*')
+            .starts_with([' ', '\t'])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,7 +375,11 @@ mod tests {
         assert_eq!(e.sel, Selection::caret(4));
         e.set_selection(Selection::caret(6));
         e.toggle_mark('*');
-        assert_eq!(e.text(), "Say \n**** Two\n", "between a heading's stars");
+        assert_eq!(e.text(), "Say \n** Two\n", "between a heading's stars");
+        e.set_selection(Selection::caret(5));
+        e.toggle_mark('/');
+        e.toggle_mark('/');
+        assert_eq!(e.text(), "Say \n** Two\n", "any other mark toggles there");
     }
 
     #[test]
