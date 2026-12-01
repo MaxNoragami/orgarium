@@ -460,3 +460,16 @@ fn a_closed_link_with_escapes_maps_its_closing_brackets_to_its_end() {
         "between the brackets, at the end"
     );
 }
+
+#[test]
+fn the_date_at_a_caret_between_two_is_the_one_it_starts() {
+    let text = "On <2026-11-28 Sat><2026-11-29 Sun> now\n";
+    let e = TextEditor::new(text);
+    let second = at(text, "<2026-11-29");
+    let (range, _) = e.date_at(second).expect("a date");
+    assert_eq!(range.start, second, "the one it starts");
+    let (range, _) = e.date_at(second - 3).expect("a date");
+    assert_eq!(range.end, second, "inside the first");
+    let (range, _) = e.date_at(at(text, " now")).expect("a date");
+    assert_eq!(range.start, second, "the one it ends");
+}

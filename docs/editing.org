@@ -77,7 +77,7 @@ Each key is one command and one undo step. On macOS, Option types a character, s
 
 - A command changes the least text it can. Setting a state, a priority, tags, or a date edits only that part of the line, and the rest stays as written. A heading's tags keep their column, so the spaces before them shrink or grow.
 - State and priority chips open a menu. Tag chips open their source for editing. A checkbox click changes only its mark.
-- A click on a date pill opens the date picker alone. Moving into a pill with the arrow keys opens its text and no picker, and ~Alt+.~ in or beside any date, a planning item's included, opens the picker on it. Done writes the date in place. A planning date stays on the planning line under the heading.
+- A click on a date pill opens the date picker alone. Moving into a pill with the arrow keys opens its text and no picker, and ~Alt+.~ in or beside any date, a planning item's included, opens the picker on it. Between two dates it opens the one that starts at the caret. Done writes the date in place. A planning date stays on the planning line under the heading.
 - While a menu or the date picker is open, it has the keys, and keys that would edit the text, Undo included, do nothing. If the text changes anyway, the menu or picker closes without writing.
 
 * Links

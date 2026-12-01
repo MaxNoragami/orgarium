@@ -107,17 +107,22 @@ impl TextEditor {
         dates.into_iter().find(|r| r.start <= at && at < r.end)
     }
 
-    /// The date or planning item that the caret at `at` is in or beside, preferring one it is inside, and the widget it is drawn as.
+    /// The date or planning item that the caret at `at` is at: the one it starts, else the one it is inside, else the one it ends; and the widget it is drawn as.
     pub fn date_at(&self, at: usize) -> Option<(Range<usize>, Widget)> {
-        let near = |back: bool| {
-            let dates = self.dates(if back { at.saturating_sub(1) } else { at });
-            dates
-                .into_iter()
-                .find(|(r, _)| r.start <= at && at <= r.end)
+        let mut dates = self.dates(at);
+        if at > 0 {
+            dates.extend(self.dates(at - 1));
+        }
+        let rank = |r: &Range<usize>| match () {
+            _ if r.start == at => Some(0),
+            _ if r.start < at && at < r.end => Some(1),
+            _ if r.end == at => Some(2),
+            _ => None,
         };
-        near(false)
-            .filter(|(r, _)| at < r.end)
-            .or_else(|| near(true))
+        (dates.into_iter())
+            .filter_map(|(r, w)| Some((rank(&r)?, r, w)))
+            .min_by_key(|(k, _, _)| *k)
+            .map(|(_, r, w)| (r, w))
     }
 
     /// The dates and planning items in the block at `at`.
