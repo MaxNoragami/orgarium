@@ -61,3 +61,82 @@ fn an_items_continuation_and_its_paragraph_line_up_with_its_text() {
     near(x(&view, cx, "more"), item, "a continuation line");
     near(x(&view, cx, "Para"), item, "a paragraph under the item");
 }
+
+/// The column each byte of `line` starts at as written, a tab going to the next eighth.
+fn columns(line: &str) -> Vec<usize> {
+    let mut col = 0;
+    line.chars()
+        .flat_map(|c| {
+            let at = col;
+            col = if c == '\t' {
+                (col / 8 + 1) * 8
+            } else {
+                col + 1
+            };
+            std::iter::repeat_n(at, c.len_utf8())
+        })
+        .collect()
+}
+
+/// How wide `text` is set in `family` at `size`, shaped by GPUI on its own.
+fn width(cx: &mut VisualTestContext, text: &str, family: &'static str, size: Pixels) -> Pixels {
+    cx.update(|window, _| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: note_page::style::face(family, gpui::FontWeight::NORMAL, false),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let text = gpui::SharedString::from(text.to_owned());
+        window
+            .text_system()
+            .shape_line(text, size, &[run], None)
+            .width()
+    })
+}
+
+#[test]
+fn a_tab_goes_to_the_next_eighth_column_of_its_line_as_written() {
+    let code = [
+        "  a\tbb\tccc",
+        "  \tlead",
+        "  12345678\tnine",
+        "    \tdeep",
+        "  a\t\tb",
+    ];
+    let note = format!(
+        "- item\n  #+begin_src sh\n{}\n  #+end_src\n\n- item\n  x\ty\n\nEnd.\n",
+        code.join("\n")
+    );
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &note);
+    caret(&view, cx, note.len());
+    let painted = |cx: &mut VisualTestContext, at: usize| {
+        view.read_with(cx, |v, _| v.glyph_x(at)).expect("painted")
+    };
+    let size = note_page::style::code_size(note_page::style::SERIF, px(note_page::style::BODY));
+    let cell = width(cx, " ", note_page::style::MONO, size);
+    let start = note.find("  a\tbb").unwrap();
+    let left = painted(cx, start + 2);
+    for line in code {
+        let from = note.find(line).unwrap();
+        let cols = columns(line);
+        for (k, c) in line.char_indices().filter(|(_, c)| !c.is_whitespace()) {
+            let want = left + cell * (cols[k] - 2) as f32;
+            near(painted(cx, from + k), want, &format!("{c:?} in {line:?}"));
+        }
+    }
+    let x = note.find("x\ty").unwrap();
+    let space = width(cx, " ", note_page::style::SERIF, px(note_page::style::BODY));
+    let hidden = space * 2.;
+    let tab = hidden + width(cx, "x", note_page::style::SERIF, px(note_page::style::BODY));
+    let stop = space * 8. * ((tab / (space * 8.)).floor() + 1.);
+    let shift = painted(cx, x + 2) - painted(cx, x);
+    near(
+        shift,
+        stop - hidden,
+        "prose under an item, after its hidden indent",
+    );
+}
