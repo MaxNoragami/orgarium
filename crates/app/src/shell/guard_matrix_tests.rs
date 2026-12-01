@@ -4,8 +4,8 @@ use super::history::Step;
 use super::nav_tests::{path, stacks};
 use super::tests::{app, cmd, follow, open, real, step_key, text};
 use gpui::{
-    Entity, Focusable, Modifiers, MouseButton, NavigationDirection, Pixels, Point,
-    VisualTestContext, point, px,
+    Entity, Modifiers, MouseButton, NavigationDirection, Pixels, Point, VisualTestContext, point,
+    px,
 };
 use std::path::PathBuf;
 
