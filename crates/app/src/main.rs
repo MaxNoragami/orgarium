@@ -3,13 +3,19 @@ mod licenses;
 mod shell;
 
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
+    App, AppContext, Bounds, Global, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
     WindowOptions, px, size,
 };
+use runtime::{CanonicalPath, InstanceGuard, InstanceRole, IoPool, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
 const USAGE: &str = "usage: orgarium NOTE.org | orgarium --licenses";
+
+/// Keeps the single-instance kernel lock alive for the lifetime of the primary process.
+struct PrimaryLock(#[allow(dead_code)] InstanceGuard);
+
+impl Global for PrimaryLock {}
 
 fn fail(msg: impl std::fmt::Display) -> ! {
     eprintln!("orgarium: {msg}");
@@ -47,43 +53,99 @@ fn main() {
         eprintln!("orgarium: {}: {e}", path.display());
         std::process::exit(1);
     }
+    let canon = CanonicalPath::resolve(&path).unwrap_or_else(|e| {
+        eprintln!("orgarium: {}: {e}", path.display());
+        std::process::exit(1)
+    });
+    let primary = if std::env::var_os("ORGARIUM_STANDALONE").is_some() {
+        None
+    } else {
+        match SingleInstance::acquire(&canon) {
+            InstanceRole::HandedOff => return,
+            InstanceRole::Primary { guard, incoming } => Some((guard, incoming)),
+            InstanceRole::Standalone => None,
+        }
+    };
     gpui_platform::application().run(move |cx: &mut App| {
         init(cx);
-        let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Orgarium".into()),
-                appears_transparent: true,
-                ..Default::default()
-            }),
-            window_decorations: Some(WindowDecorations::Client),
-            window_min_size: Some(size(px(360.), px(240.))),
-            app_id: Some("orgarium".into()),
-            ..Default::default()
-        };
-        let opened = cx.open_window(options, move |window, cx| {
-            let shell = cx.new(|cx| {
-                Shell::open(path.clone(), window, cx).unwrap_or_else(|e| {
-                    eprintln!("orgarium: {}: {e}", path.display());
-                    std::process::exit(1)
-                })
-            });
-            let weak = shell.downgrade();
-            window.on_window_should_close(cx, move |_, cx| {
-                weak.update(cx, |s, cx| s.save(cx)).unwrap_or(true)
-            });
-            shell
-        });
-        if let Err(e) = opened {
-            eprintln!("orgarium: could not open a window: {e}");
+        if let Some((guard, incoming)) = primary {
+            cx.set_global(PrimaryLock(guard));
+            cx.spawn(async move |cx| {
+                while let Ok(next) = incoming.recv().await {
+                    cx.update(|cx| open_or_focus(next, cx));
+                }
+            })
+            .detach();
+        }
+        if let Err(e) = open_window(canon.into_path_buf(), cx) {
+            eprintln!("orgarium: {e}");
             cx.quit();
         }
         cx.activate(true);
     });
 }
 
+/// Focus an existing window already showing `path`, or open a new window in this process.
+pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
+    for handle in cx.windows() {
+        if let Some(win) = handle.downcast::<Shell>()
+            && win.read_with(cx, |s, _| s.path == path).unwrap_or(false)
+        {
+            let _ = win.update(cx, |_, window, cx| {
+                window.activate_window();
+                cx.activate(true);
+            });
+            return;
+        }
+    }
+    if let Err(e) = open_window(path.into_path_buf(), cx) {
+        eprintln!("orgarium: {e}");
+    }
+    cx.activate(true);
+}
+
+fn open_window(path: PathBuf, cx: &mut App) -> Result<(), String> {
+    let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Orgarium".into()),
+            appears_transparent: true,
+            ..Default::default()
+        }),
+        window_decorations: Some(WindowDecorations::Client),
+        window_min_size: Some(size(px(360.), px(240.))),
+        app_id: Some("orgarium".into()),
+        ..Default::default()
+    };
+    let mut open_err: Option<String> = None;
+    let opened = cx.open_window(options, |window, cx| {
+        let shell = cx.new(|cx| {
+            Shell::open(path.clone(), window, cx).unwrap_or_else(|e| {
+                open_err = Some(format!("{}: {e}", path.display()));
+                Shell::open_empty(path.clone(), window, cx)
+            })
+        });
+        let weak = shell.downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |s, cx| s.request_close(window, cx))
+                .unwrap_or(true)
+        });
+        shell
+    });
+    if let Some(e) = open_err {
+        if let Ok(win) = opened {
+            let _ = win.update(cx, |_, window, _| window.remove_window());
+        }
+        return Err(e);
+    }
+    opened
+        .map(|_| ())
+        .map_err(|e| format!("could not open a window: {e}"))
+}
+
 fn init(cx: &mut App) {
+    shell::init_store(cx, IoPool::Blocking);
     note_page::init(cx);
     let m = if cfg!(target_os = "macos") {
         "cmd"

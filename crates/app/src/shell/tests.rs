@@ -28,7 +28,9 @@ pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
 
 pub(super) fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
-    TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
+    let app = TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text);
+    app.update(|cx| super::init_store(cx, runtime::IoPool::Background));
+    app
 }
 
 pub(super) fn open(
@@ -138,7 +140,7 @@ fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
     gone(&b);
     let at = follow(&shell, cx, "target");
     shell.read_with(cx, |s, _| {
-        assert_eq!(s.path, a);
+        assert_eq!(s.path.as_path(), a);
         assert!(!s.history.can(Step::Back) && !s.history.can(Step::Forward));
         assert!(s.error.is_some(), "the failure shows");
     });
@@ -173,7 +175,7 @@ fn back_reads_the_note_again_and_its_new_ids_lead_somewhere() {
     assert_eq!(text(&shell, cx), grown);
     follow(&shell, cx, "the new part");
     shell.read_with(cx, |s, _| {
-        assert_eq!(s.path, a);
+        assert_eq!(s.path.as_path(), a);
         assert_eq!(s.error, None);
     });
     assert_eq!(caret(&shell, cx), grown.find("* New").unwrap());
@@ -201,7 +203,7 @@ fn edits_in_two_notes_save_across_a_link_and_back() {
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&a).unwrap(), format!("{a_text}A"));
     assert_eq!(fs::read_to_string(&b).unwrap(), format!("{b_text}B"));
-    shell.read_with(cx, |s, _| assert_eq!(s.path, a));
+    shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
 }
 
 #[test]
@@ -230,4 +232,174 @@ fn the_link_bar_names_a_note_as_following_the_link_finds_it() {
         });
         assert_eq!(named.as_deref(), Some(shown), "{label}");
     }
+}
+
+#[test]
+fn external_conflict_blocks_overwrite_and_stays_on_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _) = notes(
+        &real(&dir),
+        "See [[id:t][target]].\n",
+        "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
+    );
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("local");
+    fs::write(&a, "external edit\n").unwrap();
+    follow(&shell, cx, "target");
+    assert_eq!(fs::read_to_string(&a).unwrap(), "external edit\n");
+    shell.read_with(cx, |s, _| {
+        assert_eq!(s.path.as_path(), a);
+        assert!(
+            s.error
+                .as_deref()
+                .is_some_and(|e| e.contains("changed on disk"))
+        );
+    });
+}
+
+#[test]
+fn document_lease_blocks_navigation_and_close_until_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = notes(
+        &real(&dir),
+        "See [[id:t][target]].\n",
+        "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
+    );
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    let lease = shell.read_with(cx, |s, cx| s.store.read(cx).lease(&s.path).unwrap());
+    follow(&shell, cx, "target");
+    shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
+    let can_close = shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
+    assert!(!can_close, "a leased document cannot close");
+
+    drop(lease);
+    follow(&shell, cx, "target");
+    shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), b));
+}
+
+#[test]
+fn request_close_flushes_dirty_note_before_closing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input(" end");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start");
+    let immediate = shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
+    assert!(!immediate, "dirty note waits for async flush");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start end");
+}
+
+#[test]
+fn external_change_auto_reloads_clean_note_and_defers_while_leased() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "line 1\nline 2\n").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+    let page = shell.read_with(cx, |s, _| s.page.clone());
+    page.update(cx, |p, cx| p.set_caret("line 1\nli".len(), cx));
+
+    // External edit on a clean note reloads automatically and preserves line/col caret.
+    fs::write(&path, "line 1\nline two\n").unwrap();
+    shell.update_in(cx, |s, w, cx| {
+        s.handle_watch_event(&runtime::WatchEvent::Changed(vec![path.clone()]), w, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(text(&shell, cx), "line 1\nline two\n");
+    assert_eq!(caret(&shell, cx), "line 1\nli".len());
+
+    // External edit while a lease is held defers reload until the lease drops.
+    let lease = shell.read_with(cx, |s, cx| s.store.read(cx).lease(&s.path).unwrap());
+    fs::write(&path, "line 1\nline three\n").unwrap();
+    shell.update_in(cx, |s, w, cx| {
+        s.handle_watch_event(&runtime::WatchEvent::Changed(vec![path.clone()]), w, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(text(&shell, cx), "line 1\nline two\n", "held back by lease");
+
+    drop(lease);
+    shell.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(text(&shell, cx), "line 1\nline three\n");
+}
+
+#[test]
+fn conflict_actions_reload_from_disk_or_keep_local_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "base\n").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+
+    // Dirty note + external edit enters conflict without clobbering disk.
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("mine");
+    fs::write(&path, "disk\n").unwrap();
+    shell.update_in(cx, |s, w, cx| {
+        s.handle_watch_event(&runtime::WatchEvent::Changed(vec![path.clone()]), w, cx);
+    });
+    cx.run_until_parked();
+    shell.read_with(cx, |s, _| assert!(s.conflict));
+
+    // Choosing "Keep mine" overwrites disk and clears conflict.
+    shell.update(cx, |s, cx| s.keep_mine(cx));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "base\nmine");
+    shell.read_with(cx, |s, _| {
+        assert!(!s.conflict);
+        assert_eq!(s.error, None);
+    });
+
+    // Trigger conflict again and choose "Reload" to take disk's version.
+    cx.simulate_input("!");
+    fs::write(&path, "from disk 2\n").unwrap();
+    shell.update_in(cx, |s, w, cx| {
+        s.handle_watch_event(&runtime::WatchEvent::Changed(vec![path.clone()]), w, cx);
+    });
+    cx.run_until_parked();
+    shell.read_with(cx, |s, _| assert!(s.conflict));
+
+    shell.update_in(cx, |s, w, cx| s.reload_from_disk(w, cx));
+    cx.run_until_parked();
+    assert_eq!(text(&shell, cx), "from disk 2\n");
+    shell.read_with(cx, |s, _| {
+        assert!(!s.conflict);
+        assert_eq!(s.error, None);
+    });
+}
+
+#[test]
+fn open_or_focus_reuses_existing_window_and_opens_second_for_another_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = notes(&real(&dir), "#+title: A\n", "#+title: B\n");
+    let ca = runtime::CanonicalPath::resolve(&a).unwrap();
+    let cb = runtime::CanonicalPath::resolve(&b).unwrap();
+    let app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        crate::open_or_focus(ca.clone(), cx);
+        assert_eq!(cx.windows().len(), 1);
+        crate::open_or_focus(ca.clone(), cx);
+        assert_eq!(
+            cx.windows().len(),
+            1,
+            "reuses existing window for same note"
+        );
+        crate::open_or_focus(cb.clone(), cx);
+        assert_eq!(cx.windows().len(), 2, "opens second window for other note");
+    });
+    app.run_until_parked();
+    app.update(|cx| {
+        for w in cx.windows() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+    });
+    app.run_until_parked();
 }

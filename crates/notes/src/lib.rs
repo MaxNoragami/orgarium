@@ -1,5 +1,7 @@
 //! Notes in a folder tree: titles, Org IDs, and link resolution.
+mod snapshot;
 use org_model::{BlockKind, Document, DrawerBody};
+pub use snapshot::{IndexSnapshot, IndexState, LinkTarget, parse_link, walk_org_files};
 use std::path::{Component, Path, PathBuf};
 
 /// A link destination: a whole note or a heading with an ID.

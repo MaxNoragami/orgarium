@@ -42,85 +42,79 @@ The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A vis
 
 * The runtime
 
-This is the design the app works toward. The [[file:./roadmap.org][roadmap]] says which parts are built. It has two aims besides correctness. It must leave the code smaller, by replacing several mechanisms with one, and it must make whole kinds of bug impossible rather than fix their cases. Each step names the code it deletes and its target size per crate.
+This is the design the app works toward. The [[file:./roadmap.org][roadmap]] says which parts are built. It has two aims besides correctness. It must leave the code smaller, by replacing several mechanisms with one, and it must make whole kinds of bug impossible rather than fix their cases.
 
 ** What stays on the UI thread
 
-The UI thread handles keys, the editors of the open notes, reading the text again after an edit, layout, and paint. This work stays synchronous and incremental. Every frame must draw the current structure of the text, and the speed gates keep a key's work small. A parse in the background would leave the page drawing a structure older than the text.
+The UI thread handles keys, the editors of the open notes, reading the text again after an edit, layout, and paint. This work stays synchronous and incremental, with no file calls on the UI thread. Every frame must draw the current structure of the text, and the speed gates keep a key's work small. A parse in the background would leave the page drawing a structure older than the text.
 
 ** One process, many windows
 
-The app runs as one process for each user, with as many windows as needed. A second launch connects to the first over a local socket, a Unix socket or a Windows named pipe through the ~interprocess~ crate. It hands over the note to open and exits. A lock file beside the socket decides between two launches at the same moment, and a socket nothing answers on is replaced. On macOS the system's open-file events do the same job.
+The app runs as one process for each user, with as many windows as needed, so all open windows share one document store, one index, and one watcher. The primary process holds a kernel file lock beside a local socket (a Unix socket or Windows named pipe through ~interprocess~) for its lifetime. Because the operating system releases that lock if the process dies, a stale socket never needs a timeout guess. A second launch sees the lock held, hands the canonical path over the socket, and exits. Opening a note that is already open focuses its window. Opening another note opens another window in the same process. On macOS, the system's open-file events feed the same handler.
 
-When the hand-off fails, for example in a sandbox or for another user, the second process runs on its own. The check before each save and the merge below still protect the notes, so the worst case is a merge, never a silent overwrite.
+When the hand-off fails, for example in a sandbox, the second process runs on its own. The hash check before each save still prevents a silent overwrite.
 
-** Shutting down and recovering
+** Shutting down
 
-On quit, and on SIGTERM, SIGINT, or SIGHUP through ~signal-hook~, the app stops taking jobs, writes every changed note within a time limit, and then releases the watcher, the database, and the socket. A panic hook writes changed notes to a recovery folder. A session file keeps the open notes and their carets, so a restart after a crash reopens them.
+On window close or quit, the app runs a two-phase shutdown. First it cancels background work, such as indexing, watching, and pending navigation. Then it flushes dirty notes through their writers within a deadline, saves the open notes and carets to a small session file, and releases the watcher and socket. Saving half a second after the last key keeps crash loss small without a separate recovery folder.
 
 ** Where work runs
 
 | Work | Where | How |
 |---+---+---|
 | Keys, editors, reading after an edit, layout, paint | The UI thread | GPUI's foreground executor, ~cx.spawn~ |
-| Parsing notes, the index, search, the agenda, export | GPUI's background pool | ~spawn_with_priority~: ~High~ for what the user waits on, ~Low~ for the index |
+| Opening notes, indexing, search, the agenda, export | GPUI's background pool | ~spawn_with_priority~: ~High~ for what the user waits on, ~Low~ for the index |
 | Reading, writing, renaming, and flushing files | A pool for blocking calls | The ~blocking~ crate's ~unblock~ |
-| SQLite and the folder watcher | One thread each | GPUI's ~DedicatedExecutor~ |
-| Signals and the socket listener | A small thread each | ~signal-hook~ and ~interprocess~ |
+| The folder watcher and the socket listener | One thread each | ~notify~ and ~interprocess~ |
+| SQLite (when queries and the agenda arrive) | One dedicated thread | GPUI's ~DedicatedExecutor~ |
 
-GPUI's background pool differs by platform. On Linux it is GPUI's own pool with one thread per core. On macOS it is Grand Central Dispatch, and on Windows the system thread pool. A file call that blocks on a slow or network disk would hold one of its threads, and on Linux the pool cannot grow. File calls therefore go to the ~blocking~ crate's pool, which starts threads as calls block and stops them when idle, the same way on every platform. The app lists ~blocking~ as its own dependency. GPUI does not use it.
+GPUI's background pool differs by platform. On Linux it is GPUI's own pool with one thread per core. On macOS it is Grand Central Dispatch, and on Windows the system thread pool. A file call that blocks on a slow or network disk would hold one of its threads, and on Linux the pool cannot grow. File calls therefore go to the ~blocking~ crate's pool, which starts threads as calls block and stops them when idle, the same way on every platform.
 
 The app does not use Tokio. It would add a second runtime beside GPUI's and a bridge between them, and none of this work needs it. If sync or live collaboration comes, its network code gets its own crate behind such a bridge.
 
-** Contexts and scopes
+** Cancellation
 
-A ~Ctx~ says whether work should go on. It can be cancelled, it can have a deadline, it gives children that stop with it, it can combine with another so either stops it, and it says why it stopped: cancelled, past its deadline, replaced by newer work, or shut down. It is the app's own code, about 80 lines on ~event-listener~, and carries no values. Work takes a ~Ctx~ as a parameter, and a long loop checks it between steps. A blocking call already running cannot be stopped, so file jobs are single steps.
-
-A ~Scope~ owns a ~Ctx~ and the tasks started in it. Scopes form a tree: the app, a notebook, a note, a window. Closing a window drops its scope and stops its work. A supervising scope keeps its other tasks running when one fails.
+GPUI's ~Task~ ownership gives structured cancellation without a custom context tree. Entities such as ~Shell~ and open documents hold their own ~Task~ handles. Dropping a window or replacing a pending navigation drops its tasks and cancels them at the next ~.await~. Inner synchronous loops, such as parsing a batch of files during indexing, check a small ~CancelFlag~ (~Arc<AtomicBool>~) flipped by a drop guard. A blocking file call already running cannot be stopped mid-call, so each ~unblock~ step is one small file operation.
 
 ** Ownership instead of locks
 
-The UI thread owns the open notes. A job gets a read-only copy, such as a shared copy of a note's text or an ~Arc~ of the index, and returns a result. Each result carries the version of what it was computed from. The UI drops a result older than what it holds, and starting newer work for the same thing cancels the older. No state is shared between threads and changed by both, so the UI thread never waits on a lock.
+The UI thread owns the document store and every open ~TextPage~. No mutable state is shared across threads behind a lock the UI waits on. Typing marks the document dirty and resets the autosave timer with no text copy. When a save runs, the UI copies the text once and hands that owned copy to the writer. Background results carry a revision or generation number, and the UI drops any result older than what it holds.
 
 ** The document store
 
-The app holds each open note once, as a document keyed by its resolved path: its text, the base text it last read or wrote, a version, and whether it has changes. Every window or pane showing the note edits that document, each with its own caret, so two views of a note cannot conflict.
+The store holds each open note once, keyed by a ~CanonicalPath~ type that can only be built with symbolic links resolved. It tracks each note's base content hash, live revision, saved revision, save status, and active leases.
 
-Only the store puts a note on a page or replaces it. A menu, the date picker, or the link field holds a lease on its document while it is open, and the store will not replace a leased document. A draft therefore cannot be lost by leaving the note, by any route.
+A ~Lease~ is an RAII guard held while an overlay (a menu, the date picker, or the link field) owns a draft. The store refuses to leave or replace a leased note, so a draft cannot be lost by any navigation path or external reload.
 
 ** Saving
 
-A save hands a copy of the text to the note's writer, which runs its saves in order on the blocking pool. Before writing, it checks that the file still holds the base. If it changed, the change goes through the merge below first. The writer writes a temporary file, flushes it, and renames it over the note.
+Each open note has one serialized writer task that dispatches ~blocking::unblock~ calls one at a time. New edits while a write is in flight overwrite a single latest-wins slot instead of queuing extra writes. Before replacing the file, the writer checks that the file on disk still matches the note's base content hash. If it matches, the writer writes a unique temporary file beside the note, calls ~sync_all~, and renames it atomically. If it differs, the writer does not overwrite and reports a conflict.
 
 ** Changes on disk
 
-One watcher on the notebook folder feeds the open notes and the index. It gathers events for a moment, and the changed files are read again in the background. The app knows its own saves by their content hash and ignores them.
+One debounced ~notify~ watcher on the notebook folder feeds both the open notes and the index. Comparing the file's hash on disk against the note's base hash suppresses the app's own saves without fragile timers.
 
-When an open note changes on disk, the app compares three texts: the base, its own, and the disk's.
+When an open note changes on disk:
 
-- With no changes since the base, it takes the disk's text, as nvim's ~autoread~ does. The caret moves with the text around it.
-- With changes on both sides, it merges them line by line against the base. It asks only when both sides changed the same lines. Saving half a second after the last key makes that rare.
+- If the note has no unsaved edits, the app reloads it and keeps the caret near its text. If an overlay holds a lease, reload waits until the lease drops.
+- If the note has unsaved edits, autosave pauses and the header shows a conflict banner so the user chooses to reload from disk or keep their text. Automatic three-way merge is deferred until real use calls for it.
 
 ** The index
 
-The window opens with its note at once, and the index is built beside it, a batch of files at a time. Walking the folder and reading the files are calls that wait on the disk, so they run on the blocking pool. Parsing what was read is work for the processor, so it runs on GPUI's pool at ~Low~ priority, behind anything the user waits on, and extracts each note's title, IDs, headings, tags, links, and dates. Writing the rows goes to the database's own thread. A finished index is published as a read-only snapshot that the UI swaps in. Before the first, links to files work and ~id:~ links say the index is still being read.
+The window opens with its note at once, and the index builds in the background, a batch of files at a time. Walking the folder and reading files run on ~blocking::unblock~. Parsing runs on GPUI's pool at ~Low~ priority so it never delays user work. Finished batches publish a new read-only ~Arc<IndexSnapshot>~ that the UI swaps in. Link resolution checks ~id:~ and ~file:~ targets in memory with no disk calls on paint, and saving updates the open file's entry without cloning the whole index.
 
-The index is cached in a SQLite database in the app's cache folder, never in the notebook, so sync tools do not see it. Each file's rows are keyed by its path, modification time, size, and content hash, so a restart parses again only the files that changed. Its full-text index and queries later serve search, backlinks, and the agenda. The cache holds only what the notes can rebuild, so deleting it is always safe.
+When backlinks, full-text search, and the calendar agenda arrive, a SQLite cache in the app's cache folder (never in the notebook) will persist parsed rows on a dedicated thread. The cache holds only what the notes can rebuild, so deleting it is always safe.
 
 ** What it replaces
 
-- In ~crates/app~: the save timer, the checks each way of leaving a note must call, and reading the whole notebook before the window shows.
+- In ~crates/app~: synchronous ~save~, ~go~, ~real~, and ~read~, the ad-hoc save timer, ~may_leave~ checks on every navigation path, and blocking startup on a full notebook scan.
 - Every hand-written rule for when derived state goes stale. Layout reuse and the caches of list indents, open fences, and settings membership become values keyed by what they read, as "Make bug classes impossible" in the roadmap describes.
 - The settings block's own reading of Org, once the parser has an element model.
 - Fixes for single kinds of empty line, once every source line is a row.
 
 ** How the runtime is tested
 
-GPUI's test executor runs background tasks in a fixed order, and a fake file system drives the watcher, saves, and merges. Each part has a reference that does not read the code under test:
-
-- The index the app keeps up to date equals one read fresh from the folder after random changes to files.
-- A merge equals a plain three-way merge of the same texts.
-- After the process is killed and started again, the same notes and carets open.
+Tests run under GPUI's ~TestAppContext~ against real temporary folders (~tempfile::TempDir~) so symbolic links, atomic renames, permissions, and watcher events exercise real file-system semantics. A small test-only barrier on the writer pauses a write mid-flight to test coalescing, out-of-order protection, conflicts, leases, and cancelled navigation deterministically.
 
 * Decorations
 

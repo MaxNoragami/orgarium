@@ -20,7 +20,13 @@ note-page = { path = "crates/page" }
 notebook = { path = "crates/notes" }
 ui-kit = { path = "crates/kit" }
 org-text = { path = "crates/text" }
+runtime = { path = "crates/runtime" }
 testkit = { path = "crates/testkit" }
+async-channel = "2.5"
+blocking = "1.7"
+interprocess = "2"
+notify = "8"
+sha2 = "0.10"
 gpui = { package = "gpui-pre", version = "=0.3.6" }
 gpui_base = { package = "gpui-base", version = "=0.6.6" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = ["wayland", "x11"] }

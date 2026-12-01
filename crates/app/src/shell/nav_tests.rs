@@ -26,7 +26,7 @@ pub(super) fn chain(dir: &Path) -> [PathBuf; 4] {
 }
 
 pub(super) fn path(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBuf {
-    shell.read_with(cx, |s, _| s.path.clone())
+    shell.read_with(cx, |s, _| s.path.as_path().to_path_buf())
 }
 
 /// The notes behind and ahead, by path.
@@ -34,7 +34,7 @@ pub(super) fn stacks(
     shell: &Entity<Shell>,
     cx: &mut VisualTestContext,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let paths = |v: &Vec<Visit>| v.iter().map(|v| v.path.clone()).collect();
+    let paths = |v: &Vec<Visit>| v.iter().map(|v| v.path.as_path().to_path_buf()).collect();
     shell.read_with(cx, |s, _| {
         (paths(&s.history.back), paths(&s.history.forward))
     })

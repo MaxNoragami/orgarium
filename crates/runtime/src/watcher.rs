@@ -1,0 +1,132 @@
+//! Debounced folder watcher feeding open notes and the notebook index.
+use gpui::{App, AppContext, Entity, EventEmitter, Task};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+/// Coalescing window for bursts of filesystem events (such as `git checkout`).
+pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
+
+/// Coalesced filesystem notification for a watched notebook root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WatchEvent {
+    /// One or more `.org` files were created, modified, renamed, or deleted.
+    Changed(Vec<PathBuf>),
+    /// The OS event queue overflowed; callers should rescan the notebook.
+    Rescan,
+}
+
+/// Low-level notification delivered from the OS watcher (or a deterministic test channel).
+#[derive(Debug)]
+pub enum RawWatchEvent {
+    Event(Event),
+    Error,
+}
+
+/// Watches a notebook folder on one dedicated `notify` thread and emits debounced [`WatchEvent`]s.
+pub struct FolderWatcher {
+    _watcher: Option<RecommendedWatcher>,
+    _task: Task<()>,
+}
+
+impl EventEmitter<WatchEvent> for FolderWatcher {}
+
+/// Start the raw OS watcher for `root`, returning the watcher handle and raw event channel.
+pub fn start_raw_watcher(
+    root: &Path,
+) -> notify::Result<(RecommendedWatcher, async_channel::Receiver<RawWatchEvent>)> {
+    let (tx, rx) = async_channel::unbounded::<RawWatchEvent>();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
+        let msg = match res {
+            Ok(ev) => RawWatchEvent::Event(ev),
+            Err(_) => RawWatchEvent::Error,
+        };
+        let _ = tx.try_send(msg);
+    })?;
+    watcher.watch(root, RecursiveMode::Recursive)?;
+    Ok((watcher, rx))
+}
+
+impl FolderWatcher {
+    /// Start watching `root` recursively on a dedicated OS watcher thread.
+    pub fn spawn(root: PathBuf, cx: &mut App) -> notify::Result<Entity<Self>> {
+        let (watcher, rx) = start_raw_watcher(&root)?;
+        Ok(Self::from_channel(root, Some(watcher), rx, cx))
+    }
+
+    /// Drive debouncing and filtering from `rx` (used by [`Self::spawn`] and deterministic tests).
+    pub fn from_channel(
+        root: PathBuf,
+        watcher: Option<RecommendedWatcher>,
+        rx: async_channel::Receiver<RawWatchEvent>,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            let task = cx.spawn(async move |this, cx| {
+                let mut paths = BTreeSet::new();
+                let mut rescan = false;
+                while let Ok(first) = rx.recv().await {
+                    collect(first, &root, &mut paths, &mut rescan);
+                    cx.background_executor().timer(WATCH_DEBOUNCE).await;
+                    while let Ok(more) = rx.try_recv() {
+                        collect(more, &root, &mut paths, &mut rescan);
+                    }
+                    let event = if rescan {
+                        paths.clear();
+                        rescan = false;
+                        Some(WatchEvent::Rescan)
+                    } else if !paths.is_empty() {
+                        let batch = std::mem::take(&mut paths).into_iter().collect();
+                        Some(WatchEvent::Changed(batch))
+                    } else {
+                        None
+                    };
+                    if let Some(ev) = event {
+                        let ok = this.update(cx, |_, cx| cx.emit(ev));
+                        if ok.is_err() {
+                            return;
+                        }
+                    }
+                }
+            });
+            Self {
+                _watcher: watcher,
+                _task: task,
+            }
+        })
+    }
+}
+
+fn collect(msg: RawWatchEvent, root: &Path, paths: &mut BTreeSet<PathBuf>, rescan: &mut bool) {
+    match msg {
+        RawWatchEvent::Error => *rescan = true,
+        RawWatchEvent::Event(ev) => {
+            if ev.need_rescan() {
+                *rescan = true;
+                return;
+            }
+            if matches!(ev.kind, EventKind::Access(_)) {
+                return;
+            }
+            for path in ev.paths {
+                if is_relevant_org(&path, root) {
+                    paths.insert(path);
+                }
+            }
+        }
+    }
+}
+
+/// True when `path` is a non-hidden `.org` file under `root` (skipping `.git`, temp files, etc.).
+pub fn is_relevant_org(path: &Path, root: &Path) -> bool {
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    for comp in rel.components() {
+        if let Component::Normal(name) = comp
+            && name.to_string_lossy().starts_with('.')
+        {
+            return false;
+        }
+    }
+    path.extension().is_some_and(|e| e == "org")
+}
