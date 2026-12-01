@@ -478,3 +478,22 @@ fn alt_period_on_or_beside_any_date_opens_that_date_and_done_writes_it_in_place(
         }
     }
 }
+
+#[test]
+fn a_link_whose_target_runs_over_lines_opens_on_its_own_rows() {
+    for org in [
+        "See [[https://a\n  b][the site]] here.\n\nBelow.\n",
+        "See [[https://a \n\tb]] here.\n\nBelow.\n",
+    ] {
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, org);
+        let away = blocks_at(&view, cx, org.len());
+        let open = blocks_at(&view, cx, org.find("://").unwrap());
+        assert_eq!(open, away, "nothing moves in {org:?}");
+        let text = shown(&view, cx, 0);
+        assert!(
+            text.contains("[[https://a b]"),
+            "the line break shows as a space: {text:?}"
+        );
+    }
+}
