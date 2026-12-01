@@ -2,13 +2,18 @@
 //! footnote references and statistics cookies. Rules follow
 //! `org-element.el` (`org-element--parse-generic-emphasis` and friends).
 use crate::link::{link, url};
+use crate::opaque;
 use org_model::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
 
 pub(crate) const ZWSP: char = '\u{200B}';
 
 pub fn parse(s: &str) -> Rich {
+    parse_in(s, Scope::Text)
+}
+
+pub(crate) fn parse_in(s: &str, scope: Scope) -> Rich {
     let mut rich = Rich::default();
-    into(&mut rich, s, Scope::Text);
+    into(&mut rich, s, scope);
     rich
 }
 
@@ -68,6 +73,8 @@ fn into(rich: &mut Rich, s: &str, scope: Scope) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope {
     Text,
+    /// A table cell's own text, where Org reads no inline Babel calls or source blocks.
+    Cell,
     LinkLabel,
     MarkInLink,
 }
@@ -77,8 +84,14 @@ impl Scope {
         match (self, kind) {
             (_, MarkKind::Link(_)) => Self::LinkLabel,
             (Self::LinkLabel, _) => Self::MarkInLink,
+            (Self::Cell, _) => Self::Text,
             _ => self,
         }
+    }
+
+    /// Whether links can be here: not in a link's label.
+    fn links(self) -> bool {
+        matches!(self, Self::Text | Self::Cell)
     }
 }
 
@@ -101,7 +114,7 @@ pub(crate) fn object_at(s: &str, i: usize, scope: Scope) -> Option<Found> {
     let rest = &s[i..];
     let c = rest.chars().next()?;
     match c {
-        '[' if rest.starts_with("[[") => link(rest, scope == Scope::Text),
+        '[' if rest.starts_with("[[") => link(rest, scope.links()),
         '<' if scope != Scope::LinkLabel && rest.starts_with("<<") && !s[..i].ends_with('<') => {
             target(rest)
         }
@@ -122,8 +135,15 @@ pub(crate) fn object_at(s: &str, i: usize, scope: Scope) -> Option<Found> {
             .or_else(|| math_bracketed(rest))
             .or_else(|| command(rest)),
         '$' => math_dollar(s, i),
+        '@' => opaque::export_snippet(rest),
+        '{' => opaque::macro_call(rest),
         '*' | '/' | '_' | '+' | '~' | '=' => emphasis(s, i, c),
-        c if scope == Scope::Text && c.is_ascii_alphabetic() => url(s, i),
+        'c' | 's'
+            if scope != Scope::Cell && (rest.starts_with("call_") || rest.starts_with("src_")) =>
+        {
+            opaque::babel(s, i)
+        }
+        c if scope.links() && c.is_ascii_alphabetic() => url(s, i),
         _ => None,
     }
 }

@@ -6,6 +6,7 @@ mod heading;
 mod inline;
 mod lines;
 mod link;
+mod opaque;
 mod parse;
 mod resume;
 pub mod spans;

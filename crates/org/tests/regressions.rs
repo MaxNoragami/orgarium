@@ -107,6 +107,28 @@ fn property_lines_are_read_as_org_property_drawer_re_reads_them() {
     );
 }
 
+/// `org-element-export-snippet-parser`: `@@backend:value@@` holds no objects, and its value runs to the next `@@`, across lines.
+#[test]
+fn an_export_snippet_holds_no_objects() {
+    let spans = |s: &str| -> Vec<String> {
+        org_syntax::spans::spans(s)
+            .iter()
+            .map(|sp| s[sp.range.clone()].to_owned())
+            .collect()
+    };
+    assert!(spans("@@l:\\x@@").is_empty());
+    assert!(spans("a @@html:x \\alpha{} <2026-11-30 Mon>\n  @@ b").is_empty());
+    assert_eq!(spans("@@html:x \\alpha"), ["\\alpha"], "never closed");
+    assert_eq!(spans("@@:x@@ \\alpha"), ["\\alpha"], "no backend");
+    assert_eq!(spans("@@a b:x@@ $y$"), ["$y$"], "a space in the backend");
+    let doc = org_syntax::parse("[fn:x] @@html:x \\alpha{}\n  @@ *b*\n");
+    let BlockKind::Footnote(f) = &doc.blocks[0].kind else {
+        panic!("{:?}", doc.blocks[0].kind)
+    };
+    assert!(f.text.atoms.is_empty(), "{f:?}");
+    assert_eq!(f.text.marks.len(), 1, "{f:?}");
+}
+
 /// `org-link-plain-re` needs a word start, and Emacs sees one between word characters of different scripts.
 #[test]
 fn a_plain_link_starts_at_a_word_start() {
@@ -130,4 +152,37 @@ fn a_plain_link_starts_at_a_word_start() {
     ] {
         assert_eq!(links(s), 0, "{s}");
     }
+}
+
+/// Macros, inline Babel calls and inline source blocks hold no objects, as `org-element-macro-parser`, `org-element-inline-babel-call-parser` and `org-element-inline-src-block-parser` read them; a table cell reads no calls or source blocks of its own.
+#[test]
+fn macros_calls_and_inline_source_hold_no_objects() {
+    let objects = |s: &str| -> Vec<String> {
+        org_syntax::spans::spans(s)
+            .iter()
+            .map(|sp| s[sp.range.clone()].to_owned())
+            .collect()
+    };
+    for s in [
+        "call_f()[[l]]",
+        "call_f[\\alpha](\\alpha)[\\alpha]",
+        "call_f((\\alpha))",
+        "src_x{\\alpha}",
+        "src_x[:a \\alpha]{b {\\alpha}}",
+        "{{{m(\\alpha)}}}",
+        "{{{m(a,\n\\alpha)}}}",
+    ] {
+        assert!(objects(s).is_empty(), "{s:?}");
+    }
+    for (s, left) in [
+        ("call_f[x] \\alpha", "\\alpha"),
+        ("xcall_f(\\alpha)", "\\alpha"),
+        ("src_x \\alpha", "\\alpha"),
+        ("{{{1m(\\alpha)}}}", "\\alpha"),
+        ("{{{m (\\alpha)}}}", "\\alpha"),
+    ] {
+        assert_eq!(objects(s), [left], "{s:?}");
+    }
+    let cell = "src_x{\\alpha}";
+    assert_eq!(org_syntax::spans::cell_spans(cell).len(), 1);
 }

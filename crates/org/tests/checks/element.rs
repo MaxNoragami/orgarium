@@ -194,7 +194,7 @@ fn table_row(line: &str, out: &mut Vec<String>) {
         cells.pop();
     }
     for cell in cells {
-        let spans: Vec<_> = org_syntax::spans::spans(cell)
+        let spans: Vec<_> = org_syntax::spans::cell_spans(cell)
             .into_iter()
             .filter(|span| !matches!(span.kind, SpanKind::Atom(AtomKind::Cookie(_))))
             .collect();
