@@ -1,25 +1,33 @@
-//! Background notebook indexer publishing immutable `Arc<Index>` snapshots.
+//! Background notebook indexer publishing immutable `Arc<Index>` snapshots with per-path generation ordering.
 use crate::cancel::{CancelFlag, CancelGuard};
 use crate::io::{IoPool, WriterGate};
 use crate::path::CanonicalPath;
-use crate::watcher::{FolderWatcher, WatchEvent};
-use gpui::{Context, Entity, EventEmitter, Priority, Subscription, Task};
+use gpui::{Context, EventEmitter, Priority, Task};
 use notebook::{Index, IndexState, Note, notes_in, walk_org_files};
 use org_model::Document;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Default number of `.org` files read and parsed per background batch.
 pub const INDEX_BATCH_SIZE: usize = 32;
 
-/// Emitted by [`NotebookIndex`] whenever a new snapshot is published.
+/// Emitted whenever a new [`Index`] snapshot is published.
 #[derive(Clone, Debug)]
 pub enum IndexEvent {
     Updated(Arc<Index>),
 }
 
-/// Owns the notebook index state and drives off-thread batched scanning and watcher refreshes.
+/// Classification of an index file read distinguishing missing, unindexable, unreadable, and transient errors.
+enum ReadKind {
+    Ok(String),
+    Deleted,
+    Unindexable,
+    Unreadable,
+    Transient,
+}
+
+/// Owns the notebook index state and drives off-thread batched scanning and per-path generation-ordered refreshes.
 pub struct NotebookIndex {
     io: IoPool,
     batch_size: usize,
@@ -27,11 +35,11 @@ pub struct NotebookIndex {
     root: PathBuf,
     state: IndexState,
     snapshot: Arc<Index>,
-    live_overrides: HashSet<PathBuf>,
+    gen_seq: u64,
+    path_gen: BTreeMap<PathBuf, u64>,
     scan_task: Option<Task<()>>,
     pending_refresh: BTreeSet<PathBuf>,
     refresh_task: Option<Task<()>>,
-    watch_sub: Option<Subscription>,
 }
 
 impl EventEmitter<IndexEvent> for NotebookIndex {}
@@ -47,11 +55,11 @@ impl NotebookIndex {
             root,
             state,
             snapshot,
-            live_overrides: HashSet::new(),
+            gen_seq: 0,
+            path_gen: BTreeMap::new(),
             scan_task: None,
             pending_refresh: BTreeSet::new(),
             refresh_task: None,
-            watch_sub: None,
         }
     }
 
@@ -91,28 +99,15 @@ impl NotebookIndex {
         doc: &Document,
         cx: &mut Context<Self>,
     ) -> bool {
+        let g = self.bump_gen();
+        let pb = path.as_path().to_path_buf();
+        self.path_gen.insert(pb.clone(), g);
         let entries = notes_in(doc, path.as_path());
-        if self.scan_task.is_some() {
-            self.live_overrides.insert(path.as_path().to_path_buf());
-        }
-        if !self
-            .state
-            .upsert_file(path.as_path().to_path_buf(), entries)
-        {
+        if !self.state.upsert_file(pb, entries) {
             return false;
         }
         self.publish(cx);
         true
-    }
-
-    /// Subscribe this index once to `watcher` so disk changes update the index regardless of window count.
-    pub fn attach_watcher(&mut self, watcher: &Entity<FolderWatcher>, cx: &mut Context<Self>) {
-        self.watch_sub = Some(
-            cx.subscribe(watcher, |idx, _, ev: &WatchEvent, cx| match ev {
-                WatchEvent::Rescan => idx.start_scan(cx),
-                WatchEvent::Changed(paths) => idx.apply_disk_changes(paths.clone(), cx),
-            }),
-        );
     }
 
     /// Walk and parse the notebook in background batches: file I/O on `IoPool`, parsing at `Priority::Low`.
@@ -123,7 +118,7 @@ impl NotebookIndex {
             self.batch_size,
             self.gate.clone(),
         );
-        self.live_overrides.clear();
+        let scan_gen = self.bump_gen();
         self.scan_task = Some(cx.spawn(async move |this, cx| {
             let (_guard, cancel) = CancelGuard::new();
             let bg = cx.background_executor().clone();
@@ -151,19 +146,7 @@ impl NotebookIndex {
                     return;
                 }
                 let ok = this.update(cx, |idx, cx| {
-                    let keep = parsed
-                        .into_iter()
-                        .filter(|(p, _)| !idx.live_overrides.contains(p))
-                        .collect();
-                    let mut changed = idx.state.upsert_batch(keep);
-                    for gone in &removed {
-                        if !idx.live_overrides.contains(gone) {
-                            changed |= idx.state.remove_file(gone);
-                        }
-                    }
-                    if changed {
-                        idx.publish(cx);
-                    }
+                    idx.apply_batch(scan_gen, parsed, removed, cx);
                 });
                 if ok.is_err() {
                     return;
@@ -172,10 +155,10 @@ impl NotebookIndex {
             if !cancel.is_cancelled() {
                 let _ = this.update(cx, |idx, cx| {
                     idx.scan_task = None;
-                    let overrides = std::mem::take(&mut idx.live_overrides);
-                    let mut changed = idx
-                        .state
-                        .retain_paths(|p| seen.contains(p) || overrides.contains(p));
+                    let path_gen = &idx.path_gen;
+                    let mut changed = idx.state.retain_paths(|p| {
+                        seen.contains(p) || path_gen.get(p).copied().unwrap_or(0) > scan_gen
+                    });
                     changed |= idx.state.set_ready(true);
                     if changed {
                         idx.publish(cx);
@@ -185,11 +168,46 @@ impl NotebookIndex {
         }));
     }
 
-    /// Re-read and re-parse changed `.org` files from disk, removing any that were deleted.
+    /// Re-read and re-parse changed `.org` files from disk, removing deleted or unreadable ones.
     pub fn apply_disk_changes(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         self.pending_refresh.extend(paths);
         if self.refresh_task.is_none() {
             self.launch_refresh(cx);
+        }
+    }
+
+    fn bump_gen(&mut self) -> u64 {
+        self.gen_seq += 1;
+        self.gen_seq
+    }
+
+    fn accept(&mut self, path: &Path, op_gen: u64) -> bool {
+        if self.path_gen.get(path).copied().unwrap_or(0) > op_gen {
+            return false;
+        }
+        self.path_gen.insert(path.to_path_buf(), op_gen);
+        true
+    }
+
+    fn apply_batch(
+        &mut self,
+        op_gen: u64,
+        parsed: Vec<(PathBuf, Vec<Note>)>,
+        removed: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let keep: Vec<_> = parsed
+            .into_iter()
+            .filter(|(p, _)| self.accept(p, op_gen))
+            .collect();
+        let mut changed = self.state.upsert_batch(keep);
+        for gone in removed {
+            if self.accept(&gone, op_gen) {
+                changed |= self.state.remove_file(&gone);
+            }
+        }
+        if changed {
+            self.publish(cx);
         }
     }
 
@@ -201,6 +219,7 @@ impl NotebookIndex {
         let batch: Vec<PathBuf> = std::mem::take(&mut self.pending_refresh)
             .into_iter()
             .collect();
+        let refresh_gen = self.bump_gen();
         let io = self.io;
         self.refresh_task = Some(cx.spawn(async move |this, cx| {
             let (_guard, cancel) = CancelGuard::new();
@@ -210,21 +229,7 @@ impl NotebookIndex {
                 return;
             }
             let _ = this.update(cx, |idx, cx| {
-                if idx.scan_task.is_some() {
-                    for (path, _) in &parsed {
-                        idx.live_overrides.insert(path.clone());
-                    }
-                    for path in &removed {
-                        idx.live_overrides.insert(path.clone());
-                    }
-                }
-                let mut changed = idx.state.upsert_batch(parsed);
-                for path in removed {
-                    changed |= idx.state.remove_file(&path);
-                }
-                if changed {
-                    idx.publish(cx);
-                }
+                idx.apply_batch(refresh_gen, parsed, removed, cx);
                 idx.launch_refresh(cx);
             });
         }));
@@ -237,7 +242,26 @@ impl NotebookIndex {
     }
 }
 
-/// Read `paths` on `IoPool`, separating missing files from files parsed at `Priority::Low`.
+fn classify_read(path: &Path) -> ReadKind {
+    match std::fs::read(path) {
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(src) => ReadKind::Ok(src),
+            Err(_) => ReadKind::Unindexable,
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => ReadKind::Deleted,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
+            ) =>
+        {
+            ReadKind::Transient
+        }
+        Err(_) => ReadKind::Unreadable,
+    }
+}
+
+/// Read `paths` on `IoPool`, separating removable files from files parsed at `Priority::Low`.
 async fn read_and_parse(
     paths: Vec<PathBuf>,
     io: IoPool,
@@ -252,10 +276,12 @@ async fn read_and_parse(
                 if rc.is_cancelled() {
                     break;
                 }
-                match std::fs::read_to_string(&path) {
-                    Ok(src) => raw.push((path, src)),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => removed.push(path),
-                    Err(_) => {}
+                match classify_read(&path) {
+                    ReadKind::Ok(src) => raw.push((path, src)),
+                    ReadKind::Deleted | ReadKind::Unindexable | ReadKind::Unreadable => {
+                        removed.push(path);
+                    }
+                    ReadKind::Transient => {}
                 }
             }
             (raw, removed)

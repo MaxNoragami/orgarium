@@ -206,3 +206,32 @@ async fn rescan_preserves_notes_newly_indexed_by_watcher_mid_scan(cx: &mut TestA
     assert_eq!(snap.lookup_id("existing-id"), Some(a.as_path()));
     assert_eq!(snap.lookup_id("new-id"), Some(new_note.as_path()));
 }
+
+#[gpui::test]
+async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("a.org");
+    fs::write(&a, ":PROPERTIES:\n:ID: bad-utf8\n:END:\n#+title: Valid\n").unwrap();
+
+    let index = cx.new(|_| NotebookIndex::new(root.clone(), IoPool::Background));
+    index.update(cx, |idx, cx| idx.start_scan(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        index.read_with(cx, |i, _| i
+            .snapshot()
+            .lookup_id("bad-utf8")
+            .map(ToOwned::to_owned)),
+        Some(a.clone())
+    );
+
+    // Replace with invalid UTF-8: Index::scan omits it, so incremental refresh must too.
+    fs::write(&a, [0xff, 0xfe, 0x00]).unwrap();
+    index.update(cx, |idx, cx| idx.apply_disk_changes(vec![a.clone()], cx));
+    cx.run_until_parked();
+
+    let snap = index.read_with(cx, |i, _| i.snapshot());
+    let reference = Index::scan(&root);
+    assert_eq!(snap.notes(), reference.notes());
+    assert_eq!(snap.lookup_id("bad-utf8"), None);
+}

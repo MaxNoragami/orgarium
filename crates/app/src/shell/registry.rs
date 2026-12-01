@@ -1,9 +1,7 @@
 //! Process-wide globals: document store, shared per-notebook index/watcher, window routing, and serialized session persistence.
 use super::{Arrival, Shell, doc::find};
 use gpui::{AnyWindowHandle, App, AppContext, Entity, EntityId, Global, Task, WeakEntity};
-use runtime::{
-    CanonicalPath, DocumentStore, FolderWatcher, IoPool, NotebookIndex, SessionEntry, SessionWriter,
-};
+use runtime::{CanonicalPath, DocumentStore, IoPool, Notebook, SessionEntry, SessionWriter};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -11,14 +9,9 @@ use std::time::Duration;
 struct Store(Entity<DocumentStore>);
 impl Global for Store {}
 
-struct SharedNotebook {
-    index: WeakEntity<NotebookIndex>,
-    watcher: Option<WeakEntity<FolderWatcher>>,
-}
-
 #[derive(Default)]
 struct Notebooks {
-    by_root: BTreeMap<PathBuf, SharedNotebook>,
+    by_root: BTreeMap<PathBuf, WeakEntity<Notebook>>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     session: Option<Entity<SessionWriter>>,
 }
@@ -61,35 +54,23 @@ pub(super) fn set_session_writer_for_test(writer: Entity<SessionWriter>, cx: &mu
     cx.global_mut::<Notebooks>().session = Some(writer);
 }
 
-pub(super) fn acquire_notebook(
-    root: PathBuf,
-    io: IoPool,
-    cx: &mut App,
-) -> (Entity<NotebookIndex>, Option<Entity<FolderWatcher>>) {
-    if let Some(notebooks) = cx.try_global::<Notebooks>()
-        && let Some(entry) = notebooks.by_root.get(&root)
-        && let Some(index) = entry.index.upgrade()
+pub(super) fn acquire_notebook(root: PathBuf, cx: &mut App) -> Entity<Notebook> {
+    if let Some(existing) = cx
+        .try_global::<Notebooks>()
+        .and_then(|n| n.by_root.get(&root))
+        .and_then(WeakEntity::upgrade)
     {
-        return (index, entry.watcher.as_ref().and_then(WeakEntity::upgrade));
+        return existing;
     }
-    let index = cx.new(|_| NotebookIndex::new(root.clone(), io));
-    let watcher = (io == IoPool::Blocking).then(|| FolderWatcher::spawn(root.clone(), io, cx));
-    if let Some(w) = &watcher {
-        index.update(cx, |idx, cx| idx.attach_watcher(w, cx));
-    }
-    index.update(cx, |idx, cx| idx.start_scan(cx));
+    let st = store(cx);
+    let io = st.read(cx).io();
+    let notebook = Notebook::open(root.clone(), st, io, cx);
     if cx.has_global::<Notebooks>() {
         let notebooks = cx.global_mut::<Notebooks>();
-        notebooks.by_root.retain(|_, v| v.index.upgrade().is_some());
-        notebooks.by_root.insert(
-            root,
-            SharedNotebook {
-                index: index.downgrade(),
-                watcher: watcher.as_ref().map(Entity::downgrade),
-            },
-        );
+        notebooks.by_root.retain(|_, v| v.upgrade().is_some());
+        notebooks.by_root.insert(root, notebook.downgrade());
     }
-    (index, watcher)
+    notebook
 }
 
 pub(super) fn register_shell(handle: AnyWindowHandle, weak: WeakEntity<Shell>, cx: &mut App) {

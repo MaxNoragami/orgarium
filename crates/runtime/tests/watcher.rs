@@ -79,6 +79,42 @@ async fn folder_watcher_coalesces_events_and_filters_hidden_paths(cx: &mut TestA
     assert_eq!(events.lock().unwrap().last(), Some(&WatchEvent::Rescan));
 }
 
+#[gpui::test]
+async fn directory_create_rename_and_remove_trigger_rescan(cx: &mut TestAppContext) {
+    use notify::event::{CreateKind, RemoveKind, RenameMode};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (tx, rx) = async_channel::unbounded();
+
+    let events = Arc::new(Mutex::new(Vec::<WatchEvent>::new()));
+    let watcher = cx.update(|cx| FolderWatcher::from_channel(root.clone(), None, rx, cx));
+    let log = Arc::clone(&events);
+    let _sub = cx.update(|cx| {
+        cx.subscribe(&watcher, move |_, ev: &WatchEvent, _| {
+            log.lock().unwrap().push(ev.clone());
+        })
+    });
+
+    let cases = [
+        Event::new(EventKind::Create(CreateKind::Folder)).add_path(root.join("sub")),
+        Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+            .add_path(root.join("old_dir"))
+            .add_path(root.join("new_dir")),
+        Event::new(EventKind::Remove(RemoveKind::Folder)).add_path(root.join("gone_dir")),
+    ];
+    for (i, ev) in cases.into_iter().enumerate() {
+        events.lock().unwrap().clear();
+        tx.try_send(RawWatchEvent::Event(ev)).unwrap();
+        cx.executor().advance_clock(WATCH_DEBOUNCE);
+        cx.run_until_parked();
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec![WatchEvent::Rescan],
+            "case {i} must trigger Rescan"
+        );
+    }
+}
+
 #[test]
 fn real_os_watcher_reports_org_changes_and_filters_hidden_files() {
     let dir = tempfile::tempdir().unwrap();

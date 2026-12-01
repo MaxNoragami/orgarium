@@ -176,7 +176,9 @@ fn deferred_reload_does_not_apply_stale_text_after_disk_reverts() {
     // External tool writes v2 while lease is held -> reload deferred.
     fs::write(&path, "v2\n").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "v1\n");
@@ -184,7 +186,9 @@ fn deferred_reload_does_not_apply_stale_text_after_disk_reverts() {
     // Disk reverts back to v1 before lease drops.
     fs::write(&path, "v1\n").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
 
@@ -286,7 +290,9 @@ fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
     cx.simulate_input("-local");
     fs::write(&path, "external").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
@@ -319,7 +325,9 @@ fn deleted_open_note_enters_conflict_and_keep_mine_recreates_it() {
 
     fs::remove_file(&path).unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     shell.read_with(cx, |s, cx| {
@@ -348,14 +356,18 @@ fn reverting_disk_to_base_clears_conflict_and_resumes_autosave() {
     cx.simulate_input("mine");
     fs::write(&path, "external\n").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
 
     fs::write(&path, "base\n").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     shell.read_with(cx, |s, cx| {

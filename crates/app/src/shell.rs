@@ -26,7 +26,7 @@ use gpui::{
 use header::{Control, FocusPage, NextControl, PrevControl, SwitchFocus};
 use history::{History, Step};
 use note_page::{TextPage, style};
-use runtime::{CanonicalPath, DocumentStore, FolderWatcher, NotebookIndex};
+use runtime::{CanonicalPath, DocumentStore, Notebook};
 
 actions!(app, [Quit, SaveNow, GoBack, GoForward]);
 
@@ -40,16 +40,14 @@ pub struct Shell {
     pub(super) error: Option<String>,
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,
-    pub(super) index: Entity<NotebookIndex>,
-    pub(super) _watcher: Option<Entity<FolderWatcher>>,
+    pub(super) notebook: Entity<Notebook>,
     /// Notes behind and ahead, with the caret to restore.
     pub(super) history: History,
     /// Focus of each header button, in `Control::ALL` order.
     pub(super) controls: Vec<FocusHandle>,
     pub(super) _events: Subscription,
     pub(super) _store_events: Subscription,
-    pub(super) _index_events: Subscription,
-    pub(super) _watch_events: Option<Subscription>,
+    pub(super) _notebook_events: Subscription,
 }
 
 /// Why a note did not open.

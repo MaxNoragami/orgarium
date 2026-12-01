@@ -9,8 +9,8 @@ use gpui::{App, AppContext, Context, Entity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place};
 use runtime::{
-    CanonicalPath, ContentHash, DiskState, DocumentStore, IndexEvent, NoteReader, NotebookIndex,
-    Phase, SaveError, SessionEntry, StoreEvent, WatchEvent,
+    CanonicalPath, ContentHash, DiskState, DocumentStore, IndexEvent, NoteReader, Notebook, Phase,
+    SaveError, SessionEntry, StoreEvent,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -71,8 +71,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         let store = global_store(cx);
-        let io = store.read(cx).io();
-        let (index, watcher) = acquire_notebook(notebook::root_for(path.as_path()), io, cx);
+        let notebook = acquire_notebook(notebook::root_for(path.as_path()), cx);
         let base = disk_base(&text, base_hash);
         let page = Self::new_page(text, cx);
         let owner = cx.entity_id();
@@ -81,13 +80,10 @@ impl Shell {
         let _ = store.update(cx, |s, cx| {
             s.register(path.clone(), Some(owner), base, rev, reader, cx)
         });
-        finish_page(&index, &path, &page, caret, window, cx);
+        finish_page(&notebook, &path, &page, caret, window, cx);
         let events = cx.subscribe_in(&page, window, Self::on_page);
         let store_events = cx.subscribe_in(&store, window, Self::on_store);
-        let index_events = cx.subscribe(&index, Self::on_index);
-        let watch_events = watcher
-            .as_ref()
-            .map(|w| cx.subscribe(w, |s, _, e, cx| s.handle_watch_event(e, cx)));
+        let notebook_events = cx.subscribe(&notebook, Self::on_index);
         register_shell(window.window_handle(), cx.entity().downgrade(), cx);
         Self {
             path,
@@ -96,14 +92,12 @@ impl Shell {
             error: None,
             pending_nav: None,
             pending_close: None,
-            index,
-            _watcher: watcher,
+            notebook,
             history: Default::default(),
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
             _events: events,
             _store_events: store_events,
-            _index_events: index_events,
-            _watch_events: watch_events,
+            _notebook_events: notebook_events,
         }
     }
 
@@ -140,8 +134,8 @@ impl Shell {
     ) {
         match event {
             StoreEvent::Saved { path, text, .. } if *path == self.path => {
-                self.index
-                    .update(cx, |idx, cx| idx.update_from_text(path, text, cx));
+                self.notebook
+                    .update(cx, |nb, cx| nb.update_from_text(path, text, cx));
                 self.error = None;
                 cx.notify();
             }
@@ -168,24 +162,10 @@ impl Shell {
         }
     }
 
-    fn on_index(&mut self, _: Entity<NotebookIndex>, event: &IndexEvent, cx: &mut Context<Self>) {
+    fn on_index(&mut self, _: Entity<Notebook>, event: &IndexEvent, cx: &mut Context<Self>) {
         let IndexEvent::Updated(snap) = event;
         let path = self.path.as_path();
         self.page.update(cx, |page, cx| offer(page, snap, path, cx));
-    }
-
-    /// Forward watcher events to the document store (and index in watcher-less tests until Step 2).
-    pub(super) fn handle_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
-        if self._watcher.is_none() {
-            match event {
-                WatchEvent::Rescan => self.index.update(cx, |idx, cx| idx.start_scan(cx)),
-                WatchEvent::Changed(paths) => self
-                    .index
-                    .update(cx, |idx, cx| idx.apply_disk_changes(paths.clone(), cx)),
-            }
-        }
-        self.store
-            .update(cx, |s, cx| s.notify_watch_event(event, cx));
     }
 
     fn apply_reload(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -199,7 +179,7 @@ impl Shell {
         let reader = page_reader(&page);
         self.store
             .update(cx, |s, _| s.rebind_reader(&path, owner, reader));
-        finish_page(&self.index, &path, &page, Some(caret), window, cx);
+        finish_page(&self.notebook, &path, &page, Some(caret), window, cx);
         self._events = cx.subscribe_in(&page, window, Self::on_page);
         self.page = page;
         self.error = None;
@@ -247,17 +227,12 @@ impl Shell {
 
     fn sync_notebook(&mut self, path: &CanonicalPath, cx: &mut Context<Self>) {
         let new_root = notebook::root_for(path.as_path());
-        if self.index.read(cx).root() == new_root.as_path() {
+        if self.notebook.read(cx).root(cx) == new_root.as_path() {
             return;
         }
-        let io = self.store.read(cx).io();
-        let (index, watcher) = acquire_notebook(new_root, io, cx);
-        self._index_events = cx.subscribe(&index, Self::on_index);
-        self._watch_events = watcher
-            .as_ref()
-            .map(|w| cx.subscribe(w, |s, _, e, cx| s.handle_watch_event(e, cx)));
-        self.index = index;
-        self._watcher = watcher;
+        let notebook = acquire_notebook(new_root, cx);
+        self._notebook_events = cx.subscribe(&notebook, Self::on_index);
+        self.notebook = notebook;
     }
 
     /// Single gate for swapping the active page; enforces leases, single ownership, and index updates.
@@ -307,7 +282,7 @@ impl Shell {
         {
             return Err(Miss::AlreadyOpen);
         }
-        finish_page(&self.index, &path, &page, at, window, cx);
+        finish_page(&self.notebook, &path, &page, at, window, cx);
         if old_path != path {
             self.store
                 .update(cx, |s, cx| s.release_owner(&old_path, owner, cx));
@@ -433,7 +408,7 @@ impl Shell {
 }
 
 fn finish_page(
-    index: &Entity<NotebookIndex>,
+    notebook: &Entity<Notebook>,
     path: &CanonicalPath,
     page: &Entity<TextPage>,
     caret: Option<usize>,
@@ -441,8 +416,8 @@ fn finish_page(
     cx: &mut App,
 ) {
     let doc = page.read(cx).editor.note.doc().clone();
-    index.update(cx, |idx, cx| idx.update_from_doc(path, &doc, cx));
-    let snap = index.read(cx).snapshot();
+    notebook.update(cx, |nb, cx| nb.update_from_doc(path, &doc, cx));
+    let snap = notebook.read(cx).snapshot(cx);
     page.update(cx, |p, cx| {
         offer(p, &snap, path.as_path(), cx);
         if let Some(at) = caret {

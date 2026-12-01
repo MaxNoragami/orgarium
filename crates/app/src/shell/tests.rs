@@ -312,7 +312,9 @@ fn external_change_auto_reloads_clean_note_and_defers_while_leased() {
     // External edit on a clean note reloads automatically and preserves line/col caret.
     fs::write(&path, "line 1\nline two\n").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&runtime::WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "line 1\nline two\n");
@@ -325,7 +327,9 @@ fn external_change_auto_reloads_clean_note_and_defers_while_leased() {
     });
     fs::write(&path, "line 1\nline three\n").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&runtime::WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "line 1\nline two\n", "held back by lease");
@@ -348,7 +352,9 @@ fn conflict_actions_reload_from_disk_or_keep_local_text() {
     cx.simulate_input("mine");
     fs::write(&path, "disk\n").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&runtime::WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
@@ -366,7 +372,9 @@ fn conflict_actions_reload_from_disk_or_keep_local_text() {
     cx.simulate_input("!");
     fs::write(&path, "from disk 2\n").unwrap();
     shell.update(cx, |s, cx| {
-        s.handle_watch_event(&runtime::WatchEvent::Changed(vec![path.clone()]), cx);
+        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
     });
     cx.run_until_parked();
     shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
@@ -438,10 +446,10 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
         (wins[0], wins[1])
     });
 
-    // Both windows share the exact same NotebookIndex entity.
+    // Both windows share the exact same Notebook entity.
     let (idx1, idx2, lease2) = app.update(|cx| {
-        let i1 = w1.read_with(cx, |s, _| s.index.entity_id()).unwrap();
-        let i2 = w2.read_with(cx, |s, _| s.index.entity_id()).unwrap();
+        let i1 = w1.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
+        let i2 = w2.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
         let lease = w2
             .update(cx, |s, _, cx| {
                 let path = s.path.clone();
