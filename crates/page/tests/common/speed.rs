@@ -107,6 +107,32 @@ pub fn in_paragraph(len: usize) -> Case {
     }
 }
 
+/// Typing at the end of a paragraph of about `len` bytes of words and openers that never close: macros, inline source, inline footnotes, brackets, math and emphasis.
+pub fn in_openers(len: usize) -> Case {
+    let words = [
+        "the", "{{{m(", "river", "src_sh{", "runs", "[fn::", "past", "call_f(", "[a", "\\(",
+        "*old", "[[mill", "weir",
+    ];
+    let mut para = String::new();
+    for word in words.iter().cycle() {
+        if para.len() >= len {
+            break;
+        }
+        para.push_str(word);
+        para.push(' ');
+    }
+    let text = format!("#+title: Open paragraph\n\n{para}\n\nEnd.\n");
+    let at = text.find("\n\nEnd.").expect("the paragraph's end");
+    let name = format!("{len}-byte paragraph of openers");
+    let elsewhere = end_line(&text);
+    Case {
+        name,
+        text,
+        at,
+        elsewhere,
+    }
+}
+
 /// Typing in the middle of a list of one item holding `n` sub-items, every tenth holding one more.
 pub fn in_list(n: usize) -> Case {
     let mut text = String::from("#+title: Nested list\n\n- the parent\n");
