@@ -77,8 +77,19 @@ fn latex_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'*')
 }
 
-/// Whether `line` ends a LaTeX environment named `name`, as `org-element--latex-end-environment` reads it: `\end{NAME}` in any case, anywhere on the line, then only spaces and tabs.
+/// The environment `\begin{NAME}` at the start of `rest` opens, in any case, as `org-element--latex-begin-environment` reads it.
+fn latex_begin(rest: &str) -> Option<&str> {
+    let after = rest
+        .get(..7)
+        .filter(|head| head.eq_ignore_ascii_case("\\begin{"))
+        .map(|_| &rest[7..])?;
+    let (name, _) = after.split_once('}')?;
+    latex_name(name).then_some(name)
+}
+
+/// Whether `line` ends a LaTeX environment named `name`, as `org-element--latex-end-environment` reads it: `\end{NAME}` in any case, anywhere on the line, then only spaces and tabs, before a CRLF line end as before an LF one.
 pub fn latex_end(line: &str, name: &str) -> bool {
+    let line = line.strip_suffix('\r').unwrap_or(line);
     let line = line.trim_end_matches([' ', '\t']).as_bytes();
     let tag = format!("\\end{{{name}}}");
     line.len() >= tag.len() && line[line.len() - tag.len()..].eq_ignore_ascii_case(tag.as_bytes())
@@ -89,11 +100,7 @@ pub fn opener(rest: &str) -> Option<Opener<'_>> {
     if let Some(name) = drawer_name(rest) {
         return Some(Opener::Drawer(name));
     }
-    if let Some((name, _)) = rest
-        .strip_prefix("\\begin{")
-        .and_then(|r| r.split_once('}'))
-        .filter(|(name, _)| latex_name(name))
-    {
+    if let Some(name) = latex_begin(rest) {
         return Some(Opener::Latex(name));
     }
     let head = rest.get(..8)?;
@@ -206,7 +213,7 @@ pub fn starts_element(line: &str) -> bool {
         || rule(rest)
         || fixed_width(rest)
         || comment(rest)
-        || rest.starts_with("\\begin{")
+        || latex_begin(rest).is_some()
         || rest.starts_with("CLOCK:")
         || drawer_name(rest).is_some()
         || lower.starts_with("#+begin")

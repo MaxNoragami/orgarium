@@ -118,6 +118,16 @@ const CASES: &[(&str, &str, &str)] = &[
         "| [[a][50%]] | [25%] |\n",
         "table\nlink\t[[a][50%]]\n",
     ),
+    (
+        "a LaTeX environment opens in any case",
+        "\\BEGIN{equation}\nx\n\\End{Equation}\n\n\\Begin{a*}\n\\end{a*}\n",
+        "latex-environment\nlatex-environment\n",
+    ),
+    (
+        "a begin line with no environment name is a line of its paragraph",
+        "*a\n\\begin{not an env}\nb*\n",
+        "bold\t*a \\begin{not an env} b*\nlatex-fragment\t\\begin{not an env}\n",
+    ),
 ];
 
 #[test]

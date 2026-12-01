@@ -179,6 +179,26 @@ fn a_latex_environment_ends_where_org_ends_it() {
     }
 }
 
+/// A LaTeX environment in a file with CRLF line ends reads as in the same file with LF ones, as Emacs reads the file with DOS line ends.
+#[test]
+fn a_latex_environment_reads_the_same_with_crlf_line_ends() {
+    let kinds = |src: &str| -> Vec<String> {
+        let blocks = org_syntax::parse(src).blocks;
+        blocks
+            .iter()
+            .map(|b| format!("{:?}", b.kind).replace("\\r", ""))
+            .collect()
+    };
+    for lf in [
+        "\\begin{equation}\nx\n\\end{equation}\n",
+        "a\n\\begin{equation}\nx\n\\end{equation} \nb\n",
+        "\\begin{a}\\end{a}\n",
+    ] {
+        let crlf = lf.replace('\n', "\r\n");
+        assert_eq!(kinds(&crlf), kinds(lf), "{crlf:?}");
+    }
+}
+
 /// Macros, inline Babel calls and inline source blocks hold no objects, as `org-element-macro-parser`, `org-element-inline-babel-call-parser` and `org-element-inline-src-block-parser` read them; a table cell reads no calls or source blocks of its own.
 #[test]
 fn macros_calls_and_inline_source_hold_no_objects() {
