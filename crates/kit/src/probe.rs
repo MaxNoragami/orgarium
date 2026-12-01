@@ -196,14 +196,11 @@ fn popup(names: Vec<SharedString>) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records its parent's bounds under `name` when drawn; prefer [`Probed::probe`], which adds no element to the app.
-pub fn probe(name: impl Into<SharedString>) -> impl IntoElement {
+/// A child that records its parent's bounds under `name` when drawn.
+fn probe(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
         move |b, window, cx| {
-            if !ON {
-                return;
-            }
             let ink = window.text_style().color;
             let c = cx.default_global::<Controls>();
             c.drawn.insert(name.clone(), b);
@@ -217,14 +214,11 @@ pub fn probe(name: impl Into<SharedString>) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records `name` as shown, for a note that is not a control; prefer [`Probed::note`], which adds no element to the app.
-pub fn note(name: impl Into<SharedString>) -> impl IntoElement {
+/// A child that records `name` as shown, for a note that is not a control.
+fn note(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
         move |_, window, cx| {
-            if !ON {
-                return;
-            }
             let ink = window.text_style().color;
             let c = cx.default_global::<Controls>();
             c.shown.insert(name.clone());

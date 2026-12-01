@@ -18,7 +18,7 @@ pub use dropdown::{Dropdown, Item};
 pub use icon::Icon;
 pub use segmented::Segmented;
 
-pub use probe::{Controls, Probed, probe};
+pub use probe::{Controls, Probed};
 
 use gpui::{
     App, BoxShadow, Div, Hsla, InteractiveElement, KeyBinding, ParentElement, Role, SharedString,

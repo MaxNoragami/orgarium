@@ -8,6 +8,7 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 use org_text::Link;
+use ui_kit::Probed;
 use ui_kit::{Button, Icon};
 
 /// The room the bar takes above a row, with a margin to the page's top.
@@ -110,7 +111,7 @@ impl TextPage {
             .p_1()
             .pl_2()
             .max_w(px(460.))
-            .child(ui_kit::probe::note(format!("link-bar: {shown}")))
+            .note(|| format!("link-bar: {shown}").into())
             .child(
                 div()
                     .flex_1()
