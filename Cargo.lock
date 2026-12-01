@@ -182,6 +182,7 @@ dependencies = [
  "notebook",
  "org-text",
  "tempfile",
+ "testkit",
  "ui-kit",
 ]
 
