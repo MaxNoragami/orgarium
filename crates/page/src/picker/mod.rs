@@ -7,6 +7,8 @@ mod limits;
 #[cfg(test)]
 mod oracle;
 #[cfg(test)]
+mod oracle_days;
+#[cfg(test)]
 mod props;
 mod rows;
 pub(crate) mod stamp;
@@ -17,7 +19,7 @@ pub use state::{Action, Kind, Outcome, PickState, Tab};
 
 use crate::view::TextPage;
 use chrono::NaiveDate;
-use gpui::{Context, FocusHandle, Window};
+use gpui::{Context, FocusHandle, Subscription, Window};
 use org_model::{BlockKind, Timestamp};
 
 /// What the picker edits.
@@ -45,6 +47,9 @@ pub struct Picker {
     pub(crate) clock: FocusHandle,
     /// The Done button, which takes the keys after All day.
     pub(crate) done: FocusHandle,
+    /// The window going inactive and the calendar losing the keys, each
+    /// of which lets go of a press on the days.
+    _watch: [Subscription; 2],
 }
 
 pub fn today() -> NaiveDate {
@@ -73,6 +78,17 @@ impl TextPage {
         let calendar = cx.focus_handle();
         let focus = calendar.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        let cancel = Action::Calendar(ui_kit::calendar::CalendarEvent::Cancel);
+        let watch = [
+            cx.observe_window_activation(window, move |v, window, cx| {
+                if !window.is_window_active() {
+                    v.pick(cancel, window, cx);
+                }
+            }),
+            cx.on_focus_out(&calendar, window, move |v, _, window, cx| {
+                v.pick(cancel, window, cx)
+            }),
+        ];
         self.picker = Some(Picker {
             target,
             revision: self.editor.note.revision(),
@@ -81,6 +97,7 @@ impl TextPage {
             calendar,
             clock: cx.focus_handle(),
             done: cx.focus_handle(),
+            _watch: watch,
         });
         cx.notify();
     }

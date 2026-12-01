@@ -252,6 +252,18 @@ fn an_end_drops_on_the_next_months_days_and_page_down_turns_the_month_while_hold
     assert_eq!(now(&view, cx), "<2026-11-20 Fri>--<2026-12-03 Thu>");
     let mut cx = app();
     let (view, cx) = open_on(&mut cx, TRIP);
+    let at = center(cx, "day-2026-11-25");
+    press(cx, "day-2026-11-25");
+    cx.simulate_keystrokes("pagedown");
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        now(&view, cx),
+        "<2026-11-20 Fri>--<2026-12-30 Wed>",
+        "let go in place: the day now under the pointer"
+    );
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, TRIP);
     press(cx, "day-2026-11-25");
     cx.simulate_keystrokes("pagedown");
     over(cx, "day-2026-12-16");
@@ -262,4 +274,130 @@ fn an_end_drops_on_the_next_months_days_and_page_down_turns_the_month_while_hold
     );
     let_go(cx, "day-2026-12-16");
     assert_eq!(now(&view, cx), "<2026-11-20 Fri>--<2026-12-16 Wed>");
+}
+
+/// Hold the end of `TRIP` and drag it to the 27th.
+fn hold(cx: &mut VisualTestContext) {
+    press(cx, "day-2026-11-25");
+    over(cx, "day-2026-11-27");
+}
+
+/// The hold is over: the range as it was, no closed hand, and a release
+/// now changes nothing.
+fn let_go_of(view: &gpui::Entity<TextPage>, cx: &mut VisualTestContext, why: &str) {
+    assert_eq!(cursor_on(cx, "calendar-days"), None, "{why}: the hand");
+    assert_eq!(
+        band(view, cx),
+        Some((day(11, 20), day(11, 25))),
+        "{why}: the band"
+    );
+    let_go(cx, "day-2026-11-28");
+    assert_eq!(now(view, cx), "<2026-11-20 Fri>--<2026-11-25 Wed>", "{why}");
+}
+
+#[test]
+fn a_tab_switch_while_holding_lets_go_of_the_end() {
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, TRIP);
+    hold(cx);
+    cx.simulate_keystrokes("tab");
+    let p = center(cx, "date-done");
+    cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+    cx.simulate_keystrokes("shift-tab");
+    cx.run_until_parked();
+    let_go_of(&view, cx, "back on the date tab");
+}
+
+#[test]
+fn a_window_going_inactive_or_a_move_with_the_button_up_lets_go() {
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, TRIP);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    hold(cx);
+    cx.deactivate_window();
+    let_go_of(&view, cx, "the window went inactive");
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, TRIP);
+    hold(cx);
+    let p = center(cx, "day-2026-11-28");
+    cx.simulate_mouse_move(p, None, Modifiers::none());
+    let_go_of(&view, cx, "the release was lost");
+}
+
+#[test]
+fn escape_while_holding_lets_go_and_keeps_the_picker_open() {
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, TRIP);
+    hold(cx);
+    cx.simulate_keystrokes("escape");
+    assert!(picking(&view, cx), "Escape lets go first");
+    let_go_of(&view, cx, "Escape");
+    cx.simulate_keystrokes("escape");
+    assert!(!picking(&view, cx), "then closes");
+}
+
+#[test]
+fn keys_that_move_an_end_do_nothing_while_one_is_held() {
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, TRIP);
+    hold(cx);
+    cx.simulate_keystrokes("shift-left enter shift-right");
+    assert_eq!(now(&view, cx), "<2026-11-20 Fri>--<2026-11-25 Wed>");
+    assert!(picking(&view, cx), "Enter does not close while holding");
+    over(cx, "day-2026-11-28");
+    let_go(cx, "day-2026-11-28");
+    assert_eq!(
+        now(&view, cx),
+        "<2026-11-20 Fri>--<2026-11-28 Sat>",
+        "the start stays"
+    );
+}
+
+#[test]
+fn a_drag_let_go_off_the_days_changes_nothing() {
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, TRIP);
+    hold(cx);
+    let p = center(cx, "date-done");
+    cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(now(&view, cx), "<2026-11-20 Fri>--<2026-11-25 Wed>");
+    assert!(picking(&view, cx), "and Done is not clicked");
+}
+
+#[test]
+fn a_press_that_slips_a_few_pixels_is_a_click() {
+    let none = Modifiers::none();
+    let edge = |cx: &mut VisualTestContext| {
+        let b = bounds(cx, "day-2026-11-25").unwrap();
+        gpui::point(b.right() - gpui::px(1.), b.center().y)
+    };
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, TRIP);
+    let p = edge(cx);
+    cx.simulate_mouse_down(p, MouseButton::Left, none);
+    let slip = gpui::point(p.x + gpui::px(2.), p.y);
+    cx.simulate_mouse_move(slip, MouseButton::Left, none);
+    cx.simulate_mouse_up(slip, MouseButton::Left, none);
+    cx.run_until_parked();
+    assert_eq!(
+        now(&view, cx),
+        "<2026-11-20 Fri>--<2026-11-25 Wed>",
+        "2 px onto the 26th"
+    );
+    let far = gpui::point(
+        p.x + ui_kit::calendar::SLOP * gpui::px(1.) + gpui::px(1.),
+        p.y,
+    );
+    cx.simulate_mouse_down(p, MouseButton::Left, none);
+    cx.simulate_mouse_move(far, MouseButton::Left, none);
+    cx.simulate_mouse_up(far, MouseButton::Left, none);
+    cx.run_until_parked();
+    assert_eq!(
+        now(&view, cx),
+        "<2026-11-20 Fri>--<2026-11-26 Thu>",
+        "past the slop, a drag"
+    );
 }

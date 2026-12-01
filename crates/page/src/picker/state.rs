@@ -83,7 +83,7 @@ pub struct PickState {
     pub clock: ClockState,
     /// A press on a day and the day the pointer is on now. A press on an
     /// end of a range holds that end; see [`PickState::grabbed`].
-    pub drag: Option<(NaiveDate, NaiveDate)>,
+    pub drag: Option<super::days::Gesture>,
     /// Planning types the heading's other items already have.
     pub taken: Vec<PlanningKind>,
 }
@@ -193,6 +193,9 @@ impl PickState {
     pub fn apply(&mut self, a: &Action) -> Outcome {
         if !self.shows(a) {
             return Outcome::Open;
+        }
+        if let Some(out) = self.holding(a) {
+            return out;
         }
         let before = (self.end, self.day());
         let out = match *a {

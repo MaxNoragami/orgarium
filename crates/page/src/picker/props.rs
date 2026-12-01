@@ -1,6 +1,7 @@
 //! Random actions on the picker state, from the controls each state shows
 //! and some it hides, each checked against `oracle.rs`.
 use super::oracle::{end, ends_row, expect, start};
+use super::oracle_days::{Press, follow, holds};
 use super::{Action, Kind, Outcome, PickState, Tab};
 use chrono::NaiveDate;
 use org_model::{PlanningKind, RepeatKind, Timestamp, Unit};
@@ -83,9 +84,10 @@ const EVERY: [Option<(u32, Unit)>; 4] = [
 fn grab(s: &PickState, r: &mut Rng, ends: (NaiveDate, NaiveDate)) -> Vec<Action> {
     let c = |e| Action::Calendar(e);
     let mut out = vec![c(Cal::Press(if r.one_in(2) { ends.0 } else { ends.1 }))];
-    for _ in 0..1 + r.below(3) {
-        if r.one_in(5) {
-            out.push(c(Cal::Key([Nav::PageUp, Nav::PageDown][r.below(2)], false)));
+    let drags = if r.one_in(5) { 0 } else { 1 + r.below(3) };
+    for _ in 0..drags {
+        if r.one_in(6) {
+            out.push(interrupt(r));
         }
         out.push(c(Cal::Drag(shown_day(s, r))));
     }
@@ -93,12 +95,28 @@ fn grab(s: &PickState, r: &mut Rng, ends: (NaiveDate, NaiveDate)) -> Vec<Action>
     out
 }
 
+/// Something that comes while a press is held: mostly Page Up or Page
+/// Down, else a key that picks or moves an end, Escape, a cancel, a move
+/// with the button up, or a switch of tab.
+fn interrupt(r: &mut Rng) -> Action {
+    let c = |e| Action::Calendar(e);
+    match r.below(12) {
+        0..=5 => c(Cal::Key([Nav::PageUp, Nav::PageDown][r.below(2)], false)),
+        6 => c(Cal::Key(NAVS[r.below(9)], true)),
+        7 => c(Cal::Key(Nav::Pick, false)),
+        8 => Action::Escape,
+        9 => c(Cal::Cancel),
+        10 => c(Cal::Hover(None)),
+        _ => Action::NextTab(r.one_in(2)),
+    }
+}
+
 /// A calendar gesture: a click is a press and a release on one day; a
 /// drag moves over days between them.
 fn gesture(s: &PickState, r: &mut Rng) -> Vec<Action> {
     let c = |e| Action::Calendar(e);
     if let (Kind::Text, Some(a), Some(b)) = (s.kind, start(&s.stamp).0, end(&s.stamp).0)
-        && r.one_in(4)
+        && r.one_in(3)
     {
         return grab(s, r, (a, b));
     }
@@ -249,10 +267,17 @@ fn text_after(written: &str, out: &Outcome) -> String {
 
 /// Check one step: what the action should do, the rules that always hold,
 /// and the text the page would hold.
-fn check(was: &PickState, a: &Action, now: &PickState, out: &Outcome, written: &str) {
-    expect(was, a, now, out);
-    super::oracle::always(was, a, now);
-    super::oracle::disabled(now);
+/// `press` is the press the reference follows, before `a`; returns the
+/// one after it.
+fn check(
+    (was, a, now, out): (&PickState, &Action, &PickState, &Outcome),
+    written: &str,
+    press: Option<Press>,
+) -> Option<Press> {
+    expect(was, a, now, out, press);
+    super::oracle::always(was, a, now, press);
+    let after = follow(press, was, a);
+    holds(now, after);
     let text = text_after(written, out);
     match out {
         Outcome::Close => assert_eq!(text, format!("Meet {written} here\n"), "byte for byte"),
@@ -262,6 +287,7 @@ fn check(was: &PickState, a: &Action, now: &PickState, out: &Outcome, written: &
         }
         _ => {}
     }
+    after
 }
 
 /// How much a run did: actions, hidden controls tried, drags that set a
@@ -331,15 +357,20 @@ fn run(seed: u64, n: &mut Tally) {
     };
     let mut s = PickState::new(parse(&written), kind, new, today()).taking(taken);
     let mut steps = Vec::new();
+    let mut press = None;
     for _ in 0..60 {
         for a in actions(&s, &mut r) {
             let was = s.clone();
             steps.push(a);
-            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let (out, held) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let out = s.apply(&a);
-                check(&was, &a, &s, &out, &written);
-                out
+                (out.clone(), check((&was, &a, &s, &out), &written, press))
             }))
+            .map(|(out, after)| {
+                let held = press.filter(|p| p.moved).and_then(|p| p.held);
+                press = after;
+                (out, held)
+            })
             .unwrap_or_else(|e| {
                 let why = e
                     .downcast_ref::<String>()
@@ -354,7 +385,7 @@ fn run(seed: u64, n: &mut Tally) {
             let ends = |t| (start(t), end(t));
             let moved = ends(&was.stamp) != ends(&s.stamp);
             match a {
-                Action::Calendar(Cal::Release(_)) if moved && was.grabbed().is_some() => {
+                Action::Calendar(Cal::Release(_)) if moved && held.is_some() => {
                     n.grabs += 1;
                     n.swaps += usize::from(
                         start(&s.stamp).0 != start(&was.stamp).0
@@ -362,7 +393,7 @@ fn run(seed: u64, n: &mut Tally) {
                     );
                 }
                 Action::Calendar(Cal::Release(_)) if moved && end(&s.stamp).0.is_some() => {
-                    n.drags += usize::from(was.drag.is_some_and(|(x, y)| x != y))
+                    n.drags += 1
                 }
                 Action::Calendar(Cal::Key(_, true)) if moved => n.extends += 1,
                 _ if was.stamp == s.stamp && hidden_now(&was, &a) => n.hidden += 1,
@@ -414,7 +445,7 @@ fn random_actions_do_what_each_control_says() {
         "{hidden} hidden controls, {drags} drags, {extends} Shift steps"
     );
     assert!(
-        grabs > cases / 20 && swaps > cases / 100,
+        grabs > cases / 40 && swaps > cases / 200,
         "{grabs} held ends dropped, {swaps} of them past the other end"
     );
 }

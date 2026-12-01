@@ -3,10 +3,23 @@
 //! rules are in docs/editing.org, "Date picker".
 use super::limits::{self, allows_day};
 use super::stamp::*;
-use super::{Outcome, PickState};
+use super::{Action, Outcome, PickState};
 use chrono::NaiveDate;
 use org_model::Timestamp;
 use ui_kit::calendar::{CalendarEvent, CalendarView, Nav};
+
+/// A press on a day, from the button going down to its release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gesture {
+    /// The day pressed, and the day the pointer is on now.
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// The end of the range the press holds, read when the button went down.
+    pub end: Option<bool>,
+    /// Whether the pointer left the press, or the month turned under it:
+    /// a drag, not a click.
+    pub moved: bool,
+}
 
 impl PickState {
     /// The ends of the range a press grabs: the start and the end day.
@@ -17,14 +30,40 @@ impl PickState {
         }
     }
 
-    /// The end the drag holds, if it began on an end of the range: the
-    /// end if both are on one day.
-    pub fn grabbed(&self) -> Option<bool> {
-        let (at, _) = self.drag?;
+    /// The end of the range a press on `d` holds: the end if both are on
+    /// that day.
+    fn end_at(&self, d: NaiveDate) -> Option<bool> {
         match self.grips()[..] {
-            [_, b] if at == b => Some(true),
-            [a, _] if at == a => Some(false),
+            [_, b] if d == b => Some(true),
+            [a, _] if d == a => Some(false),
             _ => None,
+        }
+    }
+
+    /// The end the press holds, as read when the button went down.
+    pub fn grabbed(&self) -> Option<bool> {
+        self.drag?.end
+    }
+
+    /// While a press is held, only a drag, the release, and Page Up or
+    /// Page Down go to it. Any other key does nothing; Escape, a cancel, a
+    /// move with the button up, and every other action end the press.
+    /// Returns the outcome when the action stops here.
+    pub(super) fn holding(&mut self, a: &Action) -> Option<Outcome> {
+        self.drag?;
+        let turn = |n| matches!(n, Nav::PageUp | Nav::PageDown);
+        match *a {
+            Action::Calendar(CalendarEvent::Drag(_) | CalendarEvent::Release(_)) => None,
+            Action::Calendar(CalendarEvent::Key(n, false)) if turn(n) => None,
+            Action::Calendar(CalendarEvent::Key(..)) => Some(Outcome::Open),
+            Action::Escape | Action::Calendar(CalendarEvent::Cancel) => {
+                self.drag = None;
+                Some(Outcome::Open)
+            }
+            _ => {
+                self.drag = None;
+                None
+            }
         }
     }
 
@@ -80,8 +119,14 @@ impl PickState {
     /// edited with the keys), from the start to the day under the pointer
     /// (or the cursor) if the end can take it; otherwise the range.
     pub fn band(&self) -> Option<(NaiveDate, NaiveDate)> {
-        if let Some((a, b)) = self.drag.filter(|(a, b)| a != b) {
-            match self.grabbed() {
+        if let Some(Gesture {
+            from: a,
+            to: b,
+            end,
+            moved: true,
+        }) = self.drag.filter(|g| g.from != g.to)
+        {
+            match end {
                 None => return Some((a.min(b), a.max(b))),
                 Some(end) => {
                     if let Some((t, _)) = self.dropped(end, b) {
@@ -117,21 +162,27 @@ impl PickState {
         let days = self.calendar.view() == CalendarView::Day;
         let picked = self.calendar.apply(e);
         match *e {
-            CalendarEvent::Press(d) => self.drag = Some((d, d)),
+            CalendarEvent::Press(d) => {
+                self.drag = Some(Gesture {
+                    from: d,
+                    to: d,
+                    end: self.end_at(d),
+                    moved: false,
+                })
+            }
             CalendarEvent::Drag(d) => {
-                if let Some(drag) = &mut self.drag {
-                    drag.1 = d;
+                if let Some(g) = &mut self.drag {
+                    (g.to, g.moved) = (d, true);
                 }
             }
             CalendarEvent::Release(at) => {
-                let held = self.grabbed();
-                if let Some((a, b)) = self.drag.take() {
-                    let b = at.unwrap_or(b);
-                    match held {
-                        Some(end) if a != b => self.drop_end(end, b),
-                        _ if a != b && self.can_range() => self.pick_range(a.min(b), a.max(b)),
-                        _ => self.click(b),
-                    }
+                if let Some(g) = self.drag.take() {
+                    self.release(g, at);
+                }
+            }
+            CalendarEvent::Key(Nav::PageUp | Nav::PageDown, false) if self.drag.is_some() => {
+                if let Some(g) = &mut self.drag {
+                    g.moved = true;
                 }
             }
             CalendarEvent::Key(Nav::Pick, _) => {
@@ -146,6 +197,23 @@ impl PickState {
             _ => {}
         }
         Outcome::Open
+    }
+
+    /// The press `g` let go on `at`: a press that never moved is a click
+    /// on its day. A drag let go off the days, or back on its own day,
+    /// changes nothing.
+    fn release(&mut self, g: Gesture, at: Option<NaiveDate>) {
+        if !g.moved {
+            return self.click(g.from);
+        }
+        let Some(b) = at.filter(|b| *b != g.from) else {
+            return;
+        };
+        match g.end {
+            Some(end) => self.drop_end(end, b),
+            None if self.can_range() => self.pick_range(g.from.min(b), g.from.max(b)),
+            None => self.click(b),
+        }
     }
 
     /// Enter on a day: the edited end takes it.
