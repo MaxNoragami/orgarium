@@ -6,6 +6,7 @@ mod heading;
 mod inline;
 mod lines;
 mod link;
+pub use link::{escape as escape_link, unescape as unescape_link};
 mod parse;
 mod resume;
 pub mod spans;
