@@ -278,11 +278,13 @@ pub(super) fn calendar(
 
 /// The press the picker holds is the one the reference follows, and the
 /// days drawn disabled are those the next pick cannot take: a drop while
-/// an end is held, else a click, or Enter with the keyboard.
+/// an end is held, where the day pressed stays as it is, else a click, or
+/// Enter with the keyboard.
 pub(super) fn holds(s: &PickState, press: Option<Press>) {
     assert_eq!(s.drag.is_some(), press.is_some(), "a press is held");
     let hold = press.and_then(|p| p.held);
     assert_eq!(s.grabbed(), hold, "the end held");
+    let from = press.map(|p| p.from);
     if s.tab != Tab::Date || s.calendar.view() != CalendarView::Day {
         return;
     }
@@ -290,7 +292,7 @@ pub(super) fn holds(s: &PickState, press: Option<Press>) {
     for d in s.calendar.weeks().into_iter().flatten() {
         let (mouse, keys) = match hold {
             Some(end) => {
-                let ok = drop(s, t, end, d).is_some();
+                let ok = Some(d) == from || drop(s, t, end, d).is_some();
                 (ok, ok)
             }
             None => (

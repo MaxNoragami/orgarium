@@ -116,11 +116,13 @@ impl PickState {
         ends.into_iter().find(takes)
     }
 
-    /// Can the next pick take `d`: a drop while an end is held, else a
-    /// click, or with the keyboard in use, Enter on the edited end.
+    /// Can the next pick take `d`: a drop while an end is held, where the
+    /// day pressed takes it by staying as it is; else a click, or with the
+    /// keyboard in use, Enter on the edited end.
     pub fn takes(&self, d: NaiveDate, keyboard: bool) -> bool {
-        match self.grabbed() {
-            Some(end) => self.dropped(end, d).is_some(),
+        match self.drag.and_then(|g| g.end.map(|end| (end, g.from))) {
+            Some((_, from)) if d == from => true,
+            Some((end, _)) => self.dropped(end, d).is_some(),
             None if keyboard => self.allows_day(d),
             None => self.click_end(d).is_some(),
         }

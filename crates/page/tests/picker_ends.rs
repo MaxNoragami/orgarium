@@ -454,6 +454,11 @@ fn a_time_range_on_one_day_has_its_day_as_both_ends_to_drag() {
     press(cx, "day-2026-11-20");
     over(cx, "day-2026-11-23");
     assert_eq!(band(&view, cx), Some((day(11, 20), day(11, 23))));
+    let start = common::marks_on(cx, "day-2026-11-20");
+    assert!(
+        !start[0].disabled,
+        "the day pressed takes a drop: it stays as it is"
+    );
     let_go(cx, "day-2026-11-23");
     assert_eq!(
         now(&view, cx),
