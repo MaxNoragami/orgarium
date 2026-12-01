@@ -49,12 +49,13 @@ pub fn comment(rest: &str) -> bool {
     rest == "#" || rest.starts_with("# ")
 }
 
+/// A drawer's `:NAME:`, as `org-drawer-regexp` reads it: word characters of Org's syntax table, which take in `$`, `%`, and `'`, and `-` and `_`.
 pub fn drawer_name(rest: &str) -> Option<&str> {
     let inner = rest.trim_end().strip_prefix(':')?.strip_suffix(':')?;
     let ok = !inner.is_empty()
         && inner
             .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '$' | '%' | '\''));
     (ok && !inner.eq_ignore_ascii_case("end")).then_some(inner)
 }
 
@@ -206,4 +207,17 @@ pub fn starts_element(line: &str) -> bool {
 fn star_bullet(rest: &str) -> bool {
     let rest = rest.strip_suffix('\r').unwrap_or(rest);
     rest == "*" || rest.starts_with("*\t")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn drawer_names_take_the_word_characters_of_orgs_syntax_table() {
+        for name in [":LOGBOOK:", ":$:", ":a%b:", ":it's:", ":x-y_z:"] {
+            assert!(super::drawer_name(name).is_some(), "{name}");
+        }
+        for name in [":a b:", ":a+b:", ":end:", "::", ":a.b:"] {
+            assert!(super::drawer_name(name).is_none(), "{name}");
+        }
+    }
 }
