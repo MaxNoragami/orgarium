@@ -1,0 +1,26 @@
+#+title: Acceptance scenarios
+
+Each scenario runs as an automated test with simulated input. Each is also run once by hand, with screenshots.
+
+The scenarios use a test corpus of real notes, set with ~NOTES_CORPUS~. A useful corpus has headings to depth 10, lists and checklists, ~id:~ links with ~:ID:~ drawers, ~#+title~ and ~#+filetags~ on most notes, inline and display math including ~align~ with ~\label~, tables, source blocks, quotes and callouts, timestamps with time ranges and repeaters, planning lines, TODO states, priorities, tags, dynamic blocks, and images with ~#+attr_org~.
+
+1. *Round trip.* Opening and saving every corpus note without edits gives byte-identical files.
+2. *Task notes render.* A note of tasks shows DONE chips, priority chips, tag pills, CLOSED and DEADLINE pills, timestamps as pills, and folded property drawers.
+3. *Edit inside marks.* Drag-select three letters in the middle of a bold word and type. The text stays bold. Deleting the whole bold word removes its delimiters too. With the caret inside a bold word, its delimiters show. Leaving hides them.
+4. *Write from blank.* Write a title, two heading levels, a paragraph with bold, italic, code, and a link, nested bullets, a numbered list, a checklist, a quote, a SQL block, a table, inline and display math, and a deadline set with the picker. In the checklist, Enter continues and Enter on an empty item leaves. Close and reopen. The page looks the same, and the Org is as expected.
+5. *Select across blocks.* Select from the middle of a paragraph, through a quote and a table, into the next paragraph. Delete, undo, and redo. Every step gives the expected Org.
+6. *Links.* A dynamic block renders as a list, and callouts render as callouts. Click an ID link, then go back. The caret returns to the link.
+7. *Math.* An ~align~ environment with ~\label~ renders numbered. Click into it, change a symbol, and click out. It renders again, and only that equation changed in the file.
+8. *Agenda.* The week view of a note with weekly and biweekly classes and deadlines shows the right entries. The output matches ~org-agenda~ for the same range.
+9. *Every timestamp kind.* A fixture with every timestamp kind, in headings, planning lines, body text, lists, tables, and properties, renders each as the right pill. Each appears correctly in the side panel and the agenda, and the file round-trips byte for byte. Toggling active and inactive, and adding a repeater with the picker, each change only that timestamp.
+10. *Side panel.* A wide window shows the note and the calendar panel, with the same week as scenario 8. Dragging a deadline to the next day updates the file. A narrow window collapses the panel to a toggle.
+11. *Move a deadline.* The picker moves a deadline from 28 May to 29 May. The time stays 23:00, and the file diff is one timestamp.
+12. *Board.* Insert a board, draw, and return. The preview updates. Remove the board.
+13. *Crash safety.* Kill the app while typing. On reopening, the same notebook and note open, with at most one second of text lost.
+14. *Speed.* Typing latency stays under one frame in the largest corpus note and in a 5,000-line synthetic note.
+15. *Keyboard only.* Without the mouse, open a note with ~Ctrl+P~, reschedule a deadline with the picker's calendar keys, toggle a TODO, add a tag, expand a drawer, move a subtree with ~Alt+Down~, then move to the side panel and open a week entry. The focus ring shows at every step, and Escape always returns focus to the caret.
+16. *Select and copy anything.* In every corpus note, select across each kind of block and chip, from the middle of a title through its TODO chip, tags, planning dates, a drawer, a quote, and a table, and copy. The copied Org equals that span of the file. Pasting it into an empty note gives the same blocks and chips. The selection highlight covers chips the same way it covers text.
+
+* Later
+
+Markdown as a second format, table formulas (~#+TBLFM~), export, sync, Xournal++ files, clocking, and Tectonic as an exact LaTeX renderer for export and for formulas outside RaTeX's coverage.
