@@ -5,7 +5,7 @@ use crate::picker::{PickTarget, today};
 use crate::*;
 use gpui::{Context, InteractiveElement, Window, point, px};
 use org_model::{BlockKind, Moment, PlanningKind, Timestamp, When};
-use org_text::TextEditor;
+use org_text::{TextEditor, Widget};
 
 /// The clock as a moment, for `CLOSED:`.
 pub(crate) fn now() -> Moment {
@@ -135,26 +135,35 @@ impl TextPage {
         self.open_picker(target, existing.unwrap_or_else(new_stamp), window, cx);
     }
 
-    /// Insert a date at the caret through the picker: Done writes it, Escape writes nothing. In a date, open that date in the picker.
+    /// Insert a date at the caret through the picker: Done writes it, Escape writes nothing. In or beside a date or a planning item, open that date in the picker.
     fn insert_date(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.has_overlay() {
             return;
         }
         let head = self.editor.sel.head;
-        let Some((date, stamp)) = self
-            .editor
-            .date_at(head)
-            .filter(|_| self.editor.sel.is_empty())
-        else {
+        let found = (self.editor.date_at(head)).filter(|_| self.editor.sel.is_empty());
+        let picked = found.and_then(|(date, w)| match w {
+            Widget::Date(stamp) => Some((
+                PickTarget::Source {
+                    start: date.start,
+                    end: date.end,
+                },
+                stamp,
+            )),
+            Widget::Planning(kind, stamp) => {
+                let heading = self
+                    .editor
+                    .heading_of(self.editor.note.block_at(date.start)?)?;
+                Some((PickTarget::Planning { heading, kind }, stamp))
+            }
+            _ => None,
+        });
+        let Some((target, stamp)) = picked else {
             return self.insert_date_at(head, window, cx);
         };
         if let Some((p, h)) = self.layout.caret_at(self.head()) {
             self.picker_anchor = point(p.x, p.y + h + px(4.));
         }
-        let target = PickTarget::Source {
-            start: date.start,
-            end: date.end,
-        };
         self.open_picker(target, stamp, window, cx);
     }
 

@@ -1,6 +1,6 @@
 //! Selecting by unit, as repeated clicks do: a word (a closed widget or a date whole, or a run of letters, of spaces or of punctuation), a paragraph (a line in code and tables), a whole block; and extending by the same unit.
 use crate::{DecoKind, Selection, TextEditor, Widget};
-use org_model::{BlockKind, Timestamp};
+use org_model::BlockKind;
 use std::ops::Range;
 
 /// What a press selects, by how many clicks it took.
@@ -107,12 +107,17 @@ impl TextEditor {
         dates.into_iter().find(|r| r.start <= at && at < r.end)
     }
 
-    /// The date in text that the caret at `at` is in, from its start up to its end, and what it says.
-    pub fn date_at(&self, at: usize) -> Option<(Range<usize>, Timestamp)> {
-        self.dates(at).into_iter().find_map(|(r, w)| match w {
-            Widget::Date(t) if r.start <= at && at < r.end => Some((r, t)),
-            _ => None,
-        })
+    /// The date or planning item that the caret at `at` is in or beside, preferring one it is inside, and the widget it is drawn as.
+    pub fn date_at(&self, at: usize) -> Option<(Range<usize>, Widget)> {
+        let near = |back: bool| {
+            let dates = self.dates(if back { at.saturating_sub(1) } else { at });
+            dates
+                .into_iter()
+                .find(|(r, _)| r.start <= at && at <= r.end)
+        };
+        near(false)
+            .filter(|(r, _)| at < r.end)
+            .or_else(|| near(true))
     }
 
     /// The dates and planning items in the block at `at`.

@@ -336,9 +336,7 @@ fn a_click_on_a_date_pill_opens_the_picker_alone_and_the_arrows_open_its_text() 
         assert!(!view.read_with(cx, |v, _| v.is_picking()));
         cx.simulate_keystrokes("alt-.");
         let picking = view.read_with(cx, |v, _| v.picking());
-        if n != 1 {
-            assert_eq!(picking.as_deref(), Some(DATE), "Alt+. opens date {n}");
-        }
+        assert_eq!(picking.as_deref(), Some(DATE), "Alt+. opens date {n}");
         cx.simulate_keystrokes("escape");
     }
 }
@@ -453,4 +451,30 @@ fn a_selection_from_inside_a_closed_links_brackets_is_highlighted_from_its_end()
         want,
         "what was selected goes"
     );
+}
+
+#[test]
+fn alt_period_on_or_beside_any_date_opens_that_date_and_done_writes_it_in_place() {
+    let org = format!("* Trip\nSCHEDULED: {DATE}\nMeet {DATE} there.\n");
+    let next = "<2026-11-29 Sun>";
+    let starts: Vec<usize> = org.match_indices(DATE).map(|(i, _)| i).collect();
+    for (n, &start) in starts.iter().enumerate() {
+        for at in [start, start + 5, start + DATE.len()] {
+            let mut cx = app();
+            let (view, cx) = open(&mut cx, &org);
+            view.update(cx, |v, cx| v.set_caret(at, cx));
+            cx.run_until_parked();
+            cx.simulate_keystrokes("alt-.");
+            let picking = view.read_with(cx, |v, _| v.picking());
+            assert_eq!(picking.as_deref(), Some(DATE), "date {n} from {at}");
+            cx.simulate_keystrokes("right enter");
+            let mut want = org.clone();
+            want.replace_range(start..start + DATE.len(), next);
+            assert_eq!(
+                view.read_with(cx, |v, _| v.text().to_owned()),
+                want,
+                "date {n} from {at}"
+            );
+        }
+    }
 }
