@@ -48,6 +48,8 @@ pub struct Button {
     palette: Palette,
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
+    /// Told where the button was drawn, each frame.
+    pub(crate) drawn: Option<Rc<dyn Fn(gpui::Bounds<gpui::Pixels>, &mut App)>>,
     style: StyleRefinement,
 }
 
@@ -87,6 +89,7 @@ impl Button {
             palette,
             focus: None,
             handler: None,
+            drawn: None,
             style: StyleRefinement::default(),
         }
     }
@@ -186,6 +189,15 @@ impl Button {
     }
 
     /// What a click, Enter or Space does.
+    /// Tell `f` where the button is drawn, each frame.
+    pub(crate) fn on_drawn(
+        mut self,
+        f: impl Fn(gpui::Bounds<gpui::Pixels>, &mut App) + 'static,
+    ) -> Self {
+        self.drawn = Some(Rc::new(f));
+        self
+    }
+
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.handler = Some(Rc::new(f));
         self
@@ -334,7 +346,11 @@ impl RenderOnce for Button {
                 let open = self.expanded == Some(true);
                 b.when(!open, |b| b.tooltip(tip(about, p)))
             })
-            .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)));
+            .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)))
+            .when_some(self.drawn, |b, f| {
+                let at = gpui::canvas(move |bounds, _, cx| f(bounds, cx), |_, _, _, _| {});
+                b.child(at.absolute().top_0().left_0().size_full())
+            });
         b = aria_state(b, self.role, self.on);
         b.style().refine(&self.style);
         let quiet = self.tone == Tone::Quiet && !self.disabled;

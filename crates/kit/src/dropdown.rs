@@ -5,7 +5,7 @@ use crate::{Close, Down, Icon, Palette, Pick, Probed, Up, button::Button, raised
 use gpui::{
     App, Bounds, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, MouseDownEvent,
     ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
-    Window, anchored, canvas, deferred, div, prelude::FluentBuilder, px,
+    Window, anchored, deferred, div, prelude::FluentBuilder, px,
 };
 use std::rc::Rc;
 
@@ -41,7 +41,7 @@ struct State {
     at: usize,
     list: FocusHandle,
     button: FocusHandle,
-    /// Where its button was drawn, so a press there toggles the list rather than closing it as a press outside.
+    /// Where its button itself was drawn, so a press there toggles the list rather than closing it as a press outside.
     area: Bounds<Pixels>,
 }
 
@@ -190,6 +190,7 @@ impl RenderOnce for Dropdown {
         let shown = current.map(|i| i.label.clone()).unwrap_or_default();
         let st = state.clone();
         let at = self.current;
+        let drawn = state.clone();
         let button = Button::new(self.id.clone(), shown.clone(), self.palette)
             .end_icon(Icon::ChevronDown)
             .role(Role::ComboBox)
@@ -199,21 +200,17 @@ impl RenderOnce for Dropdown {
             .track_focus(&focus)
             .when_some(current.and_then(|i| i.tint), |b, t| b.tint(t))
             .when_some(current.and_then(|i| i.about.clone()), |b, a| b.about(a))
+            .on_drawn(move |b, cx| drawn.update(cx, |s, _| s.area = b))
             .on_click(move |_, w, cx| {
                 let now = st.read(cx).open;
                 open(&st, !now, at, w, cx)
             });
-        let (st, drawn) = (state.clone(), state.clone());
-        let area = canvas(
-            move |b, _, cx| drawn.update(cx, |s, _| s.area = b),
-            |_, _, _, _| {},
-        );
+        let st = state.clone();
         div()
             .relative()
             .key_context(DROPDOWN)
             .on_action(move |_: &Down, w, cx| open(&st, true, at, w, cx))
             .child(button)
-            .child(area.absolute().top_0().left_0().size_full())
             .when(is_open, |d| d.child(self.list(&state, cx)))
     }
 }
