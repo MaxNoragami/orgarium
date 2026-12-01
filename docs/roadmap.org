@@ -114,6 +114,8 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Dates in table cells and property values are not pills, and an overdue date has no tint.
 - [ ] Statistics cookies show as text, not progress, and source blocks are not highlighted.
 - [ ] Enter on a focused chip does not open it, a menu does not filter as you type, and there is no shortcut sheet.
+- [ ] Angle links such as ~<https://x>~ and ~<http:>~ are not read. Emacs reads them as links. The random Emacs check finds this at ~FUZZ_SEED=7~ and ~8~.
+- [ ] A table whose rows are only rules, such as ~|-+~ over ~|-|~, aligns to one column where Org aligns two.
 - [ ] Export and HTML syntax shows as plain Org text with no look of its own. These need one: export snippets such as ~@@html:<b>@@~, export blocks such as ~#+begin_export html~, the ~#+html:~ and ~#+latex:~ keywords, and ~#+attr_html:~ and other ~#+attr_~ lines. An HTML export block could show as a card with its language, like a code block, and could render its HTML as a preview.
 - [ ] Other Org syntax also has no look of its own: macros such as ~{{{date}}}~, ~#+include:~, inline source blocks such as ~src_python{1+1}~, inline Babel calls such as ~call_f()~, targets such as ~<<here>>~, horizontal rules (~-----~), fixed-width lines starting with ~: ~, comment blocks, and verse and center blocks. Each should read as Org reads it and get a calm look, such as a chip for a macro or a rule for ~-----~.
 - [x] The parser survives random input.
