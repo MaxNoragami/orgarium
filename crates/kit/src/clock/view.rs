@@ -99,6 +99,7 @@ impl Clock {
             chosen: on,
             cursor: on && keyboard,
             hovered: false,
+            disabled: false,
         };
         let fills = crate::look::Fills {
             text: ink,

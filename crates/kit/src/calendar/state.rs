@@ -35,10 +35,15 @@ pub enum CalendarEvent {
     Hover(Option<NaiveDate>),
     /// The button went down on a day.
     Press(NaiveDate),
-    /// The pointer moved onto a day with the button down.
+    /// The pointer moved onto a day with the button down, once it has gone
+    /// a few pixels from the press.
     Drag(NaiveDate),
-    /// The button came up on a day, or off the days.
+    /// The button came up on a day, or off the days. With no drag since
+    /// the press, the owner takes it as a click on the pressed day.
     Release(Option<NaiveDate>),
+    /// The press ended with no release on the calendar: the button was up
+    /// when the pointer moved, or the window lost the pointer or the keys.
+    Cancel,
     /// A day activated without the pointer, as by a screen reader.
     Activate(NaiveDate),
     /// A key, with Shift held or not.
@@ -130,7 +135,7 @@ impl CalendarState {
         match *e {
             CalendarEvent::Hover(d) => self.hover = d,
             CalendarEvent::Press(d) | CalendarEvent::Drag(d) => self.hover = Some(d),
-            CalendarEvent::Release(_) | CalendarEvent::Activate(_) => {}
+            CalendarEvent::Release(_) | CalendarEvent::Activate(_) | CalendarEvent::Cancel => {}
             CalendarEvent::Key(nav, _) => return self.nav(nav),
             CalendarEvent::Page(forward) => self.page(forward),
             CalendarEvent::View(to) => {

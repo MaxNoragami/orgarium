@@ -1,11 +1,12 @@
 //! The date picker as one plain state and one function, [`PickState::apply`],
-//! that applies an action to it. Every rule of the picker is here or in
-//! `limits.rs`; the card only draws the state and sends actions.
+//! that applies an action to it. Every rule of the picker is here, in
+//! `days.rs` or in `limits.rs`; the card only draws the state and sends
+//! actions.
 use super::limits::{self, allows_day, allows_time};
 use super::stamp::*;
 use chrono::{NaiveDate, NaiveTime};
 use org_model::{PlanningKind, RepeatKind, Repeater, Timestamp, Unit, Warning};
-use ui_kit::calendar::{CalendarEvent, CalendarState, CalendarView, Nav};
+use ui_kit::calendar::{CalendarEvent, CalendarState};
 use ui_kit::clock::{ClockEvent, ClockPick, ClockState, Mode};
 
 /// Which tab of the picker shows: the calendar, the clock, or repeat and
@@ -80,8 +81,9 @@ pub struct PickState {
     pub tab: Tab,
     pub calendar: CalendarState,
     pub clock: ClockState,
-    /// A press on a day and the day the pointer is on now.
-    pub drag: Option<(NaiveDate, NaiveDate)>,
+    /// A press on a day and the day the pointer is on now. A press on an
+    /// end of a range holds that end; see [`PickState::grabbed`].
+    pub drag: Option<super::days::Gesture>,
     /// Planning types the heading's other items already have.
     pub taken: Vec<PlanningKind>,
 }
@@ -187,35 +189,13 @@ impl PickState {
         )
     }
 
-    /// The days drawn as one band: a drag, or while the end is edited, from
-    /// the start to the day under the pointer (or the cursor) if the end
-    /// can take it; otherwise the range.
-    pub fn band(&self) -> Option<(NaiveDate, NaiveDate)> {
-        if let Some((a, b)) = self.drag.filter(|(a, b)| a != b) {
-            return Some((a.min(b), a.max(b)));
-        }
-        let start = date_of(&self.stamp)?;
-        if self.end {
-            let to = self.calendar.hovered().unwrap_or(self.calendar.cursor());
-            if to >= start && self.allows_day(to) {
-                return Some((start, to));
-            }
-        }
-        end_date(&self.stamp).map(|e| (start, e))
-    }
-
-    /// The days drawn as picked: the ends of the band, or the edited day.
-    pub fn marks(&self) -> Vec<NaiveDate> {
-        match self.band() {
-            Some((a, b)) => vec![a, b],
-            None => self.day().into_iter().collect(),
-        }
-    }
-
     /// Apply `a`, and say what the page does next.
     pub fn apply(&mut self, a: &Action) -> Outcome {
         if !self.shows(a) {
             return Outcome::Open;
+        }
+        if let Some(out) = self.holding(a) {
+            return out;
         }
         let before = (self.end, self.day());
         let out = match *a {
@@ -338,7 +318,7 @@ impl PickState {
     }
 
     /// Done or Enter: write the date as it stands.
-    fn done(&self) -> Outcome {
+    pub(super) fn done(&self) -> Outcome {
         self.write(Some(self.stamp.clone()))
     }
 
@@ -354,89 +334,6 @@ impl PickState {
             None if self.new => Outcome::Close,
             s => Outcome::Write(s),
         }
-    }
-
-    fn calendar_event(&mut self, e: &CalendarEvent) -> Outcome {
-        let days = self.calendar.view() == CalendarView::Day;
-        let picked = self.calendar.apply(e);
-        match *e {
-            CalendarEvent::Press(d) => self.drag = Some((d, d)),
-            CalendarEvent::Drag(d) => {
-                if let Some(drag) = &mut self.drag {
-                    drag.1 = d;
-                }
-            }
-            CalendarEvent::Release(at) => {
-                if let Some((a, b)) = self.drag.take() {
-                    let b = at.unwrap_or(b);
-                    match a != b && self.can_range() {
-                        true => self.pick_range(a.min(b), a.max(b)),
-                        false => {
-                            self.pick_day(b);
-                        }
-                    }
-                }
-            }
-            CalendarEvent::Key(Nav::Pick, _) => {
-                if let Some(d) = picked
-                    && self.pick_day(d)
-                {
-                    return self.done();
-                }
-            }
-            CalendarEvent::Activate(d) => {
-                self.pick_day(d);
-            }
-            CalendarEvent::Key(nav, true) if days && self.can_range() => self.extend(nav),
-            _ => {}
-        }
-        Outcome::Open
-    }
-
-    /// A day picked: the end while it is edited, else the start. The next
-    /// day picked is the start, and the keyboard cursor goes to it.
-    fn pick_day(&mut self, d: NaiveDate) -> bool {
-        if !self.allows_day(d) {
-            return false;
-        }
-        self.stamp = limits::with_day(&self.stamp, self.end, d);
-        self.edit_start();
-        true
-    }
-
-    fn edit_start(&mut self) {
-        self.end = false;
-        if let Some(start) = date_of(&self.stamp) {
-            self.calendar.show(start);
-        }
-    }
-
-    /// A drag from `a` to the later day `b`: the date runs from one to the
-    /// other, each end keeping its time.
-    fn pick_range(&mut self, a: NaiveDate, b: NaiveDate) {
-        self.stamp = with_end_date(&with_date(&self.stamp, a), Some(b));
-        self.edit_start();
-    }
-
-    /// Shift with an arrow: the end moves by the arrow's step, from the
-    /// start if there is no end. Back on the start's day the date is one
-    /// day again; it never goes before the start.
-    fn extend(&mut self, nav: Nav) {
-        let Some(start) = date_of(&self.stamp) else {
-            return;
-        };
-        let last = end_date(&self.stamp);
-        let to = self.calendar.step(last.unwrap_or(start), nav);
-        match to {
-            Some(to) if to > start => self.stamp = with_end_date(&self.stamp, Some(to)),
-            Some(to) if to == start && last.is_some() => {
-                self.stamp = with_end_date(&self.stamp, None)
-            }
-            _ => {}
-        }
-        // The keys edit the end while there is one, else the start again.
-        self.end = end_date(&self.stamp).is_some();
-        self.calendar.show(end_date(&self.stamp).unwrap_or(start));
     }
 
     fn clock_event(&mut self, e: &ClockEvent) -> Outcome {

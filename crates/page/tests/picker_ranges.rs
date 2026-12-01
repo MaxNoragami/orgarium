@@ -1,5 +1,6 @@
 //! Date ranges in the picker: the start and the end move on their own,
-//! each within the other, by click, keys and Enter.
+//! each within the other, by click, keys and Enter. Grabbing an end is in
+//! picker_ends.rs.
 mod common;
 use common::app;
 use common::pick::*;
@@ -15,17 +16,7 @@ fn start_and_end_move_on_their_own_within_each_other() {
         view.read_with(cx, |v, _| v.picking()).unwrap(),
         "<2026-11-22 Sun>--<2026-11-25 Wed>"
     );
-    // A start after the end can't be picked.
-    click(cx, "day-2026-11-27");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-22 Sun>--<2026-11-25 Wed>",
-        "days after the end are disabled for the start"
-    );
-    // The end: only days after the start.
-    click(cx, "edit-end");
-    click(cx, "day-2026-11-21");
-    click(cx, "edit-end");
+    // A day after the end moves the end: the start stays.
     click(cx, "day-2026-11-28");
     click(cx, "date-done");
     assert_eq!(
@@ -45,27 +36,24 @@ fn after_an_end_is_picked_the_start_stays_before_it() {
     click(cx, "day-2026-11-27");
     assert_eq!(
         view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-20 Fri>--<2026-11-24 Tue>",
-        "the next click moves the start, and not past the end"
+        "<2026-11-20 Fri>--<2026-11-27 Fri>",
+        "a click past the end moves the end, never the start"
     );
     click(cx, "day-2026-11-21");
     assert_eq!(
         view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-21 Sat>--<2026-11-24 Tue>"
+        "<2026-11-21 Sat>--<2026-11-27 Fri>"
     );
 }
 
 #[test]
-fn no_key_or_click_moves_a_start_past_its_end() {
+fn no_key_moves_a_start_past_its_end() {
     let meet = "Meet <2026-12-01 Tue 10:00>--<2026-12-01 Tue 11:30> here\n";
     for keys in ["end enter", "pagedown enter", "right enter", "down enter"] {
         let mut cx = app();
         let (view, cx) = open_on(&mut cx, meet);
         cx.simulate_keystrokes(keys);
         cx.run_until_parked();
-        if bounds(cx, "day-2026-12-03").is_some() {
-            click(cx, "day-2026-12-03");
-        }
         let now = view.read_with(cx, |v, _| v.picking());
         let stamp = "<2026-12-01 Tue 10:00>--<2026-12-01 Tue 11:30>";
         assert_eq!(
@@ -109,8 +97,8 @@ fn the_end_can_take_the_start_day_when_the_times_allow() {
         "Trip <2026-11-20 Fri 10:00>--<2026-11-25 Wed 11:30> here\n",
     );
     click(cx, "edit-end");
-    click(cx, "day-2026-11-20");
-    click(cx, "date-done");
+    cx.simulate_keystrokes("home left left left");
+    cx.simulate_keystrokes("enter");
     assert_eq!(
         org(&view, cx),
         "Trip <2026-11-20 Fri 10:00>--<2026-11-20 Fri 11:30> here\n"
@@ -175,14 +163,9 @@ fn a_reversed_range_takes_only_its_own_days_or_valid_ones() {
         "its own start is kept"
     );
     click(cx, "day-2026-11-30");
-    click(cx, "edit-end");
     click(cx, "day-2026-12-02");
-    click(cx, "day-2026-12-04");
     let now = view.read_with(cx, |v, _| v.picking()).unwrap();
-    assert_eq!(
-        now, "<2026-11-30 Mon>--<2026-12-02 Wed>",
-        "with a new end, the old start is past it"
-    );
+    assert_eq!(now, "<2026-11-30 Mon>--<2026-12-02 Wed>", "in order again");
     click(cx, "date-done");
     assert_eq!(
         org(&view, cx),

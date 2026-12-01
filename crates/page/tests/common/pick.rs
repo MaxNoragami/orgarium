@@ -50,3 +50,12 @@ pub fn open_on<'a>(
     assert!(picking(&view, cx), "the picker opens on {org:?}");
     (view, cx)
 }
+
+/// The pointer's shape the control named `name` set in the last frame.
+pub fn cursor_on(cx: &mut VisualTestContext, name: &str) -> Option<gpui::CursorStyle> {
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let c = cx.try_global::<ui_kit::Controls>()?;
+        c.cursors.get(name).copied()
+    })
+}
