@@ -6,6 +6,8 @@
 //! - the keyboard on it: the cursor fill;
 //! - the pointer on it: the lighter hover fill.
 //!
+//! A disabled item's mark shows faded, still one mark.
+//!
 //! A plain button, which has no chosen state, shows keyboard focus as a
 //! thin ring instead. The keyboard's marks show only while the keyboard is
 //! in use. Text on any fill is made dark or light enough to read. Each mark
@@ -149,6 +151,8 @@ pub struct State {
     pub cursor: bool,
     /// Under the pointer, for an item that tracks the pointer itself.
     pub hovered: bool,
+    /// Not pickable now: its mark shows faded.
+    pub disabled: bool,
 }
 
 impl State {
@@ -204,7 +208,7 @@ pub fn shown(state: State, fills: Fills, ground: Hsla, p: &Palette) -> Option<(W
 }
 
 /// Paint `el`, named `name`, on `ground` with the one mark its `state`
-/// calls for, and record it. Without a mark, an item that `pointer` allows
+/// calls for, faded if it is disabled, and record it. Without a mark, an item that `pointer` allows
 /// takes the hover fill under the pointer; a marked one never does.
 pub fn item<E: Styled + ParentElement + InteractiveElement>(
     mut el: E,
@@ -240,12 +244,19 @@ pub fn item<E: Styled + ParentElement + InteractiveElement>(
         border,
         hover: None,
         corners,
+        disabled: state.disabled,
     };
-    el.bg(fill)
-        .text_color(text)
-        .shadow(shadow)
-        .child(mark(name, m))
+    let el = el.bg(fill).text_color(text).shadow(shadow);
+    let el = if state.disabled {
+        el.opacity(FADED)
+    } else {
+        el
+    };
+    el.child(mark(name, m))
 }
+
+/// How much of a disabled item's mark shows.
+pub const FADED: f32 = 0.4;
 
 /// Paint `quad` and record it as a bar of the calendar's band: the record is made from the quad painted.
 pub fn paint_bar(quad: gpui::PaintQuad, window: &mut Window, cx: &mut gpui::App) {
@@ -279,6 +290,24 @@ pub fn ringed<E: Styled + ParentElement>(
         border: false,
         hover: None,
         corners: corners(&mut el),
+        disabled: false,
     };
     el.shadow(vec![ring(p)]).child(mark(name, m))
+}
+
+/// Set the pointer's shape over `hitbox`, or over the whole window, and
+/// record it under `name`: the record is made by the call that sets it.
+pub fn set_pointer(
+    window: &mut Window,
+    cx: &mut gpui::App,
+    name: &'static str,
+    style: gpui::CursorStyle,
+    hitbox: Option<&gpui::Hitbox>,
+) {
+    match hitbox {
+        Some(h) => window.set_cursor_style(style, h),
+        None => window.set_window_cursor_style(style),
+    }
+    let c = cx.default_global::<crate::Controls>();
+    c.cursors.insert(name.into(), style);
 }

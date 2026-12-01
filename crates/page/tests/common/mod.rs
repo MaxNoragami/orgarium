@@ -171,6 +171,14 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
     let least = keyboard_step();
     let mut out = Vec::new();
     for (name, m) in &marks {
+        let all = marks.iter().filter(|(n, _)| n == name).count();
+        if all > 1 {
+            out.push(format!("{name}: {all} marks at once"));
+        }
+        // A disabled item is exempt from contrast, as WCAG exempts inactive controls.
+        if m.disabled {
+            continue;
+        }
         let fill = ui_kit::solid(m.color, m.ground);
         if let Some(text) = m.text {
             let c = contrast(text, fill);
@@ -196,10 +204,6 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
                 out.push(format!("{name}: chosen fill not darker, or with a border"))
             }
             _ => {}
-        }
-        let all = marks.iter().filter(|(n, _)| n == name).count();
-        if all > 1 {
-            out.push(format!("{name}: {all} marks at once"));
         }
     }
     out.dedup();

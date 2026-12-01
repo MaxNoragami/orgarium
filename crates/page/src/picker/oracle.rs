@@ -1,10 +1,11 @@
 //! What each picker action should do, written apart from the picker's own
 //! code: dates are read and changed here straight from `org_model`, so a
 //! wrong rule in the picker is not checked against itself.
+use super::oracle_days::{Press, calendar, held_back};
 use super::{Action, Kind, Outcome, PickState, Tab};
 use chrono::{NaiveDate, NaiveTime};
 use org_model::{Moment, PlanningKind, Timestamp, When};
-use ui_kit::calendar::{CalendarEvent as Cal, CalendarView, Nav};
+use ui_kit::calendar::CalendarEvent as Cal;
 use ui_kit::clock::ClockPick;
 
 /// One end of a date: a day and a time.
@@ -38,11 +39,11 @@ pub(super) fn reversed(t: &Timestamp) -> bool {
 }
 
 /// Is `t` in order, or the date as opened?
-fn fine(t: &Timestamp, base: &Timestamp) -> bool {
+pub(super) fn fine(t: &Timestamp, base: &Timestamp) -> bool {
     !reversed(t) || t == base
 }
 
-fn when(t: &Timestamp, w: When) -> Timestamp {
+pub(super) fn when(t: &Timestamp, w: When) -> Timestamp {
     Timestamp {
         when: w,
         ..t.clone()
@@ -141,7 +142,7 @@ fn nearest(t: &Timestamp, base: &Timestamp, edit_end: bool, h: NaiveTime) -> Opt
 
 /// Shift with an arrow: the end goes to `to`, or the date is one day again
 /// back on its start, keeping a same-day end time that is in order.
-fn extend(t: &Timestamp, to: NaiveDate) -> Timestamp {
+pub(super) fn extend(t: &Timestamp, to: NaiveDate) -> Timestamp {
     let w = match &t.when {
         When::At(m) if to > m.date => When::Range(
             Moment { until: None, ..*m },
@@ -171,27 +172,29 @@ pub(super) fn ends_row(s: &PickState) -> bool {
 }
 
 /// Done: an unchanged date as opened writes nothing; a new one is written.
-fn done(s: &PickState, stamp: &Timestamp) -> Outcome {
+pub(super) fn done(s: &PickState, stamp: &Timestamp) -> Outcome {
     match !s.new && *stamp == s.base && s.kind == s.origin {
         true => Outcome::Close,
         false => Outcome::Write(Some(stamp.clone())),
     }
 }
 
-/// The days a gesture ending in `a` ran between, if it was a drag.
-fn dragged(was: &PickState, a: &Action) -> Option<(NaiveDate, NaiveDate)> {
-    match (a, was.drag) {
-        (Action::Calendar(Cal::Release(at)), Some((x, y))) => Some((x, at.unwrap_or(y))),
-        _ => None,
-    }
-}
-
-/// Check what `a` did, from `was` to `now` with outcome `out`.
-pub(super) fn expect(was: &PickState, a: &Action, now: &PickState, out: &Outcome) {
+/// Check what `a` did, from `was` to `now` with outcome `out`, with the
+/// press the reference follows, as it was before `a`.
+pub(super) fn expect(
+    was: &PickState,
+    a: &Action,
+    now: &PickState,
+    out: &Outcome,
+    press: Option<Press>,
+) {
     let (t, n) = (&was.stamp, &now.stamp);
     let unchanged = |why: &str| assert_eq!((t, out), (n, &Outcome::Open), "{why}");
+    if press.is_some() && held_back(was, a, now, out) {
+        return;
+    }
     match *a {
-        Action::Calendar(e) if was.tab == Tab::Date => calendar(was, e, now, out),
+        Action::Calendar(e) if was.tab == Tab::Date => calendar(was, e, now, out, press),
         Action::Clock(e) if was.tab == Tab::Time => {
             match was.clock.clone().apply(&e) {
                 Some(ClockPick::Changed(h) | ClockPick::Done(h)) => {
@@ -251,74 +254,8 @@ pub(super) fn expect(was: &PickState, a: &Action, now: &PickState, out: &Outcome
     }
 }
 
-/// Check what calendar event `e` did on the date tab.
-fn calendar(was: &PickState, e: Cal, now: &PickState, out: &Outcome) {
-    let (t, n) = (&was.stamp, &now.stamp);
-    let unchanged = |why: &str| assert_eq!((t, out), (n, &Outcome::Open), "{why}");
-    let range = was.kind == Kind::Text && start(t).0.is_some();
-    let a = &Action::Calendar(e);
-    match e {
-        Cal::Release(_) | Cal::Activate(_) => {
-            let pick = match (e, dragged(was, a)) {
-                (Cal::Activate(d), _) => Some(d),
-                (_, Some((x, y))) if x != y && range => {
-                    let (x, y) = (x.min(y), x.max(y));
-                    assert_eq!(
-                        (start(n), end(n)),
-                        ((Some(x), start(t).1), (Some(y), end(t).1)),
-                        "a drag"
-                    );
-                    assert!(!now.end, "the start next");
-                    None
-                }
-                (_, Some((_, y))) => Some(y),
-                (_, None) => {
-                    unchanged("a release with no press");
-                    None
-                }
-            };
-            if let Some(d) = pick {
-                match day_pick(t, &was.base, was.end, d) {
-                    Some(want) => {
-                        assert_eq!(n, &want, "the edited end on {d}");
-                        assert!(!now.end, "the start next");
-                        assert_eq!(Some(now.calendar.cursor()), start(n).0, "the cursor");
-                    }
-                    None => unchanged("a day the edited end cannot take"),
-                }
-            }
-        }
-        Cal::Key(Nav::Pick, _) if was.calendar.view() == CalendarView::Day => {
-            match day_pick(t, &was.base, was.end, was.calendar.cursor()) {
-                Some(want) => {
-                    assert_eq!(n, &want, "Enter on the cursor's day");
-                    assert_eq!(out, &done(was, &want), "Enter writes");
-                }
-                None => unchanged("Enter on a day the edited end cannot take"),
-            }
-        }
-        Cal::Key(nav, true) if nav != Nav::Pick => {
-            let to = (was.calendar.view() == CalendarView::Day && range)
-                .then(|| was.calendar.step(end(t).0.or(start(t).0)?, nav))
-                .flatten();
-            match to {
-                Some(to) => {
-                    assert_eq!(n, &extend(t, to), "Shift moves the end");
-                    assert_eq!(
-                        now.end,
-                        end(n).0.is_some(),
-                        "the keys edit the end while there is one"
-                    );
-                }
-                None => assert_eq!(t, n, "Shift outside the days"),
-            }
-        }
-        _ => assert_eq!(t, n, "moving about the calendar"),
-    }
-}
-
 /// The rules that hold after every step.
-pub(super) fn always(was: &PickState, a: &Action, now: &PickState) {
+pub(super) fn always(was: &PickState, a: &Action, now: &PickState, press: Option<Press>) {
     let (t, n) = (&was.stamp, &now.stamp);
     if reversed(n) {
         assert_eq!(
@@ -327,7 +264,10 @@ pub(super) fn always(was: &PickState, a: &Action, now: &PickState) {
             "a new end before its start"
         );
     }
-    let drag = dragged(was, a).is_some_and(|(x, y)| x != y);
+    let drag = match (a, press) {
+        (Action::Calendar(Cal::Release(Some(at))), Some(p)) => p.moved && *at != p.from,
+        _ => false,
+    };
     if !drag && *a != Action::AllDay {
         assert!(start(t) == start(n) || end(t) == end(n), "both ends moved");
     }
