@@ -1,5 +1,5 @@
 //! Reuse the unchanged prefix and suffix of the previous layout after an edit.
-use super::block::Place;
+use super::block::{Pass, Place};
 use super::breaker::Caches;
 use super::layout::Block;
 use org_text::Reveal;
@@ -25,10 +25,24 @@ pub fn candidates<F: FnMut(Block)>(
     })
 }
 
-fn local_reveal(reveal: &Reveal, source: Range<usize>) -> impl Iterator<Item = (usize, usize)> {
-    reveal
-        .range((source.start, 0)..=(source.end, usize::MAX))
-        .map(move |&(a, b)| (a - source.start, b - source.start))
+/// The ranges of `reveal` that reach past the end of the block they start in, such as the settings block's, where `end` gives the end of the block that holds an offset. Found once a layout, so each block looks only at these besides the ranges that start in it.
+pub fn wide(reveal: &Reveal, end: impl Fn(usize) -> Option<usize>) -> Vec<(usize, usize)> {
+    (reveal.iter())
+        .filter(|&&(a, b)| end(a).is_some_and(|e| b > e))
+        .copied()
+        .collect()
+}
+
+/// The ranges of `reveal` that reach into `source`, counted from its start, with `wide` those that start above it.
+fn local_reveal<'a>(
+    reveal: &'a Reveal,
+    wide: &'a [(usize, usize)],
+    source: Range<usize>,
+) -> impl Iterator<Item = (isize, isize)> + 'a {
+    let start = source.start as isize;
+    let above = (wide.iter()).filter(move |&&(a, b)| a < source.start && b >= source.start);
+    (above.chain(reveal.range((source.start, 0)..=(source.end, usize::MAX))))
+        .map(move |&(a, b)| (a as isize - start, b as isize - start))
 }
 
 impl Block {
@@ -38,12 +52,18 @@ impl Block {
         source: &Range<usize>,
         place: Place,
         (was, now): (&Reveal, &Reveal),
-        caches: &Caches,
+        pass: &Pass,
     ) -> Option<Self> {
         let old = old?;
+        let caches = pass.caches;
+        let (wide_was, wide_now) = (&pass.wide.0, &pass.wide.1);
         let same = old.place == place
             && old.source.len() == source.len()
-            && local_reveal(was, old.source.clone()).eq(local_reveal(now, source.clone()));
+            && local_reveal(was, wide_was, old.source.clone()).eq(local_reveal(
+                now,
+                wide_now,
+                source.clone(),
+            ));
         if !same {
             old.give_back(caches);
             return None;

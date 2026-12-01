@@ -107,6 +107,30 @@ pub fn drawn_marks(cx: &mut VisualTestContext) -> Vec<(gpui::SharedString, ui_ki
     })
 }
 
+/// Put the caret at `at` and lay the page out.
+pub fn put_caret(view: &Entity<note_page::TextPage>, cx: &mut VisualTestContext, at: usize) {
+    view.update(cx, |v, cx| v.set_caret(at, cx));
+    cx.run_until_parked();
+}
+
+/// Each block's height, top to bottom.
+pub fn block_heights(
+    view: &Entity<note_page::TextPage>,
+    cx: &mut VisualTestContext,
+) -> Vec<Pixels> {
+    view.read_with(cx, |v, _| v.block_boxes().iter().map(|b| b.1).collect())
+}
+
+/// The line of `org` that holds the caret.
+pub fn caret_line(
+    view: &Entity<note_page::TextPage>,
+    cx: &mut VisualTestContext,
+    org: &str,
+) -> usize {
+    let head = view.read_with(cx, |v, _| v.editor.sel.head);
+    org[..head].matches('\n').count()
+}
+
 /// The bars of the calendar's band painted in the last frame.
 pub fn drawn_band(cx: &mut VisualTestContext) -> Vec<ui_kit::probe::Bar> {
     cx.run_until_parked();

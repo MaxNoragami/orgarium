@@ -45,14 +45,15 @@ The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A vis
 A decoration covers a range of the text and says what the page shows there, how the caret treats it, and what a click does.
 
 - *Style.* The range is drawn in a face, such as bold, a heading size, or code.
-- *Conceal.* The range is hidden while the caret is outside its element and shown as text when the caret is in it or beside it. Emphasis delimiters, the title's ~#+title:~, a code block's ~#+begin_src~ line, and link targets are concealed.
-- *Inline widget.* The range is drawn as one chip or pill: a state, a priority, a tag, a date, a planning item, a checkbox, or math. The caret steps over it as one unit. A click opens its control. A heading's stars, prefix, and tags, a list item's marker, and a setting's key are inline widgets that open as text while the caret is on them. A setting's key is drawn as a label in the settings' key column.
+- *Conceal.* The range is hidden while the caret is outside its element and shown as text when the caret is in it or beside it. Emphasis delimiters, the title's ~#+title:~, a code block's ~#+begin_src~ line, and link targets are concealed. An element can span several blocks: every line of the settings block has the whole settings block as its element, so the caret on any of its lines opens all of them.
+- *Inline widget.* The range is drawn as one chip or pill: a state, a priority, a tag, a date, a planning item, a checkbox, math, or a collapsed property drawer. The caret steps over it as one unit. A click opens its control. A heading's stars, prefix, and tags, a list item's marker, a setting's key, and a property drawer are inline widgets that open as text while the caret is on them. A setting's key is drawn as a label in the settings' key column. A heading's or a setting's tags are chips drawn beside its text.
 - *Hang.* The range is drawn left of the text after it while it shows, so showing or hiding it moves nothing. A list item's marker, a setting's ~#+key:~, and a line's indentation hang.
+- *Look.* Over a whole block: how the page sets it. A block is a paragraph, a list item, a heading of its level, the title, a setting, a planning line, a footnote, code on a card, a fence that starts or ends a quote's card, or literal Org text in the code face. The page takes a block's face, its spacing, its card, its quote card, and where its chips go from its look alone. ~crates/text/src/look.rs~ reads the look from the block's kind and from whether it is in the settings block.
 - *Block widget.* A whole block is drawn as a component, such as a table grid, a figure, or a query result. The arrow keys stop on it as one unit. Inside it, its own keys apply, and its edits rewrite its text.
 
-Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
+Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. Commands, such as the state menu or the planning keys, still read the blocks they change. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
 
-Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. The count comes from the lists the note reads as ~org-list-struct~ reads them, in ~crates/text/src/lists.rs~, the same lists the list commands use. A list ends at two blank lines and at text no deeper than its first item. An item counts itself and its parents. Other text counts the items it is indented under, and an item stops holding text at the first line no deeper than the item. The note keeps each block's indent. After an edit it reads them again only when the blocks it read again differ from those they replace in what the lists read: their kinds as lists tell them apart, the indentation of each line the lists count, and whether two blank lines follow each. It then reads them only between the places around the edit where every list ends: a block outside any quote that is no item and not indented, or that two blank lines part from the block above. The page reads a block's place only from its block decorations, which do not change with the caret, and places the block from them alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
+Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. The count comes from the lists the note reads as ~org-list-struct~ reads them, in ~crates/text/src/lists.rs~, the same lists the list commands use. A list ends at two blank lines and at text no deeper than its first item. An item counts itself and its parents. Other text counts the items it is indented under, and an item stops holding text at the first line no deeper than the item. The note keeps each block's indent. After an edit it reads them again only when the blocks it read again differ from those they replace in what the lists read: their kinds as lists tell them apart, the indentation of each line the lists count, and whether two blank lines follow each. It then reads them only between the places around the edit where every list ends: a block outside any quote that is no item and not indented, or that two blank lines part from the block above. The page reads a block's place and look only from its block decorations, which do not change with the caret, and places and sets the block from them alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
 
 * Positions at a soft wrap
 
@@ -87,16 +88,16 @@ CPU time a key, the least disturbed run of each case, on an 8-core machine with 
 
 | Case                          | Debug            | Release            |
 |-------------------------------+------------------+--------------------|
-| 250-line note                 | 0.47 to 0.85 ms  | 0.20 to 0.31 ms    |
-| 5,000-line note               | 0.52 to 0.93 ms  | 0.22 to 0.35 ms    |
-| Paragraph of 5,000 bytes      | 8.9 ms           | 1.6 ms             |
-| Paragraph of 20,000 bytes     | 33 ms            | 4.6 ms             |
-| List of 1,250 sub-items       | 0.72 ms          | 0.27 ms            |
-| List of 5,000 sub-items       | 1.1 ms           | 0.37 ms            |
-| Code block of 500 lines       | 4.1 ms           | 1.1 ms             |
-| Code block of 2,000 lines     | 14 ms            | 3.0 ms             |
+| 250-line note                 | 0.50 to 0.81 ms  | 0.20 to 0.31 ms    |
+| 5,000-line note               | 0.52 to 0.90 ms  | 0.23 to 0.37 ms    |
+| Paragraph of 5,000 bytes      | 10 ms            | 1.8 ms             |
+| Paragraph of 20,000 bytes     | 40 ms            | 6.0 ms             |
+| List of 1,250 sub-items       | 0.66 ms          | 0.30 ms            |
+| List of 5,000 sub-items       | 0.96 ms          | 0.44 ms            |
+| Code block of 500 lines       | 3.9 ms           | 1.1 ms             |
+| Code block of 2,000 lines     | 13 ms            | 3.1 ms             |
 
-Each range runs over the three places in the note. Dependencies are built with ~opt-level = 1~ in a debug build, so the debug times are mostly the page's own code.
+Each range runs over the three places in the note. The paragraph's words include inline code, which is shaped apart from the words around it at its own size, so each of its rows is shaped in several pieces, placed in visual order from one bidi reading of the line, with its underlines and strikes drawn by the page. That costs about 1.4 ms a key in the 20,000-byte paragraph in a release build. Dependencies are built with ~opt-level = 1~ in a debug build, so the debug times are mostly the page's own code.
 
 ** How the speed tests measure
 
@@ -128,6 +129,8 @@ Block structure does not depend on the TODO states, but every heading's state do
 3. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
 4. It parses the whole note instead when the blocks it read again hold other ~#+TODO:~ style keywords than the blocks they replace, counting those inside dynamic blocks and drawers. ~org_syntax::todo_declarations~ collects them, for this check and for a full parse alike. Those keywords give the states that every heading reads with. A ~#+TODO:~ line inside a source or example block is not a keyword, as in Emacs, so editing it changes no heading.
 
+After it reads the blocks, the note checks the settings block. Finding it reads from the top of the note to the first block that ends it, each block once, and the note keeps how far that went. When the edit starts below that block, or leaves what each block up to it is to the settings block alone, such as typing in a value, the settings block is where it was. Otherwise the note finds it again. A keyword that the edit took into or out of the settings block, and a ~#+title:~ line that became the page title or stopped being it, gets a new id, as a block that moved among the lists does. ~crates/text/tests/settings.rs~ counts the blocks it reads.
+
 ~org_syntax::parse_from~ splits the text into lines a section at a time, up to the next heading, because no block reads past a heading. An edit in a long note therefore splits only the sections it reads, not every line to the end of the note. The note keeps whether each block opens a fence and finds no closer, so step 2 walks back over the blocks without reading them.
 
 Undo puts back what the edits of a step replaced, the last edit first, and redo makes the edits again in order. They are edits like any other and are read again the same way. A step keeps the text each edit replaced and the text it put in, not a copy of the whole note.
@@ -144,7 +147,7 @@ This gives the same blocks because of how far the parser looks:
 
 ** What the page does per key
 
-Each block has an id that it keeps while edits leave it, the blank lines after it, and where it sits among the lists alone. A layout compares the ids with those it last laid out, from either end, a run at a time. The blocks between, and those the reveal opened or closes, are laid out again. Those before stay as they were, and those after move by the change in the text's length and the change in height.
+Each block has an id that it keeps while edits leave it, the blank lines after it, where it sits among the lists, and whether it is in the settings block alone. A layout compares the ids with those it last laid out, from either end, a run at a time. The blocks between, and those the reveal opened or closes, are laid out again. A revealed range that spans several blocks, as the settings block's does, lays out every block from its first to its last. Those before stay as they were, and those after move by the change in the text's length and the change in height.
 
 - Moving a block changes its place down the page and its range in the text, and nothing else. What it shows, its chips, and its rows are kept relative to its start.
 - Places down the page are whole sixteenths of a pixel, kept as integers in ~crates/page/src/down.rs~. A layout rounds each block's height and the space above and below it to sixteenths once and adds them as integers. Moving a block adds an integer, so a page laid out again puts every row where a page opened fresh on the same text puts it, bit for bit.
@@ -155,7 +158,7 @@ A block is laid out again on every key that changes it, so its cost grows with i
 
 - A line's rows are kept under a key of everything they depend on. When the page drops a block, because it changed or shows differently, it gives the block's rows back to that cache, so the block that replaces it finds them. Without this, a block that a layout left alone loses its rows, and the next key in it shapes every line of it again.
 - A row's shape is kept under its text and style. Its place in the line counts only when it holds a tab, whose stops depend on where the row starts. Typing near the start of a long line moves every row after it, and those rows are found again where their text did not change.
-- A paragraph is one line, so typing in it still measures, breaks, and places every row of the paragraph again. That is most of the 33 ms a key in the 20,000-byte paragraph in a debug build.
+- A paragraph is one line, so typing in it still measures, breaks, and places every row of the paragraph again. That is most of the 40 ms a key in the 20,000-byte paragraph in a debug build.
 
 * Why the parser is our own
 

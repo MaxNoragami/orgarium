@@ -29,7 +29,7 @@
 - Heading tags are pills you can add and remove, with completion from the notebook. They line up in one column at the right of the heading lines, as Org's tag column does. ~#+filetags~ show on the page. Inherited tags show faded, and ~:ARCHIVE:~ dims its subtree.
 - A timestamp in a heading, such as ~*** lab <2024-11-25 Mon 08:00-09:30 +1w> :lab:~, shows as a pill in the heading line.
 - Lists have bullets, numbers, and nesting with Tab and Shift+Tab. Enter continues a list, and Enter on an empty item leaves it. Checkboxes toggle on click.
-- A quote shows a bar. A quote that starts with ~[!type]~ shows as a callout.
+- A quote shows as a tinted, rounded card in the body face, the same kind of card as a code block's. Its fences are the card's padding, so a one-line quote is a compact card. A nested block is a card inset in it, a shade deeper. A quote that starts with ~[!type]~ shows as a callout on the same card.
 - A source block shows its language, highlights syntax, uses a monospace font, and indents with Tab.
 - A table is a grid with editable cells. Tab and Shift+Tab move between cells, and rows and columns can be added.
 - Math renders in place, inline and as display, through RaTeX display lists painted by GPUI. The caret entering an equation shows its source. ~align~ gets note-wide numbering, ~\label~ is removed before layout, and ~\emph~ maps to ~\textit~.

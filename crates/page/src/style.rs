@@ -1,6 +1,6 @@
 //! Typography and colors, and text runs for a block's display text.
 use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, hsla, px, rgb};
-use org_model::BlockKind;
+use org_text::Look;
 
 /// Prose face, bundled; the user's Emacs variable-pitch choice.
 pub const SERIF: &str = "ETbb";
@@ -37,6 +37,23 @@ pub fn accent() -> Hsla {
 pub fn warn() -> Hsla {
     rgb(0x8a590f).into()
 }
+/// Behind a setting's row under the pointer: the kit's hover fill, the lighter of the marks.
+pub fn hover() -> Hsla {
+    ui_kit::look::hover(&palette())
+}
+/// The warm tint of a quote's card, laid over what is below it.
+pub fn quote_bg() -> Hsla {
+    hsla(0.09, 0.5, 0.45, 0.075)
+}
+
+/// The fill of a quote's card inside `shade` others: the tint on the paper, and on a card inside a card once more. Deeper cards take that second shade, so text on any card, selected or not, keeps 4.5:1.
+pub fn quote_fill(shade: usize) -> Hsla {
+    let first = ui_kit::solid(quote_bg(), paper());
+    match shade {
+        0 => first,
+        _ => ui_kit::solid(quote_bg(), first),
+    }
+}
 pub fn chip() -> Hsla {
     rgb(0xefece6).into()
 }
@@ -67,6 +84,20 @@ pub fn selection() -> Hsla {
     hsla(0.08, 0.7, 0.55, 0.22)
 }
 
+/// The selection over the opaque `fill`: as strong as the selection on the paper, or less where that would leave muted, accent, or ink text on it under 4.5:1, as on a quote's card.
+pub fn selection_over(fill: Hsla) -> Hsla {
+    let base = selection();
+    let reads = |a: f32| {
+        let on = ui_kit::solid(base.opacity(a / base.a), fill);
+        [muted(), accent(), ink()]
+            .iter()
+            .all(|t| ui_kit::look::contrast(*t, on) >= 4.5)
+    };
+    let steps = (0..=22).map(|n| base.a - n as f32 * 0.01);
+    let a = steps.clone().find(|a| reads(*a)).unwrap_or(0.);
+    base.opacity(a / base.a)
+}
+
 /// Layout and face of a block.
 #[derive(Clone, Debug)]
 pub struct BlockStyle {
@@ -82,10 +113,17 @@ pub struct BlockStyle {
 }
 
 pub const BODY: f32 = 17.;
+/// The narrowest a quote's text gets: deeper quotes are drawn on the deepest card that leaves their text this wide.
+pub const QUOTE_MIN: f32 = 160.;
+/// How far a quote's card inside another stops short of that one's right edge.
+pub const QUOTE_RIGHT: f32 = 8.;
 /// Width of the key column of settings.
 pub const SETTING_KEYS: f32 = 104.;
+/// The height of a setting's row: at least 28 px, so the pointer finds it.
+pub const SETTING_ROW: f32 = 28.;
 
-pub fn block_style(kind: &BlockKind) -> BlockStyle {
+/// How a block of `look` is set.
+pub fn block_style(look: Look) -> BlockStyle {
     let body = BlockStyle {
         size: px(BODY),
         line_height: px(BODY * 1.6),
@@ -95,48 +133,59 @@ pub fn block_style(kind: &BlockKind) -> BlockStyle {
         above: px(0.),
         indent: px(0.),
     };
-    match kind {
-        BlockKind::Heading(h) => heading(h.level),
-        BlockKind::Title(_) => BlockStyle {
+    match look {
+        Look::Heading(level) => heading(level),
+        Look::Title => BlockStyle {
             size: px(32.),
             line_height: px(40.),
             weight: FontWeight::BOLD,
-            above: px(0.),
             ..body
         },
-        BlockKind::ListItem(item) => BlockStyle {
-            indent: px(org_syntax::columns(&item.indent) as f32 * 9. + 26.),
-            ..body
-        },
-        BlockKind::Paragraph(p) => BlockStyle {
-            indent: px(org_syntax::columns(&p.indent) as f32 * 9.),
+        Look::Item => body,
+        Look::Paragraph => BlockStyle {
             above: px(2.),
             ..body
         },
-        BlockKind::Footnote(_) => BlockStyle {
+        Look::Footnote => BlockStyle {
             size: px(14.),
             line_height: px(14. * 1.6),
             indent: px(26.),
             color: muted(),
             ..body
         },
-        // Settings read as page properties: a key column, then the value.
-        BlockKind::Keyword(_) => BlockStyle {
+        // Settings read as page properties: a key column, then the value, in rows tall enough to point at.
+        Look::Setting => BlockStyle {
             size: px(14.),
-            line_height: px(22.),
+            line_height: px(SETTING_ROW),
             family: SANS,
             indent: px(SETTING_KEYS),
             ..body
         },
-        BlockKind::Verbatim(_) => BlockStyle {
-            size: px(14.),
-            line_height: px(14. * 1.55),
+        Look::Planning | Look::Properties => BlockStyle {
+            size: px(12.5),
+            line_height: px(26.),
+            family: SANS,
+            color: muted(),
+            ..body
+        },
+        Look::Code => BlockStyle {
+            size: code_size(SERIF, px(BODY)),
+            line_height: px(22.),
             family: MONO,
             above: px(14.),
             indent: px(12.),
             ..body
         },
-        _ => BlockStyle {
+        // A quote's fences are its card's padding: short rows, in which they open as text.
+        Look::QuoteOpen | Look::QuoteClose => BlockStyle {
+            size: px(12.),
+            line_height: px(16.),
+            family: MONO,
+            color: muted(),
+            above: px(if look == Look::QuoteOpen { 10. } else { 0. }),
+            ..body
+        },
+        Look::Literal => BlockStyle {
             size: px(13.5),
             line_height: px(13.5 * 1.5),
             family: MONO,
@@ -168,6 +217,21 @@ pub fn heading(level: usize) -> BlockStyle {
         above: px(above),
         indent: px(0.),
     }
+}
+
+/// The x-height of `family` in ems, from its regular face's `OS/2` table.
+pub fn x_height(family: &str) -> f32 {
+    match family {
+        SERIF => 0.433,
+        MONO => 0.516,
+        _ => 0.536,
+    }
+}
+
+/// The size to set code in among text of `family` at `size`: the size that gives IBM Plex Mono the same x-height, to a quarter pixel, so code sits in the line as its letters do. A code block takes it from the body text.
+pub fn code_size(family: &str, size: Pixels) -> Pixels {
+    let exact = f32::from(size) * x_height(family) / x_height(MONO);
+    px((exact * 4.).round() / 4.)
 }
 
 /// Each family the app ships, the weights it ships in, and whether it ships italics.

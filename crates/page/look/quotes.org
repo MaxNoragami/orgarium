@@ -1,0 +1,34 @@
+#+title: Quotes fixture
+
+A one-line quote:
+
+#+begin_quote
+Not all who wander are lost.
+#+end_quote
+
+A quote of two paragraphs, with a *bold* word and ~code~ in it:
+
+#+begin_quote
+The first paragraph of the quote runs on long enough to wrap onto a second row of the column when it is laid out.
+
+The second paragraph is short.
+#+end_quote
+
+A center block nested in a quote:
+
+#+begin_quote
+Outer words.
+#+begin_center
+Inner words, centered in Org.
+#+end_center
+More outer words.
+#+end_quote
+
+A quote next to a code block:
+
+#+begin_quote
+Run the example to see it.
+#+end_quote
+#+begin_src sh
+cargo run -p note-page --example text_page
+#+end_src

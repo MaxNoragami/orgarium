@@ -32,7 +32,18 @@ pub struct Segment {
     pub range: Range<usize>,
     /// Left edge, from the block's text column.
     pub x: Pixels,
+    /// How far below the row's top it is drawn, so its baseline meets the row's when it is set at another size.
+    pub drop: Pixels,
     pub shaped: ShapedLine,
+}
+
+/// An underline or a strike over a range of a row, drawn by the page at one height across the row's segments.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stroke {
+    /// Offsets in the line.
+    pub range: Range<usize>,
+    pub underline: Option<gpui::UnderlineStyle>,
+    pub strike: Option<gpui::StrikethroughStyle>,
 }
 
 /// A drawn row of a line: its range, the shaped segments that paint it, and its graphemes as those segments place them.
@@ -44,9 +55,46 @@ pub struct RowText {
     pub segments: Vec<Segment>,
     /// The row's graphemes in reading order; those past `ink` take no width.
     pub clusters: Vec<Cluster>,
+    /// Its underlines and strikes.
+    pub strokes: Vec<Stroke>,
+    /// The ascent and descent its segments sit on, one baseline for all.
+    pub metrics: (Pixels, Pixels),
 }
 
 impl RowText {
+    /// Where `stroke` is drawn across the row, from the text column: its graphemes' extents, joined where they touch.
+    pub fn stroke_spans(&self, stroke: &Stroke) -> Vec<(Pixels, Pixels)> {
+        let inside = |c: &&Cluster| {
+            c.w > px(0.) && stroke.range.start <= c.range.start && c.range.end <= stroke.range.end
+        };
+        let mut spans: Vec<(Pixels, Pixels)> = self
+            .clusters
+            .iter()
+            .filter(inside)
+            .map(|c| (c.x, c.x + c.w))
+            .collect();
+        spans.sort_by(|a, b| super::measure::cmp(a.0, b.0));
+        let mut out: Vec<(Pixels, Pixels)> = Vec::new();
+        for (a, b) in spans {
+            match out.last_mut() {
+                Some(last) if a <= last.1 + px(0.5) => last.1 = last.1.max(b),
+                _ => out.push((a, b)),
+            }
+        }
+        out
+    }
+
+    /// How far below the row's top an underline, or else a strike, is drawn in a row `line_height` tall, as GPUI places them for one shaped line.
+    pub fn stroke_y(&self, line_height: Pixels, underline: bool) -> Pixels {
+        let (ascent, descent) = self.metrics;
+        let top = (line_height - ascent - descent) / 2.;
+        if underline {
+            top + ascent + descent * 0.618
+        } else {
+            (ascent * 0.5 + top + ascent) * 0.5
+        }
+    }
+
     /// Where the caret at line offset `i` stands, from the text column; past the ink, at the ink.
     fn caret_x(&self, i: usize) -> Pixels {
         let i = i.min(self.ink);
@@ -124,6 +172,12 @@ impl Line {
     pub fn x(&self, r: usize, i: usize) -> Pixels {
         let row = &self.rows[r];
         row.caret_x(i.clamp(row.range.start, row.range.end))
+    }
+
+    /// Where the ink of row `r` ends on the right, from the text column, in whichever direction it runs.
+    pub fn drawn_right(&self, r: usize) -> Pixels {
+        let clusters = self.rows[r].clusters.iter();
+        clusters.map(|c| c.x + c.w).fold(px(0.), Pixels::max)
     }
 
     /// The line offset in row `r` nearest to `x`.

@@ -156,3 +156,15 @@ fn gpui_draws_each_shipped_face_from_the_bundled_bytes() {
         assert_eq!(drawn, s.metrics, "{s:?} is drawn from its own bytes");
     }
 }
+
+#[test]
+fn the_x_heights_the_page_sizes_code_by_are_the_shipped_faces_own() {
+    for s in shipped().iter().filter(|s| s.weight == 400 && !s.italic) {
+        let family = [SERIF, MONO, SANS]
+            .into_iter()
+            .find(|f| *f == s.family)
+            .unwrap();
+        let x = f32::from(s.metrics[2]) / f32::from(s.units_per_em);
+        assert_eq!(style::x_height(family), x, "{family}");
+    }
+}

@@ -1,0 +1,23 @@
+:PROPERTIES:
+  :ID: drawers-top
+:END:
+#+title: Drawers
+
+* Indented properties
+:PROPERTIES:
+  :ID: indented
+	:CREATED: [2026-11-20 Fri]
+:END:
+* A key with a space
+:PROPERTIES:
+:ID with space: x
+:END:
+* Keys with colons and no value
+:PROPERTIES:
+:a:b: v
+:empty:
+:END:
+* No space after the key
+:properties:
+:x:y
+:end:

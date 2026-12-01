@@ -6,22 +6,35 @@ use super::line::Line;
 use crate::chips::{self, Chip, ChipKind};
 use crate::style::{self, BlockStyle};
 use gpui::{Hsla, Pixels, SharedString, Window, point, px};
-use org_model::BlockKind;
-use org_text::{Note, Piece, Reveal, Shown, Widget};
+use org_text::{Look, Note, Piece, Reveal, Shown, Widget};
 use std::ops::Range;
+
+/// Revealed ranges, each a start and an end.
+pub type Wide = Vec<(usize, usize)>;
+
+impl Place {
+    /// How many quote cards a block's text sits inside: those around it, and a fence's own.
+    pub fn cards(&self) -> usize {
+        let fence = matches!(self.look, Look::QuoteOpen | Look::QuoteClose);
+        self.depth + usize::from(fence)
+    }
+}
 
 /// What every block of one layout is shaped with: the column's width, today, and what earlier layouts measured and shaped.
 pub struct Pass<'a> {
     pub width: Pixels,
     pub today: chrono::NaiveDate,
     pub caches: &'a Caches,
+    /// The revealed ranges, as last laid out and now, that reach past the block they start in.
+    pub wide: (Wide, Wide),
 }
 
-/// Where a block sits: inside how many quotes, and, under a list item, the x its text starts at.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, and its look. A setting or the title takes its column from its look alone, not from its indentation.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub depth: usize,
     pub indent: Option<Pixels>,
+    pub look: Look,
 }
 
 pub struct Block {
@@ -40,20 +53,9 @@ pub struct Block {
     /// The chips, each standing for text counted from the block's start.
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
-    pub boxed: bool,
     pub place: Place,
     /// The caret's offset from a row's top and its height: the font's ascent and descent, centred as the text is.
     pub glyph: (Pixels, Pixels),
-}
-
-fn planning_style() -> BlockStyle {
-    BlockStyle {
-        size: px(12.5),
-        line_height: px(26.),
-        family: style::SANS,
-        color: style::muted(),
-        ..style::block_style(&BlockKind::Paragraph(Default::default()))
-    }
 }
 
 /// Where the caret stands in a row of `style` that is `line_height` tall: its top offset and its height, from the font's metrics.
@@ -65,21 +67,22 @@ pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) ->
     ((line_height - h) / 2., h)
 }
 
-fn block_style(kind: &BlockKind, place: Place) -> BlockStyle {
-    let mut s = match kind {
-        BlockKind::Planning(_) => planning_style(),
-        k => style::block_style(k),
-    };
-    if let Some(x) = place.indent {
-        let pad = if matches!(kind, BlockKind::Verbatim(_)) {
+/// How block of `place` is set in a column `width` wide, and how far in from the column's edge its text ends: inside the quote cards around it, under the list item that holds it.
+fn block_style(place: Place, width: Pixels) -> (BlockStyle, Pixels) {
+    let mut s = style::block_style(place.look);
+    let x = place.indent.filter(|_| !in_settings(place.look));
+    if let Some(x) = x {
+        let pad = if place.look == Look::Code {
             px(12.)
         } else {
             px(0.)
         };
         s.indent = x + pad;
     }
-    s.indent += px(QUOTE_INDENT * place.depth as f32);
-    s
+    let depth = place.cards();
+    let drawn = super::quotes::drawn_depth(depth, x.unwrap_or_default(), width);
+    s.indent += px(QUOTE_INDENT * drawn as f32);
+    (s, super::quotes::right_inset(drawn))
 }
 
 /// Shape block `i` with the given source ranges revealed.
@@ -92,29 +95,31 @@ pub(super) fn shape(
     window: &Window,
 ) -> Block {
     let (width, today) = (pass.width, pass.today);
-    let (block, source) = note.block(i).expect("block to shape");
-    let heading = matches!(block.kind, BlockKind::Heading(_));
-    let shown = note.shown(i, reveal, &|w| super::runs::label(w, heading, today));
-    let style = block_style(&block.kind, place);
+    let (_, source) = note.block(i).expect("block to shape");
+    let heading = matches!(place.look, Look::Heading(_));
+    let beside = heading || place.look == Look::Setting;
+    let shown = note.shown(i, reveal, &|w| super::runs::label(w, beside, today));
+    let (style, inset) = block_style(place, width);
     let middle = optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
     let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, window);
     let left = left_chips_end.unwrap_or(style.indent);
     let runs = super::runs::runs(&shown, &style);
-    let wrap = (width - left - px(8.)).max(px(40.));
+    let wrap = (width - inset - left - px(8.)).max(px(40.));
     let (lines, top) = shape_lines(
         note.text(),
         &shown,
         &runs,
         &style,
-        (wrap, pass.caches),
+        (wrap, pass.caches, place.look),
         window,
     );
-    place_tags(&mut chips, &lines, left, width, &style);
-    let height = if lines.is_empty() {
+    let tag_rows = place_tags(&mut chips, &lines, (left, width, heading), &style);
+    let text = if lines.is_empty() {
         style.line_height
     } else {
         top
     };
+    let height = text + style.line_height * tag_rows as f32;
     let gutter = super::gutter::gutter(&shown, &style, middle, window);
     let glyph = glyph(&style, style.line_height, window);
     let pills = if heading {
@@ -129,7 +134,6 @@ pub(super) fn shape(
         down: Default::default(),
         height,
         left,
-        boxed: matches!(block.kind, BlockKind::Verbatim(_)),
         place,
         glyph,
         style,
@@ -165,6 +169,16 @@ impl Block {
         self.top = down.px();
     }
 
+    /// How many quote cards its text sits inside: those around it, and a fence's own.
+    pub fn cards(&self) -> usize {
+        self.place.cards()
+    }
+
+    /// Whether the block sits on a card, as code does.
+    pub fn boxed(&self) -> bool {
+        self.place.look == Look::Code
+    }
+
     /// Where text offset `at` shows in the block.
     pub fn to_shown(&self, at: usize) -> usize {
         self.shown.to_shown(at.saturating_sub(self.source.start))
@@ -182,16 +196,26 @@ impl Block {
     }
 }
 
+/// Whether a block of `look` keeps a row with nothing to show, where the arrow keys stop and a click lands: a setting or the title, whose key and value can all be hidden, and a quote's fence, its card's padding.
+fn keeps_row(look: Look) -> bool {
+    in_settings(look) || matches!(look, Look::QuoteOpen | Look::QuoteClose)
+}
+
+/// Whether a block of `look` is in the settings block: a setting or the title.
+fn in_settings(look: Look) -> bool {
+    matches!(look, Look::Setting | Look::Title)
+}
+
 /// The shown text shaped into rows `wrap` wide; `text` is the note's.
 fn shape_lines(
     text: &str,
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
-    (wrap, caches): (Pixels, &Caches),
+    (wrap, caches, look): (Pixels, &Caches, Look),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
-    if shown.text.is_empty() {
+    if shown.text.is_empty() && !keeps_row(look) {
         return (Vec::new(), px(0.));
     }
     let space = space_width(style, window);
@@ -213,10 +237,21 @@ fn shape_lines(
         hangs: &hangs,
         hidden: &hidden,
         tab: space * 8.,
+        reach: if in_settings(look) {
+            style.indent
+        } else {
+            px(0.)
+        },
+        code_size: code_size(style),
         atoms: &atoms,
         caches,
     };
     breaker::shape(&shown.text, runs, &wrap, window)
+}
+
+/// The size code is set at among the block's text: the size that gives it the text's x-height. A block in the code face sets it at its own size.
+fn code_size(style: &BlockStyle) -> Option<Pixels> {
+    (style.family != style::MONO).then(|| style::code_size(style.family, style.size))
 }
 
 /// How wide a space is in the block's face: a tab stop is eight.
@@ -279,7 +314,8 @@ fn side_chips(
                 continue;
             }
             Widget::Key(k) => {
-                let key = Chip::new(window, k.clone(), ChipKind::Label, chips::setting());
+                let most = px(style::SETTING_KEYS - chips::GAP + chips::text_pad());
+                let key = Chip::fitting(window, k, ChipKind::Key, chips::setting(), most);
                 out.push(key.at(px(-chips::text_pad()), y).of(source.clone()));
                 continue;
             }
@@ -300,26 +336,62 @@ fn side_chips(
     (out, end)
 }
 
-/// Tags follow the title's last row, wrapping to a new row if needed.
-fn place_tags(chips: &mut [Chip], lines: &[Line], left: Pixels, width: Pixels, style: &BlockStyle) {
-    let (mut x, mut y) = match lines.last() {
-        Some(l) => {
+/// Where the tags go, and how many rows they add below the text. They fill rows as wide as the text, in order: the first beside the text's last row as drawn when it fits there, 10 px after it, and the others on rows of their own. In a heading each row ends at the right of the column, where Org's tag column puts tags; in a setting each starts after the value or at its left.
+fn place_tags(
+    chips: &mut [Chip],
+    lines: &[Line],
+    (left, width, column): (Pixels, Pixels, bool),
+    style: &BlockStyle,
+) -> usize {
+    let tags: Vec<usize> = (0..chips.len())
+        .filter(|&k| matches!(chips[k].kind, ChipKind::Tags(_)))
+        .collect();
+    if tags.is_empty() {
+        return 0;
+    }
+    let gap = px(chips::GAP);
+    let total = |row: &[usize]| {
+        row.iter().map(|&k| chips[k].width()).sum::<Pixels>()
+            + gap * row.len().saturating_sub(1) as f32
+    };
+    let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
+    for &k in &tags {
+        let last = rows.last_mut().expect("a row");
+        last.push(k);
+        if last.len() > 1 && total(last) > width - left {
+            last.pop();
+            rows.push(vec![k]);
+        }
+    }
+    let bare = lines.iter().all(|l| l.len == 0) && lines.len() <= 1;
+    let (end, y) = match lines.last() {
+        Some(l) if !bare => {
             let r = l.rows.len() - 1;
             let row_top = l.top + style.line_height * r as f32;
-            (left + l.x(r, l.len) + px(10.), row_top)
+            (left + l.drawn_right(r) + px(10.), row_top)
         }
-        None => (left, px(0.)),
+        _ => (left, px(0.)),
     };
-    for c in chips
-        .iter_mut()
-        .filter(|c| matches!(c.kind, ChipKind::Tags(_)))
-    {
-        if x + c.width() > width {
-            x = left;
-            y += style.line_height;
+    let totals: Vec<Pixels> = rows.iter().map(|r| total(r)).collect();
+    let beside = bare || end + totals[0] <= width;
+    let skip = usize::from(!beside);
+    for (r, row) in rows.iter().enumerate() {
+        let top = y + style.line_height * (r + skip) as f32;
+        if column {
+            let mut right = width;
+            for &k in row.iter().rev() {
+                let c = &mut chips[k];
+                c.bounds.origin = point(right - c.width(), c.bounds.origin.y + top);
+                right -= c.width() + gap;
+            }
+            continue;
         }
-        let top = c.bounds.origin.y + y;
-        c.bounds.origin = point(x, top);
-        x += c.width() + px(chips::GAP);
+        let mut x = if r == 0 && beside { end } else { left };
+        for &k in row {
+            let c = &mut chips[k];
+            c.bounds.origin = point(x, c.bounds.origin.y + top);
+            x += c.width() + gap;
+        }
     }
+    rows.len() - 1 + skip
 }

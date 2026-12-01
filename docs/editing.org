@@ -7,6 +7,7 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 - A link and a date pill open as their Org text while the caret is in them, as a heading's stars do. The arrow keys move into them, and you type in them like any text. An open link keeps its link style on its label and shows its brackets and target muted. When the caret leaves, they close into a chip or a pill again.
 - The caret never rests inside any other widget, such as a checkbox drawn in the margin. The arrow keys step over it, and Backspace deletes it whole.
 - A heading's stars, state, and priority show as text while the caret is on them, so you can edit them like any text. The same holds for a heading's tags.
+- The settings block at the top of a note opens as Org text while the caret is on any of its lines, and a property drawer while the caret is in it. The arrow keys move into them like any text, and stop on every setting, also one with nothing to show, and on a quote's fences.
 - A list item's marker, with its indent and checkbox, shows as text while the caret is on it. A click on a checkbox drawn in the margin ticks it. While the marker shows as text, edit the mark like any text.
 - A mouse selection shows the Org syntax inside the selected range. Dragging back hides the elements that leave the range.
 - A plain click keeps an open reveal when it stays on the same Org line, unless it opens another element.
@@ -17,6 +18,9 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 - One click places the caret, two select a word, three select the paragraph, and four select the whole block. The paragraph is the whole Org paragraph, list item, or heading line, as in Notion and Apple Notes. In code and tables, three clicks select one line.
 - A word is a run of letters, a run of spaces, or a run of punctuation. Hidden syntax ends a word. A widget, such as a date pill or a chip, counts as one word.
 - Dragging after a double or triple click extends by whole units from the unit first selected. Shift-click extends by the unit of the last press.
+- A click on a setting's value puts the caret there. A click on a setting's key puts the caret on the key, at the letter under the pointer; on the ellipsis of a key cut short, at the key's end. A click on a tag chip, in a heading or in ~#+filetags:~, puts the caret in the tag. A click beside the tags of ~#+filetags:~ puts the caret at the start of its value. Each opens the settings block or the heading's tags as Org text.
+- A click on a property drawer's pill puts the caret at its start or its end, which opens it. Up from below a closed drawer lands on its last line, and Down from above on its first.
+- A click on a date pill puts the caret at the date and opens the date picker. In the settings block, that opens the block as Org text, so a ~#+date:~ value's pill opens its text with the picker.
 - A click in the margins, between blocks, above the first row, or below the last row lands on the nearest row, at the offset nearest the pointer, as in Google Docs.
 - Dragging past the top or bottom edge scrolls the page, faster the further out the pointer is.
 - A right-click opens Cut, Copy, Paste, and Select all. Each is enabled only when it would change something. A right-click inside the selection keeps it. A right-click outside moves the caret there first.

@@ -48,10 +48,7 @@ fn a_tag_chip_opens_its_source() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, "* Plan :work:\n");
     cx.simulate_keystrokes("right right right");
-    let p = view.read_with(cx, |v, _| {
-        let at = v.point_of("* Plan ".len()).unwrap();
-        gpui::point(at.x + px(18.), at.y)
-    });
+    let p = view.read_with(cx, |v, _| v.chip_point(0, 0).unwrap());
     cx.simulate_click(p, Modifiers::none());
     assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), "Plan :work:");
     assert_eq!(

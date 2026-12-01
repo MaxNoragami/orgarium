@@ -165,7 +165,29 @@ impl TextLayout {
         } else {
             self.prev_row(here)?
         };
-        Some(self.spot_in_row(next, goal_x))
+        let to = self.spot_in_row(next, goal_x);
+        Some(self.landing_in_drawer(next, to, down))
+    }
+
+    /// `to` in `row`, or, where `row` shows a collapsed drawer, the end it opens from: its first line going down, its last going up, so the caret lands on the line next to where it came from.
+    fn landing_in_drawer(&self, row: Row, to: Spot, down: bool) -> Spot {
+        let Row::Text { block, .. } = row else {
+            return to;
+        };
+        let b = &self.blocks[block];
+        let drawer = b.shown.pieces.iter().find_map(|p| match p {
+            Piece::Widget {
+                widget: Widget::Properties(_),
+                ..
+            } => Some(b.source_of(p)),
+            _ => None,
+        });
+        match drawer {
+            Some(r) if r.start <= to.at && to.at <= r.end => {
+                Spot::at(if down { r.start } else { r.end })
+            }
+            _ => to,
+        }
     }
 
     /// The soft-wrapped ends of the row the caret at `s` is on.
@@ -238,7 +260,7 @@ impl TextLayout {
     }
 }
 
-/// The widget a heading's chip at `p` stands for.
+/// The widget a chip at `p` stands for: a heading's state, priority, or tag, or a setting's key.
 fn chip_source(b: &Block, p: Point<Pixels>) -> Option<Range<usize>> {
     let local = p - point(px(0.), b.top);
     let chip = b.chips.iter().find(|c| c.bounds.contains(&local))?;
@@ -254,6 +276,7 @@ fn chip_source(b: &Block, p: Point<Pixels>) -> Option<Range<usize>> {
         ChipKind::Tags(n) => widgets
             .filter_map(|(r, w)| matches!(w, Widget::Tag(_)).then_some(r))
             .nth(n),
+        ChipKind::Key => widgets.find_map(|(r, w)| matches!(w, Widget::Key(_)).then_some(r)),
         _ => None,
     }
 }

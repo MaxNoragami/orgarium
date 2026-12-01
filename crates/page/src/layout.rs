@@ -5,23 +5,34 @@ use super::breaker::Caches;
 use super::down::Down;
 use crate::style;
 use gpui::{Pixels, Window, px};
-use org_model::BlockKind;
-use org_text::{Deco, DecoKind, Indent, Note, Reveal};
+use org_text::{Deco, DecoKind, Indent, Look, Note, Reveal};
 
-/// Indent per level of quote nesting.
-pub const QUOTE_INDENT: f32 = 22.;
+/// How far a quote's text sits inside its card, and a nested card inside its own.
+pub const QUOTE_INDENT: f32 = 16.;
 
 pub const PAD_TOP: f32 = 40.;
 
-/// The vertical extent of a quote, for its bar.
-pub struct QuoteSpan {
+/// The card behind a quote, center, or special block: from the top of its opening fence to the bottom of its closing fence, whose rows are its padding.
+pub struct QuoteCard {
     pub top: Down,
     pub bottom: Down,
-    /// Left edge, relative to the text column.
+    /// Left and right edges, relative to the text column: around its text, as `quotes::card` puts them.
     pub x: Pixels,
+    pub right: Pixels,
+    /// How many cards it lies inside, as drawn: its tint's shade.
+    pub shade: usize,
     /// The blocks that open and close it.
     pub(crate) begin: usize,
     pub(crate) end: usize,
+}
+
+impl TextLayout {
+    /// The innermost quote card under point `p` in the page.
+    pub(crate) fn quote_under(&self, p: gpui::Point<Pixels>) -> Option<&QuoteCard> {
+        (self.quotes.iter())
+            .filter(|q| q.top.px() <= p.y && p.y < q.bottom.px() && q.x <= p.x && p.x < q.right)
+            .max_by_key(|q| q.shade)
+    }
 }
 
 /// A blank line: a row where the caret can be, at `source`.
@@ -38,8 +49,8 @@ pub struct Gap {
 pub struct TextLayout {
     pub blocks: Vec<Block>,
     pub gaps: Vec<Gap>,
-    /// The quote bars, in the order of the blocks that open them.
-    pub quotes: Vec<QuoteSpan>,
+    /// The quote cards, in the order of the blocks that open them.
+    pub quotes: Vec<QuoteCard>,
     pub height: Pixels,
     /// Where the page ends, below its last row.
     end: Down,
@@ -97,6 +108,15 @@ pub(crate) fn indent_x(decos: &[Deco]) -> Option<Pixels> {
     }
 }
 
+/// How a block is set, from its block decorations.
+pub(crate) fn look(decos: &[Deco]) -> Look {
+    let look = decos.iter().find_map(|d| match d.kind {
+        DecoKind::Look(l) => Some(l),
+        _ => None,
+    });
+    look.unwrap_or(Look::Paragraph)
+}
+
 /// Blank lines from `from` up to `to` (exclusive), each an offset.
 pub(crate) fn blank_lines(text: &str, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
     text[from..to].split_inclusive('\n').scan(from, |at, s| {
@@ -120,10 +140,19 @@ impl TextLayout {
         }
         self.caches.next_round();
         let caches = std::mem::take(&mut self.caches);
+        let old_end = |a: usize| {
+            let k = self.blocks.partition_point(|b| b.source.start <= a);
+            Some(self.blocks.get(k.checked_sub(1)?)?.source.end)
+        };
+        let new_end = |a: usize| Some(note.block(note.block_at(a)?)?.1.end);
         let pass = Pass {
             width,
             today,
             caches: &caches,
+            wide: (
+                super::reuse::wide(&self.revealed, old_end),
+                super::reuse::wide(reveal, new_end),
+            ),
         };
         let count = note.doc().blocks.len();
         let span = if same_style {
@@ -152,7 +181,7 @@ impl TextLayout {
         self.caches = caches;
     }
 
-    /// The blocks an edit or a change of what is revealed reaches: from the first whose id changed to the last, and the blocks revealed before or now. A block keeps its id only while it and the blank lines after it stay the same, so the blocks before the span stay where they were, and those after it move by the edit alone.
+    /// The blocks an edit or a change of what is revealed reaches: from the first whose id changed to the last, and the blocks revealed before or now, from the first a revealed range touches to the last. A block keeps its id only while it and the blank lines after it stay the same, so the blocks before the span stay where they were, and those after it move by the edit alone.
     fn span(&self, note: &Note, reveal: &Reveal) -> Span {
         let (old_n, new_n) = (self.blocks.len(), note.doc().blocks.len());
         let ids = note.ids();
@@ -177,8 +206,9 @@ impl TextLayout {
                 .then_some(k)
                 .or_else(|| (k >= old_n - kept).then(|| k + new_n - old_n))
         };
-        let olds = self.revealed.iter().filter_map(|&(a, _)| old_at(a));
-        let news = reveal.iter().filter_map(|&(a, _)| note.block_at(a));
+        let ends = |r: &Reveal| r.iter().flat_map(|&(a, b)| [a, b]).collect::<Vec<_>>();
+        let olds = ends(&self.revealed).into_iter().filter_map(old_at);
+        let news = ends(reveal).into_iter().filter_map(|a| note.block_at(a));
         let reached: Vec<usize> = olds.chain(news).collect();
         for k in reached {
             start = start.min(k);
@@ -231,7 +261,7 @@ impl TextLayout {
         self.place(part, span, note, next);
     }
 
-    /// Put the blocks laid out again in place, and move the blocks, blank lines and quote bars after them.
+    /// Put the blocks laid out again in place, and move the blocks, blank lines and quote cards after them.
     fn place(
         &mut self,
         mut part: super::relay::Part,
@@ -302,7 +332,7 @@ fn same_from_end(a: &[u64], b: &[u64]) -> usize {
 
 /// The body line box: blank lines are rows of this height, with the caret where body text puts it.
 pub(crate) fn body_line(window: &Window) -> (Pixels, (Pixels, Pixels)) {
-    let paragraph = style::block_style(&BlockKind::Paragraph(Default::default()));
+    let paragraph = style::block_style(Look::Paragraph);
     let gap = paragraph.line_height;
     (gap, glyph(&paragraph, gap, window))
 }
@@ -318,6 +348,6 @@ pub(crate) fn block_at(
     window: &Window,
 ) -> Block {
     let (_, source) = note.block(i).expect("a block");
-    Block::reused(old, &source, place, reveals, pass.caches)
+    Block::reused(old, &source, place, reveals, pass)
         .unwrap_or_else(|| shape(note, i, reveals.1, place, pass, window))
 }

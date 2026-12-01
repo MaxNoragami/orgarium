@@ -1,0 +1,31 @@
+:PROPERTIES:
+:ID: 6f1c2b7e-settings-look
+:END:
+#+title: Settings fixture
+#+AUTHOR: A. Writer
+#+date: <2026-11-28 Sat>
+#+filetags: :travel:boats:planning:
+#+startup: overview
+
+The settings above are one block: a title and rows of keys and values.
+
+* TODO [#A] Pack the boat :travel:outdoor:
+:PROPERTIES:
+:ID: 1
+:CREATED: [2026-11-20 Fri]
+:END:
+Tags of every heading end in one column at the right.
+
+** A shorter heading :x:
+** A heading whose title runs on long enough to push its tags to a row of their own :long:tags:
+:LOGBOOK:
+- Note taken on [2026-11-21 Sat 10:00]
+:END:
+
+#+begin_quote
+A quote is a card.
+#+end_quote
+
+#+begin_src python
+print("code on its card")
+#+end_src

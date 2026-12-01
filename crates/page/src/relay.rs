@@ -1,17 +1,20 @@
-//! The part of the page an edit lays out again: its blocks, the blank lines among them, and the quote bars they close, from the state the blocks above leave.
+//! The part of the page an edit lays out again: its blocks, the blank lines among them, and the quote cards they close, from the state the blocks above leave.
 use super::block::{Pass, Place};
 use super::down::Down;
 use super::layout::{
-    Block, Gap, QUOTE_INDENT, QuoteSpan, Span, blank_lines, block_at, body_line, indent_x,
+    Block, Gap, QuoteCard, Span, blank_lines, block_at, body_line, indent_x, look,
 };
 use gpui::{Pixels, Window, px};
-use org_model::BlockKind;
-use org_text::{Note, Reveal};
+use org_text::{Look, Note, Reveal};
 
 /// Where the page goes on below block `b`.
 pub fn below(b: &Block) -> Down {
     let y = b.down + Down::of(b.height);
-    if b.boxed { y + Down::of(px(12.)) } else { y }
+    if b.boxed() || b.place.look == Look::QuoteClose {
+        y + Down::of(px(12.))
+    } else {
+        y
+    }
 }
 
 /// Where row `row` of `line` of block `b` starts down the page.
@@ -29,7 +32,7 @@ pub struct Part {
     open: Vec<(Down, usize)>,
     pub blocks: Vec<Block>,
     pub gaps: Vec<Gap>,
-    closed: Vec<QuoteSpan>,
+    closed: Vec<QuoteCard>,
     line: Option<(Pixels, (Pixels, Pixels))>,
 }
 
@@ -57,29 +60,38 @@ impl Part {
         pass: &Pass,
         window: &Window,
     ) {
-        let (block, source) = note.block(i).expect("a block");
+        let (_, source) = note.block(i).expect("a block");
         self.gaps_until(note.text(), source.start, None, window);
-        if let BlockKind::End(_) = block.kind
-            && let Some((top, begin)) = self.open.pop()
-        {
-            self.closed.push(QuoteSpan {
-                top,
-                bottom: self.y,
-                x: px(QUOTE_INDENT * self.open.len() as f32),
-                begin,
-                end: i,
-            });
-        }
+        let decos = note.block_decorations(i);
+        let look = look(&decos);
+        let closes = (look == Look::QuoteClose)
+            .then(|| self.open.pop())
+            .flatten();
         let place = Place {
             depth: self.open.len(),
-            indent: indent_x(&note.block_decorations(i)),
+            indent: indent_x(&decos),
+            look,
         };
         let mut b = block_at(note, i, old, place, reveals, pass, window);
         self.y = self.y + Down::of(b.style.above);
         b.set_down(self.y);
         self.y = below(&b);
-        if let BlockKind::Begin(_) = block.kind {
-            self.open.push((self.y, i));
+        if look == Look::QuoteOpen {
+            self.open.push((b.down, i));
+        }
+        if let Some((top, begin)) = closes {
+            let list = place.indent.unwrap_or_default();
+            let (x, right) = super::quotes::card(place.cards(), list, pass.width);
+            let shade = super::quotes::drawn_depth(place.cards(), list, pass.width).max(1) - 1;
+            self.closed.push(QuoteCard {
+                top,
+                bottom: b.down + Down::of(b.height),
+                x,
+                right,
+                shade,
+                begin,
+                end: i,
+            });
         }
         self.read = (source.end + 1).min(note.text().len());
         self.blocks.push(b);
@@ -100,8 +112,8 @@ impl Part {
         }
     }
 
-    /// The page's quote bars with the part in place of `span`, in the order of the blocks that open them: those above it as they were, those below moved `dy`, and those open across its end closed where they were. `old` is in that order too, so the quotes open across the part come outermost first, as the part's open quotes do.
-    pub fn quotes(&mut self, old: Vec<QuoteSpan>, span: &Span, dy: Down) -> Vec<QuoteSpan> {
+    /// The page's quote cards with the part in place of `span`, in the order of the blocks that open them: those above it as they were, those below moved `dy`, and those open across its end closed where they were. `old` is in that order too, so the quotes open across the part come outermost first, as the part's open quotes do.
+    pub fn quotes(&mut self, old: Vec<QuoteCard>, span: &Span, dy: Down) -> Vec<QuoteCard> {
         let moved = |i: usize| i + span.new - span.old;
         let mut out = Vec::with_capacity(old.len());
         let mut across = Vec::new();
@@ -109,7 +121,7 @@ impl Part {
             if q.end < span.start {
                 out.push(q);
             } else if q.begin >= span.old {
-                out.push(QuoteSpan {
+                out.push(QuoteCard {
                     top: q.top + dy,
                     bottom: q.bottom + dy,
                     begin: moved(q.begin),
@@ -123,12 +135,12 @@ impl Part {
         debug_assert_eq!(across.len(), self.open.len(), "quotes open across the part");
         out.append(&mut self.closed);
         for (&(top, begin), q) in self.open.iter().zip(across) {
-            out.push(QuoteSpan {
+            out.push(QuoteCard {
                 top,
                 bottom: q.bottom + dy,
-                x: q.x,
                 begin,
                 end: moved(q.end),
+                ..q
             });
         }
         out.sort_by_key(|q| q.begin);

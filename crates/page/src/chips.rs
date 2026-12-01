@@ -13,10 +13,8 @@ pub enum ChipKind {
     Tags(usize),
     /// Index of the item in the planning line.
     Planning(usize),
-    /// Folded drawer or settings; clicking unfolds.
-    Fold,
-    /// Shown only, e.g. file tags.
-    Label,
+    /// A setting's key: a click puts the caret on it.
+    Key,
     /// A code block's language: opens its `#+begin_src` line.
     Lang,
 }
@@ -58,6 +56,35 @@ impl Chip {
             bg,
             source: None,
         }
+    }
+
+    /// A chip no wider than `most`: its text cut at the last letter that fits, with an ellipsis after it.
+    pub fn fitting(
+        window: &Window,
+        text: &str,
+        kind: ChipKind,
+        colors: (Hsla, Hsla),
+        most: Pixels,
+    ) -> Self {
+        let chip = Self::new(window, text.to_owned(), kind.clone(), colors);
+        if chip.width() <= most {
+            return chip;
+        }
+        let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+        let cut = |n: usize| {
+            let t = format!("{}\u{2026}", &text[..ends[n]]);
+            Self::new(window, t, kind.clone(), colors)
+        };
+        let (mut lo, mut hi) = (0, ends.len() - 1);
+        while lo < hi {
+            let mid = (lo + hi).div_ceil(2);
+            if cut(mid).width() <= most {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        cut(lo)
     }
 
     /// The chip stands for `source` in the note.

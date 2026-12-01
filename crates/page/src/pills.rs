@@ -50,6 +50,10 @@ impl TextPage {
         let Some((target, stamp, at)) = hit else {
             return false;
         };
+        if let PickTarget::Source { start, .. } = target {
+            self.editor.set_selection(org_text::Selection::caret(start));
+            self.changed(false, cx);
+        }
         self.picker_anchor = at;
         self.open_picker(target, stamp, window, cx);
         true

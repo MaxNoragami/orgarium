@@ -47,6 +47,11 @@ pub struct TextPage {
     pub(crate) unit: Option<(Granularity, std::ops::Range<usize>)>,
     pub(crate) context: Option<ContextMenu>,
     pub(crate) links: Links,
+    /// Where the pointer is in the window while it is over the page, and the setting under it.
+    pub(crate) pointer: Option<Point<Pixels>>,
+    pub(crate) hovered: Option<usize>,
+    /// The tint the last frame painted, in the page.
+    pub(crate) painted_hover: Option<Bounds<Pixels>>,
     revision: u64,
     edited_at: Option<Instant>,
 }
@@ -87,6 +92,9 @@ impl TextPage {
             unit: None,
             context: None,
             links: Links::default(),
+            pointer: None,
+            hovered: None,
+            painted_hover: None,
             edited_at: None,
         };
         Blink::pause(&mut page, cx);
@@ -127,7 +135,12 @@ impl TextPage {
     }
 
     pub fn set_caret(&mut self, at: usize, cx: &mut Context<Self>) {
-        self.editor.set_selection(Selection::caret(at));
+        self.select(Selection::caret(at), cx);
+    }
+
+    /// Select `sel` as a key would, revealing at it rather than where the mouse last pressed.
+    pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
+        self.editor.set_selection(sel);
         self.changed(false, cx);
     }
 

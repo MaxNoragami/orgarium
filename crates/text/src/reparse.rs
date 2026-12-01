@@ -155,19 +155,98 @@ impl Note {
             self.indents.splice(old.clone(), blank);
             self.read_indents(new.clone());
         }
-        let ids = self.same_ids((&old_blocks, &old_indents, &old_ids), new.clone());
-        self.ids.splice(new, ids);
+        let (was, was_title) = (self.settings.clone(), self.settings_title);
+        let settled = self.settled(&old_blocks, &old, &new);
+        if !settled {
+            let found = crate::settings::run(&self.doc.blocks);
+            (self.settings, self.settings_reach) = (found.run, found.reach);
+            self.settings_title = found.title;
+        }
+        let rel = was.start.saturating_sub(old.start)..was.end.saturating_sub(old.start);
+        let rel_title = was_title.and_then(|t| t.checked_sub(old.start));
+        let ids = self.same_ids(
+            (&old_blocks, &old_indents, &old_ids),
+            (rel, rel_title),
+            new.clone(),
+        );
+        self.ids.splice(new.clone(), ids);
+        if !settled {
+            self.settings_moved(was, old.clone(), new.clone());
+            self.title_moved(was_title, (&old, &new));
+        }
     }
 
-    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists. Every other block gets a new id.
+    /// Whether the settings block is where it was after `old` blocks became `new`: finding it reads the blocks up to its reach, so it is when the edit starts below that, or leaves what each block up to it is to the settings block alone.
+    fn settled(&self, old_blocks: &[Block], old: &Range<usize>, new: &Range<usize>) -> bool {
+        let reach = self.settings_reach;
+        if old.start > reach {
+            return true;
+        }
+        let role = crate::settings::role;
+        let now = &self.doc.blocks[new.clone()];
+        let upto = (reach < old.end && reach < new.end).then(|| reach + 1 - old.start);
+        match upto {
+            Some(k) => old_blocks[..k]
+                .iter()
+                .map(role)
+                .eq(now[..k].iter().map(role)),
+            None => old_blocks.iter().map(role).eq(now.iter().map(role)),
+        }
+    }
+
+    /// New ids for the blocks outside `new` that the edit took into the settings block or out of it, where `was` held the settings before `old` became `new`.
+    fn settings_moved(&mut self, was: Range<usize>, old: Range<usize>, new: Range<usize>) {
+        let now = self.settings.clone();
+        let old_index = |j: usize| match j {
+            j if j < new.start => Some(j),
+            j if j >= new.end => Some(j + old.len() - new.len()),
+            _ => None,
+        };
+        let reach = now.end.max(was.end + new.len());
+        for (j, id) in self.ids.iter_mut().enumerate().take(reach) {
+            if let Some(k) = old_index(j)
+                && was.contains(&k) != now.contains(&j)
+            {
+                *id = crate::next_id();
+            }
+        }
+    }
+
+    /// New ids for the blocks outside `new` that stopped or started being the page title, where `was` was the page title before `old` blocks became `new`. Those in `new` are [`Self::same_ids`]'s to tell.
+    fn title_moved(&mut self, was: Option<usize>, (old, new): (&Range<usize>, &Range<usize>)) {
+        let was = was.and_then(|k| match k {
+            k if k < old.start => Some(k),
+            k if k >= old.end => Some(k + new.len() - old.len()),
+            _ => None,
+        });
+        if was == self.settings_title {
+            return;
+        }
+        let outside = [was, self.settings_title].into_iter().flatten();
+        for j in outside.filter(|j| !new.contains(j)) {
+            if let Some(id) = self.ids.get_mut(j) {
+                *id = crate::next_id();
+            }
+        }
+    }
+
+    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists, and in the settings block where it was and the page title or not as it was, as `settings` and `title` held the old blocks. Every other block gets a new id.
     pub(crate) fn same_ids(
         &self,
         (old, indents, ids): (&[Block], &[Indent], &[u64]),
+        (settings, title): (Range<usize>, Option<usize>),
         new: Range<usize>,
     ) -> Vec<u64> {
         let blocks = &self.doc.blocks[new.clone()];
-        let now = &self.indents[new];
-        let same = |k: usize, j: usize| old[k] == blocks[j] && indents.get(k) == now.get(j);
+        let now = &self.indents[new.clone()];
+        let member = |j: usize| self.settings.contains(&(new.start + j));
+        let titled = |j: usize| self.settings_title == Some(new.start + j);
+        let same = |k: usize, j: usize| {
+            old[k] == blocks[j]
+                && indents.get(k) == now.get(j)
+                && settings.contains(&k) == member(j)
+                && (title == Some(k)) == titled(j)
+        };
         let (m, n) = (old.len(), blocks.len());
         let front = (0..m.min(n)).take_while(|&k| same(k, k)).count();
         let back = (0..(m - front).min(n - front))

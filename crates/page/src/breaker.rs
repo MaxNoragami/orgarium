@@ -1,12 +1,11 @@
 //! Breaking lines into rows: graphemes measured in reading order, rows ending where Unicode allows a break and never inside a grapheme or a widget; each row is painted and measured from the same shaped segments.
-use super::line::{Cluster, Line, RowText, Segment};
+use super::line::{Line, RowText};
 pub use super::measure::{Caches, Tabs};
 use super::measure::{Measure, RunCursor, expand_tabs, glyphs, key, shape_text};
+use super::segments::{RowIn, levels, row, sizes};
 use gpui::{Pixels, TextRun, Window, px};
 use std::ops::Range;
 use std::sync::Arc;
-use unicode_bidi::BidiInfo;
-use unicode_segmentation::UnicodeSegmentation;
 
 /// How a block's text is broken into rows.
 pub struct Wrap<'a> {
@@ -17,6 +16,10 @@ pub struct Wrap<'a> {
     pub code: &'a [Range<usize>],
     /// Shown ranges that hang left of the text after them, in order.
     pub hangs: &'a [Range<usize>],
+    /// The size of code set in text of another face.
+    pub code_size: Option<Pixels>,
+    /// How far left of the text a hung prefix starts at least: a setting's key starts at the key column's left edge, and one wider than the column ends at the value.
+    pub reach: Pixels,
     /// Where a line starts after hidden indentation, and how wide it is, in order.
     pub hidden: &'a [(usize, Pixels)],
     /// How far apart tab stops are.
@@ -25,6 +28,16 @@ pub struct Wrap<'a> {
     pub atoms: &'a [Range<usize>],
     /// Measured pieces and shaped rows kept between layouts.
     pub caches: &'a Caches,
+}
+
+impl Wrap<'_> {
+    /// The size run `r` is set at: code among text of another face at the code size, and everything else at the block's.
+    pub(super) fn size_of(&self, r: Option<&TextRun>) -> Pixels {
+        match (self.code_size, r) {
+            (Some(c), Some(r)) if r.font.family.as_ref() == crate::style::MONO => c,
+            _ => self.size,
+        }
+    }
 }
 
 /// One line of the text as `line_rows` takes it.
@@ -52,6 +65,8 @@ impl LineIn<'_> {
             (clip.start - self.start, clip.end - self.start)
         };
         (self.body, f32::from(self.hidden).to_bits()).hash(&mut h);
+        f32::from(wrap.reach).to_bits().hash(&mut h);
+        wrap.code_size.map(|c| f32::from(c).to_bits()).hash(&mut h);
         (
             f32::from(wrap.width).to_bits(),
             f32::from(wrap.tab).to_bits(),
@@ -138,11 +153,19 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     let opportunities: Vec<usize> = unicode_linebreak::linebreaks(drawn)
         .map(|(i, _)| i)
         .collect();
-    let measure = Measure::new(drawn, line.runs, &opportunities, tab, &|t, r| {
-        let k = key(t, r, wrap.size, 0);
+    let plain: Vec<TextRun> = (line.runs.iter())
+        .map(|r| TextRun {
+            underline: None,
+            strikethrough: None,
+            ..r.clone()
+        })
+        .collect();
+    let measure = Measure::new(drawn, &plain, &opportunities, tab, &|t, r| {
+        let size = wrap.size_of(r.first());
+        let k = key(t, r, size, 0);
         wrap.caches
             .widths
-            .get(k, || Arc::new(glyphs(&shape_text(t, r, wrap.size, window))))
+            .get(k, || Arc::new(glyphs(&shape_text(t, r, size, window))))
     });
     let body = line.body.min(drawn.len());
     let atoms: Vec<Range<usize>> = (line.atoms.iter())
@@ -156,7 +179,7 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     let in_code = |d: usize| super::runs::code_at(line.code, d);
     let breaks = breaks(drawn, &opportunities, line.start, &in_code);
     let ends = fit.row_ends(&breaks, body, wrap.width);
-    let mut cursor = RunCursor::new(line.runs);
+    let mut cursor = RunCursor::new(&plain);
     let mut shape = |r: Range<usize>| {
         let origin = tab.origin + measure.at(r.start);
         let runs = cursor.take(r.clone());
@@ -165,20 +188,32 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
             origin,
             every: tab.every,
         };
+        let size = wrap.size_of(runs.first());
         wrap.caches
             .shapes
-            .get(row_key(text, &runs, wrap.size, tabs), || {
-                let mut s = shape_text(text, &runs, wrap.size, window);
+            .get(row_key(text, &runs, size, tabs), || {
+                let mut s = shape_text(text, &runs, size, window);
                 if text.contains('\t') {
                     expand_tabs(&mut s, tabs);
                 }
                 s
             })
     };
+    let sizes = sizes(line.runs, wrap);
+    let levels = levels(drawn);
     let mut from = 0;
     let mut rows = Vec::new();
     for &end in ends.iter().chain([&part.len()]) {
-        rows.push(row(drawn, from..end, end < part.len(), body, &mut shape));
+        let hang = (body, wrap.reach);
+        let row_in = RowIn {
+            range: from..end,
+            soft: end < part.len(),
+            hang,
+            sizes: &sizes,
+            levels: &levels,
+            runs: line.runs,
+        };
+        rows.push(row(drawn, row_in, &mut shape));
         from = end;
     }
     rows
@@ -197,49 +232,6 @@ fn row_key(text: &str, runs: &[TextRun], size: Pixels, tabs: Tabs) -> u64 {
     }
     let stops = h.finish();
     key(text, runs, size, (stops ^ (stops >> 32)) as u32)
-}
-
-/// The row over `range` of `drawn`: its hung prefix up to `body` if it is the first, its text up to the ink, and its graphemes as they are placed.
-fn row(
-    drawn: &str,
-    range: Range<usize>,
-    soft: bool,
-    body: usize,
-    shape: &mut impl FnMut(Range<usize>) -> gpui::ShapedLine,
-) -> RowText {
-    let from = range.start;
-    let stop = range.end.min(drawn.len());
-    let ink = if soft {
-        from + drawn[from..stop].trim_end().len()
-    } else {
-        stop
-    };
-    let mut segments = Vec::new();
-    if from == 0 && body > 0 {
-        let shaped = shape(0..body);
-        let x = -shaped.width();
-        segments.push(Segment {
-            range: 0..body,
-            x,
-            shaped,
-        });
-    }
-    let text_from = if from == 0 { body } else { from };
-    if ink > text_from {
-        let shaped = shape(text_from..ink);
-        segments.push(Segment {
-            range: text_from..ink,
-            x: px(0.),
-            shaped,
-        });
-    }
-    let clusters = clusters(drawn, &segments, ink..stop);
-    RowText {
-        range,
-        ink,
-        segments,
-        clusters,
-    }
 }
 
 /// A line's text, how wide it is, and the widgets in it: where its rows may end.
@@ -319,68 +311,6 @@ pub(super) fn breaks(
         .filter(|&i| i < line.len())
         .filter(|&i| !code(at + i) || line[..i].ends_with(char::is_whitespace))
         .collect()
-}
-
-/// A row's graphemes in reading order, placed by the glyphs of its `segments`; those in `rest`, the spaces after the ink, take no width.
-fn clusters(text: &str, segments: &[Segment], rest: Range<usize>) -> Vec<Cluster> {
-    let mut out = Vec::new();
-    for seg in segments {
-        let t = &text[seg.range.clone()];
-        let rtl = right_to_left(t);
-        let first = out.len();
-        out.extend(graphemes(t).map(|(i, len)| Cluster {
-            range: seg.range.start + i..seg.range.start + i + len,
-            x: px(f32::MAX),
-            w: px(0.),
-            rtl: rtl.get(i).copied().unwrap_or(false),
-        }));
-        let mine = &mut out[first..];
-        let ascii = t.is_ascii();
-        for (index, x, w) in glyphs(&seg.shaped) {
-            let k = if ascii {
-                Some(index)
-            } else {
-                let at = seg.range.start + index;
-                mine.partition_point(|c| c.range.start <= at).checked_sub(1)
-            };
-            if let Some(c) = k.and_then(|k| mine.get_mut(k)) {
-                c.x = c.x.min(seg.x + x);
-                c.w += w;
-            }
-        }
-    }
-    out.extend(graphemes(&text[rest.clone()]).map(|(i, len)| Cluster {
-        range: rest.start + i..rest.start + i + len,
-        x: px(f32::MAX),
-        w: px(0.),
-        rtl: false,
-    }));
-    let mut pen = segments.first().map_or(px(0.), |s| s.x);
-    for c in &mut out {
-        if c.x == px(f32::MAX) {
-            (c.x, c.w) = (pen, px(0.));
-        }
-        pen = if c.rtl { c.x } else { c.x + c.w };
-    }
-    out
-}
-
-/// Where each grapheme of `text` starts, and its length; a byte each in ASCII.
-fn graphemes(text: &str) -> Box<dyn Iterator<Item = (usize, usize)> + '_> {
-    if text.is_ascii() {
-        Box::new((0..text.len()).map(|i| (i, 1)))
-    } else {
-        Box::new(text.grapheme_indices(true).map(|(i, g)| (i, g.len())))
-    }
-}
-
-/// Whether each byte of `text` is set right to left, as the shaper reads `text` on its own.
-fn right_to_left(text: &str) -> Vec<bool> {
-    if text.is_ascii() {
-        return Vec::new();
-    }
-    let info = BidiInfo::new(text, None);
-    info.levels.iter().map(|l| l.is_rtl()).collect()
 }
 
 #[cfg(test)]

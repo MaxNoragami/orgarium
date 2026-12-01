@@ -7,17 +7,21 @@ mod heading;
 mod indent;
 mod links;
 mod lists;
+mod look;
 mod outline;
 mod reparse;
 mod select;
+mod settings;
 mod shown;
 mod undo;
 pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 pub use indent::Indent;
 pub use links::{Link, LinkEdit, valid_target};
+pub use look::Look;
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};
+pub use settings::settings_visits;
 pub use shown::{Piece, Shown};
 use std::ops::Range;
 use std::sync::Arc;
@@ -37,6 +41,10 @@ pub struct Note {
     indents: Vec<Indent>,
     /// Whether each block opens a fence and finds no closer, as `org_syntax::open_ended` says.
     open: Vec<bool>,
+    /// The blocks of the settings block, and the last block finding it read.
+    settings: Range<usize>,
+    settings_reach: usize,
+    settings_title: Option<usize>,
     cx: org_syntax::Context,
 }
 
@@ -55,6 +63,9 @@ impl Note {
             ids: Vec::new(),
             indents: Vec::new(),
             open: Vec::new(),
+            settings: 0..0,
+            settings_reach: 0,
+            settings_title: None,
             cx: org_syntax::Context::of(&Default::default()),
         };
         note.read();
@@ -136,8 +147,16 @@ impl Note {
         );
         self.ids = vec![0; self.doc.blocks.len()];
         self.read_indents(0..self.doc.blocks.len());
+        let found = settings::run(&self.doc.blocks);
+        let was_title = std::mem::replace(&mut self.settings_title, found.title);
+        self.settings_reach = found.reach;
+        let was = std::mem::replace(&mut self.settings, found.run);
         let n = self.doc.blocks.len();
-        self.ids = self.same_ids((&old.blocks, &old_indents, &old_ids), 0..n);
+        self.ids = self.same_ids(
+            (&old.blocks, &old_indents, &old_ids),
+            (was, was_title),
+            0..n,
+        );
     }
 }
 
