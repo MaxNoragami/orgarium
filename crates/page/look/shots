@@ -23,3 +23,8 @@ quotes crates/page/look/quotes.org
 quotes-fence crates/page/look/quotes.org @+end
 review crates/page/look/review.org
 review-rtl crates/page/look/review.org @foo
+links crates/page/look/links.org @We_meet
+links-open crates/page/look/links.org @trip_notes
+links-bare crates/page/look/links.org @maps/river
+links-pill crates/page/look/links.org @2026-11-28
+links-planning crates/page/look/links.org @2026-11-27
