@@ -220,7 +220,14 @@ fn linked_line(rng: &mut testkit::Rng) -> String {
         "two words",
         "a]\u{200B}]b",
     ];
-    let targets = ["id:x", "https://e.org/a", "file:a b.org", "id:q"];
+    let targets = [
+        "id:x",
+        "https://e.org/a",
+        "file:a b.org",
+        "id:q",
+        "file:a]b",
+        "x\\",
+    ];
     let mut text = String::new();
     for _ in 0..1 + rng.below(3) {
         let (t, l) = (
@@ -235,16 +242,80 @@ fn linked_line(rng: &mut testkit::Rng) -> String {
     text + " end\n"
 }
 
+/// `keys` from `from` in `text`: `<` and `>` Backspace and Delete, `{` and `}` by a word.
+fn pressing(text: &str, from: usize, keys: &str) -> String {
+    let mut e = TextEditor::new(text);
+    e.set_selection(Selection::caret(from));
+    for k in keys.chars() {
+        let (dir, unit) = match k {
+            '<' => (Dir::Back, Unit::Grapheme),
+            '>' => (Dir::Forward, Unit::Grapheme),
+            '{' => (Dir::Back, Unit::Word),
+            _ => (Dir::Forward, Unit::Word),
+        };
+        e.delete(dir, unit);
+    }
+    e.text().to_owned()
+}
+
 #[test]
-fn no_backspace_or_delete_in_or_beside_a_link_moves_where_any_link_starts_or_ends() {
+fn a_word_deleted_across_blocks_leaves_the_link_whole() {
+    let text = "[[id:x][label]]\n\nNext\n";
+    assert_eq!(
+        pressing(text, at(text, "Next"), "{"),
+        "[[id:x][label]]Next\n"
+    );
+    let text = "Last [[id:x][word]]\n\n* Head\n";
+    assert_eq!(
+        pressing(text, at(text, "word]]") + 4, "}"),
+        "Last [[id:x][word]]\n* Head\n"
+    );
+}
+
+#[test]
+fn an_escaped_bracket_in_a_target_goes_with_its_backslash() {
+    let mut e = TextEditor::new("\n");
+    e.insert_link(0..0, "file:a]", "");
+    let text = e.text().to_owned();
+    assert_eq!(text, "[[file:a\\]]]\n");
+    assert_eq!(pressing(&text, text.len() - 1, "<"), "[[file:a]]\n");
+    assert_eq!(pressing(&text, 2, ">"), "[[ile:a\\]]]\n");
+}
+
+/// One to three paragraphs or headings of links, apart by a blank line or none.
+fn linked_note(rng: &mut testkit::Rng) -> String {
+    let mut text = String::new();
+    for n in 0..1 + rng.below(3) {
+        if n > 0 {
+            text.push_str(["\n", "\n\n", "\n* H "][rng.below(3)]);
+        }
+        text.push_str(linked_line(rng).trim_end());
+    }
+    text + "\n"
+}
+
+#[test]
+fn no_delete_in_or_beside_a_link_moves_where_any_link_starts_or_ends_and_every_key_takes_something()
+{
     let mut rng = testkit::Rng::new(11);
-    for case in 0..testkit::cases(200) {
-        let text = linked_line(&mut rng);
+    for case in 0..testkit::cases(150) {
+        let text = linked_note(&mut rng);
         let before = extents(&TextEditor::new(&text));
         for from in (0..text.len()).filter(|&i| text.is_char_boundary(i)) {
-            for key in ["<", ">"] {
-                let (after, _) = deleting(&text, from, key);
+            for key in ["<", ">", "{", "}"] {
+                let after = pressing(&text, from, key);
                 let n = text.len() - after.len();
+                let back = "<{".contains(key);
+                let toward = if back { &text[..from] } else { &text[from..] };
+                let mut reach: Vec<char> = toward.chars().collect();
+                if back {
+                    reach.reverse();
+                }
+                let syntax = reach.iter().take(8).all(|c| "[]\\\u{200B}".contains(*c));
+                assert!(
+                    n > 0 || syntax,
+                    "case {case}: {key} at {from} in {text:?} takes nothing"
+                );
                 let got = extents(&TextEditor::new(&after));
                 let cuts = (0..=after.len()).filter(|&p| {
                     text.is_char_boundary(p)

@@ -213,12 +213,8 @@ impl TextEditor {
         {
             return;
         }
-        let to = self.step(at, dir, unit);
-        let edge = matches!(unit, Unit::Grapheme | Unit::Word)
-            .then(|| self.edge_delete(at, dir, unit))
-            .flatten();
-        let range = edge.unwrap_or(at.min(to)..at.max(to));
-        let Some(range) = self.keeping_links(range) else {
+        let Some(range) = self.cut_for(at, dir, unit) else {
+            let to = self.step(at, dir, unit);
             self.set_selection(Selection::caret(to));
             return;
         };
