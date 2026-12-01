@@ -1,0 +1,104 @@
+#+title: Editing behavior
+
+The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the selection are byte offsets in that text. Every change replaces a range of text, and the blocks are parsed again.
+
+* Caret and selection
+
+- A link and a date pill open as their Org text while the caret is in them, as a heading's stars do. The arrow keys move into them, and you type in them like any text. An open link keeps its link style on its label and shows its brackets and target muted. When the caret leaves, they close into a chip or a pill again.
+- The caret never rests inside any other widget, such as a checkbox drawn in the margin. The arrow keys step over it, and Backspace deletes it whole.
+- A heading's stars, state, and priority show as text while the caret is on them, so you can edit them like any text. The same holds for a heading's tags.
+- The settings block at the top of a note opens as Org text while the caret is on any of its lines, and a property drawer while the caret is in it. The arrow keys move into them like any text, and stop on every setting, also one with nothing to show, and on a quote's fences.
+- A list item's marker, with its indent and checkbox, shows as text while the caret is on it. A click on a checkbox drawn in the margin ticks it. While the marker shows as text, edit the mark like any text.
+- A mouse selection shows the Org syntax inside the selected range. Dragging back hides the elements that leave the range.
+- A plain click keeps an open reveal when it stays on the same Org line, unless it opens another element.
+- A layout change never moves a selection endpoint under a pointer that has not moved.
+
+* Mouse
+
+- One click places the caret, two select a word, three select the paragraph, and four select the whole block. The paragraph is the whole Org paragraph, list item, or heading line, as in Notion and Apple Notes. In code and tables, three clicks select one line.
+- A word is a run of letters, a run of spaces, or a run of punctuation. Hidden syntax ends a word. A widget, such as a date pill or a chip, counts as one word.
+- Dragging after a double or triple click extends by whole units from the unit first selected. Shift-click extends by the unit of the last press.
+- A click on a setting's value puts the caret there. A click on a setting's key puts the caret on the key, at the letter under the pointer; on the ellipsis of a key cut short, at the key's end. A click on a tag chip, in a heading or in ~#+filetags:~, puts the caret in the tag. A click beside the tags of ~#+filetags:~ puts the caret at the start of its value. Each opens the settings block or the heading's tags as Org text.
+- A click on a property drawer's pill puts the caret at its start or its end, which opens it. Up from below a closed drawer lands on its last line, and Down from above on its first.
+- A click on a date pill puts the caret at the date and opens the date picker. In the settings block, that opens the block as Org text, so a ~#+date:~ value's pill opens its text with the picker.
+- A click in the margins, between blocks, above the first row, or below the last row lands on the nearest row, at the offset nearest the pointer, as in Google Docs.
+- Dragging past the top or bottom edge scrolls the page, faster the further out the pointer is.
+- A right-click opens Cut, Copy, Paste, and Select all. Each is enabled only when it would change something. A right-click inside the selection keeps it. A right-click outside moves the caret there first.
+
+* Keys
+
+- Home and End go to the ends of the row as drawn. In a wrapped paragraph, those are the soft wraps. After End at a wrap, the caret stays at the end of that row.
+- Up and Down keep the column the caret started from across shorter rows.
+- The caret blinks, and holds steady while keys or the mouse are in use.
+
+- Backspace at the start of a list item's text deletes its marker.
+- Backspace at the start of a heading's title deletes one star. The last star goes with its space.
+- Backspace at the start of the first line in a quote, center, or special block removes its ~#+begin_~ and ~#+end_~ lines and keeps the lines between.
+- Enter continues the line's kind. In a list it adds the next marker, and an unticked box in a checklist. In code it keeps the indentation. At the end of a paragraph it adds the blank line Org needs between paragraphs.
+- Undo takes back one word of typing at a time. A run of typing, of Backspace, or of Delete is one step until the caret moves, a new word starts after a space, or typing pauses for a second. Every other command is its own step.
+
+* Heading, checkbox, and date keys
+
+Each key is one command and one undo step. On macOS, Option types a character, such as ~ß~ for Option+S, so ~Ctrl~ replaces ~Alt~ in every key below: ~Ctrl+T~, ~Ctrl+Shift+P~, ~Ctrl+Shift+Right~, and so on.
+
+| Key                        | Where the caret is                     | What it does                                          |
+|----------------------------+----------------------------------------+-------------------------------------------------------|
+| ~Alt+T~, ~Alt+Shift+T~     | Under a heading                        | The next or previous state, through none              |
+| ~Alt+P~, ~Alt+Shift+P~     | Under a heading                        | A higher or lower priority, through none              |
+| ~Alt+Q~                    | Under a heading                        | Opens the tags as text, the caret in the last tag     |
+| ~Alt+S~, ~Alt+D~           | On a heading's line or planning line   | Opens its scheduled date or deadline in the picker    |
+| ~Alt+S~, ~Alt+D~, ~Alt+.~  | Anywhere else                          | Inserts a date at the caret through the picker        |
+| ~Alt+X~                    | In a list item with a checkbox         | Ticks or unticks the box                              |
+| ~Tab~, ~Shift+Tab~         | On a heading's line                    | Demotes or promotes the heading alone                 |
+| ~Alt+Shift+Right~, ~Left~  | On a heading's line                    | Demotes or promotes the heading and its subtree       |
+| ~Page Down~, ~Page Up~     | Anywhere                               | Moves the caret a page, and Shift extends             |
+
+- "Under a heading" means on its line, its planning line, or the text below it, up to the next heading.
+- Marking a heading done adds ~CLOSED:~ with the time, and leaving done removes it.
+- A new date from ~Alt+S~, ~Alt+D~, or ~Alt+.~ is written on Done or Enter, even as suggested. Escape writes nothing.
+- The next state after the last is none, and so is the priority above the highest or below the lowest. A heading without a priority gets the default, or the lowest or highest when the same key was pressed just before.
+- Ticking a box updates the boxes of the items above it and the statistics cookies, such as ~[1/2]~, in the same step.
+- [[file:./org-rules.org][Org rules]] gives the text each command writes, and ~crates/text/tests/command_parity.rs~ compares it with Org.
+
+* Commands
+
+- A command changes the least text it can. Setting a state, a priority, tags, or a date edits only that part of the line, and the rest stays as written. A heading's tags keep their column, so the spaces before them shrink or grow.
+- State and priority chips open a menu. Tag chips open their source for editing. A checkbox click changes only its mark.
+- A click on a date pill opens its text and the date picker. Moving into a pill with the arrow keys opens only its text. A planning date stays on the planning line under the heading.
+- While a menu or the date picker is open, it has the keys, and keys that would edit the text, Undo included, do nothing. If the text changes anyway, the menu or picker closes without writing.
+
+* Links
+
+- Typing ~[[~ offers the notes of the notebook whose titles match what follows. Up and Down choose, Enter or Tab writes the link, and Escape leaves the text as typed. No list shows while an input method is composing, and the keys reach the list only while it shows.
+- A note whose title holds ~]~ is written as Org's ~org-link-make-string~ writes it, with a zero-width space after each ~]~ that would end the link. A note whose target a link cannot hold is not offered.
+- Ctrl+K on a link edits its target. On a selection inside one link's label it edits that link's target. On a selection without links it makes the selection the label of a new link. A selection that takes in part of a link does nothing.
+- A plain click on a link places the caret in it and opens its text. Ctrl+Enter or Ctrl+click follows it.
+- Ctrl+Shift+K removes a link and keeps its label.
+- While the caret is in a link, a bar under it opens, edits, or removes the link. Each button's tooltip names its key.
+
+* Back and forward
+
+The app keeps a history of the notes that links led to, as a browser does. The Back and Forward buttons at the left of the header step through it, and each is disabled when there is nothing to go to.
+
+| Key                      | macOS          | What it does                                      |
+|--------------------------+----------------+---------------------------------------------------|
+| ~Ctrl+Enter~             | ~Cmd+Enter~    | Follows the link under the caret                  |
+| ~Alt+Left~               | ~Cmd+[~        | Goes back to the note left                        |
+| ~Alt+Right~              | ~Cmd+]~        | Goes forward again                                |
+| ~F6~                     | ~F6~           | Moves the focus between the page and the header   |
+
+- On Linux, the mouse's back and forward side buttons also go back and forward.
+- While a menu, the date picker, the edit menu, or the link field is open, Back, Forward, and following a link do nothing, so a draft in them is never lost. Close it first, with Escape or by finishing it.
+- On macOS, Alt with an arrow moves by words, so Back and Forward use ~Cmd+[~ and ~Cmd+]~, as in Safari.
+- F6 does nothing while a menu, the date picker, the edit menu, or the link field is open. It keeps the keys until it closes.
+- In the header, Tab, Shift+Tab, Left, and Right move between the buttons and skip disabled ones. Enter or Space presses a button. Escape returns to the page.
+- A press that opens a note puts the focus on its page. When a step leaves the pressed button disabled, the focus moves to the next button that works.
+- The tooltips of Back and Forward name their keys.
+
+* Date picker
+
+- Picking a range works like a booking site. While you pick the end, a band runs from the start to the day under the pointer or the keyboard cursor. Days the end cannot take are disabled.
+- The calendar's keyboard cursor shows once you press a key, and hides when you move, press, or scroll the mouse. With the mouse, the day under the pointer shows instead. A picker opened by its key shows the cursor on the chosen day at once.
+- Tab and Shift+Tab move between the Date, Time, and Repeat views. Up and Down move focus between the card's controls outside the calendar and the clock, where the arrows move the cursor instead.
+- The start and the end move independently. Changing one never moves the other.
+- The picker warns but does not refuse. An end before its start, such as ~11:30-01:00~, or a deadline at 00:00, which is the start of that day, shows one short line. The text stays as written.

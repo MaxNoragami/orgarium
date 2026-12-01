@@ -1,4 +1,4 @@
-//! Every parser check over every input source: fixed examples, the docs, random documents, and real notes.
+//! Every parser check over every input source: fixed examples, the frozen sources, random documents, and real notes; and, for `make docs-fuzz`, the live docs.
 mod element;
 mod emacs;
 mod exceptions;
@@ -48,16 +48,16 @@ fn emacs_check<C: Check>(
     }
 }
 
-fn fixed_and_docs() -> Vec<Input> {
+fn fixed_and_sources() -> Vec<Input> {
     testkit::fixed()
         .into_iter()
-        .chain(testkit::docs())
+        .chain(testkit::sources())
         .collect()
 }
 
 #[test]
-fn fixed_examples_and_docs_pass_the_parser_checks() {
-    parser_checks("fixed examples and docs", fixed_and_docs());
+fn fixed_examples_and_sources_pass_the_parser_checks() {
+    parser_checks("fixed examples and sources", fixed_and_sources());
 }
 
 #[test]
@@ -69,8 +69,8 @@ fn random_documents_pass_the_parser_checks() {
 }
 
 #[test]
-fn fixed_examples_and_docs_read_as_emacs_reads_them() {
-    emacs_checks("fixed examples and docs", &fixed_and_docs(), false);
+fn fixed_examples_and_sources_read_as_emacs_reads_them() {
+    emacs_checks("fixed examples and sources", &fixed_and_sources(), false);
 }
 
 #[test]
@@ -87,6 +87,40 @@ fn random_tables_align_as_emacs_aligns_them() {
     emacs_check(
         "random documents: tables as org-table-align",
         testkit::random_documents(7, cases(RANDOM_EMACS)),
+        AlignedAsEmacs,
+    );
+}
+
+/// Random documents cut from the docs as they are now.
+fn docs_documents(seed: u64, n: usize) -> impl Iterator<Item = Input> {
+    testkit::random_documents_from(testkit::docs_seeds(), seed, n).map(|mut input| {
+        input.name = format!("docs {}", input.name);
+        input
+    })
+}
+
+#[test]
+#[ignore = "the live docs; make docs-fuzz"]
+fn docs_pass_the_parser_checks() {
+    parser_checks("docs", testkit::docs());
+    parser_checks(
+        "random documents from docs",
+        docs_documents(1, cases(RANDOM)),
+    );
+}
+
+#[test]
+#[ignore = "the live docs; make docs-fuzz"]
+fn docs_read_as_emacs_reads_them() {
+    emacs_checks("docs", &testkit::docs(), false);
+    emacs_check(
+        "random documents from docs: same as org-element",
+        docs_documents(7, cases(RANDOM_EMACS)),
+        SameAsEmacs,
+    );
+    emacs_check(
+        "random documents from docs: tables as org-table-align",
+        docs_documents(7, cases(RANDOM_EMACS)),
         AlignedAsEmacs,
     );
 }

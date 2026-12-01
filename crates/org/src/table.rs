@@ -15,7 +15,7 @@ pub fn parse_row(line: &str) -> Row {
                 let source = cell.trim_matches([' ', '\t']);
                 Cell {
                     source: source.to_owned(),
-                    text: crate::inline::parse(source),
+                    text: crate::inline::parse_in(source, crate::inline::Scope::Cell),
                 }
             })
             .collect(),

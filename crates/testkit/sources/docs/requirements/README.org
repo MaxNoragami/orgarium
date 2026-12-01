@@ -1,0 +1,14 @@
+#+title: Requirements
+
+What the app must do, area by area. Each area lists the behavior it needs. Some of it exists today, and the [[file:../roadmap.org][roadmap]] says what is done.
+
+The app is Org mode with a real graphical UI. Every Org construct gets a control you can point at, such as a chip, a picker, a toggle, or a collapsible panel, on a page that looks like a modern notes app. The plain Org text stays underneath.
+
+- [[file:./storage.org][Storage]]: files, notebooks, and the index.
+- [[file:./editor.org][Editor]]: text, marks, blocks, creating content, and links.
+- [[file:./dates.org][Dates]]: timestamps and the date picker.
+- [[file:./calendar.org][Calendar]]: the side panel, the agenda, and rescheduling.
+- [[file:./interaction.org][Interaction and the shell]]: keyboard, accessibility, and the window frame.
+- [[file:./boards.org][Boards]]: Excalidraw-compatible drawings.
+- [[file:./queries.org][Queries and the dashboard]]: views over the notebook.
+- [[file:./acceptance.org][Acceptance scenarios]]: end-to-end tests the app must pass.

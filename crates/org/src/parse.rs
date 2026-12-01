@@ -219,11 +219,10 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
         let n = run(lines, i, comment);
         return (literal(LiteralKind::Comment, &lines[i..i + n]), n);
     }
-    if let Some(Opener::Latex(name)) = opens {
-        let end_tag = format!("\\end{{{name}}}");
-        if let Some(end) = find(lines, i, |l| l.contains(&end_tag)) {
-            return (literal(LiteralKind::LatexEnv, &lines[i..=end]), end - i + 1);
-        }
+    if let Some(Opener::Latex(name)) = opens
+        && let Some(end) = find(lines, i, |l| latex_end(l, name))
+    {
+        return (literal(LiteralKind::LatexEnv, &lines[i..=end]), end - i + 1);
     }
     if rest.starts_with('|') {
         return table(lines, i, indent);

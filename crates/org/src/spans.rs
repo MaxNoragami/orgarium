@@ -32,6 +32,13 @@ pub fn spans(s: &str) -> Vec<Span> {
     out
 }
 
+/// Inline objects in a table cell's text `s`, as `spans` finds them, without the inline Babel calls and source blocks Org leaves out of cells.
+pub fn cell_spans(s: &str) -> Vec<Span> {
+    let mut out = Vec::new();
+    scan(s, 0..s.len(), Scope::Cell, &mut out);
+    out
+}
+
 /// Objects in `s[within]`, read as Org reads an object's contents: as text of its own, with edges where it starts and ends.
 fn scan(s: &str, within: Range<usize>, scope: Scope, out: &mut Vec<Span>) {
     let mut i = within.start;

@@ -15,12 +15,13 @@ The checks:
 
 The input sources:
 
-- Fixed examples in the tests.
-- The Org files in ~docs/~.
+- Fixed examples in ~crates/testkit/fixed~.
+- Frozen sources in ~crates/testkit/sources~: a copy of the Org files in ~docs/~ and the top-level ones, taken on 2026-12-01.
 - Random Org-like documents, and random cuts and splices of the files above.
 - Real notes in the folders that ~NOTES_CORPUS~ names.
+- The Org files in ~docs/~ as they are now, and random documents cut from them.
 
-~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy on the page. It also saves each note through the app, from a copy in a temporary folder, with no edit and after an edit and its undo, and compares the bytes written with the note's.
+~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. The random documents depend only on the seed, the generators, and the files in ~crates/testkit~, so editing the docs never changes them and cannot turn ~make check~ red. Change the frozen sources or the fixed examples on purpose, in a commit of their own, and run the Emacs checks with it. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy on the page. It also saves each note through the app, from a copy in a temporary folder, with no edit and after an edit and its undo, and compares the bytes written with the note's. ~make docs-fuzz~ runs the parser checks over the docs as they are now and over random documents cut from them, so the docs still get checked. ~make all~ runs all three.
 
 * Compare with a reference
 
