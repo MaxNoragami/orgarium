@@ -40,6 +40,45 @@ The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A vis
 - When reading the note a step goes to finds no file there, the app stays on the current note, drops that visit, and shows why. The next step goes past it. Dropping it keeps Back from failing on the same visit every time.
 - Any other failure to read it, such as a folder the app may not open, keeps the visit and shows why, so a later step can try again. Only the read's own error decides, because a file in a folder the app may not open also looks missing to a check that it exists.
 
+* Threads, files, and other writers
+
+This is the design the app works toward. The [[file:./roadmap.org][roadmap]] says which parts are built.
+
+** What runs on the UI thread
+
+The UI thread handles keys, the open notes' editors, reading again after an edit, layout, and paint. A key's work stays synchronous on purpose: every key leaves the text, the blocks, and the layout consistent before the next frame, and the speed gates keep that work small. Anything else that can take longer than a frame runs on GPUI's background executor: reading and writing files, parsing whole notes for the index, search, backlinks, the agenda, queries, and export.
+
+** Ownership instead of locks
+
+The open notes belong to the UI thread. A background task gets a read-only copy, such as a snapshot of a note's text or of the index, and returns a result. Each result carries the generation it was computed from, and a result older than the current generation is dropped. No state is shared between threads and changed by both, so the UI thread never waits on a lock.
+
+** The index
+
+The window opens with its note at once, and the index is built beside it. Workers parse the notebook's files in batches and extract what the app needs from each: its title, IDs, headings, tags, links, and dates. A finished index is published as a read-only snapshot that the UI swaps in. Before the first snapshot, links to files work and ~id:~ links say the index is still being read.
+
+The index is cached in a SQLite database in the app's cache folder, never in the notebook, so sync tools do not see it. Each file's rows are keyed by its path, modification time, size, and content hash, so a restart parses again only the files that changed. SQLite writes one file's rows at a time and survives a crash, and its full-text index and queries later serve search, backlinks, and the agenda. The cache holds only what the notes can rebuild, so deleting it is always safe.
+
+** One document per file
+
+The app holds each open note once, keyed by its resolved path. Every window or pane showing that note edits the same text, each with its own caret. Two views of one note therefore cannot conflict. A second copy of the app hands its note to the running one rather than writing on its own.
+
+** Changes on disk
+
+One watcher on the notebook folder feeds both the open notes and the index. It gathers events for a moment, then the changed files are read again in the background. The app knows its own saves by their content hash and ignores them.
+
+When an open note changes on disk, the app compares three texts: the base, which is what it last read or wrote, its own text, and the disk's.
+
+- With no edits since the base, it takes the disk's text, as nvim's ~autoread~ does. The caret moves with the text around it.
+- With edits on both sides, it merges them line by line against the base. It asks only when both sides changed the same lines. Saving half a second after the last key makes that rare.
+
+** Saving
+
+A save hands a copy of the note's text to a background task, so a slow disk never pauses typing. Each note has one writer, and its saves run in order. Before writing, the writer checks that the file on disk is still the base. If it changed, the change goes through the merge above first. A save writes a temporary file, flushes it, and renames it over the note.
+
+** How this is tested
+
+GPUI's test executor runs background tasks in a fixed order. A fake file system drives the watcher, saves, and merges. The index is checked as the page is: after random changes to files on disk, the index the app kept up to date must equal one read fresh from the folder.
+
 * Decorations
 
 A decoration covers a range of the text and says what the page shows there, how the caret treats it, and what a click does.

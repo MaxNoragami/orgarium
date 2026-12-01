@@ -10,13 +10,27 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 
 * Next steps
 
-1. Close the known gaps below.
-2. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
-3. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-4. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
-5. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
+1. Make stale layout and offset mix-ups impossible: items 1 and 2 of "Make bug classes impossible" below.
+2. Move work off the UI thread, as "Threads, files, and other writers" in the [[file:./architecture.org][architecture]] describes. Today the index is read before the window shows, and opening and saving a note run on the UI thread. In order: the index, opening, and saving in the background; the index as read-only snapshots; the folder watcher with reload and three-way merge; the SQLite cache; one document per file shared by every view, and a second copy of the app handing its note to the first.
+3. Close the known gaps below.
+4. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
+5. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+6. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+7. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
 
 Done: links and date pills open as editable Org text while the caret is in them, and close into a chip or pill when it leaves. A plain click edits a link, and Ctrl+click follows it. A click on a date pill opens the picker alone. The link bar names where a link leads and its buttons work with the mouse and the keys.
+
+* Make bug classes impossible
+
+Several bugs found in review came back in new forms, because a fix guarded one case instead of removing the cause. Each item below replaces a convention with a structure the compiler or the data enforces.
+
+1. Key layout reuse by what layout reads. A block's id says which block it is, and reuse compares ids, so every new input that changes how a block looks has needed its own rule for renewing ids: trailing blank lines, the list indent, joining the settings block, and becoming the title. Reuse a laid-out block only when its text and every input to its layout are equal: its decorations, indent, role, and width. A new input then cannot leave a block stale.
+2. Give offsets in the Org source and offsets in the drawn text separate types, converted only through the layout. Mixing them caused a tag click one byte off, a click on a cut key's ellipsis landing in hidden text, and caret positions out of order in right-to-left text with inline code.
+3. Read Org once. ~crates/text/src/settings.rs~ decides which keyword lines form the settings block with rules of its own, and review found it disagreeing with Org four times. Give the parser an element model with keywords and the affiliated lines attached to them, as ~org-element~ has, and let settings, drawers, and tags read its elements.
+4. Work out the hovered row while painting, from the pointer position and the current layout. The page keeps a copy of the hovered row that went stale after a scroll and again after a drag.
+5. Let an open overlay own its draft. A menu, the date picker, or the link field must commit or discard before anything replaces the page, enforced where the page is swapped. Today every way of leaving a note calls ~may_leave~, and a new one must remember to.
+6. Give a note's path a type that can only be built resolved. A symbolic link once split one note into two files. Opening and following now resolve paths, but a path that skips that step would still compare wrong.
+7. Tie every requirement to a test. The text page never drew a date in a heading as a pill, and no test noticed when it replaced the old page, because the requirement in ~docs/requirements/editor.org~ had none. Tag each requirement line with the test that covers it, or list it here as not built, and let ~make check~ fail on a line that has neither. A rewrite then cannot drop a requirement silently.
 
 * Tests to carry over to TextPage
 
@@ -93,6 +107,17 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] ~#+STARTUP: odd~ is not read, so promoting and demoting step by one star, where Org steps by two.
 - [ ] Tags are not written in Org's tags column. The page draws them in one column, but a command keeps them in the column they were written in, and a heading whose tags were not aligned stays that way, where Org aligns them.
 - [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
+- [ ] After the app is killed, it does not reopen the same notebook and note. Acceptance asks for at most one second of text lost.
+- [ ] Typing at the outer edge of a mark is not kept inside the mark, and deleting the last marked text leaves its delimiters.
+- [ ] Images are not drawn. An image should render at the width its ~#+attr_org~ line gives.
+- [ ] Alt+Up and Alt+Down do not move a block or a subtree.
+- [ ] The app does not follow system settings: font scale with Ctrl+= and Ctrl+-, reduced motion, and light or dark.
+- [ ] The header has no notebook switcher, note switcher, or calendar toggle.
+- [ ] Ctrl+P note search, Ctrl+Shift+O outline, Ctrl+F find in the note, and Ctrl+N new note do not exist. A new note gets no ~:ID:~.
+- [ ] An archive notebook, a ~.orgarium~ ZIP, cannot be opened.
+- [ ] Dates in table cells and property values are not pills, and an overdue date has no tint.
+- [ ] Statistics cookies show as text, not progress, and source blocks are not highlighted.
+- [ ] Enter on a focused chip does not open it, a menu does not filter as you type, and there is no shortcut sheet.
 - [ ] Export and HTML syntax shows as plain Org text with no look of its own. These need one: export snippets such as ~@@html:<b>@@~, export blocks such as ~#+begin_export html~, the ~#+html:~ and ~#+latex:~ keywords, and ~#+attr_html:~ and other ~#+attr_~ lines. An HTML export block could show as a card with its language, like a code block, and could render its HTML as a preview.
 - [ ] Other Org syntax also has no look of its own: macros such as ~{{{date}}}~, ~#+include:~, inline source blocks such as ~src_python{1+1}~, inline Babel calls such as ~call_f()~, targets such as ~<<here>>~, horizontal rules (~-----~), fixed-width lines starting with ~: ~, comment blocks, and verse and center blocks. Each should read as Org reads it and get a calm look, such as a chip for a macro or a rule for ~-----~.
 - [x] The parser survives random input.

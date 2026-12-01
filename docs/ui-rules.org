@@ -24,4 +24,4 @@ Tests check each rule. A broken rule is a failing test.
 These rules have no test yet:
 
 - Menus and dropdowns are popovers anchored to what opened them. A section expands in place only as a collapsible section with a labeled header and a chevron.
-- Labels are one or two words. Explanations go in tooltips and the accessible description.
+- Labels are short, a few words at most. Explanations go in tooltips and the accessible description.

@@ -26,6 +26,8 @@ The input sources:
 
 A check compares against a reference wherever one exists. A hand-written expectation covers one case, and a reference covers every input.
 
+A reference never reads the code under test. It does not take a step count, a selection, a return value, or a probe from the system it checks, because a check that copies its answer passes whatever that answer is. Record what a test inspects at the moment it is painted or written, from the same data, not from an earlier pass.
+
 | Property | Reference |
 |---+---|
 | Writing is lossless | The input itself |
