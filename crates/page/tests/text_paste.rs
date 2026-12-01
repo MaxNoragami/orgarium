@@ -4,13 +4,47 @@ use common::{app, open};
 use gpui::{Bounds, Entity, Pixels, VisualTestContext};
 use note_page::TextPage;
 use org_text::Selection;
-use testkit::{Rng, random};
+use testkit::Rng;
 
 const NOTE: &str = "#+title: Spans\n#+filetags: :one:two:\n\n\
 * TODO [#B] Pack the [[id:x][bags]] :trip:\nSCHEDULED: <2026-11-28 Sat 09:00>\n:PROPERTIES:\n:ID: s\n:END:\n\
 Meet *Ana* at <2026-12-01 Tue 10:00-11:30> or [2026-12-02 Wed], ~code~ and =v=.\n\n\
 - [ ] first <2026-12-03 Thu>\n- [X] second\n  1. deeper\n\n\
 #+begin_quote\nSaid /so/.\n#+end_quote\n\n** DONE Done :x:y:\nCLOSED: [2026-11-30 Mon 12:00]\n";
+
+/// What the page draws closed in [`NOTE`] while the caret is away: a pill holds no end of a selection, so spans end outside them.
+const CLOSED: [&str; 5] = [
+    "SCHEDULED: <2026-11-28 Sat 09:00>",
+    "<2026-12-01 Tue 10:00-11:30>",
+    "[2026-12-02 Wed]",
+    "<2026-12-03 Thu>",
+    "CLOSED: [2026-11-30 Mon 12:00]",
+];
+
+/// Whether a selection can end at `at`: a character boundary not inside a closed pill.
+fn selectable(at: usize) -> bool {
+    let inside = |p: &&str| {
+        let start = NOTE.find(*p).unwrap();
+        start < at && at < start + p.len()
+    };
+    NOTE.is_char_boundary(at) && !CLOSED.iter().any(inside)
+}
+
+/// A span of [`NOTE`] at random, mostly short, empty when `empty`, its ends where a selection can end.
+fn span(rng: &mut Rng, empty: bool) -> std::ops::Range<usize> {
+    let next = |mut at: usize| {
+        while !selectable(at) {
+            at += 1;
+        }
+        at
+    };
+    let a = next(rng.below(NOTE.len()));
+    if empty {
+        return a..a;
+    }
+    let most = if rng.one_in(4) { 200 } else { 12 };
+    a..next((a + 1 + rng.below(most)).min(NOTE.len()))
+}
 
 /// What the page draws: each row's text and top, the chips, and the pills.
 type Drawn = (
@@ -44,7 +78,7 @@ fn fresh(org: &str, at: usize) -> Drawn {
 fn a_span_cut_and_pasted_back_is_the_same_org_and_draws_the_same() {
     let mut rng = Rng::new(10);
     for case in 0..testkit::cases(24) {
-        let span = random::range(&mut rng, NOTE);
+        let span = span(&mut rng, case % 8 == 0);
         let mut cx = app();
         let (view, cx) = open(&mut cx, NOTE);
         let sel = Selection {
@@ -52,14 +86,27 @@ fn a_span_cut_and_pasted_back_is_the_same_org_and_draws_the_same() {
             head: span.end,
         };
         select(&view, cx, sel);
-        // An end inside a closed pill moves to its edge, as a click or a key would put it; the span is what is selected.
-        let span = view.read_with(cx, |v, _| v.editor.sel.range());
+        let what = format!("case {case}, span {span:?}");
+        let selected = view.read_with(cx, |v, _| v.editor.sel.range());
+        assert_eq!(selected, span, "{what}: selected as asked");
         if span.is_empty() {
+            cx.simulate_keystrokes("ctrl-c ctrl-x");
+            let copied = cx.update(|_, cx| cx.read_from_clipboard());
+            assert!(copied.is_none(), "{what}: nothing to copy");
+            assert_eq!(
+                view.read_with(cx, |v, _| v.text().to_owned()),
+                NOTE,
+                "{what}: nothing cut"
+            );
+            assert_eq!(
+                drawn(&view, cx),
+                fresh(NOTE, span.end),
+                "{what}: drawn as before"
+            );
             continue;
         }
         cx.simulate_keystrokes("ctrl-c");
         let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
-        let what = format!("case {case}, span {span:?}");
         assert_eq!(copied.as_deref(), Some(&NOTE[span.clone()]), "{what}: copy");
         cx.simulate_keystrokes("ctrl-x");
         let cut = view.read_with(cx, |v, _| v.text().to_owned());
