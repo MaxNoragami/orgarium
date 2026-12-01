@@ -12,8 +12,9 @@ cargo run --bin orgarium -- path/to/note.org
 * Run the checks
 
 - ~make check~ runs formatting, Clippy, tests, and the file length check.
+- ~make docs-fuzz~ runs the parser checks over the docs as they are now.
 - ~NOTES_CORPUS=/path/to/notes make corpus~ runs the checks over real notes. Separate multiple folders with colons.
-- ~make bench~ types into long notes, paragraphs, lists, and code blocks in a release build, prints the time a key takes in each, and fails when one is over its budget in a frame. Run it on a quiet machine, with no build or test beside it, because other work on the machine slows every key.
+- ~make bench~ times typing in a release build and fails over budget. Run it on a quiet machine.
 - ~FUZZ_CASES~ sets the number of cases. ~FUZZ_SEED~ changes the inputs. ~FUZZ_ALL=1~ lists failures, and ~FUZZ_SHRINK=1~ reduces Emacs failures to smaller examples.
 
 #+begin_src sh

@@ -1,34 +1,43 @@
 #+title: Org rules
 
-How Org reads and writes text, where it is not obvious. Each rule is checked against Emacs where a test can.
+Where the app reads or writes Org in a way that is not obvious. Everything else follows the pinned Org, and the Emacs tests check it.
 
-- *Planning line.* ~SCHEDULED:~, ~DEADLINE:~, and ~CLOSED:~ sit together on the line right after the headline. Anywhere else, the same text is a paragraph.
-- *Planning order.* A new ~CLOSED:~ goes first, and a task marked done again moves its ~CLOSED:~ to the front, as ~org-add-planning-info~ does. Other items keep the order they were added in.
-- *Property drawer.* ~:PROPERTIES:~ to ~:END:~ is a property drawer only right under a headline, under its planning line, or at the top of the file, and only when every line between is a property as ~org-property-drawer-re~ reads it: at any indentation, ~:KEY:~ with no space or tab in the key, then the end of the line or a space or tab and the value. The key is the shortest that fits, so ~:a:b: v~ has the key ~a:b~. A drawer with any other line, such as ~:ID with space: x~, is a plain drawer.
-- *Keywords.* A ~#+key: value~ line is a keyword. A run of affiliated keywords, such as ~#+name:~ or ~#+caption:~, belongs to the element directly below it. When that element is a keyword, the run is part of it. When a blank line, a comment, a clock line, a heading, or the end of the buffer follows, each line is a keyword of its own. ~#+call:~ is a Babel call. A line whose name starts with a colon, such as ~#+::x~ or ~#+:[fn:e]~, is text, where Org reads a keyword named ~:~ or ~:[fn~; the element comparison makes it text for both. The note's title is the values of all its ~#+title:~ lines joined with a space. The note's settings block is its first run of keywords, after any comments and the file's property drawer. [[file:./rendering.org][Rendering]] says how it is drawn.
-- *Paragraphs.* Lines with no blank line between them are one paragraph. A blank line starts a new one.
-- *LaTeX environments.* ~\begin{name}~ opens one when the name is ASCII letters, digits, and ~*~. It ends at a line that ends with ~\end{name}~, in any case, and then only spaces and tabs, as ~org-element--latex-end-environment~ reads it, even on the opening line. Otherwise its lines are a paragraph.
-- *Emphasis.* ~*bold*~, ~/italic/~, ~_underline_~, ~+strike+~, ~~code~~, and ~=verbatim=~ follow Org's border rules: no space just inside the delimiters, and a non-word character or a line edge just outside. A zero-width space separates a delimiter from a letter where Org would otherwise read them together.
-- *Zero-width spaces.* Emacs keeps a zero-width space next to a delimiter as plain text. The parser drops it from a block's rich text where it only separates a delimiter from a word, such as one between ~a~ and ~*bc*~, and keeps it everywhere else. The source text and its ~spans~ keep every zero-width space, so the file and the page never lose one.
-- *Headlines.* A TODO keyword can end a heading, so ~* TODO~ has an empty title. A priority goes at the start of the title, after the state. It is a letter in either case or a number from 0 to 64 written without a leading zero, such as ~[#12]~, as ~org-priority-value-regexp~ reads it. ~* [#A]x~ has priority A and title ~x~. A priority-looking cookie later in the title is text; it never removes the text before it.
-- *Tags.* A whitespace-separated ~:a:b:~ at the end of a headline has two tags, even when the title is empty. An empty tag component such as ~:a::b:~ is text.
-- *TODO declarations.* A ~#+TODO:~, ~#+SEQ_TODO:~, or ~#+TYP_TODO:~ line declares states where Org reads it as a keyword: at the top level and inside quote, center, special, and dynamic blocks and drawers. Inside a source or example block or a fixed-width line, it is text, also when that block sits in a drawer. The states of all declarations add up. A note with no declaration has TODO and DONE. An empty ~#+TODO:~ declares no states, so no heading has one.
-- *TODO words.* A ~#+TODO:~ word loses a trailing ~(…)~ key only when the parentheses close at its end, so ~WAIT(w@/!)~ is ~WAIT~ and ~WAIT(~ stays ~WAIT(~. Only a whole word ~|~ separates open states from done ones. A second ~|~ is no state. With nothing after the ~|~, the last word before it is the done state.
-- *Heading commands.* Setting a state, a priority, or tags changes only that part of the headline. A state goes after the stars, a priority after the state, and tags after the title. Adding a state or priority to a titleless heading keeps its tags.
-- *Tag column.* A command that changes a state, a priority, or a level takes spaces from before the tags or gives them back, so the tags end in the column they ended in. One space always stays. A gap with a tab is kept while the tags stay in place, and written again as spaces when they would move. Columns count as ~string-width~ counts them: a tab to the next multiple of 8, and a wide character such as ~進~ as two. Org aligns tags to its own tags column instead, so the two write the same text where the tags were aligned.
-- *Cycling.* States cycle in the order Org reads the declarations, across every line: each ~#+TYP_TODO:~ line, then each ~#+TODO:~, then each ~#+SEQ_TODO:~, each kind in file order. The next state after the last one is none. ~TODO | DONE~ then ~IDEA | SHIPPED~ cycle TODO, DONE, IDEA, SHIPPED, none.
-- *Closing.* A state change adds ~CLOSED:~ when the heading becomes done and was not. It removes ~CLOSED:~ when the heading gets no state, or an open state after none or a done one, as ~org-todo~ does. A stale ~CLOSED:~ under a heading without a state goes when it becomes TODO.
-- *Priorities.* ~#+PRIORITIES: 1 20 12~ gives the highest, the lowest, and the default, letters or numbers. It counts only with all three, and otherwise they are A, C, and B. The next priority above the highest or below the lowest is none. A heading without one gets the default, or the lowest or highest when the same key was pressed just before, as ~org-priority-up~ and ~org-priority-down~ do. A default outside the range sets nothing.
-- *Levels.* Promoting or demoting a heading adds or removes one star and leaves its text and the lines under it alone. A subtree runs to the next heading at the same level or higher. A level 1 heading is not promoted.
-- *Checkboxes.* Toggling ticks an empty or partial box and empties a ticked one, as ~org-toggle-checkbox~ does. It works from any line of the item, where Org works only from its first line. Then each item with a box and boxed children shows theirs, deepest first: ~[X]~ when all are ticked, ~[ ]~ when none are, and ~[-]~ otherwise, so a parent's own box follows its children. A list ends where ~org-list-struct~ ends it: at two blank lines, at a line indented no more than its top item, or, above it, at a line at the margin. A quote's lists are lists of their own, and a block or a drawer in a list counts by its first line. With an ~:ORDERED:~ property that is not ~nil~, a box after an unticked one cannot be ticked, and unticking a box empties the ticked ones after it. Every statistics cookie in the section counts again in the same step, and a toggle that changes nothing writes nothing. A cookie in an item counts its children's boxes. A cookie in a heading or a paragraph counts the boxes of the top items of every list in the section. ~[%]~ rounds down.
-- *Dates.* A timestamp needs a four-digit year, so ~[-124-11-25]~ is text.
-- *Lists.* Enter on an empty item leaves the list. A numbered list keeps its first number and counts on from it.
-- *Tables.* An empty first cell counts as a column. A table with only valid separator rows uses the column count of its first row. Cell padding uses spaces and tabs. Alignment keeps dates as written in cells. The alignment comparison allows any padding of a row with no text, such as ~|~ or ~||~, and padding differences for unusual characters or a cell with one emphasis character three or more times (Org's display and its parser disagree on what such a cell hides), and column-count differences on malformed separator rows only. The element comparison ignores direct statistics cookies in cells and still compares links in those cells.
-- *Subscripts.* The parser reads no subscripts or superscripts, so in ~end_x\alpha{}~ the ~\alpha{}~ is one entity. Org reads ~_x\alpha~ as a subscript, a run of letters, digits, periods, commas, and backslashes after ~_~ or ~^~, holding the entity, and leaves ~{}~ after it. Org also reads ~d_http:/x~ as a subscript ~_http~ and text, where the parser reads a plain link. The element comparison puts a space after a ~_~ or ~^~ whose run holds a backslash or ends at a colon, which makes it text for both.
-- *Radio targets.* The text of a radio target stays in the file. Its occurrences do not become implicit links.
-- *Link labels.* A label cannot hold ~]]~ or end in ~]~. A zero-width space goes between every two ~]~ and after a final one. ~org-link-make-string~ does the same, except that it leaves a ~]]~ in a run of three.
-- *Links.* A bracket link's path can go over lines. Each line break, with the spaces and tabs around it, reads as one space, as in ~org-element-link-parser~. A named target's name is plain text. A trailing zero-width space is outside a plain link. A plain link starts at a word start, as Emacs sees one: not after an ASCII letter or digit, ~$~, ~%~, ~'~, a Latin letter, or a combining mark, but after a letter of another script, such as ~字http://x~. A link label can contain emphasis and statistics cookies, but a date or footnote directly in the label stays text. These rules follow ~org-target-regexp~, ~org-link-plain-re~, and ~org-element-object-restrictions~.
-- *Export snippets.* ~@@backend:value@@~ holds no objects. Its value runs to the next ~@@~, across lines, and the backend is letters, digits, and ~-~, as in ~org-element-export-snippet-parser~. A snippet that never closes is text.
-- *Macros and inline code.* A macro ~{{{name(args)}}}~, an inline Babel call ~call_f[h](args)[h]~, and an inline source block ~src_lang[h]{body}~ hold no objects, as Org's parsers for them read them. A macro's name is an ASCII letter, then letters, digits, ~-~, and ~_~, and its arguments run to the first ~)}}}~. A call or a source block starts at a word start, as a plain link does, and each bracket pair closes at its matching bracket, across lines. A table cell reads no calls or source blocks of its own, only inside emphasis.
-- *Footnote references.* An inline footnote such as ~[fn::text]~ runs to the ~]~ that pairs with its ~[~, across the lines of its paragraph.
-- *Repeaters.* ~+1w~ moves the date once. ~++1w~ moves it until it is in the future. ~.+1w~ moves it to one week from today. A repeating task marked done moves its date and returns to TODO.
+* Differences from Org
+
+Each is a named exception in ~crates/org/tests/checks/exceptions.rs~ or a known gap in the [[file:./roadmap.org][roadmap]].
+
+- *Empty tags.* ~:a::b:~ is text. Org reads tags ~a~ and ~b~.
+- *Priority later in a title.* A ~[#A]~ after the start of a title is text. Org takes it and drops the text before it.
+- *Planning.* A planning line needs a date and capital keywords.
+- *Dates.* A timestamp needs a real date with a four-digit year, so ~[-124-11-25]~ is text.
+- *Dynamic blocks.* ~#+begin:~ to a line starting ~#+end:~ is a dynamic block, with or without a name.
+- *Unclosed openers.* ~#+begin: x~ with no closer is a keyword. Org reads a paragraph.
+- *Colon keywords.* ~#+::x~ is text. Org reads a keyword named ~:~.
+- *A drawer named END* is text.
+- *Paragraph breaks.* A line that starts like a block, drawer, or footnote ends a paragraph even when that element is incomplete.
+- *Link labels.* A label ends at the first ~]]~, so ~[[a][]]]~ is text.
+- *Subscripts.* The parser reads no subscripts or superscripts.
+- *Footnotes.* Only lower-case ~[fn:~ starts one.
+- *Radio targets* do not turn their occurrences into links.
+- *Settings block.* A comment ends it, though Org reads keywords after a comment as the note's too.
+- *Checkboxes* toggle from any line of an item. Org works only from its first line.
+
+* Choices where Org is unclear
+
+- *Zero-width spaces.* Kept in the source. Dropped from a block's rich text only where they separate a delimiter from a word.
+- *TODO declarations.* Every ~#+TODO:~-style line read as a keyword counts, inside drawers and quotes too. Inside a source or example block it is text.
+- *TODO words.* ~WAIT(w@/!)~ is ~WAIT~. Only a whole-word ~|~ separates open from done states. With nothing after it, the last word before is done.
+- *Property drawers.* Only right under a headline, its planning line, or at the top of the file, and only when every line is a property.
+- *Title.* All ~#+title:~ values joined with a space.
+
+* What commands write
+
+- *Heading commands* change only their part of the headline.
+- *Tag column.* A command keeps tags ending in the column they ended in, counting columns as ~string-width~ does. Org aligns to its own tags column instead.
+- *Cycling* runs through the states in the order Org reads the declarations, then none.
+- *Closing.* Becoming done adds ~CLOSED:~ at the front of the planning line. Leaving done removes it.
+- *Priorities.* ~#+PRIORITIES:~ counts only with all three values. Above the highest or below the lowest is none.
+- *Levels.* One star at a time. A level 1 heading is not promoted.
+- *Checkboxes.* Parents and statistics cookies update in the same step. ~:ORDERED:~ blocks ticking out of order. ~[%]~ rounds down.
+- *Links.* Written as ~org-link-make-string~ does, except that a ~]]~ in a run of three ~]~ also gets a zero-width space.
+- *Tables.* Alignment keeps dates as written.

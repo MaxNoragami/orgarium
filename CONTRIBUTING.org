@@ -4,28 +4,27 @@ These rules apply to every change, by a person or a tool.
 
 * Before you commit
 
-Run ~make check~. It runs ~cargo fmt --check~, clippy with warnings as errors, all tests, and the file length limit, in parallel. A commit lands only when it passes.
-
-If your change touches how real notes are written or read, also run ~make corpus~. [[file:./docs/development.org][Set up a development machine]] explains both.
+Run ~make check~: formatting, clippy with warnings as errors, all tests, and the file length limit. A commit lands only when it passes. If your change touches how real notes are read or written, also run ~make corpus~.
 
 * Code
 
-- Write one-line doc comments only. Put rules and reasons in ~docs/~. A comment that explains a workaround means the design needs fixing.
-- Keep functions under 80 lines and files under 500 lines. Split a file by concept, not by line count.
-- Use plain names in code, such as ~org-text~, ~note-page~, and ~ui-kit~. The product name appears only in the binary name and the window title.
+- Fix a bug at its cause. When two mechanisms do one job, remove one. [[file:./docs/architecture.org][About the architecture]] explains why.
+- A new kind of block is a new decoration in ~crates/text/src/deco.rs~, never new caret code.
 - Build controls from ~ui-kit~. Page code builds no clickable element of its own.
-- Make every block reachable with the arrow keys and the mouse, and make it editable and deletable. A new kind of block is a new decoration in ~crates/text/src/deco.rs~, never new caret code. [[file:./docs/architecture.org][About the architecture]] explains why.
-- Fix a bug at its cause. When two mechanisms do one job, remove one of them. [[file:./docs/architecture.org][About the architecture]] explains why.
-- Add a test for every behavior you add or fix. Page tests drive a real window through ~crates/page/tests/common~. Prefer a check against a reference to a hand-written expectation, as [[file:./docs/testing.org][About the tests]] explains.
+- Let the code say how it works. Keep doc comments to one line. A comment that explains a workaround means the design needs fixing.
+- Keep functions under 80 lines and files under 500. Split by concept.
+- Use plain names in code, such as ~org-text~ and ~note-page~. The product name appears only in the binary and the window title.
+
+* Tests
+
+Add a test for every behavior you add or fix. Prefer a check against a reference to a hand-written expectation, as [[file:./docs/testing.org][About the tests]] explains. Page tests drive a real window through ~crates/page/tests/common~.
 
 * Commits
 
 - Make small commits with plain messages that say what changed.
-- Leave out co-author lines and any note about tools that helped write the change.
-- Never commit private notes. Tests read real notes from ~NOTES_CORPUS~ at run time.
+- Leave out co-author lines and notes about the tools that helped.
+- Never commit private notes.
 
 * Documentation
 
-Write docs to the [[file:./docs/writing.org][technical writing rules]]. Update the [[file:./docs/roadmap.org][roadmap]] when a known gap closes or a decision is made.
-
-Only the roadmap says where the work stands. Every other doc states how the app is and why, as if it were done. Where the code does not follow a doc yet, the roadmap lists it as a known gap.
+Follow the [[file:./docs/writing.org][writing rules]]. Docs hold direction, principles, and decisions, not how the code works. Only the [[file:./docs/roadmap.org][roadmap]] says where the work stands. Remove an item from it when it lands.

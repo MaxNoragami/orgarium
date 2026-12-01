@@ -1,14 +1,60 @@
 #+title: Requirements
 
-What the app must do, area by area. Each area lists the behavior it needs. Some of it exists today, and the [[file:../roadmap.org][roadmap]] says what is done.
+Orgarium is Org mode with a real graphical UI. Every Org construct gets a control you can point at, on a page that looks like a modern notes app, with the plain Org text underneath.
 
-The app is Org mode with a real graphical UI. Every Org construct gets a control you can point at, such as a chip, a picker, a toggle, or a collapsible panel, on a page that looks like a modern notes app. The plain Org text stays underneath.
+This page lists what is wanted and not yet built. Built behavior is in [[file:../editing.org][Editing]] and [[file:../rendering.org][Rendering]]. [[file:./acceptance.org][Acceptance scenarios]] are the end-to-end tests.
 
-- [[file:./storage.org][Storage]]: files, notebooks, and the index.
-- [[file:./editor.org][Editor]]: text, marks, blocks, creating content, and links.
-- [[file:./dates.org][Dates]]: timestamps and the date picker.
-- [[file:./calendar.org][Calendar]]: the side panel, the agenda, and rescheduling.
-- [[file:./interaction.org][Interaction and the shell]]: keyboard, accessibility, and the window frame.
-- [[file:./boards.org][Boards]]: Excalidraw-compatible drawings.
-- [[file:./queries.org][Queries and the dashboard]]: views over the notebook.
-- [[file:./acceptance.org][Acceptance scenarios]]: end-to-end tests the app must pass.
+* Storage
+
+- A notebook is a folder of ~.org~ files, or a ~.orgarium~ ZIP with notes, boards, and assets. One engine handles both.
+- A notebook is locked against a second writer. The app reopens the last note.
+- File formats sit behind a trait, so Markdown can come later.
+
+* Editor
+
+- Ctrl+B, Ctrl+I, Ctrl+U, and Ctrl+E toggle marks. Typing at a mark's edge stays inside it.
+- Headings fold, with a chevron on hover.
+- Statistics cookies show as progress. Source blocks are highlighted.
+- Tags complete from the notebook. Inherited tags show faded, and ~:ARCHIVE:~ dims its subtree.
+- A quote starting with ~[!type]~ is a callout.
+- Tables, property drawers, and math get their own editors. ~:LOGBOOK:~ shows as a history.
+- Math renders through RaTeX. Images render at their ~#+attr_org~ width. Boards show as previews.
+- Dynamic blocks render their list. Each note lists its backlinks.
+- ~>~, three backticks, ~$$~, and ~|~ at a line's start make a quote, code, math, or a table.
+- ~@~ opens a filtered menu of things to insert.
+- ~[[~ inserts an ~id:~ link, and new notes get an ~:ID:~.
+
+* Dates
+
+- A timestamp is a pill everywhere, tables and properties included. Overdue dates are tinted.
+- Pills follow org-modern: date and time on two shades, ranges and repeats as icons.
+
+* Calendar
+
+- A side panel with a month and a week list, collapsing to a toggle on a narrow window.
+- A full calendar with month, week, and day views.
+- Dragging an entry to a day reschedules it.
+- The agenda matches ~org-agenda~ for the same notes and range.
+
+* Interaction
+
+- Enter on a chip opens it. Menus filter as you type. A sheet lists every shortcut.
+- Alt+Up and Alt+Down move a block or subtree.
+- The header holds the notebook switcher, the note switcher, and the calendar toggle.
+- Ctrl+P searches notes, Ctrl+Shift+O shows the outline, Ctrl+F finds, Ctrl+N makes a note.
+- The app follows the system's font scale, reduced motion, and theme.
+
+* Boards
+
+- A board is an ~.excalidraw~ scene, edited on a native canvas, keeping unknown fields and Excalidraw's look.
+
+* Queries and the dashboard
+
+- A query block renders a live list, table, calendar, board, or graph over the index. Its text stays an ordinary Org block.
+- The query language is undecided. Start with whatever covers the examples with the least machinery.
+- The dashboard shows today, the week, recent notes, and query widgets.
+- The graph of notes is a port of graphite's force layout and keeps its names.
+
+* Later
+
+Markdown, table formulas, export, sync, Xournal++ files, clocking, and Tectonic for exact LaTeX.
