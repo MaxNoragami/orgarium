@@ -21,14 +21,25 @@ enum Overlay {
     LinkField,
 }
 
-/// The page, its focus, and whether something is open on it.
-fn page_state(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (bool, bool) {
+/// Which overlay the page has open, and which element has the focus.
+type Held = (Option<&'static str>, Option<gpui::FocusHandle>);
+
+fn page_state(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Held {
     cx.run_until_parked();
     cx.update(|window, cx| {
         let page = shell.read(cx).page.clone();
-        let open = page.read(cx).has_overlay();
-        (open, page.focus_handle(cx).is_focused(window))
+        let open = page.read(cx).overlay();
+        (open, window.focused(cx))
     })
+}
+
+/// Assert `now` is `before`: the same overlay open, and the focus on the same element.
+fn same(now: &Held, before: &Held, what: &str) {
+    assert_eq!(now.0, before.0, "{what}: the same overlay is open");
+    assert!(
+        now.1 == before.1,
+        "{what}: the focus stays on the same element"
+    );
 }
 
 fn at(shell: &Entity<Shell>, cx: &mut VisualTestContext, offset: usize) -> Point<Pixels> {
@@ -118,7 +129,13 @@ fn opened<'a>(
     assert_eq!((path(&shell, cx), stacks(&shell, cx)), (b, history.clone()));
     let link = at(&shell, cx, B.find("to c").unwrap());
     open_overlay(&shell, cx, overlay);
-    assert!(page_state(&shell, cx).0, "{overlay:?} is open");
+    let name = match overlay {
+        Overlay::Picker => "picker",
+        Overlay::StateMenu => "menu",
+        Overlay::EditMenu => "edit menu",
+        Overlay::LinkField => "link field",
+    };
+    assert_eq!(page_state(&shell, cx).0, Some(name), "{overlay:?} is open");
     (shell, cx, history, link)
 }
 
@@ -140,6 +157,7 @@ fn no_overlay_is_left_by_back_forward_or_following_a_link() {
         let (shell, cx, history, link) = opened(&mut app, &real(&dir), overlay);
         let b = path(&shell, cx);
         let before = page_state(&shell, cx);
+        assert!(before.1.is_some(), "something has the focus");
         let (back, forward) = (NavigationDirection::Back, NavigationDirection::Forward);
         let enter = cmd("enter");
         let tries: [(&str, Try); 5] = [
@@ -169,11 +187,7 @@ fn no_overlay_is_left_by_back_forward_or_following_a_link() {
             let what = format!("{what} with the {overlay:?} open");
             assert_eq!(path(&shell, cx), b, "{what}: the note stays");
             assert_eq!(stacks(&shell, cx), history, "{what}: the history stays");
-            assert_eq!(
-                page_state(&shell, cx),
-                before,
-                "{what}: the overlay and focus stay"
-            );
+            same(&page_state(&shell, cx), &before, &what);
             assert_eq!(text(&shell, cx), B, "{what}: nothing is written");
         }
         let covered = cx.update(|_, cx| {
@@ -191,8 +205,9 @@ fn no_overlay_is_left_by_back_forward_or_following_a_link() {
         cx.run_until_parked();
         assert_eq!(path(&shell, cx), b, "Ctrl+click with the {overlay:?} open");
         assert_eq!(stacks(&shell, cx), history);
-        assert!(
-            !page_state(&shell, cx).0,
+        assert_eq!(
+            page_state(&shell, cx).0,
+            None,
             "the press closes the {overlay:?}"
         );
         assert_eq!(text(&shell, cx), B);
@@ -216,7 +231,7 @@ fn ctrl_enter_in_the_link_field_follows_nothing() {
     cx.simulate_keystrokes(&cmd("enter"));
     assert_eq!(path(&shell, cx), b, "the note stays");
     assert_eq!(stacks(&shell, cx), history, "the history stays");
-    let kept = page_state(&shell, cx).0 && text(&shell, cx) == B;
+    let kept = page_state(&shell, cx).0.is_some() && text(&shell, cx) == B;
     let written = text(&shell, cx).contains("[[draft][to c]]");
     assert!(kept || written, "the draft is kept or written");
 }

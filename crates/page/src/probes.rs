@@ -313,6 +313,19 @@ impl TextPage {
 }
 
 impl TextPage {
+    /// Which overlay is open: the menu, the picker, the edit menu, or the link field, the one that holds the keys outside the text (for tests and tools).
+    pub fn overlay(&self) -> Option<&'static str> {
+        if self.menu.is_some() {
+            Some("menu")
+        } else if self.picker.is_some() {
+            Some("picker")
+        } else if self.context.is_some() {
+            Some("edit menu")
+        } else {
+            self.has_overlay().then_some("link field")
+        }
+    }
+
     /// The records of chips and text kept since asked, emptied for the frame about to paint.
     pub(crate) fn take_records(&mut self) -> (Option<super::view::Painted>, Option<Inks>) {
         let mut chips = self.painted_chips.take();
