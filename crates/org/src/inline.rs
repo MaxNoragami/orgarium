@@ -88,9 +88,11 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
+    /// The scope of the contents of an object `kind` here. A footnote's contents take the objects a paragraph does, as `org-element-object-restrictions` gives them, wherever it is.
     pub(crate) fn inside(self, kind: &MarkKind) -> Self {
         match (self, kind) {
             (_, MarkKind::Link(_)) => Self::LinkLabel,
+            (_, MarkKind::Footnote(_)) => Self::Text,
             (Self::LinkLabel, _) => Self::MarkInLink,
             (Self::Cell, _) => Self::Text,
             _ => self,

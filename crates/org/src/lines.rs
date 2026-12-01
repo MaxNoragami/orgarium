@@ -199,12 +199,20 @@ pub fn list_marker(indent: &str, rest: &str) -> Option<Marker> {
     Some(Marker { len: n, checkbox })
 }
 
+/// The label of the footnote definition `line` starts, `[fn:LABEL]`, as `org-footnote-definition-re` reads it: letters, digits, `-` and `_`. An inline footnote at a line's start, `[fn::text]` or `[fn:a:text]`, starts none.
+pub fn footnote_label(line: &str) -> Option<&str> {
+    let label = line.strip_prefix("[fn:")?;
+    let label = &label[..label.find(']')?];
+    let valid = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    (!label.is_empty() && label.chars().all(valid)).then_some(label)
+}
+
 /// Does this line start an element other than a paragraph?
 pub fn starts_element(line: &str) -> bool {
     if blank(line) || heading(line).is_some() || line.starts_with("%%(") {
         return true;
     }
-    if line.starts_with("[fn:") {
+    if footnote_label(line).is_some() {
         return true;
     }
     let (indent, rest) = split_indent(line);

@@ -420,13 +420,8 @@ fn list_item(
 /// `[fn:label] text` at column 0, running like a paragraph.
 fn footnote(lines: &[&str], i: usize) -> Option<(BlockKind, usize)> {
     let line = content(lines[i]);
-    let label_end = line.strip_prefix("[fn:")?.find(']')? + 4;
-    let label = &line[4..label_end];
-    let valid = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
-    if label.is_empty() || !label.chars().all(valid) {
-        return None;
-    }
-    let after = &line[label_end + 1..];
+    let label = footnote_label(line)?;
+    let after = &line[4 + label.len() + 1..];
     let text = after.trim_start_matches([' ', '\t']);
     let n = 1 + lines[i + 1..]
         .iter()

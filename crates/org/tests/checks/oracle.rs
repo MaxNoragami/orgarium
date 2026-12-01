@@ -167,6 +167,19 @@ const CASES: &[(&str, &str, &str)] = &[
         "a @@html:x\n\\begin{not an env}\ny@@ b\n",
         "export-snippet\t@@html:x \\begin{not an env} y@@\n",
     ),
+    (
+        "an inline footnote at a line's start, nested, stays in the paragraph",
+        "x [fn::one\n[fn::two]\nend]\n\nx [fn::one\n[fn:a:two]\nend]\n\nx\n[fn:a] def\n",
+        "footnote-reference\t[fn::one [fn::two] end]\nfootnote-reference\t[fn::two]\n\
+         footnote-reference\t[fn::one [fn:a:two] end]\nfootnote-reference\t[fn:a:two]\n\
+         footnote-definition\n",
+    ),
+    (
+        "a footnote in a link label reads links of its own",
+        "[[x][*desc [fn::https://a.org]*]]\n",
+        "link\t[[x][*desc [fn::https://a.org]*]]\nbold\t*desc [fn::https://a.org]*\n\
+         footnote-reference\t[fn::https://a.org]\nlink\thttps://a.org\n",
+    ),
 ];
 
 #[test]
