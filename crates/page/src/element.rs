@@ -289,14 +289,13 @@ pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bound
     };
     let (a, z) = (r.start - l.start, (r.end - l.start).min(l.len));
     let row = l.row_of(a, false);
-    let (top, pad) = (b.top + l.top + lh * row as f32, lh * 0.14);
+    let top = b.top + l.top + lh * row as f32;
+    let (y0, y1) = match b.chip_top {
+        Some(t) => (top + t, top + t + px(crate::chips::HEIGHT)),
+        None => (top + lh * 0.14, top + lh * 0.86),
+    };
     (l.spans(row, a, z).into_iter())
-        .map(|(x0, x1)| {
-            Bounds::from_corners(
-                point(b.left + x0, top + pad),
-                point(b.left + x1, top + lh - pad),
-            )
-        })
+        .map(|(x0, x1)| Bounds::from_corners(point(b.left + x0, y0), point(b.left + x1, y1)))
         .collect()
 }
 

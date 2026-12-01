@@ -33,6 +33,8 @@ pub struct Chip {
 }
 
 pub const HEIGHT: f32 = 21.;
+/// The size of a chip's label.
+pub const LABEL: f32 = 12.;
 const PAD: f32 = 7.;
 pub const GAP: f32 = 6.;
 
@@ -146,7 +148,9 @@ fn shape(window: &Window, text: SharedString, color: Hsla, weight: FontWeight) -
         underline: None,
         strikethrough: None,
     };
-    window.text_system().shape_line(text, px(12.), &[run], None)
+    window
+        .text_system()
+        .shape_line(text, px(LABEL), &[run], None)
 }
 
 /// A chip's text colour on a selected chip: deep enough to read on the selection's tint.

@@ -105,15 +105,17 @@ fn run(base: &BlockStyle, len: usize, faces: &[&Face], piece: Option<&Piece>) ->
     let code =
         has(&MarkKind::Code) || has(&MarkKind::Verbatim) || faces.iter().any(|f| **f == Face::Code);
     let hidden_label = matches!(piece, Some(Piece::Hidden { .. }));
-    let weight = if has(&MarkKind::Bold) {
-        FontWeight::BOLD
-    } else {
-        base.weight
+    let chip =
+        style::chip_dates(base) && matches!(widget, Some(Widget::Date(_) | Widget::Planning(..)));
+    let weight = match (chip, has(&MarkKind::Bold)) {
+        (true, _) => FontWeight::MEDIUM,
+        (false, true) => FontWeight::BOLD,
+        (false, false) => base.weight,
     };
-    let family = if code && widget.is_none() {
-        style::MONO
-    } else {
-        base.family
+    let family = match (chip, code && widget.is_none()) {
+        (true, _) => style::SANS,
+        (false, true) => style::MONO,
+        (false, false) => base.family,
     };
     let muted = hidden_label || faces.iter().any(|f| **f == Face::Muted);
     let color = match (widget, link, muted) {

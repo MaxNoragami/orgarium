@@ -18,6 +18,8 @@ pub struct Wrap<'a> {
     pub hangs: &'a [Range<usize>],
     /// The size of code set in text of another face.
     pub code_size: Option<Pixels>,
+    /// The size of a date set as a chip, in the label face, and how far below a row's top it is drawn, so it is centred where the chips are.
+    pub chip: Option<(Pixels, Pixels)>,
     /// How far left of the text a hung prefix starts at least: a setting's key starts at the key column's left edge, and one wider than the column ends at the value.
     pub reach: Pixels,
     /// Where a line starts after hidden indentation, and how wide it is, in order.
@@ -31,10 +33,12 @@ pub struct Wrap<'a> {
 }
 
 impl Wrap<'_> {
-    /// The size run `r` is set at: code among text of another face at the code size, and everything else at the block's.
+    /// The size run `r` is set at: code among text of another face at the code size, a date set as a chip at the chips' size, and everything else at the block's.
     pub(super) fn size_of(&self, r: Option<&TextRun>) -> Pixels {
-        match (self.code_size, r) {
-            (Some(c), Some(r)) if r.font.family.as_ref() == crate::style::MONO => c,
+        let family = r.map(|r| r.font.family.as_ref());
+        match (self.code_size, self.chip, family) {
+            (Some(c), _, Some(crate::style::MONO)) => c,
+            (_, Some((c, _)), Some(crate::style::SANS)) => c,
             _ => self.size,
         }
     }
@@ -67,6 +71,10 @@ impl LineIn<'_> {
         (self.body, f32::from(self.hidden).to_bits()).hash(&mut h);
         f32::from(wrap.reach).to_bits().hash(&mut h);
         wrap.code_size.map(|c| f32::from(c).to_bits()).hash(&mut h);
+        (wrap
+            .chip
+            .map(|(s, d)| (f32::from(s).to_bits(), f32::from(d).to_bits())))
+        .hash(&mut h);
         (
             f32::from(wrap.width).to_bits(),
             f32::from(wrap.tab).to_bits(),
@@ -212,6 +220,7 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
             sizes: &sizes,
             levels: &levels,
             runs: line.runs,
+            chip: wrap.chip,
         };
         rows.push(row(drawn, row_in, &mut shape));
         from = end;

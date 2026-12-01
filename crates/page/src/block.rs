@@ -50,6 +50,8 @@ pub struct Block {
     pub shown: Shown,
     pub lines: Vec<Line>,
     pub pills: Vec<(Range<usize>, Hsla)>,
+    /// Where a pill set as a chip starts below its row's top, as the chips beside the text do.
+    pub chip_top: Option<Pixels>,
     /// The chips, each standing for text counted from the block's start.
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
@@ -105,12 +107,14 @@ pub(super) fn shape(
     let left = left_chips_end.unwrap_or(style.indent);
     let runs = super::runs::runs(&shown, &style);
     let wrap = (width - inset - left - px(8.)).max(px(40.));
+    let chip =
+        style::chip_dates(&style).then(|| (px(chips::LABEL), middle - style.line_height / 2.));
     let (lines, top) = shape_lines(
         note.text(),
         &shown,
         &runs,
         &style,
-        (wrap, pass.caches, place.look),
+        (wrap, pass.caches, place.look, chip),
         window,
     );
     let tag_rows = place_tags(&mut chips, &lines, (left, width, heading), &style);
@@ -122,11 +126,7 @@ pub(super) fn shape(
     let height = text + style.line_height * tag_rows as f32;
     let gutter = super::gutter::gutter(&shown, &style, middle, window);
     let glyph = glyph(&style, style.line_height, window);
-    let pills = if heading {
-        Vec::new()
-    } else {
-        super::runs::pills(&shown)
-    };
+    let pills = super::runs::pills(&shown);
     let (shown, chips) = from_start(shown, chips, source.start);
     Block {
         source,
@@ -140,6 +140,7 @@ pub(super) fn shape(
         shown,
         lines,
         pills,
+        chip_top: chip.map(|_| middle - px(chips::HEIGHT) / 2.),
         chips,
         gutter,
     }
@@ -212,7 +213,7 @@ fn shape_lines(
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
-    (wrap, caches, look): (Pixels, &Caches, Look),
+    (wrap, caches, look, chip): (Pixels, &Caches, Look, Option<(Pixels, Pixels)>),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
     if shown.text.is_empty() && !keeps_row(look) {
@@ -243,6 +244,7 @@ fn shape_lines(
             px(0.)
         },
         code_size: code_size(style),
+        chip,
         atoms: &atoms,
         caches,
     };

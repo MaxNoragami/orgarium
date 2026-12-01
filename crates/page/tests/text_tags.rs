@@ -115,3 +115,30 @@ fn every_row_of_tags_ends_at_the_column_edge_in_a_narrow_column() {
     assert!(ends.len() >= 3, "the tags take rows of their own: {ends:?}");
     assert!(ends.iter().all(|e| *e == width), "{ends:?} at {width:?}");
 }
+
+#[test]
+fn a_date_in_a_heading_is_a_pill_like_the_chips_beside_it_and_leaves_the_tags_beside_the_title() {
+    let org = "* TODO Lab session <2026-12-03 Thu 08:00-09:30 +1w> :lab:\n** Trip <2026-12-12 Sat>--<2026-12-14 Mon>\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    put_caret(&view, cx, org.len());
+    let (pills, chips, rows) =
+        view.read_with(cx, |v, _| (v.pills_drawn(), v.chip_boxes(), v.rows()));
+    assert_eq!(pills.len(), 2, "a pill for each heading's date");
+    assert_eq!(rows.len(), 3, "a row a heading and the end: {rows:?}");
+    let page = |b: gpui::Bounds<Pixels>| view.read_with(cx, |v, _| v.to_page_point(b.center()));
+    let todo = chips[0];
+    let lab = page(pills[0]);
+    for p in &pills {
+        assert_eq!(p.size.height, todo.size.height, "as tall as a chip");
+    }
+    assert!(
+        (lab.y - todo.center().y).abs() < px(0.5),
+        "centred where the chips are"
+    );
+    for date in ["2026-12-03", "2026-12-12"] {
+        let at = org.find(date).unwrap();
+        let face = view.read_with(cx, |v, _| v.face_at(at)).expect("drawn");
+        assert_eq!(face, ("Noto Sans".to_owned(), px(12.)), "{date}");
+    }
+}
