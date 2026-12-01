@@ -55,7 +55,7 @@ pub struct TextPage {
     pub(crate) painted_hover: Option<Bounds<Pixels>>,
     revision: u64,
     edited_at: Option<Instant>,
-    fill_bg: bool,
+    pub(crate) fill_bg: bool,
 }
 
 impl EventEmitter<PageEvent> for TextPage {}

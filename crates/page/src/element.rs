@@ -129,14 +129,19 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus = self.view.read(cx).focus.clone();
+        let (focus, fill_bg) = {
+            let v = self.view.read(cx);
+            (v.focus.clone(), v.fill_bg)
+        };
         window.handle_input(
             &focus,
             ElementInputHandler::new(bounds, self.view.clone()),
             cx,
         );
         window.set_cursor_style(CursorStyle::IBeam, &prepaint.hitbox);
-        window.paint_quad(fill(bounds, style::paper()));
+        if fill_bg {
+            window.paint_quad(fill(bounds, style::paper()));
+        }
         let focused = focus.is_focused(window);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             paint(&self.view, bounds, focused, window, cx);
