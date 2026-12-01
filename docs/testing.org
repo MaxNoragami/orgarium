@@ -21,7 +21,7 @@ The input sources:
 - Real notes in the folders that ~NOTES_CORPUS~ names.
 - The Org files in ~docs/~ as they are now, and random documents cut from them.
 
-~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. The random documents depend only on the seed, the generators, and the files in ~crates/testkit~, so editing the docs never changes them and cannot turn ~make check~ red. Change the frozen sources or the fixed examples on purpose, in a commit of their own, and run the Emacs checks with it. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy on the page. It also saves each note through the app, from a copy in a temporary folder, with no edit and after an edit and its undo, and compares the bytes written with the note's. ~make docs-fuzz~ runs the parser checks over the docs as they are now and over random documents cut from them, so the docs still get checked. ~make all~ runs all three.
+~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. The random documents depend only on the seed, the generators, and the files in ~crates/testkit~, so editing the docs never changes them and cannot turn ~make check~ red. Change the frozen sources or the fixed examples on purpose, in a commit of their own, and run the Emacs checks with it. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy on the page. It also saves each note through the app, from a copy in a temporary folder, after an edit and after its undo, by Ctrl+S and by the pause in typing. Each save must change the file at that moment, and the save of the undo must write the note's own bytes. ~make docs-fuzz~ runs the parser checks over the docs as they are now and over random documents cut from them, so the docs still get checked. ~make all~ runs all three.
 
 * Compare with a reference
 
@@ -49,9 +49,11 @@ A reference never reads the code under test. It does not take a step count, a se
 
 * What is painted is recorded as it is painted
 
-GPUI gives a test no picture of a frame, so the page and the kit record what they paint, in the frame that paints it. ~ui_kit::Controls~ holds each control's bounds, the text color GPUI hands down to its text, its labels and tooltip, each mark, the bars of the calendar's band, and each raised surface's fill, edge, corners, and shadow. The page records each painted piece of text with the color of its run, each chip with its colors, and the glyphs it paints, through ~TextPage::text_painted~, ~chips_painted~, and ~glyph_x~. A check reads these records, not values computed again in the test.
+GPUI gives a test no picture of a frame, so the page and the kit record what they paint, in the frame that paints it. ~ui_kit::Controls~ holds each control's bounds, the text color GPUI hands down to its text, its labels, each mark, the bars of the calendar's band, and each raised surface's fill, edge, corners, and shadow, read from the surface's style after its owner sets the last of it. The page records each piece of text a segment paints, in the colors of the runs that segment was shaped with, each chip with its colors, and the glyphs it paints, through ~TextPage::text_painted~, ~chips_painted~, and ~glyph_x~. A check reads these records, not values computed again in the test, and compares them with values the rule states.
 
-~crates/page/tests/inks.rs~ checks that no text, chip, or control is painted in ~faint~ unless the control is disabled. ~crates/page/tests/popovers.rs~ checks every raised surface. ~crates/app/src/shell/labels_tests.rs~ checks the labels and tooltips of every button a session draws.
+Only a build with the ~probes~ feature of ~ui-kit~ and ~note-page~ records anything. Each crate's tests turn it on through their dev-dependencies, so the app, which never does, gets no extra element, map, or copy: ~ui_kit::Probed~ returns an element as it was, and the page's segments keep no colors. ~cargo tree -e features -i ui-kit -p app --edges normal~ shows the app's build without it.
+
+~crates/page/tests/inks.rs~ checks that no text, chip, or control is painted in ~faint~ unless the control is disabled. ~crates/page/tests/popovers.rs~ checks every raised surface. ~crates/app/src/shell/labels_tests.rs~ checks the labels of every button a session draws, and rests the pointer on each icon alone to read the tooltip GPUI shows.
 
 * Random actions for controls with rules
 
