@@ -72,6 +72,18 @@ pub enum Opener<'a> {
     Drawer(&'a str),
 }
 
+/// A LaTeX environment's name, as `org-element--latex-begin-environment` reads it: ASCII letters, digits and `*`.
+fn latex_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'*')
+}
+
+/// Whether `line` ends a LaTeX environment named `name`, as `org-element--latex-end-environment` reads it: `\end{NAME}` in any case, anywhere on the line, then only spaces and tabs.
+pub fn latex_end(line: &str, name: &str) -> bool {
+    let line = line.trim_end_matches([' ', '\t']).as_bytes();
+    let tag = format!("\\end{{{name}}}");
+    line.len() >= tag.len() && line[line.len() - tag.len()..].eq_ignore_ascii_case(tag.as_bytes())
+}
+
 /// The fence `rest`, a line without its indentation, opens, if any.
 pub fn opener(rest: &str) -> Option<Opener<'_>> {
     if let Some(name) = drawer_name(rest) {
@@ -80,6 +92,7 @@ pub fn opener(rest: &str) -> Option<Opener<'_>> {
     if let Some((name, _)) = rest
         .strip_prefix("\\begin{")
         .and_then(|r| r.split_once('}'))
+        .filter(|(name, _)| latex_name(name))
     {
         return Some(Opener::Latex(name));
     }

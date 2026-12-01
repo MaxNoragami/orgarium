@@ -1,7 +1,7 @@
 # `make check` runs its parts side by side; clippy builds in its own
 # target dir so it doesn't wait on the tests' build.
 MAKEFLAGS += -j
-.PHONY: check fmt clippy test lines corpus all env look bench
+.PHONY: check fmt clippy test lines corpus docs-fuzz all env look bench
 
 check: lines fmt clippy test
 
@@ -25,13 +25,19 @@ corpus:
 	cargo test -p org-syntax -p notebook -p note-page --test checks --test corpus \
 		--all-features --locked --no-fail-fast -- --ignored corpus_
 
+# The parser checks over the docs as they are now, and random documents
+# cut from them. `make check` cuts from the frozen copy in
+# crates/testkit/sources, so editing the docs never changes its inputs.
+docs-fuzz:
+	cargo test -p org-syntax --test checks --all-features --locked --no-fail-fast -- --ignored docs_
+
 # Typing speed in a release build, as a table, held to strict budgets in
 # a frame. Run it on a quiet machine.
 bench:
 	cargo test --release -p note-page --test text_bench --locked -- --ignored --nocapture
 
 # Everything, including the notes that still fail.
-all: check corpus
+all: check corpus docs-fuzz
 
 # Render the notes in crates/page/look/shots to target/look/*.png in a
 # private Xvfb display, for a person to look at.
