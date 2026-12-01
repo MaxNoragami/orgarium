@@ -19,6 +19,7 @@ Tests check each rule. A broken rule is a failing test.
 | Controls have a name, sit inside the window, are at least 24 px, and do not cover each other. | ~control_problems~ in ~crates/page/tests/common/mod.rs~, run on every popover in ~text_shift.rs~ and before every picker click |
 | A control's tooltip hides while its dropdown or popover is open. | ~crates/kit/tests/controls.rs~ |
 | Every point of the calendar's grid of days is on a day, so the hover never falls back between days. | ~crates/kit/tests/kit.rs~ and ~crates/page/tests/picker_drag.rs~ |
+| A day you can drag shows a grab cursor: an open hand over a range's end, and a closed hand everywhere while you hold one. | ~crates/page/tests/picker_ends.rs~ |
 | Page and app code build no clickable element of their own. Controls come from ~ui-kit~. | ~crates/page/tests/controls.rs~ |
 
 These rules have no test yet:

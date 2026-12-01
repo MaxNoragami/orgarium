@@ -76,6 +76,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] The edit menu, dropdowns, and the date picker use heavy borders and large shadows.
 - [ ] Date pills write a repeat as ~↻~ and a range as ~→~ in their text. Drawing them as icons needs the row layout to hold an inline image.
 - [x] In the calendar, the hover falls back to the chosen end day while the pointer is between days.
+- [ ] While you hold an end of a range, resting the pointer on the calendar's month arrows does not turn the month. Page Up and Page Down do, and the shown days of the months before and after take a drop.
 - [ ] The calendar's arrows and its month and year buttons sit inside the calendar, so the arrow keys there move the day cursor and never reach them. Page Up and Page Down change the month, and the year view is reached only with the pointer.
 - [x] The date picker shows keyboard rings while the mouse is in use, stacks a ring and a dot on a picked day, draws lines between the band's days, and gives chosen tabs and menu rows different looks.
 - [x] Corpus tests default to fixed note folders, and some name real notes.
