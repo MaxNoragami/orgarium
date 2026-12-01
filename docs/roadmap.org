@@ -10,14 +10,15 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 
 * Next steps
 
-1. Open links and date pills as editable Org text while the caret is in them, closing them into a chip or pill when it leaves. A plain click edits a link and Ctrl+click follows it. Today both are widgets the caret steps over.
-2. Make stale layout and offset mix-ups impossible: items 1 and 2 of "Make bug classes impossible" below.
-3. Move work off the UI thread, as "Threads, files, and other writers" in the [[file:./architecture.org][architecture]] describes. Today the index is read before the window shows, and opening and saving a note run on the UI thread. In order: the index, opening, and saving in the background; the index as read-only snapshots; the folder watcher with reload and three-way merge; the SQLite cache; one document per file shared by every view, and a second copy of the app handing its note to the first.
-4. Close the known gaps below.
-5. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
-6. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-7. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
-8. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
+1. Build the runtime that "The runtime" in the [[file:./architecture.org][architecture]] describes, after Sol reviews it as a design with its line targets and the code it deletes. In order: ~Ctx~ and ~Scope~; the document store with leases; saving through one writer per note on the blocking pool; the index in the background, as snapshots; one process with the launch hand-off, shutdown, and recovery; the watcher with reload and three-way merge; the SQLite cache.
+2. Make bug classes 1, 2, and 8 below impossible, then 3 to 7.
+3. Close the known gaps below.
+4. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
+5. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+6. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+7. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
+
+Done: links and date pills open as editable Org text while the caret is in them, and close into a chip or pill when it leaves. A plain click edits a link, and Ctrl+click follows it. A click on a date pill opens the picker alone. The link bar names where a link leads and its buttons work with the mouse and the keys.
 
 * Make bug classes impossible
 
@@ -30,6 +31,7 @@ Several bugs found in review came back in new forms, because a fix guarded one c
 5. Let an open overlay own its draft. A menu, the date picker, or the link field must commit or discard before anything replaces the page, enforced where the page is swapped. Today every way of leaving a note calls ~may_leave~, and a new one must remember to.
 6. Give a note's path a type that can only be built resolved. A symbolic link once split one note into two files. Opening and following now resolve paths, but a path that skips that step would still compare wrong.
 7. Tie every requirement to a test. The text page never drew a date in a heading as a pill, and no test noticed when it replaced the old page, because the requirement in ~docs/requirements/editor.org~ had none. Tag each requirement line with the test that covers it, or list it here as not built, and let ~make check~ fail on a line that has neither. A rewrite then cannot drop a requirement silently.
+8. Give every source line a row. A row exists today only where a block shows text, so a line that shows nothing has no row for the arrows, clicks, or marks: empty settings needed their own fix, and a heading with no title is still skipped by Up. Lay out each source line as a row, with the height its look gives even when it shows nothing, so no kind of block can lose its row again.
 
 * Tests to carry over to TextPage
 
@@ -46,6 +48,8 @@ Give the parser explicit state at block boundaries and one list structure shared
 
 - Caret height. The caret is as tall as the font's letters. The other choice is the full line height.
 - Clicks and reveals. A plain click keeps an open reveal on the same Org line. Confirm that it feels right in use.
+- Edges of links. Backspace at a link's end takes a label character, never a bracket, and Backspace at a date's end takes the date whole. Confirm that it feels right in use.
+- The link bar on hover. It opens only while the caret is in a link. A bar on hover, after a short delay, would show where a closed link leads without a click.
 - Code face. IBM Plex Mono, chosen over JetBrains Mono, whose ligatures change how the source looks, and Fira Mono, which has no italics. ~make look~ renders ~crates/page/look/code.org~ to compare.
 
 * Known gaps
@@ -61,6 +65,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] An open property drawer shows its Org text in the code face, not rows of keys and values with the keys in a column, as settings show.
 - [ ] A property drawer opens taller than its closed row, so the blocks below it move while the caret is in it. Every other reveal keeps its rows.
 - [ ] Headings have no chevron to fold them on hover.
+- [x] A date in a heading draws as text at the heading's size, with no pill. It is now a pill in the face and size of the heading's chips.
 - [ ] A quote that starts with ~[!type]~ is not drawn as a callout. It shows on the same card as any quote.
 - [ ] Quotes nested three or more deep share one card shade, so only the text indent shows the deeper levels. Their closing fences stack at the bottom of the card as a tall band of padding.
 - [x] A bold word at the start of a list item hides the item's bullet when its marks show.
@@ -78,6 +83,9 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] The edit menu, dropdowns, and the date picker use heavy borders and large shadows.
 - [ ] Date pills write a repeat as ~↻~ and a range as ~→~ in their text. Drawing them as icons needs the row layout to hold an inline image.
 - [x] In the calendar, the hover falls back to the chosen end day while the pointer is between days.
+- [ ] While you hold an end of a range, resting the pointer on the calendar's month arrows does not turn the month. Page Up and Page Down do, and the shown days of the months before and after take a drop.
+- [ ] The pointer-shape test reads the shape that ~ui_kit::look::set_pointer~ records as it sets it, not the window's own. GPUI 0.3.6 has no public reader of the window's or the test platform's cursor.
+- [ ] The keys cannot swap a range's ends in one step, as a drag past the other end does. Move the start first, then the end.
 - [ ] The calendar's arrows and its month and year buttons sit inside the calendar, so the arrow keys there move the day cursor and never reach them. Page Up and Page Down change the month, and the year view is reached only with the pointer.
 - [x] The date picker shows keyboard rings while the mouse is in use, stacks a ring and a dot on a picked day, draws lines between the band's days, and gives chosen tabs and menu rows different looks.
 - [x] Corpus tests default to fixed note folders, and some name real notes.
@@ -95,7 +103,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Dynamic blocks draw as the list they hold.
 - [ ] Typing ~> ~, three backticks, or ~$$~ at the start of a line leaves it as typed. It should start a quote, a source block, or display math.
 - [ ] The ~@~ menu inserts a date, a deadline, a scheduled date, a table chosen with a size grid, a quote, code, or a link.
-- [ ] Dates in text draw as two-part pills, like heading dates.
+- [ ] Dates draw as one-colour pills with ~→~ and ~↻~ in their text. They should follow org-modern: a two-part pill, the date on one shade and the time on the inverted shade, with the range and repeat drawn as icons, not characters.
 - [ ] Property drawers, tables, and LaTeX environments get their own editors. They open as editable Org text today.
 - [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does. Today it becomes DONE with ~CLOSED:~. Org 9.8.13 moves every repeating date in the entry, drops a ~SCHEDULED:~ date without a repeat, sets ~:LAST_REPEAT:~ in the property drawer, and adds a ~- State "DONE" from "TODO" [time]~ line under it, inside ~:LOGBOOK:~ only when the file has ~#+STARTUP: logdrawer~. ~crates/text/tests/commands.el~ can compare it once the command exists.
 - [x] Ticking a checkbox updates the parent boxes and the statistics cookies, such as ~[1/2]~, as Org does.
@@ -116,6 +124,12 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Enter on a focused chip does not open it, a menu does not filter as you type, and there is no shortcut sheet.
 - [ ] Angle links such as ~<https://x>~ and ~<http:>~ are not read. Emacs reads them as links. The random Emacs check finds this at ~FUZZ_SEED=7~ and ~8~.
 - [ ] A table whose rows are only rules, such as ~|-+~ over ~|-|~, aligns to one column where Org aligns two.
+- [ ] A heading with no title, such as ~* ~ or ~* TODO~, has no row: Up skips it and its marks do not show. Item 8 of "Make bug classes impossible" removes the cause.
+- [ ] After Enter in a list, deleting the new ~-~ and pressing Enter again brings the ~-~ back, so you cannot leave the list that way. Enter on a line whose marker was deleted should leave the list.
+- [ ] Enter in a quote behaves oddly. Quote text should also be set in italic.
+- [ ] On Windows, dragging the header does not move the window.
+- [ ] The link bar asks the index for a link's name while drawing, and for a ~file:~ link that checks the disk on every frame, the caret's blink included. Look the name up once when the caret enters the link.
+- [ ] Every save copies the whole index into the link bar's name lookup and rebuilds the ~[[~ list. Share the index through an ~Arc~ and rebuild the list only when titles or IDs change.
 - [ ] Export and HTML syntax shows as plain Org text with no look of its own. These need one: export snippets such as ~@@html:<b>@@~, export blocks such as ~#+begin_export html~, the ~#+html:~ and ~#+latex:~ keywords, and ~#+attr_html:~ and other ~#+attr_~ lines. An HTML export block could show as a card with its language, like a code block, and could render its HTML as a preview.
 - [ ] Other Org syntax also has no look of its own: macros such as ~{{{date}}}~, ~#+include:~, inline source blocks such as ~src_python{1+1}~, inline Babel calls such as ~call_f()~, targets such as ~<<here>>~, horizontal rules (~-----~), fixed-width lines starting with ~: ~, comment blocks, and verse and center blocks. Each should read as Org reads it and get a calm look, such as a chip for a macro or a rule for ~-----~.
 - [x] The parser survives random input.

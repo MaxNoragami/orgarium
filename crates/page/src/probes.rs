@@ -67,6 +67,11 @@ impl TextPage {
         Some((name, self.to_window(g.center + point(px(0.), b.top))))
     }
 
+    /// Window point `p` in the page, where rows and chips are measured (for tests and tools).
+    pub fn to_page_point(&self, p: Point<Pixels>) -> Point<Pixels> {
+        self.to_page(p)
+    }
+
     /// The pastels drawn behind widgets, in window coordinates (for tests and tools).
     pub fn pills_drawn(&self) -> Vec<Bounds<Pixels>> {
         let blocks = self.layout.blocks.iter();

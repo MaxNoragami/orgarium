@@ -335,7 +335,8 @@ fn back_forward_and_the_link_bar_name_their_keys_in_their_tooltips() {
         "Ctrl"
     };
     tip_on(cx, "link-open", &format!("Open link ({m}+Enter)"));
-    tip_on(cx, "link-edit", &format!("Edit link ({m}+K)"));
+    tip_on(cx, "link-copy", &format!("Copy link ({m}+Shift+C)"));
+    tip_on(cx, "link-edit", &format!("Change target ({m}+K)"));
     tip_on(cx, "link-remove", &format!("Remove link ({m}+Shift+K)"));
     follow(&shell, cx, "to b");
     tip_on(cx, "back", &about(Step::Back));

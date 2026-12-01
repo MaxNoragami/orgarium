@@ -1,6 +1,6 @@
 //! Where a plain link, an inline source block and an inline call start, against what Org reads after a sample of characters from many scripts, recorded in `word_start.txt` by `word_start.el`.
-use org_syntax::spans::{Opaque, Span, SpanKind, spans};
 use org_model::MarkKind;
+use org_syntax::spans::{Opaque, Span, SpanKind, spans};
 
 /// Whether `spans`, or the spans inside them, hold one at `at` that `kind` accepts.
 fn starts(spans: &[Span], at: usize, kind: &dyn Fn(&SpanKind) -> bool) -> bool {
@@ -18,7 +18,15 @@ fn found(c: char, tail: &str, kind: &dyn Fn(&SpanKind) -> bool) -> bool {
 
 #[test]
 fn objects_start_where_org_sees_a_word_start() {
-    let link = |k: &SpanKind| matches!(k, SpanKind::Mark { kind: MarkKind::Url, .. });
+    let link = |k: &SpanKind| {
+        matches!(
+            k,
+            SpanKind::Mark {
+                kind: MarkKind::Url,
+                ..
+            }
+        )
+    };
     let source = |k: &SpanKind| *k == SpanKind::Opaque(Opaque::InlineSource);
     let call = |k: &SpanKind| *k == SpanKind::Opaque(Opaque::BabelCall);
     let mut wrong = Vec::new();
@@ -42,5 +50,10 @@ fn objects_start_where_org_sees_a_word_start() {
         n += 1;
     }
     assert!(n > 3000, "{n} characters in the sample");
-    assert!(wrong.is_empty(), "{} of {n}:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {n}:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }

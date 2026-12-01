@@ -52,6 +52,8 @@ pub(super) struct RowIn<'a> {
     pub sizes: &'a [usize],
     pub levels: &'a [Level],
     pub runs: &'a [TextRun],
+    /// The size of a date set as a chip, and how far below the row's top it is drawn.
+    pub chip: Option<(Pixels, Pixels)>,
 }
 
 /// The row over `range` of `drawn`: its hung prefix up to `body` if it is the first, starting at least `reach` left of the text; its text up to the ink, in one segment, or where inline code changes the size, in a segment for each size and direction, placed in visual order; all on one baseline.
@@ -67,6 +69,7 @@ pub(super) fn row(
         sizes,
         levels,
         runs,
+        chip,
     } = input;
     let from = range.start;
     let stop = range.end.min(drawn.len());
@@ -99,6 +102,10 @@ pub(super) fn row(
         x += w;
     }
     let (ascent, descent) = on_one_baseline(&mut segments);
+    if let Some((size, drop)) = chip {
+        let chips = segments.iter_mut().filter(|s| s.shaped.font_size == size);
+        chips.for_each(|s| s.drop = drop);
+    }
     let line_levels = split.then_some(levels);
     let clusters = clusters(drawn, &segments, ink..stop, line_levels);
     RowText {

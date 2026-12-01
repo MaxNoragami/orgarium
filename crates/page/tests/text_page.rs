@@ -236,9 +236,13 @@ fn dragging_reveals_the_current_range_not_the_pointer_path() {
         cx.simulate_mouse_move(p, MouseButton::Left, none);
         cx.run_until_parked();
         cx.simulate_mouse_move(p, MouseButton::Left, none);
-        assert_eq!(
-            view.read_with(cx, |v, _| v.editor.sel),
-            Selection { anchor, head }
+        let (sel, drawn) = view.read_with(cx, |v, _| (v.editor.sel, v.point_of(v.editor.sel.head)));
+        assert_eq!(sel.anchor, anchor);
+        assert!(sel.head.abs_diff(head) <= 1, "{sel:?} for {head}");
+        let drawn = drawn.expect("drawn");
+        assert!(
+            (drawn.x - p.x).abs() < px(8.) && drawn.y == p.y,
+            "the end stays under the pointer"
         );
         assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), shown);
         assert_eq!(view.read_with(cx, |v, _| v.shown_at(fence)), code);

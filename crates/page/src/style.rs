@@ -122,6 +122,11 @@ pub const SETTING_KEYS: f32 = 104.;
 /// The height of a setting's row: at least 28 px, so the pointer finds it.
 pub const SETTING_ROW: f32 = 28.;
 
+/// Whether a date in a block of `style` is set as a chip is, in the label face at the chips' size: in a heading and the title, whose text is larger than the body's.
+pub fn chip_dates(style: &BlockStyle) -> bool {
+    style.size > px(BODY) && style.family != SANS
+}
+
 /// How a block of `look` is set.
 pub fn block_style(look: Look) -> BlockStyle {
     let body = BlockStyle {

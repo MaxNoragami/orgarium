@@ -4,23 +4,29 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 
 * Caret and selection
 
-- A link and a date pill open as their Org text while the caret is in them, as a heading's stars do. The arrow keys move into them, and you type in them like any text. An open link keeps its link style on its label and shows its brackets and target muted. When the caret leaves, they close into a chip or a pill again.
+- A link and a date pill open as their Org text while the caret is in them or beside them, as a heading's stars do. The arrow keys move into them, and you type in them like any text. An open link keeps its link style on its label and shows its brackets and target muted. A link without a label shows its target in the link style. When the caret leaves, they close into a chip or a pill again. A planning line's pills open the same way, each on its own.
+- Backspace at a link's end takes the last character of its label, and Delete at its start the first. The caret stays at the link's edge, and the key that takes the label's last character takes the whole link. So a key at a link's edge never leaves half a link. Deleting a word at a link's edge takes a word of its label the same way.
+- Backspace and Delete never change where a link starts or ends. A ~]~ goes with the zero-width space that Org writes after it, so the two go together. A key that would cut into a link's brackets, or make Org read a link nearby differently, deletes nothing and moves the caret past the character. To take a link apart, select it, or remove it with Ctrl+Shift+K.
+- Backspace at a date's end, or Delete at its start, takes the whole date. Inside an open date, they take one character.
+- A word move, such as Ctrl+Right, takes a closed link without a label or a closed date pill as one word. From the edge of one, where it is open, it moves through its words like any text.
+- A keyboard selection opens only what its head is in. Its anchor may sit in a closed link or date, and the selection is then drawn over the whole pill. A mouse selection opens everything in its range.
 - The caret never rests inside any other widget, such as a checkbox drawn in the margin. The arrow keys step over it, and Backspace deletes it whole.
 - A heading's stars, state, and priority show as text while the caret is on them, so you can edit them like any text. The same holds for a heading's tags.
 - The settings block at the top of a note opens as Org text while the caret is on any of its lines, and a property drawer while the caret is in it. The arrow keys move into them like any text, and stop on every setting, also one with nothing to show, and on a quote's fences.
 - A list item's marker, with its indent and checkbox, shows as text while the caret is on it. A click on a checkbox drawn in the margin ticks it. While the marker shows as text, edit the mark like any text.
 - A mouse selection shows the Org syntax inside the selected range. Dragging back hides the elements that leave the range.
 - A plain click keeps an open reveal when it stays on the same Org line, unless it opens another element.
-- A layout change never moves a selection endpoint under a pointer that has not moved.
+- A layout change never moves a selection endpoint under a pointer that has not moved. While a drag opens or closes syntax, such as a link's target, the page finds the pointer again in the new layout, so the end of the selection stays at the letter drawn under it. When opening and closing would go round, the drag keeps all of it open.
 
 * Mouse
 
 - One click places the caret, two select a word, three select the paragraph, and four select the whole block. The paragraph is the whole Org paragraph, list item, or heading line, as in Notion and Apple Notes. In code and tables, three clicks select one line.
-- A word is a run of letters, a run of spaces, or a run of punctuation. Hidden syntax ends a word. A widget, such as a date pill or a chip, counts as one word.
+- A word is a run of letters, a run of spaces, or a run of punctuation. Hidden syntax ends a word. A closed widget, such as a chip or a link without a label, counts as one word, and so does a date, open or closed. Inside an open link, the words are those of its text. A link's label is text, so two clicks on it take one word of the label.
 - Dragging after a double or triple click extends by whole units from the unit first selected. Shift-click extends by the unit of the last press.
 - A click on a setting's value puts the caret there. A click on a setting's key puts the caret on the key, at the letter under the pointer; on the ellipsis of a key cut short, at the key's end. A click on a tag chip, in a heading or in ~#+filetags:~, puts the caret in the tag. A click beside the tags of ~#+filetags:~ puts the caret at the start of its value. Each opens the settings block or the heading's tags as Org text.
 - A click on a property drawer's pill puts the caret at its start or its end, which opens it. Up from below a closed drawer lands on its last line, and Down from above on its first.
-- A click on a date pill puts the caret at the date and opens the date picker. In the settings block, that opens the block as Org text, so a ~#+date:~ value's pill opens its text with the picker.
+- A plain click on a date pill opens the date picker and does nothing else, wherever the pill is: in text, in a heading, on a planning line, or in the settings block. The caret stays where it was, and nothing opens as Org text, so the settings block stays closed. A click does a pill's main action because picking a date writes nothing until Done. A click on a date that is already open, as text, places the caret in it.
+- A click on a closed link places the caret at the letter under the pointer and opens the link. On a link without a label, that is the same letter of its target.
 - A click in the margins, between blocks, above the first row, or below the last row lands on the nearest row, at the offset nearest the pointer, as in Google Docs.
 - Dragging past the top or bottom edge scrolls the page, faster the further out the pointer is.
 - A right-click opens Cut, Copy, Paste, and Select all. Each is enabled only when it would change something. A right-click inside the selection keeps it. A right-click outside moves the caret there first.
@@ -47,6 +53,7 @@ Each key is one command and one undo step. On macOS, Option types a character, s
 | ~Alt+P~, ~Alt+Shift+P~     | Under a heading                        | A higher or lower priority, through none              |
 | ~Alt+Q~                    | Under a heading                        | Opens the tags as text, the caret in the last tag     |
 | ~Alt+S~, ~Alt+D~           | On a heading's line or planning line   | Opens its scheduled date or deadline in the picker    |
+| ~Alt+.~                    | In or beside a date or planning item   | Opens that date in the picker                         |
 | ~Alt+S~, ~Alt+D~, ~Alt+.~  | Anywhere else                          | Inserts a date at the caret through the picker        |
 | ~Alt+X~                    | In a list item with a checkbox         | Ticks or unticks the box                              |
 | ~Tab~, ~Shift+Tab~         | On a heading's line                    | Demotes or promotes the heading alone                 |
@@ -64,17 +71,30 @@ Each key is one command and one undo step. On macOS, Option types a character, s
 
 - A command changes the least text it can. Setting a state, a priority, tags, or a date edits only that part of the line, and the rest stays as written. A heading's tags keep their column, so the spaces before them shrink or grow.
 - State and priority chips open a menu. Tag chips open their source for editing. A checkbox click changes only its mark.
-- A click on a date pill opens its text and the date picker. Moving into a pill with the arrow keys opens only its text. A planning date stays on the planning line under the heading.
+- A click on a date pill opens the date picker alone. Moving into a pill with the arrow keys opens its text and no picker, and ~Alt+.~ in or beside any date, a planning item's included, opens the picker on it. Done writes the date in place. A planning date stays on the planning line under the heading.
 - While a menu or the date picker is open, it has the keys, and keys that would edit the text, Undo included, do nothing. If the text changes anyway, the menu or picker closes without writing.
 
 * Links
 
 - Typing ~[[~ offers the notes of the notebook whose titles match what follows. Up and Down choose, Enter or Tab writes the link, and Escape leaves the text as typed. No list shows while an input method is composing, and the keys reach the list only while it shows.
-- A note whose title holds ~]~ is written as Org's ~org-link-make-string~ writes it, with a zero-width space after each ~]~ that would end the link. A note whose target a link cannot hold is not offered.
-- Ctrl+K on a link edits its target. On a selection inside one link's label it edits that link's target. On a selection without links it makes the selection the label of a new link. A selection that takes in part of a link does nothing.
+- A link is written as Org's ~org-link-make-string~ writes it. A label gets a zero-width space after each ~]~ that would end the link. A target gets ~org-link-escape~'s backslashes: a bracket is escaped, and a run of backslashes before a bracket or at the end is doubled. The parser reads them back as Org does, so a target such as ~file:a [1].org~ reads back as written. A note whose target is empty or holds a line break is not offered.
+- Ctrl+K on a link opens the link field on its target, all of it selected. On a selection inside one link's label it opens that link's target. On a selection without links it makes the selection the label of a new link. A selection that takes in part of a link does nothing.
+- The link field finds notes by title. While its text has no ~:~, it lists the notes whose titles match, as ~[[~ completion does. Up and Down choose, and Enter or Tab writes the chosen note's target. Text with a ~:~, such as ~id:~, ~file:~, or a web address, is written as typed. Escape closes the field and writes nothing. The field is why Change target is there: it finds a note, which typing in the open link's text cannot.
+- The field changes the link, or the selection, it opened on. If the text there changed while it was open, Enter writes nothing and closes it. While it is open, the page's own keys, such as Ctrl+Shift+K or Ctrl+B, change nothing. The notes it offers are found again when the notebook's list of notes changes.
+- A plain web address in the text stays plain when its new target reads back as one plain link and was typed. A note chosen from the list, or a target a plain link cannot hold, such as one with a space, makes it a bracket link. Its label is the note's title, or the address it replaced.
 - A plain click on a link places the caret in it and opens its text. Ctrl+Enter or Ctrl+click follows it.
-- Ctrl+Shift+K removes a link and keeps its label.
-- While the caret is in a link, a bar under it opens, edits, or removes the link. Each button's tooltip names its key.
+- Ctrl+Shift+C copies the link at the caret. A web address is copied as the address. Any other link is copied as its Org text, so pasting it into a note gives the same link.
+- Ctrl+Shift+K removes a link and keeps its label. A link without a label keeps its target as text.
+
+** The link bar
+
+While the caret is in a link or beside it, with nothing selected, a bar opens above the row the link starts on, from the link's start, so it covers neither the link nor the caret's row. When the page has no room for it above, it opens under the row where the link or the caret ends.
+
+- It says where the link leads, as you read it: the title of the note that following the link finds, by the notebook's one lookup, ~notebook::Index::resolve~, so an ID in another letter case or one of the note itself is named as it is followed. An ~id:~ link that finds no note shows "No such note". A ~file:~ link shows the file's name, and a web address its host and path, without the scheme, ~www.~, the query, or the fragment. Any other target shows as written.
+- Its buttons are Open link (Ctrl+Enter), Copy link (Ctrl+Shift+C), Change target (Ctrl+K), and Remove link (Ctrl+Shift+K). A plain web address in the text, which has no brackets, has no Remove. Each button's tooltip names its key. On macOS, Cmd replaces Ctrl.
+- The buttons take no focus. A press leaves the caret and the bar where they are, so the click lands on the button. The keys reach the same commands from the text.
+- The bar does not open on hover. A click on a link puts the caret in it, which opens the bar. So the bar never covers text that the pointer is only passing over.
+- The bar hides while a mouse button is held, while text is selected, and while a menu, the date picker, completion, or the link field is open.
 
 * Back and forward
 
@@ -98,7 +118,22 @@ The app keeps a history of the notes that links led to, as a browser does. The B
 * Date picker
 
 - Picking a range works like a booking site. While you pick the end, a band runs from the start to the day under the pointer or the keyboard cursor. Days the end cannot take are disabled.
+- A drag across days sets both ends. A drag that starts on the start day or the end day of a range holds that end, and the other end stays. Both ends on one day, the press holds the end. While you hold an end, the band follows the pointer.
+- A time range on one day, such as ~<2026-11-20 Fri 10:00-11:00>~, has its day as both ends. Dragging the day makes a range over days, ~<2026-11-20 Fri 10:00>--<2026-11-23 Mon 11:00>~. A click still moves it as one day.
+- A press is a drag only once the pointer goes 4 px from it, or the month turns under it. A press that slips less is a click on the day pressed.
+- The end held is the one under the press when the button went down. Nothing during the drag changes which end it is.
+- An end dragged past the other end swaps with it, as on a booking site, so the range stays in order. Each end keeps its time: the start's time stays with the earlier day.
+- An end dropped on a day it cannot take leaves the range as it was. Such a day is the other end's day when the times would end before the start. While you hold an end, only those days are disabled.
+- An end drops on the next or previous month's days shown in the grid. Page Up and Page Down turn the month while you hold it, and the band runs on. A release drops on the day under the pointer then, even if the pointer did not move.
+- A drag let go off the days changes nothing, and neither does one let go on the day it started.
+- While you hold a press, the keys other than Page Up and Page Down do nothing, so Shift with an arrow or Enter cannot move an end under the pointer. Escape lets go of the press and leaves the picker open. A second Escape closes it.
+- A press ends without a drop when you switch tabs, when the window goes inactive, when the calendar loses the keys, or when the pointer moves with the button already up, as after a release the window missed. The picker's ~holding~ in ~crates/page/src/picker/days.rs~ is the one place that ends it.
+- Over the start or the end day of a range, the pointer is an open hand. While you hold an end, it is a closed hand everywhere. Other days show the pointing hand, and disabled days the arrow.
+- A click with a range moves the nearer end to the day. When both ends are as near, the end moves. If the nearer end cannot take the day, the other end does, as in a range that ends before its start. With no end yet, a click moves the start, or the end after Add end date.
+- The Starts and Ends rows show the two ends and choose the end the keys move. A click or a drop chooses the end it moved, so the keys go on from there. A drag across days chooses the start.
+- From the keyboard, Shift with an arrow moves the end. To move the start, choose the Starts row, move the cursor, and press Enter. Enter on a day moves the chosen end, even when the other end is nearer. The keys never swap the ends in one step. To move a range to earlier days, move the start first, then the end.
+- Disabled days are the days the next pick cannot take. With the pointer, that is a click or a drop. After a key, it is Enter on the chosen end, so days after the end are disabled while the keys move the start. An end's own day that the pick cannot take shows its cap faded. While you hold an end, the day you pressed is never disabled, since letting go there leaves the date as it is.
 - The calendar's keyboard cursor shows once you press a key, and hides when you move, press, or scroll the mouse. With the mouse, the day under the pointer shows instead. A picker opened by its key shows the cursor on the chosen day at once.
 - Tab and Shift+Tab move between the Date, Time, and Repeat views. Up and Down move focus between the card's controls outside the calendar and the clock, where the arrows move the cursor instead.
-- The start and the end move independently. Changing one never moves the other.
+- The start and the end move independently. Changing one never moves the other, except when a held end swaps past it.
 - The picker warns but does not refuse. An end before its start, such as ~11:30-01:00~, or a deadline at 00:00, which is the start of that day, shows one short line. The text stays as written.

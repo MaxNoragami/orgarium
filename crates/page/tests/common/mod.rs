@@ -171,6 +171,14 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
     let least = keyboard_step();
     let mut out = Vec::new();
     for (name, m) in &marks {
+        let all = marks.iter().filter(|(n, _)| n == name).count();
+        if all > 1 {
+            out.push(format!("{name}: {all} marks at once"));
+        }
+        // A disabled item is exempt from contrast, as WCAG exempts inactive controls.
+        if m.disabled {
+            continue;
+        }
         let fill = ui_kit::solid(m.color, m.ground);
         if let Some(text) = m.text {
             let c = contrast(text, fill);
@@ -197,10 +205,6 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
             }
             _ => {}
         }
-        let all = marks.iter().filter(|(n, _)| n == name).count();
-        if all > 1 {
-            out.push(format!("{name}: {all} marks at once"));
-        }
     }
     out.dedup();
     out
@@ -215,4 +219,22 @@ pub fn marks_on(cx: &mut VisualTestContext, name: &str) -> Vec<ui_kit::probe::Ma
         .filter(|(n, _)| n == name)
         .map(|(_, m)| m)
         .collect()
+}
+
+/// The targets the page asks to open.
+pub fn events(
+    view: &Entity<note_page::TextPage>,
+    cx: &mut VisualTestContext,
+) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = opened.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(view, move |_, e: &note_page::PageEvent, _| {
+            if let note_page::PageEvent::Open(t) = e {
+                sink.borrow_mut().push(t.clone());
+            }
+        })
+        .detach()
+    });
+    opened
 }

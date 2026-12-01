@@ -27,7 +27,7 @@
 - Headings have distinct sizes for levels 1 to 3, and weight and indent beyond that. A chevron folds a heading on hover. Bullet glyphs per level hang in the left margin, like list bullets.
 - A heading's TODO state is a chip that opens a menu of the file's states, including custom sequences from ~#+TODO:~ and ~#+SEQ_TODO:~. The priority is a chip with its own menu. Statistics cookies such as ~[1/3]~ and ~[33%]~ show as progress.
 - Heading tags are pills you can add and remove, with completion from the notebook. They line up in one column at the right of the heading lines, as Org's tag column does. ~#+filetags~ show on the page. Inherited tags show faded, and ~:ARCHIVE:~ dims its subtree.
-- A timestamp in a heading, such as ~*** lab <2024-11-25 Mon 08:00-09:30 +1w> :lab:~, shows as a pill in the heading line.
+- A timestamp in a heading, such as ~*** lab <2024-11-25 Mon 08:00-09:30 +1w> :lab:~, shows as a pill in the heading line, in the face and size of the heading's other chips.
 - Lists have bullets, numbers, and nesting with Tab and Shift+Tab. Enter continues a list, and Enter on an empty item leaves it. Checkboxes toggle on click.
 - A quote shows as a tinted, rounded card in the body face, the same kind of card as a code block's. Its fences are the card's padding, so a one-line quote is a compact card. A nested block is a card inset in it, a shade deeper. A quote that starts with ~[!type]~ shows as a callout on the same card.
 - A source block shows its language, highlights syntax, uses a monospace font, and indents with Tab.
@@ -49,5 +49,6 @@
 * Links
 
 - A link stays editable. While the caret is in it, it opens as its Org text with the label still styled as a link, and it closes into a chip when the caret leaves. A plain click edits it. Ctrl+click follows it. Back and forward restore the note and the caret.
-- Date pills open the same way, so a date can be typed as well as picked.
+- While the caret is in a link, a bar under it names where it leads, such as the linked note's title, and opens, copies, retargets, or removes it.
+- Date pills open the same way when the arrow keys move into them, so a date can be typed as well as picked. A click on a date pill opens the date picker alone and leaves the caret where it is.
 - Each note lists its backlinks at the bottom.

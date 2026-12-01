@@ -207,6 +207,24 @@ impl Index {
             .then(|| Destination::External(target.to_owned()))
     }
 
+    /// The title of the note `target` leads to from the note at `from`, found by [`Self::resolve`], as following the link finds it: the heading with its ID, or the whole note.
+    pub fn title_of(&self, target: &str, from: &Path) -> Option<String> {
+        let Destination::Note { path, id } = self.resolve(target, from)? else {
+            return None;
+        };
+        let here = self.notes.iter().filter(|n| n.path == path);
+        let mut here = here.collect::<Vec<_>>().into_iter();
+        let by_id = |n: &&Note| {
+            (id.as_deref())
+                .is_some_and(|id| n.id.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(id)))
+        };
+        let note = here
+            .clone()
+            .find(by_id)
+            .or_else(|| here.find(|n| !n.heading))?;
+        Some(note.title.clone())
+    }
+
     /// The link target to write for `note` from the note at `from`.
     pub fn target(note: &Note, from: &Path) -> String {
         match &note.id {
@@ -311,6 +329,17 @@ mod tests {
             index.resolve("https://x.org", &a),
             Some(Destination::External(_))
         ));
+        for (target, from, title) in [
+            ("id:aaa", &a, Some("Alpha")),
+            ("id:AAA", &a, Some("Alpha")),
+            ("id:ppp", &b, Some("Part")),
+            ("file:a.org", &a, Some("Alpha")),
+            ("file:../b.org", &a, Some("Beta heading")),
+            ("id:none", &a, None),
+            ("https://x.org", &a, None),
+        ] {
+            assert_eq!(index.title_of(target, from).as_deref(), title, "{target}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -98,7 +98,7 @@ impl EntityInputHandler for TextPage {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.popover_open() {
+        if !self.has_overlay() {
             self.put(range, text, cx);
         }
     }
@@ -111,7 +111,7 @@ impl EntityInputHandler for TextPage {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.popover_open() {
+        if self.has_overlay() {
             return;
         }
         let start = self.put(range, text, cx);
