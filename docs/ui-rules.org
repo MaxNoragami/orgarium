@@ -11,7 +11,10 @@ Tests check each rule. A broken rule is a failing test.
 | A list item's or heading's marker shows once, in the margin or as its text, wherever the caret is. | ~crates/page/tests/text_markers.rs~ |
 | Opening a popover, a menu, or a picker moves no block. Moving the caret changes only the blocks it leaves and enters. | ~crates/page/tests/text_shift.rs~ |
 | Text has at least 4.5:1 contrast with what it sits on, chosen and keyboard fills, hovered settings, and quote cards at any depth included. A thin focus ring has 3:1. Borders at rest need no 3:1. | ~crates/page/tests/contrast.rs~, and as painted ~mark_problems~ in ~crates/page/tests/common/mod.rs~ |
-| Controls draw icons as SVG, never text characters, and a button with only an icon has a label. | ~crates/page/tests/glyphs.rs~, ~control_problems~, and ~crates/kit/tests/icons.rs~ |
+| Controls draw icons as SVG, never text characters, and a button with only an icon has a label and a tooltip. | ~crates/page/tests/glyphs.rs~, ~control_problems~, ~crates/kit/tests/icons.rs~, and ~crates/app/src/shell/labels_tests.rs~ |
+| Labels are short, a few words at most. Explanations go in tooltips and the accessible description. | ~crates/app/src/shell/labels_tests.rs~, over every button a session draws |
+| Popovers, menus, dropdown lists, link fields, and tooltips sit on the paper with a quiet 1 px edge, the shared radius, and the one soft shadow. | ~crates/page/tests/popovers.rs~, from the surfaces as painted |
+| No text is set in ~faint~, which is for decoration and disabled items. | ~crates/page/tests/inks.rs~, from the text and controls as painted |
 | The keyboard's marks show only after a key and go when the pointer moves, presses, or turns the wheel. Only a plain button, with no chosen state, shows a ring. Every other item shows the keyboard as a fill that stands off its ground at least as far as the calendar's band stands off the paper, or, on a chosen item, as the chosen fill one step darker. | ~crates/page/tests/focus.rs~ and, for the header, ~crates/app/src/shell/nav_tests.rs~ |
 | A chosen item is one darker fill, lifted by the one soft shadow from ~ui_kit::look~, with no border and no check. Tabs, segments, dropdown and menu rows, the dial's value, and a picked day share it. The pointer never replaces it. An item shows one mark at most, rings included, and a picked day's fill is one that range days and today lack. | ~crates/page/tests/chosen.rs~, and ~mark_problems~ on every frame they check |
 | The calendar's band is one bar a week, round at its ends and flat where it runs on into the next week, so no line divides the days inside it. A range's end day is a cap, round away from the band; a lone day is a circle. | ~crates/page/tests/chosen.rs~ and ~crates/kit/tests/kit.rs~ |
@@ -24,4 +27,3 @@ Tests check each rule. A broken rule is a failing test.
 These rules have no test yet:
 
 - Menus and dropdowns are popovers anchored to what opened them. A section expands in place only as a collapsible section with a labeled header and a chevron.
-- Labels are short, a few words at most. Explanations go in tooltips and the accessible description.
