@@ -19,3 +19,4 @@ sha2.workspace = true
 futures = "0.3"
 gpui = { workspace = true, features = ["test-support"] }
 tempfile = "3"
+testkit.workspace = true

@@ -43,6 +43,12 @@ impl AsRef<Path> for CanonicalPath {
     }
 }
 
+impl std::borrow::Borrow<Path> for CanonicalPath {
+    fn borrow(&self) -> &Path {
+        &self.0
+    }
+}
+
 impl fmt::Display for CanonicalPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0.display())

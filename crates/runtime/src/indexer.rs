@@ -73,6 +73,17 @@ impl NotebookIndex {
         &self.root
     }
 
+    /// Update one file from its saved source text; returns `true` only if titles or IDs changed.
+    pub fn update_from_text(
+        &mut self,
+        path: &CanonicalPath,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let doc = org_syntax::parse(text);
+        self.update_from_doc(path, &doc, cx)
+    }
+
     /// Update one file from an already-parsed document; returns `true` only if titles or IDs changed.
     pub fn update_from_doc(
         &mut self,

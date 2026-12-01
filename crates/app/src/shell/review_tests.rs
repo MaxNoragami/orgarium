@@ -16,7 +16,7 @@ fn edits_typed_while_navigation_is_saving_are_not_lost() {
     let mut app = app();
     let (gate, ctrl) = WriterGate::pair();
     app.update(|cx| {
-        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
+        let store = cx.new(|cx| DocumentStore::new(IoPool::Background, cx).with_gate(gate));
         set_store_for_test(store, cx);
     });
     let (shell, cx) = open(&mut app, a.clone());
@@ -60,7 +60,7 @@ fn edits_typed_while_close_is_saving_reach_disk_before_closing() {
     let mut app = app();
     let (gate, ctrl) = WriterGate::pair();
     app.update(|cx| {
-        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
+        let store = cx.new(|cx| DocumentStore::new(IoPool::Background, cx).with_gate(gate));
         set_store_for_test(store, cx);
     });
     let (shell, cx) = open(&mut app, path.clone());
@@ -168,26 +168,28 @@ fn deferred_reload_does_not_apply_stale_text_after_disk_reverts() {
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
 
-    let lease = shell.read_with(cx, |s, cx| s.store.read(cx).lease(&s.path).unwrap());
+    let lease = shell.update(cx, |s, cx| {
+        let path = s.path.clone();
+        s.store.update(cx, |st, cx| st.lease(&path, cx).unwrap())
+    });
 
     // External tool writes v2 while lease is held -> reload deferred.
     fs::write(&path, "v2\n").unwrap();
-    shell.update_in(cx, |s, w, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), w, cx);
+    shell.update(cx, |s, cx| {
+        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
     });
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "v1\n");
 
     // Disk reverts back to v1 before lease drops.
     fs::write(&path, "v1\n").unwrap();
-    shell.update_in(cx, |s, w, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), w, cx);
+    shell.update(cx, |s, cx| {
+        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
     });
     cx.run_until_parked();
 
-    // Dropping the lease and re-rendering must NOT restore stale v2!
+    // Dropping the lease must NOT restore stale v2!
     drop(lease);
-    shell.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "v1\n");
 }
@@ -275,7 +277,7 @@ fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
     let mut app = app();
     let (gate, ctrl) = WriterGate::pair();
     app.update(|cx| {
-        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
+        let store = cx.new(|cx| DocumentStore::new(IoPool::Background, cx).with_gate(gate));
         set_store_for_test(store, cx);
     });
     let (shell, cx) = open(&mut app, path.clone());
@@ -283,26 +285,86 @@ fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("-local");
     fs::write(&path, "external").unwrap();
-    shell.update_in(cx, |s, w, cx| {
-        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), w, cx);
+    shell.update(cx, |s, cx| {
+        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
     });
     cx.run_until_parked();
-    shell.read_with(cx, |s, _| assert!(s.conflict));
+    shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
 
     // Pause Keep mine at gate, then attempt Reload while the write is still in flight.
     shell.update(cx, |s, cx| s.keep_mine(cx));
     cx.run_until_parked();
     assert!(ctrl.try_take_started(), "Keep mine write paused at gate");
 
-    shell.update_in(cx, |s, w, cx| s.reload_from_disk(w, cx));
+    shell.update(cx, |s, cx| s.reload_from_disk(cx));
     cx.run_until_parked();
 
     ctrl.release();
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "base-local");
     assert_eq!(fs::read_to_string(&path).unwrap(), "base-local");
-    shell.read_with(cx, |s, _| {
-        assert!(!s.conflict);
+    shell.read_with(cx, |s, cx| {
+        assert!(!s.is_conflict(cx));
         assert_eq!(s.error, None);
     });
+}
+
+#[test]
+fn deleted_open_note_enters_conflict_and_keep_mine_recreates_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "base\n").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+
+    fs::remove_file(&path).unwrap();
+    shell.update(cx, |s, cx| {
+        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+    });
+    cx.run_until_parked();
+    shell.read_with(cx, |s, cx| {
+        assert!(s.is_conflict(cx), "deleted open note must surface conflict");
+    });
+
+    shell.update(cx, |s, cx| s.keep_mine(cx));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "base\n");
+    shell.read_with(cx, |s, cx| {
+        assert!(!s.is_conflict(cx));
+        assert_eq!(s.error, None);
+    });
+}
+
+#[test]
+fn reverting_disk_to_base_clears_conflict_and_resumes_autosave() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "base\n").unwrap();
+    let mut app = app();
+    let clock = app.executor();
+    let (shell, cx) = open(&mut app, path.clone());
+
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("mine");
+    fs::write(&path, "external\n").unwrap();
+    shell.update(cx, |s, cx| {
+        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+    });
+    cx.run_until_parked();
+    shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
+
+    fs::write(&path, "base\n").unwrap();
+    shell.update(cx, |s, cx| {
+        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), cx);
+    });
+    cx.run_until_parked();
+    shell.read_with(cx, |s, cx| {
+        assert!(
+            !s.is_conflict(cx),
+            "reverting disk to base must clear conflict"
+        );
+    });
+    clock.advance_clock(AUTOSAVE_DELAY);
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "base\nmine");
 }

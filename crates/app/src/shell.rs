@@ -9,11 +9,11 @@ mod history;
 #[cfg(test)]
 mod nav_tests;
 mod registry;
+mod reload;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
 mod tests;
-mod watch;
 
 pub use registry::{focus_existing, init_store, persist_session, store};
 
@@ -38,11 +38,8 @@ pub struct Shell {
     pub(super) page: Entity<TextPage>,
     pub(super) store: Entity<DocumentStore>,
     pub(super) error: Option<String>,
-    pub(super) conflict: bool,
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,
-    pub(super) pending_reload: bool,
-    pub(super) pending_reload_task: Option<Task<()>>,
     pub(super) index: Entity<NotebookIndex>,
     pub(super) _watcher: Option<Entity<FolderWatcher>>,
     /// Notes behind and ahead, with the caret to restore.
@@ -133,7 +130,7 @@ impl Shell {
                 ui_kit::Button::new("conflict-reload", "Reload", pal)
                     .h(px(24.))
                     .disabled(saving)
-                    .on_click(cx.listener(|s, _, w, cx| s.reload_from_disk(w, cx))),
+                    .on_click(cx.listener(|s, _, _, cx| s.reload_from_disk(cx))),
             )
             .child(
                 ui_kit::Button::new("conflict-keep", "Keep mine", pal)
@@ -184,7 +181,7 @@ impl Shell {
                             .child(e.clone())
                     })),
             )
-            .children(self.conflict.then(|| self.conflict_actions(cx)))
+            .children(self.is_conflict(cx).then(|| self.conflict_actions(cx)))
             .child(
                 div()
                     .flex()
@@ -211,7 +208,6 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.maybe_flush_deferred_reload(window, cx);
         let floating = matches!(
             window.window_decorations(),
             Decorations::Client { tiling } if !tiling.is_tiled()

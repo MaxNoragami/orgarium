@@ -5176,6 +5176,7 @@ dependencies = [
  "org-syntax",
  "sha2",
  "tempfile",
+ "testkit",
 ]
 
 [[package]]

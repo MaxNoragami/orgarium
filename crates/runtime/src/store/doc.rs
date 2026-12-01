@@ -1,65 +1,76 @@
-//! Per-document state, RAII leases, and public store status/event types.
-use crate::io::ContentHash;
+//! Per-document runtime entry, live buffer reader, RAII lease, and store event types.
+use crate::io::{ContentHash, WriteCheck, atomic_write, compare_and_write, hash_bytes, read_note};
+use crate::note_state::{DiskState, IoOutcome, NoteState, Phase, SaveError, SaveMode};
 use crate::path::CanonicalPath;
 use gpui::{App, EntityId, Task};
-use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Live buffer snapshot callback owned by [`super::DocumentStore`]; returns `None` once the view is dropped.
-pub type NoteReader = Box<dyn Fn(&App) -> Option<(u64, String)>>;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SaveStatus {
-    Clean,
-    Dirty,
-    Saving,
-    Conflict,
-    Error(String),
+/// Live buffer callbacks owned by [`super::DocumentStore`]; return `None` once the view is dropped.
+pub struct NoteReader {
+    rev: Box<dyn Fn(&App) -> Option<u64>>,
+    snapshot: Box<dyn Fn(&App) -> Option<(u64, String)>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SaveError {
-    Conflict,
-    Io(String),
-}
-
-impl fmt::Display for SaveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SaveError::Conflict => write!(f, "Not saved: file changed on disk"),
-            SaveError::Io(e) => write!(f, "Not saved: {e}"),
+impl NoteReader {
+    pub fn new(
+        rev: impl Fn(&App) -> Option<u64> + 'static,
+        snapshot: impl Fn(&App) -> Option<(u64, String)> + 'static,
+    ) -> Self {
+        Self {
+            rev: Box::new(rev),
+            snapshot: Box::new(snapshot),
         }
+    }
+
+    pub fn rev(&self, cx: &App) -> Option<u64> {
+        (self.rev)(cx)
+    }
+
+    pub fn snapshot(&self, cx: &App) -> Option<(u64, String)> {
+        (self.snapshot)(cx)
     }
 }
 
+/// Why leaving or replacing an open note failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LeaveError {
     Leased,
     Save(SaveError),
 }
 
+/// Events emitted by [`super::DocumentStore`] to open windows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreEvent {
     Saved {
         path: CanonicalPath,
         rev: u64,
+        text: Arc<str>,
     },
-    Conflict {
+    Reload {
         path: CanonicalPath,
+        text: Arc<str>,
+        hash: ContentHash,
+        epoch: u64,
     },
-    Error {
+    PhaseChanged {
         path: CanonicalPath,
-        message: String,
+        phase: Phase,
     },
 }
 
 /// RAII guard preventing a note from being replaced or reloaded while a draft is open.
-pub struct Lease(pub(super) Arc<AtomicUsize>);
+pub struct Lease {
+    pub(super) path: CanonicalPath,
+    pub(super) count: Arc<AtomicUsize>,
+    pub(super) on_release: async_channel::Sender<CanonicalPath>,
+}
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Release);
+        if self.count.fetch_sub(1, Ordering::AcqRel) == 1 {
+            let _ = self.on_release.try_send(self.path.clone());
+        }
     }
 }
 
@@ -68,15 +79,10 @@ pub(super) type Waiter = (u64, bool, async_channel::Sender<Result<(), SaveError>
 pub(super) struct OpenDoc {
     pub(super) owner: Option<EntityId>,
     pub(super) reader: Option<NoteReader>,
-    pub(super) base_hash: Option<ContentHash>,
-    pub(super) rev: u64,
-    pub(super) saved_rev: u64,
-    pub(super) status: SaveStatus,
+    pub(super) state: NoteState,
     pub(super) leases: Arc<AtomicUsize>,
-    pub(super) in_flight: Option<u64>,
-    pub(super) pending_write: Option<(u64, String, bool)>,
     pub(super) debounce: Option<Task<()>>,
-    pub(super) write_task: Option<Task<()>>,
+    pub(super) io_task: Option<Task<()>>,
     pub(super) waiters: Vec<Waiter>,
 }
 
@@ -84,21 +90,16 @@ impl OpenDoc {
     pub(super) fn new(
         owner: Option<EntityId>,
         reader: NoteReader,
-        base_hash: Option<ContentHash>,
+        base: DiskState,
         rev: u64,
     ) -> Self {
         Self {
             owner,
             reader: Some(reader),
-            base_hash,
-            rev,
-            saved_rev: rev,
-            status: SaveStatus::Clean,
+            state: NoteState::new(base, rev),
             leases: Arc::new(AtomicUsize::new(0)),
-            in_flight: None,
-            pending_write: None,
             debounce: None,
-            write_task: None,
+            io_task: None,
             waiters: Vec::new(),
         }
     }
@@ -107,19 +108,23 @@ impl OpenDoc {
         self.leases.load(Ordering::Acquire) > 0
     }
 
+    pub(super) fn live_rev(&self, cx: &App) -> Option<u64> {
+        self.reader.as_ref().and_then(|r| r.rev(cx))
+    }
+
     pub(super) fn live_snapshot(&self, cx: &App) -> Option<(u64, String)> {
-        self.reader.as_ref().and_then(|r| r(cx))
+        self.reader.as_ref().and_then(|r| r.snapshot(cx))
     }
 
     pub(super) fn is_alive(&self, cx: &App) -> bool {
-        self.live_snapshot(cx).is_some()
+        self.live_rev(cx).is_some()
     }
 
     pub(super) fn is_clean(&self, cx: &App) -> bool {
-        let live_rev = self
-            .live_snapshot(cx)
-            .map_or(self.rev, |(r, _)| r.max(self.rev));
-        live_rev == self.saved_rev && self.in_flight.is_none() && self.pending_write.is_none()
+        let rev = self
+            .live_rev(cx)
+            .map_or(self.state.live_rev(), |r| r.max(self.state.live_rev()));
+        self.state.is_clean() && rev == self.state.saved_rev()
     }
 
     pub(super) fn notify_waiters_up_to(&mut self, rev: u64) {
@@ -142,5 +147,56 @@ impl OpenDoc {
                 true
             }
         });
+    }
+}
+
+pub(super) enum FlushStep {
+    Done(u64),
+    Wait(u64, async_channel::Receiver<Result<(), SaveError>>),
+}
+
+pub(super) fn run_write(
+    path: &CanonicalPath,
+    expected_base: Option<ContentHash>,
+    mode: SaveMode,
+    rev: u64,
+    text: String,
+) -> IoOutcome {
+    let res = match mode {
+        SaveMode::Force => atomic_write(path.as_path(), text.as_bytes())
+            .map(|()| WriteCheck::Written(hash_bytes(text.as_bytes()))),
+        SaveMode::Normal => compare_and_write(path, expected_base, &text),
+    };
+    match res {
+        Ok(WriteCheck::Written(hash)) => IoOutcome::WriteOk {
+            rev,
+            hash,
+            text: Arc::from(text),
+        },
+        Ok(WriteCheck::Conflict {
+            disk_text,
+            disk_hash,
+        }) => {
+            let disk = match (disk_text, disk_hash) {
+                (Some(t), Some(h)) => DiskState::Present {
+                    text: Arc::from(t),
+                    hash: h,
+                },
+                _ => DiskState::Missing,
+            };
+            IoOutcome::WriteConflict(disk)
+        }
+        Err(e) => IoOutcome::WriteError(e.to_string()),
+    }
+}
+
+pub(super) fn run_read(path: &CanonicalPath) -> IoOutcome {
+    match read_note(path) {
+        Ok(Some((text, hash))) => IoOutcome::ReadOk(DiskState::Present {
+            text: Arc::from(text),
+            hash,
+        }),
+        Ok(None) => IoOutcome::ReadOk(DiskState::Missing),
+        Err(e) => IoOutcome::ReadError(e.to_string()),
     }
 }

@@ -1,8 +1,9 @@
-//! Runtime primitives: resolved paths, off-thread file I/O, document leases, serialized per-note saving, background indexing, folder watching, session persistence, and single-instance hand-off.
+//! Runtime primitives: resolved paths, off-thread file I/O, per-note state machine, document store, background indexing, folder watching, session persistence, and single-instance hand-off.
 mod cancel;
 mod indexer;
 mod instance;
 mod io;
+mod note_state;
 mod path;
 mod session;
 mod store;
@@ -15,11 +16,12 @@ pub use io::{
     ContentHash, GateController, IoPool, WriteCheck, WriterGate, atomic_write, compare_and_write,
     hash_bytes, read_existing, read_note,
 };
+pub use note_state::{
+    DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
+};
 pub use path::CanonicalPath;
 pub use session::{SessionEntry, SessionWriter, default_session_path, load_session, save_session};
-pub use store::{
-    AUTOSAVE_DELAY, DocumentStore, Lease, LeaveError, NoteReader, SaveError, SaveStatus, StoreEvent,
-};
+pub use store::{AUTOSAVE_DELAY, DocumentStore, Lease, LeaveError, NoteReader, StoreEvent};
 pub use watcher::{
     FolderWatcher, RawWatchEvent, WATCH_DEBOUNCE, WatchEvent, is_relevant_org, start_raw_watcher,
 };

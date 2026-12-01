@@ -3,13 +3,14 @@ use super::registry::{
     acquire_notebook, collect_session, enqueue_session, flush_session_with, live_other_shells,
     register_shell, store as global_store,
 };
+use super::reload::remap_caret;
 use super::{Arrival, Miss, Shell, header::Control};
-use gpui::{App, AppContext, Context, Entity, EntityId, Window};
+use gpui::{App, AppContext, Context, Entity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place};
 use runtime::{
-    CanonicalPath, ContentHash, DocumentStore, IndexEvent, NoteReader, NotebookIndex, SaveError,
-    SessionEntry, StoreEvent,
+    CanonicalPath, ContentHash, DiskState, DocumentStore, IndexEvent, NoteReader, NotebookIndex,
+    Phase, SaveError, SessionEntry, StoreEvent, WatchEvent,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -19,13 +20,31 @@ use std::time::Duration;
 const QUIT_FLUSH_DEADLINE: Duration = Duration::from_secs(2);
 
 fn page_reader(page: &Entity<TextPage>) -> NoteReader {
-    let weak = page.downgrade();
-    Box::new(move |cx| {
-        weak.upgrade().map(|p| {
-            let p = p.read(cx);
-            (p.editor.note.revision(), p.text().to_owned())
-        })
-    })
+    let rev_weak = page.downgrade();
+    let snap_weak = page.downgrade();
+    NoteReader::new(
+        move |cx| {
+            rev_weak
+                .upgrade()
+                .map(|p| p.read(cx).editor.note.revision())
+        },
+        move |cx| {
+            snap_weak.upgrade().map(|p| {
+                let p = p.read(cx);
+                (p.editor.note.revision(), p.text().to_owned())
+            })
+        },
+    )
+}
+
+fn disk_base(text: &str, hash: Option<ContentHash>) -> DiskState {
+    match hash {
+        Some(hash) => DiskState::Present {
+            text: Arc::from(text),
+            hash,
+        },
+        None => DiskState::Missing,
+    }
 }
 
 impl Shell {
@@ -54,28 +73,29 @@ impl Shell {
         let store = global_store(cx);
         let io = store.read(cx).io();
         let (index, watcher) = acquire_notebook(notebook::root_for(path.as_path()), io, cx);
+        let base = disk_base(&text, base_hash);
         let page = Self::new_page(text, cx);
         let owner = cx.entity_id();
-        let _ = install_page(
-            &index, &store, owner, &path, base_hash, &page, caret, window, cx,
-        );
+        let rev = page.read(cx).editor.note.revision();
+        let reader = page_reader(&page);
+        let _ = store.update(cx, |s, cx| {
+            s.register(path.clone(), Some(owner), base, rev, reader, cx)
+        });
+        finish_page(&index, &path, &page, caret, window, cx);
         let events = cx.subscribe_in(&page, window, Self::on_page);
-        let store_events = cx.subscribe(&store, Self::on_store);
+        let store_events = cx.subscribe_in(&store, window, Self::on_store);
         let index_events = cx.subscribe(&index, Self::on_index);
         let watch_events = watcher
             .as_ref()
-            .map(|w| cx.subscribe_in(w, window, |s, _, e, w, cx| s.handle_watch_event(e, w, cx)));
+            .map(|w| cx.subscribe(w, |s, _, e, cx| s.handle_watch_event(e, cx)));
         register_shell(window.window_handle(), cx.entity().downgrade(), cx);
         Self {
             path,
             page,
             store,
             error: None,
-            conflict: false,
             pending_nav: None,
             pending_close: None,
-            pending_reload: false,
-            pending_reload_task: None,
             index,
             _watcher: watcher,
             history: Default::default(),
@@ -111,22 +131,38 @@ impl Shell {
         }
     }
 
-    fn on_store(&mut self, _: Entity<DocumentStore>, event: &StoreEvent, cx: &mut Context<Self>) {
+    fn on_store(
+        &mut self,
+        _: &Entity<DocumentStore>,
+        event: &StoreEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match event {
-            StoreEvent::Saved { path, .. } if *path == self.path => {
-                let doc = self.page.read(cx).editor.note.doc().clone();
+            StoreEvent::Saved { path, text, .. } if *path == self.path => {
                 self.index
-                    .update(cx, |idx, cx| idx.update_from_doc(path, &doc, cx));
-                self.conflict = false;
+                    .update(cx, |idx, cx| idx.update_from_text(path, text, cx));
                 self.error = None;
                 cx.notify();
             }
-            StoreEvent::Conflict { path } if *path == self.path => {
-                self.conflict = true;
-                self.fail(SaveError::Conflict.to_string(), cx);
+            StoreEvent::Reload {
+                path, text, epoch, ..
+            } if *path == self.path => {
+                if self.store.read(cx).epoch(&self.path) != Some(*epoch) || self.is_blocked(cx) {
+                    return;
+                }
+                self.apply_reload(text, window, cx);
             }
-            StoreEvent::Error { path, message } if *path == self.path => {
-                self.fail(message.clone(), cx);
+            StoreEvent::PhaseChanged { path, phase } if *path == self.path => {
+                self.error = match phase {
+                    Phase::Synced | Phase::Dirty => None,
+                    Phase::Conflict(DiskState::Present { .. }) => {
+                        Some(SaveError::Conflict.to_string())
+                    }
+                    Phase::Conflict(DiskState::Missing) => Some("File was deleted on disk".into()),
+                    Phase::Error(msg) => Some(msg.clone()),
+                };
+                cx.notify();
             }
             _ => {}
         }
@@ -136,6 +172,63 @@ impl Shell {
         let IndexEvent::Updated(snap) = event;
         let path = self.path.as_path();
         self.page.update(cx, |page, cx| offer(page, snap, path, cx));
+    }
+
+    /// Forward watcher events to the document store (and index in watcher-less tests until Step 2).
+    pub(super) fn handle_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
+        if self._watcher.is_none() {
+            match event {
+                WatchEvent::Rescan => self.index.update(cx, |idx, cx| idx.start_scan(cx)),
+                WatchEvent::Changed(paths) => self
+                    .index
+                    .update(cx, |idx, cx| idx.apply_disk_changes(paths.clone(), cx)),
+            }
+        }
+        self.store
+            .update(cx, |s, cx| s.notify_watch_event(event, cx));
+    }
+
+    fn apply_reload(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (old_text, old_caret) = {
+            let page = self.page.read(cx);
+            (page.text().to_owned(), page.editor.sel.head)
+        };
+        let caret = remap_caret(&old_text, old_caret, text);
+        let page = Self::new_page(text.to_owned(), cx);
+        let (owner, path) = (cx.entity_id(), self.path.clone());
+        let reader = page_reader(&page);
+        self.store
+            .update(cx, |s, _| s.rebind_reader(&path, owner, reader));
+        finish_page(&self.index, &path, &page, Some(caret), window, cx);
+        self._events = cx.subscribe_in(&page, window, Self::on_page);
+        self.page = page;
+        self.error = None;
+        self.save_session(cx);
+        cx.notify();
+    }
+
+    /// Conflict action: discard un-flushed local edits and load the disk version.
+    pub(super) fn reload_from_disk(&mut self, cx: &mut Context<Self>) {
+        if self.is_blocked(cx) {
+            return;
+        }
+        let path = self.path.clone();
+        self.store.update(cx, |s, cx| s.request_reload(&path, cx));
+    }
+
+    /// Conflict action: overwrite disk unconditionally with the local buffer.
+    pub(super) fn keep_mine(&mut self, cx: &mut Context<Self>) {
+        let path = self.path.clone();
+        self.store
+            .update(cx, |s, cx| s.force_save(&path, cx))
+            .detach();
+    }
+
+    pub(super) fn is_conflict(&self, cx: &App) -> bool {
+        matches!(
+            self.store.read(cx).phase(&self.path),
+            Some(Phase::Conflict(_))
+        )
     }
 
     /// Whether an open overlay or document lease blocks leaving or replacing this note.
@@ -152,7 +245,7 @@ impl Shell {
         self.path == *path && self.page_rev(cx) == rev && !self.is_blocked(cx)
     }
 
-    fn sync_notebook(&mut self, path: &CanonicalPath, window: &mut Window, cx: &mut Context<Self>) {
+    fn sync_notebook(&mut self, path: &CanonicalPath, cx: &mut Context<Self>) {
         let new_root = notebook::root_for(path.as_path());
         if self.index.read(cx).root() == new_root.as_path() {
             return;
@@ -162,7 +255,7 @@ impl Shell {
         self._index_events = cx.subscribe(&index, Self::on_index);
         self._watch_events = watcher
             .as_ref()
-            .map(|w| cx.subscribe_in(w, window, |s, _, e, w, cx| s.handle_watch_event(e, w, cx)));
+            .map(|w| cx.subscribe(w, |s, _, e, cx| s.handle_watch_event(e, cx)));
         self.index = index;
         self._watcher = watcher;
     }
@@ -189,6 +282,7 @@ impl Shell {
         {
             return Err(Miss::AlreadyOpen);
         }
+        let base = disk_base(&text, Some(hash));
         let page = Self::new_page(text, cx);
         let at = match arrival {
             Arrival::Caret(at) => Some(at),
@@ -201,22 +295,19 @@ impl Shell {
             },
         };
         let old_path = self.path.clone();
-        self.sync_notebook(&path, window, cx);
-        if install_page(
-            &self.index,
-            &self.store,
-            owner,
-            &path,
-            Some(hash),
-            &page,
-            at,
-            window,
-            cx,
-        )
-        .is_err()
+        self.sync_notebook(&path, cx);
+        let rev = page.read(cx).editor.note.revision();
+        let reader = page_reader(&page);
+        if self
+            .store
+            .update(cx, |s, cx| {
+                s.register(path.clone(), Some(owner), base, rev, reader, cx)
+            })
+            .is_err()
         {
             return Err(Miss::AlreadyOpen);
         }
+        finish_page(&self.index, &path, &page, at, window, cx);
         if old_path != path {
             self.store
                 .update(cx, |s, cx| s.release_owner(&old_path, owner, cx));
@@ -224,8 +315,6 @@ impl Shell {
         self._events = cx.subscribe_in(&page, window, Self::on_page);
         self.page = page;
         self.path = path;
-        self.conflict = false;
-        self.pending_reload = false;
         self.error = None;
         self.save_session(cx);
         cx.notify();
@@ -343,26 +432,15 @@ impl Shell {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn install_page(
+fn finish_page(
     index: &Entity<NotebookIndex>,
-    store: &Entity<DocumentStore>,
-    owner: EntityId,
     path: &CanonicalPath,
-    base_hash: Option<ContentHash>,
     page: &Entity<TextPage>,
     caret: Option<usize>,
     window: &mut Window,
     cx: &mut App,
-) -> Result<(), EntityId> {
-    let (doc, rev) = {
-        let note = &page.read(cx).editor.note;
-        (note.doc().clone(), note.revision())
-    };
-    let reader = page_reader(page);
-    store.update(cx, |s, cx| {
-        s.register(path.clone(), Some(owner), base_hash, rev, reader, cx)
-    })?;
+) {
+    let doc = page.read(cx).editor.note.doc().clone();
     index.update(cx, |idx, cx| idx.update_from_doc(path, &doc, cx));
     let snap = index.read(cx).snapshot();
     page.update(cx, |p, cx| {
@@ -373,7 +451,6 @@ fn install_page(
         }
     });
     window.focus(&gpui::Focusable::focus_handle(page, cx), cx);
-    Ok(())
 }
 
 pub(super) fn find(

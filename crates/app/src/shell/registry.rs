@@ -33,7 +33,7 @@ pub fn store(cx: &App) -> Entity<DocumentStore> {
 /// Install the shared document store, notebook registry, and serialized session writer.
 pub fn init_store(cx: &mut App, io: IoPool) {
     if cx.try_global::<Store>().is_none() {
-        let store = cx.new(|_| DocumentStore::new(io));
+        let store = cx.new(|cx| DocumentStore::new(io, cx));
         cx.set_global(Store(store));
     }
     if cx.try_global::<Notebooks>().is_none() {
