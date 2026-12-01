@@ -211,3 +211,13 @@ fn macros_calls_and_inline_source_hold_no_objects() {
     let cell = "src_x{\\alpha}";
     assert_eq!(org_syntax::spans::cell_spans(cell).len(), 1);
 }
+
+/// An inline footnote runs to the `]` that pairs with its `[`, across lines, as `org-element-footnote-reference-parser` reads it.
+#[test]
+fn an_inline_footnote_can_span_lines() {
+    for s in ["[fn::\n]", "[fn:x:a\nb]", "a [fn::b [c]\nd] e"] {
+        let spans = org_syntax::spans::spans(s);
+        assert_eq!(spans.len(), 1, "{s:?}");
+        assert!(s[spans[0].range.clone()].ends_with(']'), "{s:?}");
+    }
+}

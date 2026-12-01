@@ -161,7 +161,7 @@ fn target(rest: &str) -> Option<Found> {
         .then_some(Found::Plain(end + 4))
 }
 
-/// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them.
+/// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them: to the `]` that pairs with the first `[`, across lines.
 fn footnote(rest: &str) -> Option<Found> {
     let after = rest.strip_prefix("[fn:")?;
     let label = after.len()
@@ -183,7 +183,6 @@ fn footnote(rest: &str) -> Option<Found> {
                     return Some(Found::Atom(AtomKind::FootnoteRef(inner), k + 1));
                 }
             }
-            '\n' => return None,
             _ => {}
         }
     }
