@@ -31,6 +31,7 @@ Several bugs found in review came back in new forms, because a fix guarded one c
 5. Let an open overlay own its draft. A menu, the date picker, or the link field must commit or discard before anything replaces the page, enforced where the page is swapped. Today every way of leaving a note calls ~may_leave~, and a new one must remember to.
 6. Give a note's path a type that can only be built resolved. A symbolic link once split one note into two files. Opening and following now resolve paths, but a path that skips that step would still compare wrong.
 7. Tie every requirement to a test. The text page never drew a date in a heading as a pill, and no test noticed when it replaced the old page, because the requirement in ~docs/requirements/editor.org~ had none. Tag each requirement line with the test that covers it, or list it here as not built, and let ~make check~ fail on a line that has neither. A rewrite then cannot drop a requirement silently.
+8. Give every source line a row. A row exists today only where a block shows text, so a line that shows nothing has no row for the arrows, clicks, or marks: empty settings needed their own fix, and a heading with no title is still skipped by Up. Lay out each source line as a row, with the height its look gives even when it shows nothing, so no kind of block can lose its row again.
 
 * Tests to carry over to TextPage
 
@@ -102,7 +103,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Dynamic blocks draw as the list they hold.
 - [ ] Typing ~> ~, three backticks, or ~$$~ at the start of a line leaves it as typed. It should start a quote, a source block, or display math.
 - [ ] The ~@~ menu inserts a date, a deadline, a scheduled date, a table chosen with a size grid, a quote, code, or a link.
-- [ ] Dates in text draw as two-part pills, like heading dates.
+- [ ] Dates draw as one-colour pills with ~→~ and ~↻~ in their text. They should follow org-modern: a two-part pill, the date on one shade and the time on the inverted shade, with the range and repeat drawn as icons, not characters.
 - [ ] Property drawers, tables, and LaTeX environments get their own editors. They open as editable Org text today.
 - [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does. Today it becomes DONE with ~CLOSED:~. Org 9.8.13 moves every repeating date in the entry, drops a ~SCHEDULED:~ date without a repeat, sets ~:LAST_REPEAT:~ in the property drawer, and adds a ~- State "DONE" from "TODO" [time]~ line under it, inside ~:LOGBOOK:~ only when the file has ~#+STARTUP: logdrawer~. ~crates/text/tests/commands.el~ can compare it once the command exists.
 - [x] Ticking a checkbox updates the parent boxes and the statistics cookies, such as ~[1/2]~, as Org does.
@@ -123,6 +124,10 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] Enter on a focused chip does not open it, a menu does not filter as you type, and there is no shortcut sheet.
 - [ ] Angle links such as ~<https://x>~ and ~<http:>~ are not read. Emacs reads them as links. The random Emacs check finds this at ~FUZZ_SEED=7~ and ~8~.
 - [ ] A table whose rows are only rules, such as ~|-+~ over ~|-|~, aligns to one column where Org aligns two.
+- [ ] A heading with no title, such as ~* ~ or ~* TODO~, has no row: Up skips it and its marks do not show. Item 8 of "Make bug classes impossible" removes the cause.
+- [ ] After Enter in a list, deleting the new ~-~ and pressing Enter again brings the ~-~ back, so you cannot leave the list that way. Enter on a line whose marker was deleted should leave the list.
+- [ ] Enter in a quote behaves oddly. Quote text should also be set in italic.
+- [ ] On Windows, dragging the header does not move the window.
 - [ ] Export and HTML syntax shows as plain Org text with no look of its own. These need one: export snippets such as ~@@html:<b>@@~, export blocks such as ~#+begin_export html~, the ~#+html:~ and ~#+latex:~ keywords, and ~#+attr_html:~ and other ~#+attr_~ lines. An HTML export block could show as a card with its language, like a code block, and could render its HTML as a preview.
 - [ ] Other Org syntax also has no look of its own: macros such as ~{{{date}}}~, ~#+include:~, inline source blocks such as ~src_python{1+1}~, inline Babel calls such as ~call_f()~, targets such as ~<<here>>~, horizontal rules (~-----~), fixed-width lines starting with ~: ~, comment blocks, and verse and center blocks. Each should read as Org reads it and get a calm look, such as a chip for a macro or a rule for ~-----~.
 - [x] The parser survives random input.
