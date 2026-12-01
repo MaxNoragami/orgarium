@@ -7,7 +7,7 @@
        (pin (pop args))
        (objects '(bold italic underline strike-through code verbatim link
                   timestamp latex-fragment footnote-reference statistics-cookie
-                  entity))
+                  entity export-snippet macro inline-babel-call inline-src-block))
        (elements '(headline planning property-drawer drawer item table src-block
                    example-block quote-block center-block special-block verse-block
                    export-block comment-block latex-environment fixed-width

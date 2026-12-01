@@ -1,6 +1,6 @@
 //! What we read in a document, printed as `element.el` prints what Emacs's `org-element` reads.
 use org_model::{AtomKind, Block, BlockKind, LiteralKind, MarkKind};
-use org_syntax::spans::{Span, SpanKind};
+use org_syntax::spans::{Opaque, Span, SpanKind};
 use std::ops::Range;
 
 /// Whitespace runs as one space, trimmed, and U+200B made visible, as `element-show` does.
@@ -30,6 +30,13 @@ fn type_name(kind: &SpanKind) -> &'static str {
             MarkKind::Code => "code",
             MarkKind::Verbatim => "verbatim",
             MarkKind::Link(_) | MarkKind::Url => "link",
+            MarkKind::Footnote(_) => "footnote-reference",
+        },
+        SpanKind::Opaque(o) => match o {
+            Opaque::ExportSnippet => "export-snippet",
+            Opaque::Macro => "macro",
+            Opaque::BabelCall => "inline-babel-call",
+            Opaque::InlineSource => "inline-src-block",
         },
         SpanKind::Atom(a) => match a {
             AtomKind::Timestamp(_) => "timestamp",

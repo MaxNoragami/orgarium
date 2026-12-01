@@ -43,6 +43,9 @@ fn into(rich: &mut Rich, s: &str, scope: Scope) {
                     false => &s[plain..i],
                 };
                 rich.text.push_str(before);
+                if let MarkKind::Footnote(_) = kind {
+                    rich.text.push_str(&s[i..i + inner.start]);
+                }
                 let start = rich.text.len();
                 let slot = rich.marks.len();
                 rich.marks.push(Mark {
@@ -56,6 +59,9 @@ fn into(rich: &mut Rich, s: &str, scope: Scope) {
                     into(rich, body, scope.inside(&kind));
                 }
                 rich.marks[slot].range.end = rich.text.len();
+                if let MarkKind::Footnote(_) = kind {
+                    rich.text.push_str(&s[i + inner.end..i + len]);
+                }
                 i += len;
                 if emphasis && let Some(after) = s[i..].strip_prefix(ZWSP) {
                     let next = after.chars().next();
@@ -65,7 +71,7 @@ fn into(rich: &mut Rich, s: &str, scope: Scope) {
                 }
                 plain = i;
             }
-            Some(Found::Plain(len)) => i += len,
+            Some(Found::Plain(len) | Found::Opaque(_, len)) => i += len,
             None => i += s[i..].chars().next().map_or(1, char::len_utf8),
         }
     }
@@ -99,6 +105,8 @@ impl Scope {
 
 pub(crate) enum Found {
     Plain(usize),
+    /// An object read as one piece of text.
+    Opaque(crate::spans::Opaque, usize),
     Atom(AtomKind, usize),
     Span {
         kind: MarkKind,
@@ -164,7 +172,7 @@ fn target(rest: &str) -> Option<Found> {
         .then_some(Found::Plain(end + 4))
 }
 
-/// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them: to the `]` that pairs with the first `[`, across lines.
+/// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them: to the `]` that pairs with the first `[`, across lines. An inline footnote's text holds objects, as a paragraph's does.
 fn footnote(src: &mut Source, i: usize) -> Option<Found> {
     let rest = &src.s[i..];
     let after = rest.strip_prefix("[fn:")?;
@@ -177,8 +185,15 @@ fn footnote(src: &mut Source, i: usize) -> Option<Found> {
         return None;
     }
     let k = src.pair(i, b'[')? - i;
-    let inner = rest[1..k].to_owned();
-    Some(Found::Atom(AtomKind::FootnoteRef(inner), k + 1))
+    if !inline {
+        let inner = rest[1..k].to_owned();
+        return Some(Found::Atom(AtomKind::FootnoteRef(inner), k + 1));
+    }
+    Some(Found::Span {
+        kind: MarkKind::Footnote(after[..label].to_owned()),
+        inner: 4 + label + 1..k,
+        len: k + 1,
+    })
 }
 
 fn cookie(src: &mut Source, i: usize) -> Option<Found> {

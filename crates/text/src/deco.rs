@@ -340,6 +340,16 @@ pub(crate) fn span(sp: Span, at: usize, out: &mut Vec<Deco>) {
     match sp.kind {
         SpanKind::Atom(AtomKind::Timestamp(t)) => out.push(widget(range, Widget::Date(t))),
         SpanKind::Atom(kind) => out.push(widget(range, Widget::Object(kind))),
+        SpanKind::Opaque(_) => {}
+        SpanKind::Mark {
+            kind: MarkKind::Footnote(_),
+            children,
+            ..
+        } => {
+            for c in children {
+                span(c, at, out);
+            }
+        }
         SpanKind::Mark {
             kind,
             inner,

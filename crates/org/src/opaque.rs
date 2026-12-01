@@ -2,6 +2,7 @@
 use crate::closers::Source;
 use crate::inline::{Found, prev_char};
 use crate::link::joins_latin_word;
+use crate::spans::Opaque;
 
 /// `@@backend:value@@`: its value runs to the next `@@`, across lines, as `org-element-export-snippet-parser` reads it.
 pub(crate) fn export_snippet(src: &mut Source, i: usize) -> Option<Found> {
@@ -16,7 +17,7 @@ pub(crate) fn export_snippet(src: &mut Source, i: usize) -> Option<Found> {
     }
     let value = 2 + backend + 1;
     let end = src.find(i + value, "@@")? - i;
-    Some(Found::Plain(end + 2))
+    Some(Found::Opaque(Opaque::ExportSnippet, end + 2))
 }
 
 /// `{{{name}}}` or `{{{name(args)}}}`, as `org-element-macro-parser` reads it: the name is an ASCII letter, then letters, digits, `-` and `_`, and the arguments run to the first `)}}}`, across lines.
@@ -37,7 +38,7 @@ pub(crate) fn macro_call(src: &mut Source, i: usize) -> Option<Found> {
         false if tail.starts_with("}}}") => 3,
         false => return None,
     };
-    Some(Found::Plain(3 + name + len))
+    Some(Found::Opaque(Opaque::Macro, 3 + name + len))
 }
 
 /// `call_name[header](args)[header]` at `s[i..]`, as `org-element-inline-babel-call-parser` reads it, or `src_lang[header]{body}`, as `org-element-inline-src-block-parser` does: at a word start, with brackets that pair up, across lines.
@@ -64,5 +65,9 @@ pub(crate) fn babel(src: &mut Source, i: usize) -> Option<Found> {
     if body == b'(' {
         at = past(at, b'[').unwrap_or(at);
     }
-    Some(Found::Plain(at - i))
+    let kind = match body {
+        b'(' => Opaque::BabelCall,
+        _ => Opaque::InlineSource,
+    };
+    Some(Found::Opaque(kind, at - i))
 }

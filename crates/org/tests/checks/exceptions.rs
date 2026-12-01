@@ -238,7 +238,7 @@ fn link_bracket(_: &Block, _: Option<&Block>, source: &str) -> Option<String> {
         .then(|| source.replace("][]", "] []"))
 }
 
-/// Org reads `d_x\a{}` as a subscript `_x\a` that runs over letters, digits, `.`, `,` and backslashes, holding a fragment, with `{}` after it; and `d_http:/x` or `-_http:/x` as a subscript `_http` and text, with no link. We read no subscripts, so `\a{}` is one fragment and `http:/x` a link. A space after the `_` or `^` makes the run plain text for both.
+/// Org reads `d_x\a{}` as a subscript `_x\a` that runs over letters, digits, `.`, `,` and backslashes, holding a fragment, with `{}` after it; `d_http:/x` or `-_http:/x` as a subscript `_http` and text, with no link; and `d_{{{m}}}`, `d_src_x{}` or `d_call_f()` as subscripts with no macro, source or call. We read no subscripts, so `\a{}` is one fragment, `http:/x` a link, and the rest a macro, source or call. A space after the `_` or `^` makes the run plain text for both.
 fn script_commands(doc: &str) -> String {
     let mut out = String::with_capacity(doc.len());
     let mut last = None;
@@ -253,7 +253,11 @@ fn script_commands(doc: &str) -> String {
         let link = last.is_some_and(|p: char| !p.is_whitespace())
             && !run.is_empty()
             && after[run.len()..].starts_with(':');
-        if mark && (fragment || link) {
+        let opaque = last.is_some_and(|p: char| !p.is_whitespace())
+            && ["{{{", "src_", "call_"]
+                .iter()
+                .any(|o| after.starts_with(o));
+        if mark && (fragment || link || opaque) {
             out.push(' ');
         }
         last = Some(c);

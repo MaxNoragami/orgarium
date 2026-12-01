@@ -128,6 +128,40 @@ const CASES: &[(&str, &str, &str)] = &[
         "*a\n\\begin{not an env}\nb*\n",
         "bold\t*a \\begin{not an env} b*\nlatex-fragment\t\\begin{not an env}\n",
     ),
+    (
+        "an inline footnote holds objects, over lines too",
+        "x [fn::one\n[[id:foo]] and <2026-12-01 Tue>]\n\n\
+         [fn:n:*b* [fn::c] [50%] \\alpha https://x.org]\n",
+        "footnote-reference\t[fn::one [[id:foo]] and <2026-12-01 Tue>]\nlink\t[[id:foo]]\n\
+         timestamp\t<2026-12-01 Tue>\nfootnote-reference\t[fn:n:*b* [fn::c] [50%] \\alpha https://x.org]\n\
+         bold\t*b*\nfootnote-reference\t[fn::c]\nstatistics-cookie\t[50%]\nentity\t\\alpha\n\
+         link\thttps://x.org\n",
+    ),
+    (
+        "an inline footnote in a table cell holds objects",
+        "| a [fn::*b* <2026-12-01 Tue>] | c |\n",
+        "table\nfootnote-reference\t[fn::*b* <2026-12-01 Tue>]\nbold\t*b*\ntimestamp\t<2026-12-01 Tue>\n",
+    ),
+    (
+        "export snippets, macros, inline calls and inline source are objects of their own",
+        "@@html:x@@ {{{m(a)}}} call_f(x) src_sh{y} {{{n}}} call_g[h](i)[j]\n\n\
+         *@@h:x@@* [fn::{{{m}}}]\n",
+        "export-snippet\t@@html:x@@\nmacro\t{{{m(a)}}}\ninline-babel-call\tcall_f(x)\n\
+         inline-src-block\tsrc_sh{y}\nmacro\t{{{n}}}\ninline-babel-call\tcall_g[h](i)[j]\n\
+         bold\t*@@h:x@@*\nexport-snippet\t@@h:x@@\nfootnote-reference\t[fn::{{{m}}}]\nmacro\t{{{m}}}\n",
+    ),
+    (
+        "a table cell and a link label read snippets and macros, and a label reads calls too",
+        "| @@h:x@@ {{{m}}} call_f(x) src_sh{y} |\n\n[[k][@@h:x@@ {{{m}}} call_f(x) src_sh{y}]]\n",
+        "table\nexport-snippet\t@@h:x@@\nmacro\t{{{m}}}\n\
+         link\t[[k][@@h:x@@ {{{m}}} call_f(x) src_sh{y}]]\nexport-snippet\t@@h:x@@\nmacro\t{{{m}}}\n\
+         inline-babel-call\tcall_f(x)\ninline-src-block\tsrc_sh{y}\n",
+    ),
+    (
+        "an export snippet runs over a begin line with no environment name",
+        "a @@html:x\n\\begin{not an env}\ny@@ b\n",
+        "export-snippet\t@@html:x \\begin{not an env} y@@\n",
+    ),
 ];
 
 #[test]

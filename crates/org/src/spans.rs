@@ -13,8 +13,19 @@ pub struct Span {
     pub kind: SpanKind,
 }
 
+/// An object Org reads as one piece of text with no objects inside, which the page draws as text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opaque {
+    ExportSnippet,
+    Macro,
+    BabelCall,
+    InlineSource,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpanKind {
+    /// Read as one piece of text: an export snippet, a macro, an inline Babel call or source block.
+    Opaque(Opaque),
     /// Drawn as one thing: a date, a plain link, math, an entity.
     Atom(AtomKind),
     /// Text with a style, between delimiters: `inner` is the text, the
@@ -66,6 +77,13 @@ fn scan(s: &str, within: Range<usize>, scope: Scope, out: &mut Vec<Span>) {
                         inner,
                         children,
                     },
+                });
+                i += len;
+            }
+            Some(Found::Opaque(kind, len)) => {
+                out.push(Span {
+                    range: i..i + len,
+                    kind: SpanKind::Opaque(kind),
                 });
                 i += len;
             }

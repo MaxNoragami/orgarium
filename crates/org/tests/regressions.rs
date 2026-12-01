@@ -113,6 +113,7 @@ fn an_export_snippet_holds_no_objects() {
     let spans = |s: &str| -> Vec<String> {
         org_syntax::spans::spans(s)
             .iter()
+            .filter(|sp| !matches!(sp.kind, org_syntax::spans::SpanKind::Opaque(_)))
             .map(|sp| s[sp.range.clone()].to_owned())
             .collect()
     };
@@ -205,6 +206,7 @@ fn macros_calls_and_inline_source_hold_no_objects() {
     let objects = |s: &str| -> Vec<String> {
         org_syntax::spans::spans(s)
             .iter()
+            .filter(|sp| !matches!(sp.kind, org_syntax::spans::SpanKind::Opaque(_)))
             .map(|sp| s[sp.range.clone()].to_owned())
             .collect()
     };
