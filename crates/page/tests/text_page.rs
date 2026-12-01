@@ -112,15 +112,8 @@ fn date_pills_write_back_to_their_org_ranges() {
         });
         cx.simulate_click(p, Modifiers::none());
         assert_eq!(view.read_with(cx, |v, _| v.rows()), rows);
-        let texts = view.read_with(cx, |v, _| v.row_texts().join("\n"));
-        assert!(
-            texts.contains("<2026-11-28 Sat>"),
-            "the pill opens: {texts}"
-        );
         cx.simulate_keystrokes("right escape");
         assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), org);
-        view.update(cx, |v, cx| v.set_caret(org.len(), cx));
-        cx.run_until_parked();
         cx.simulate_click(p, Modifiers::none());
         cx.simulate_keystrokes("right enter");
         assert_eq!(

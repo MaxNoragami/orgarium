@@ -391,7 +391,7 @@ fn a_click_on_a_cut_keys_ellipsis_lands_at_the_keys_end() {
 }
 
 #[test]
-fn a_click_on_a_settings_date_opens_its_text_and_the_picker() {
+fn a_click_on_a_settings_date_opens_the_picker_and_leaves_the_settings_closed() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, NOTE);
     put_caret(&view, cx, NOTE.len());
@@ -403,6 +403,8 @@ fn a_click_on_a_settings_date_opens_its_text_and_the_picker() {
         view.read_with(cx, |v, _| v.is_picking()),
         "the picker opens"
     );
+    let caret = view.read_with(cx, |v, _| v.editor.sel);
+    assert_eq!(caret, Selection::caret(NOTE.len()), "the caret stays");
     let line = view.read_with(cx, |v, _| v.shown_at(at));
-    assert_eq!(line, "#+date: <2026-11-28 Sat>", "and the date's text");
+    assert_eq!(line, " Sat 28 Nov ", "the settings stay closed");
 }

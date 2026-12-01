@@ -299,3 +299,46 @@ fn backspace_after_a_link_takes_its_label_a_letter_at_a_time() {
     cx.simulate_keystrokes("backspace");
     assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), "See  now\n");
 }
+
+#[test]
+fn a_click_on_a_date_pill_opens_the_picker_alone_and_the_arrows_open_its_text() {
+    let org = format!("* Trip {DATE}\nSCHEDULED: {DATE}\nMeet {DATE} there.\n\nEnd\n");
+    let starts: Vec<usize> = org.match_indices(DATE).map(|(i, _)| i).collect();
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    let end = org.len();
+    for (n, &at) in starts.iter().enumerate() {
+        view.update(cx, |v, cx| v.set_caret(end, cx));
+        cx.run_until_parked();
+        let pill = view.read_with(cx, |v, _| v.pills_drawn()[n].center());
+        cx.simulate_click(pill, Modifiers::none());
+        assert!(
+            view.read_with(cx, |v, _| v.is_picking()),
+            "pill {n} opens the picker"
+        );
+        let sel = view.read_with(cx, |v, _| v.editor.sel);
+        assert_eq!(
+            sel,
+            org_text::Selection::caret(end),
+            "pill {n} leaves the caret"
+        );
+        assert!(
+            !shown(&view, cx, at).contains(DATE),
+            "pill {n} stays a pill"
+        );
+        cx.simulate_keystrokes("escape");
+        view.update(cx, |v, cx| v.set_caret(at, cx));
+        cx.simulate_keystrokes("right");
+        assert!(
+            shown(&view, cx, at).contains(DATE),
+            "the arrows open pill {n}"
+        );
+        assert!(!view.read_with(cx, |v, _| v.is_picking()));
+        cx.simulate_keystrokes("alt-.");
+        let picking = view.read_with(cx, |v, _| v.picking());
+        if n != 1 {
+            assert_eq!(picking.as_deref(), Some(DATE), "Alt+. opens date {n}");
+        }
+        cx.simulate_keystrokes("escape");
+    }
+}
