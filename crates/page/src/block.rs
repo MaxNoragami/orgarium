@@ -318,7 +318,10 @@ fn side_chips(
             Widget::Key(k) => {
                 let most = px(style::SETTING_KEYS - chips::GAP + chips::text_pad());
                 let key = Chip::fitting(window, k, ChipKind::Key, chips::setting(), most);
-                out.push(key.at(px(-chips::text_pad()), y).of(source.clone()));
+                let key = key
+                    .tall(style.line_height)
+                    .at(px(-chips::text_pad()), px(0.));
+                out.push(key.of(source.clone()));
                 continue;
             }
             _ => continue,

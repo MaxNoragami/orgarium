@@ -32,7 +32,7 @@ While the caret is away, the settings block draws as a page title and rows of se
 - A setting's or the title's indentation is not drawn: every value starts in the value column.
 - Every setting and the title has a row, even with nothing to show, such as ~#+empty:~, an empty ~#+title:~, or ~#+filetags:~ with only chips. The arrow keys stop on it and a click lands on it.
 - The values of ~title~, ~author~, and ~date~, which Org reads as Org text, show their links, emphasis, and dates. Any other value that is one date alone is a date pill. ~#+filetags:~ shows tag chips, split as Org splits them: at ASCII spaces, tabs, and line breaks, then at colons. A non-breaking space stays inside a tag. Org reads the empty pieces of ~::~ as empty tags, which draw nothing. Every other value shows as written.
-- The row under the pointer has a tint behind it.
+- The row under the pointer has one tint behind it, the kit's hover fill (~ui_kit::look::hover~), across the whole row. A key has no box or fill of its own, so nothing is drawn over the tint, and its label is centred on its row.
 
 While the caret is on any line of the settings block, or beside it, the whole block shows as its Org text. ~crates/page/tests/text_settings.rs~ checks the settings block.
 

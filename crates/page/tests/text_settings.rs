@@ -73,6 +73,19 @@ fn a_setting_under_the_pointer_is_tinted() {
     let (tint, boxes) = view.read_with(cx, |v, _| (v.hover_tint(), v.block_boxes()));
     let tint = tint.expect("a tint behind the row");
     assert_eq!((tint.top(), tint.size.height), boxes[1]);
+    view.update(cx, |v, cx| {
+        v.record_chips();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (painted, chips) = view.read_with(cx, |v, _| (v.chips_painted().to_vec(), v.chip_boxes()));
+    let key = painted
+        .iter()
+        .find(|c| c.0.as_ref() == "AUTHOR")
+        .expect("the key");
+    assert_eq!(key.2.a, 0., "the key has no fill over the tint");
+    let row = boxes[1].0 + boxes[1].1 / 2.;
+    assert_eq!(chips[0].center().y, row, "the key is centred on its row");
     let body = view.read_with(cx, |v, _| v.point_of(NOTE.find("Body").unwrap()).unwrap());
     cx.simulate_mouse_move(body, None, Modifiers::none());
     cx.run_until_parked();

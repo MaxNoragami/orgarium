@@ -104,9 +104,10 @@ impl Chip {
 
     /// Its text and background colours as drawn, selected or not.
     pub fn colors(&self, selected: bool) -> (Hsla, Hsla) {
-        match selected {
-            true => (selected_fg(self.fg), selected_bg(self.bg)),
-            false => (self.fg, self.bg),
+        match (selected, self.bg.a > 0.) {
+            (true, true) => (selected_fg(self.fg), selected_bg(self.bg)),
+            (true, false) => (selected_fg(self.fg), self.bg),
+            (false, _) => (self.fg, self.bg),
         }
     }
 
@@ -121,12 +122,20 @@ impl Chip {
         use gpui::{TextAlign, fill};
         let r = px(5.);
         let (fg, bg) = self.colors(selected);
-        window.paint_quad(fill(bounds, bg).corner_radii(r));
+        if bg.a > 0. {
+            window.paint_quad(fill(bounds, bg).corner_radii(r));
+        }
         let h = bounds.size.height;
         let text = bounds.origin + point(px(PAD), px(0.));
         let label = if selected { &self.marked } else { &self.label };
         let _ = label.paint(text, h, TextAlign::Left, None, window, cx);
         (fg, bg)
+    }
+
+    /// As tall as `h`, its label centred in it.
+    pub fn tall(mut self, h: Pixels) -> Self {
+        self.bounds.size.height = h;
+        self
     }
 
     pub fn at(mut self, x: Pixels, y: Pixels) -> Self {
@@ -177,7 +186,7 @@ fn tint(hue: f32) -> (Hsla, Hsla) {
 
 /// A setting's key: muted text, no box.
 pub fn setting() -> (Hsla, Hsla) {
-    (style::muted(), style::paper())
+    (style::muted(), gpui::transparent_black())
 }
 
 /// The space before a chip's text; a label without a box lines up with the text column by shifting left by it.
