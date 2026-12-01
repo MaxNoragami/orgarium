@@ -278,9 +278,16 @@ impl RenderOnce for Button {
             let shown = cx.default_global::<Controls>();
             shown.texts.insert(self.id.clone(), self.text.clone());
         }
+        let icon_only = self.text.is_empty() && self.detail.is_none();
+        let tip_text = self.about.clone();
+        let labels = crate::probe::Labels {
+            text: self.text.clone(),
+            label: label.clone(),
+            about: tip_text.clone(),
+            disabled: self.disabled,
+        };
         let size = if self.grow { 13. } else { 14. };
         let icons = (self.icon, self.end_icon);
-        let icon_only = self.text.is_empty() && self.detail.is_none();
         let mut b = gpui_base::Button::new(self.id.clone())
             .role(self.role)
             .accessibility_label(label)
@@ -289,6 +296,7 @@ impl RenderOnce for Button {
             .focusable(self.focusable)
             .when(self.focusable, |b| b.key_context(BUTTON))
             .child(probe(self.id.clone()))
+            .child(crate::probe::labels(self.id.clone(), labels))
             .min_h(px(24.))
             .min_w(px(24.))
             .px(px(match (self.grow, icon_only) {
@@ -317,10 +325,10 @@ impl RenderOnce for Button {
             })
             .when(self.focusable, |b| b.track_focus(&focus))
             .when_some(self.expanded, |b, open| b.aria_expanded(open))
-            .when_some(self.about.clone(), |b, about| {
+            .when_some(self.about.clone(), |b, about| b.aria_description(about))
+            .when_some(tip_text, |b, about| {
                 let open = self.expanded == Some(true);
-                b.aria_description(about.clone())
-                    .when(!open, |b| b.tooltip(tip(about, p)))
+                b.when(!open, |b| b.tooltip(tip(about, p)))
             })
             .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)));
         b = aria_state(b, self.role, self.on);

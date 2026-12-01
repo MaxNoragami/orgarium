@@ -166,10 +166,7 @@ fn paint(
         });
         window.paint_quad(fill(r + origin, tint));
     }
-    let mut painted = view.update(cx, |v, _| v.painted_chips.take());
-    if let Some(p) = painted.as_mut() {
-        p.clear();
-    }
+    let (mut painted, mut texts) = view.update(cx, |v, _| v.take_records());
     for b in layout.blocks_in(&visible) {
         let at = origin + point(b.left, b.top);
         for (range, bg) in &b.pills {
@@ -192,6 +189,9 @@ fn paint(
                     let _ = seg
                         .shaped
                         .paint(origin, lh, TextAlign::Left, None, window, cx);
+                    if let Some(t) = texts.as_mut() {
+                        crate::probes::inks(b, line, seg, t);
+                    }
                 }
                 paint_strokes(row, top, lh, window);
             }
@@ -215,6 +215,7 @@ fn paint(
     view.update(cx, |v, _| {
         v.layout = layout;
         v.painted_chips = painted;
+        v.painted_text = texts;
     });
 }
 

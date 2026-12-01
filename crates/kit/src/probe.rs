@@ -20,6 +20,21 @@ pub struct Controls {
     pub marks: Vec<(SharedString, Mark)>,
     /// The bars of a calendar's band, as painted.
     pub band: Vec<Bar>,
+    /// The raised surfaces painted, in painting order.
+    pub surfaces: Vec<Surface>,
+    /// The text color each control and note drew its text in, by name, as GPUI hands it down to the text inside.
+    pub inks: BTreeMap<SharedString, Hsla>,
+    /// Each button's text, accessible label, tooltip, and whether it is disabled, by name.
+    pub buttons: BTreeMap<SharedString, Labels>,
+}
+
+/// What a button shows and says: its text, its accessible label, its tooltip, and whether it is disabled.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Labels {
+    pub text: SharedString,
+    pub label: SharedString,
+    pub about: Option<SharedString>,
+    pub disabled: bool,
 }
 
 /// Why an item shows a mark.
@@ -59,6 +74,17 @@ pub struct Bar {
     pub color: Hsla,
 }
 
+/// A raised surface as painted, such as a popover, a menu, a list, or a tooltip: where, its fill, the width of its edge on each side (top, right, bottom, left), its edge's color, its corners as in [`Mark`], and its shadow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Surface {
+    pub bounds: Bounds<Pixels>,
+    pub fill: Option<Hsla>,
+    pub edge: Option<Hsla>,
+    pub widths: [f32; 4],
+    pub corners: [f32; 4],
+    pub shadow: Vec<BoxShadow>,
+}
+
 impl Global for Controls {}
 
 impl Controls {
@@ -71,6 +97,9 @@ impl Controls {
         c.texts.clear();
         c.marks.clear();
         c.band.clear();
+        c.surfaces.clear();
+        c.inks.clear();
+        c.buttons.clear();
     }
 
     pub fn get(cx: &App, name: &str) -> Option<Bounds<Pixels>> {
@@ -101,8 +130,11 @@ pub fn popup(names: Vec<SharedString>) -> impl IntoElement {
 pub fn probe(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
-        move |b, _, cx| {
-            cx.default_global::<Controls>().drawn.insert(name, b);
+        move |b, window, cx| {
+            let ink = window.text_style().color;
+            let c = cx.default_global::<Controls>();
+            c.drawn.insert(name.clone(), b);
+            c.inks.insert(name, ink);
         },
         |_, _, _, _| {},
     )
@@ -116,8 +148,11 @@ pub fn probe(name: impl Into<SharedString>) -> impl IntoElement {
 pub fn note(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
-        move |_, _, cx| {
-            cx.default_global::<Controls>().shown.insert(name);
+        move |_, window, cx| {
+            let ink = window.text_style().color;
+            let c = cx.default_global::<Controls>();
+            c.shown.insert(name.clone());
+            c.inks.insert(name, ink);
         },
         |_, _, _, _| {},
     )
@@ -134,4 +169,30 @@ pub fn mark(name: impl Into<SharedString>, mark: Mark) -> impl IntoElement {
     .top_0()
     .left_0()
     .size_full()
+}
+
+/// A child that records `surface`, its parent's look, with the parent's bounds when it is painted.
+pub fn surface(surface: Surface) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, _, cx| {
+            let painted = Surface { bounds, ..surface };
+            cx.default_global::<Controls>().surfaces.push(painted)
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// A child that records what the button `name` shows and says when it is drawn.
+pub fn labels(name: SharedString, labels: Labels) -> impl IntoElement {
+    canvas(
+        move |_, _, cx| {
+            cx.default_global::<Controls>().buttons.insert(name, labels);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
 }

@@ -183,6 +183,28 @@ fn corners<E: Styled>(el: &mut E) -> [f32; 4] {
     })
 }
 
+/// The surface `el` is styled as: its fill, its edge on each side, its corners, and its shadow, read from its style.
+pub(crate) fn surface<E: Styled>(el: &mut E) -> crate::probe::Surface {
+    let px_of = |l: Option<AbsoluteLength>| match l {
+        Some(AbsoluteLength::Pixels(p)) => f32::from(p),
+        Some(AbsoluteLength::Rems(r)) => r.0 * 16.,
+        None => 0.,
+    };
+    let corners = corners(el);
+    let s = el.style();
+    let b = &s.border_widths;
+    crate::probe::Surface {
+        bounds: gpui::Bounds::default(),
+        fill: (s.background.as_ref())
+            .and_then(|f| f.color())
+            .and_then(|c| c.as_solid()),
+        edge: s.border_color,
+        widths: [b.top, b.right, b.bottom, b.left].map(px_of),
+        corners,
+        shadow: s.box_shadow.clone().unwrap_or_default(),
+    }
+}
+
 fn has_border<E: Styled>(el: &mut E) -> bool {
     let b = &el.style().border_widths;
     [b.top, b.right, b.bottom, b.left]

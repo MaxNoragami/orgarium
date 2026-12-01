@@ -85,12 +85,15 @@ pub fn lift(p: &Palette) -> Vec<BoxShadow> {
 /// Paper, a quiet 1 px edge, a 6 px radius and a small soft shadow: what a
 /// popover sits on. While it shows, the wheel counts as the pointer.
 pub fn raised<E: Styled + ParentElement>(el: E, p: &Palette) -> E {
-    el.child(look::track_wheel())
+    let mut el = el
+        .child(look::track_wheel())
         .bg(p.paper)
         .border_1()
         .border_color(p.edge)
         .rounded(px(6.))
-        .shadow(lift(p))
+        .shadow(lift(p));
+    let surface = look::surface(&mut el);
+    el.child(probe::surface(surface))
 }
 
 /// Transitions between a picker's views. Off by default: a view
