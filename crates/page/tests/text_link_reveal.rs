@@ -66,6 +66,56 @@ fn the_arrows_open_a_link_and_a_pill_as_they_reach_them_and_close_them_as_they_l
     }
 }
 
+/// The caret at `letter.end` is drawn at an edge of the letter there or of `letter`, and `letter` selected is highlighted over exactly its box, as the row's clusters place it.
+fn drawn_where_it_is(
+    view: &Entity<TextPage>,
+    cx: &mut VisualTestContext,
+    letter: std::ops::Range<usize>,
+) {
+    view.update(cx, |v, cx| v.set_caret(letter.end, cx));
+    cx.run_until_parked();
+    let (caret, boxes) = view.read_with(cx, |v, _| {
+        let near = [v.grapheme_box(letter.end), v.grapheme_box(letter.start)];
+        (v.point_of(letter.end).unwrap(), near)
+    });
+    let on_edge = boxes.iter().flatten().any(|b| {
+        let x = [b.left(), b.right()]
+            .iter()
+            .any(|x| (caret.x - *x).abs() < px(0.5));
+        x && b.top() <= caret.y && caret.y <= b.bottom()
+    });
+    assert!(
+        on_edge,
+        "the caret at {} is drawn at {caret:?}, off {boxes:?}",
+        letter.end
+    );
+    let sel = org_text::Selection {
+        anchor: letter.start,
+        head: letter.end,
+    };
+    view.update(cx, |v, cx| v.select(sel, cx));
+    cx.run_until_parked();
+    let (lit, letter_box, text) = view.read_with(cx, |v, _| {
+        let b = v.grapheme_box(letter.start);
+        let at = b.map(|b| (v.to_page_point(b.origin).x, b.size.width));
+        let text = v.text()[letter.clone()].to_owned();
+        (v.selection_boxes(), at.map(|(x, w)| (x, x + w)), text)
+    });
+    let Some(letter_box) = letter_box else {
+        assert!(
+            text.trim().is_empty(),
+            "only a space that ends a row has no box: {text:?}"
+        );
+        return;
+    };
+    assert_eq!(lit.len(), 1, "one highlight for {letter:?}");
+    let (l, r) = (lit[0][0], lit[0][2]);
+    assert!(
+        (l - letter_box.0).abs() < px(0.5) && (r - letter_box.1).abs() < px(0.5),
+        "{letter:?} is lit over {l:?}..{r:?}, drawn over {letter_box:?}"
+    );
+}
+
 #[test]
 fn the_arrows_stop_everywhere_in_links_and_pills_on_wrapped_rows_and_in_right_to_left_text() {
     let wrapped = format!(
@@ -84,6 +134,11 @@ fn the_arrows_stop_everywhere_in_links_and_pills_on_wrapped_rows_and_in_right_to
             .collect();
         let n = stops.len();
         assert_eq!(walk(&view, cx, "right", n), stops, "Right in {org:?}");
+        let mut prev = 0;
+        for &o in &stops {
+            drawn_where_it_is(&view, cx, prev..o);
+            prev = o;
+        }
         let mut back: Vec<usize> = stops[..n - 1].iter().rev().copied().collect();
         back.push(0);
         assert_eq!(walk(&view, cx, "left", n), back, "Left in {org:?}");

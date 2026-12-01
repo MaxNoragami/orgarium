@@ -2,6 +2,8 @@
 mod common;
 #[path = "relayout/moves.rs"]
 mod moves;
+#[path = "relayout/reveals.rs"]
+mod reveals;
 use common::{app, open};
 use gpui::{Bounds, Entity, Focusable, Pixels, VisualTestContext, point, px};
 use moves::{Oracle, click, keywords_above, scroll, vertical};
@@ -326,7 +328,11 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
             log.push(act(&mut rng, (&view, cx), &mut model, (&seeds, oracle)));
             let page = drawn(&view, cx);
             let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
+            let clicked = (log.iter().rev()).find(|l: &&String| !l.starts_with("scroll"));
+            let by_key = !clicked.is_some_and(|l| l.starts_with("click"));
             let why = if let Some(why) = misplaced(&view, cx) {
+                Some(why)
+            } else if let Some(why) = reveals::wrong_reveal(&view, cx, &model).filter(|_| by_key) {
                 Some(why)
             } else if (text.as_str(), sel) != (model.text(), model.sel) {
                 Some(format!(
