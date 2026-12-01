@@ -21,3 +21,5 @@ settings-open crates/page/look/settings.org @A._Writer
 settings-drawer crates/page/look/settings.org @:CREATED:
 quotes crates/page/look/quotes.org
 quotes-fence crates/page/look/quotes.org @+end
+review crates/page/look/review.org
+review-rtl crates/page/look/review.org @foo
