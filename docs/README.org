@@ -1,12 +1,12 @@
 #+title: Documentation
 
-- [[file:./architecture.org][About the architecture]]: principles, the concept map, decisions, and the runtime to build next.
-- [[file:./editing.org][Editing behavior]]: the rules for the caret, keys, and commands.
-- [[file:./rendering.org][Rendering and UI rules]]: how the page looks, and the test behind each UI rule.
-- [[file:./org-parity.org][About Org parity]]: how closely the app follows Org, and why.
-- [[file:./org-rules.org][Org rules]]: where the app reads or writes Org differently, or not obviously.
-- [[file:./testing.org][About the tests]]: references, inputs, and gates.
+- [[file:./architecture.org][About the architecture]]: principles, the main concepts, decisions, and the next work.
+- [[file:./editing.org][Editing behavior]]: the caret, keys, and commands.
+- [[file:./rendering.org][Rendering and UI rules]]: how the page looks, and the test for each UI rule.
+- [[file:./org-parity.org][About Org parity]]: how closely the app follows Org.
+- [[file:./org-rules.org][Org rules]]: where the app reads or writes Org differently.
+- [[file:./testing.org][About the tests]]: references, inputs, and private notes.
 - [[file:./development.org][Set up a development machine]]: build, run, and test.
-- [[file:./requirements/README.org][Requirements]]: what is wanted and not yet built.
+- [[file:./requirements/README.org][Requirements]]: what the app needs and does not have yet.
 - [[file:./roadmap.org][Roadmap]]: next steps and known gaps.
 - [[file:./writing.org][Writing rules]]: how to write these docs.

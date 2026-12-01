@@ -4,7 +4,7 @@ These rules apply to every change, by a person or a tool.
 
 * Before you commit
 
-Run ~make check~: formatting, clippy with warnings as errors, all tests, and the file length limit. A commit lands only when it passes. If your change touches how real notes are read or written, also run ~make corpus~.
+Run ~make check~. It checks formatting, runs clippy with warnings as errors, runs all tests, and checks the file length limit. A commit lands only when it passes. If your change touches how real notes are read or written, also run ~make corpus~.
 
 * Code
 
@@ -22,9 +22,9 @@ Add a test for every behavior you add or fix. Prefer a check against a reference
 * Commits
 
 - Make small commits with plain messages that say what changed.
-- Leave out co-author lines and notes about the tools that helped.
+- Leave out co-author lines and notes about the tools that helped write the change.
 - Never commit private notes.
 
 * Documentation
 
-Follow the [[file:./docs/writing.org][writing rules]]. Docs hold direction, principles, and decisions, not how the code works. Only the [[file:./docs/roadmap.org][roadmap]] says where the work stands. Remove an item from it when it lands.
+Follow the [[file:./docs/writing.org][writing rules]]. Docs hold direction, principles, and decisions. The code shows how things work. Only the [[file:./docs/roadmap.org][roadmap]] says where the work stands, so remove an item from it when the work lands.

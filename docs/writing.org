@@ -17,6 +17,9 @@ Split a document that mixes modes. Leave out what the code or a test already say
 - Use the short word. Cut words that do no work.
 - Name the real thing: the file, the command, the crate, the flag.
 - Keep sentences short, about 25 words at most. Split a sentence that carries two thoughts.
+- Write whole sentences, with their articles and verbs. Don't compress a rule into a fragment.
+- Keep "only" and "not" next to the word they limit.
+- Say what the code does, not how it feels. Skip metaphors and idioms.
 - Give each thing one name and keep it everywhere.
 - Write for any developer. Leave out personal paths, machines, and notes. Name the setting that points at them, such as ~NOTES_CORPUS~.
 

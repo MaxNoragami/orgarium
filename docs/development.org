@@ -14,14 +14,14 @@ cargo run --bin orgarium -- path/to/note.org
 - ~make check~ runs formatting, Clippy, tests, and the file length check.
 - ~make docs-fuzz~ runs the parser checks over the docs as they are now.
 - ~NOTES_CORPUS=/path/to/notes make corpus~ runs the checks over real notes. Separate multiple folders with colons.
-- ~make bench~ times typing in a release build and fails over budget. Run it on a quiet machine.
+- ~make bench~ times typing in a release build and fails when a key goes over its budget. Run it on a quiet machine.
 - ~FUZZ_CASES~ sets the number of cases. ~FUZZ_SEED~ changes the inputs. ~FUZZ_ALL=1~ lists failures, and ~FUZZ_SHRINK=1~ reduces Emacs failures to smaller examples.
 
 #+begin_src sh
 FUZZ_CASES=1000000 cargo test --release -p org-syntax --test checks random_documents_pass_the_parser_checks
 #+end_src
 
-See [[file:./testing.org][About the tests]] for what each check covers.
+[[file:./testing.org][About the tests]] explains what the checks cover.
 
 * Run the Emacs comparisons
 
@@ -33,5 +33,4 @@ make -C org-mode autoloads
 export ORG_LISP="$PWD/org-mode/lisp"
 #+end_src
 
-The comparisons report a skip if Emacs or ~ORG_LISP~ is missing. A version mismatch fails the check.
-Set ~ORG_RAW=1~ to compare element output without applying the named input exceptions.
+If Emacs or ~ORG_LISP~ is missing, the comparisons report a skip. A version mismatch fails the check. Set ~ORG_RAW=1~ to compare element output without applying the named input exceptions.
