@@ -1,5 +1,5 @@
 //! Inputs the fuzzer found, read as Org reads them.
-use org_model::{BlockKind, Heading};
+use org_model::{BlockKind, DrawerBody, Heading};
 
 fn heading(src: &str) -> Heading {
     match org_syntax::parse(src)
@@ -104,5 +104,25 @@ fn property_lines_are_read_as_org_property_drawer_re_reads_them() {
         drawer_under_heading(":PROPERTIES:\n:x:y\n:END:\n"),
         None,
         "no space after the key"
+    );
+}
+
+#[test]
+fn the_files_properties_follow_one_comment_at_most() {
+    let properties = |src: &str| {
+        let doc = org_syntax::parse(src);
+        let drawer = doc.blocks.last().map(|b| &b.kind);
+        matches!(drawer, Some(BlockKind::Drawer(d)) if matches!(d.body, DrawerBody::Properties(_)))
+    };
+    let drawer = ":PROPERTIES:\n:Y: \n:END:\n";
+    assert!(properties(drawer));
+    assert!(
+        properties(&format!("# a\n# b\n{drawer}")),
+        "one comment of two lines"
+    );
+    assert!(!properties(&format!("#\n\n#\n{drawer}")), "two comments");
+    assert!(
+        !properties(&format!("Text.\n{drawer}")),
+        "after a paragraph"
     );
 }

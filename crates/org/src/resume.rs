@@ -23,7 +23,7 @@ pub fn open_ended(block: &Block) -> bool {
 #[derive(Debug, PartialEq)]
 pub struct Above<'a> {
     last: [Option<&'a Block>; 2],
-    comments_only: bool,
+    properties_may_follow: bool,
 }
 
 impl<'a> Above<'a> {
@@ -31,7 +31,7 @@ impl<'a> Above<'a> {
         let n = blocks.len();
         Self {
             last: [blocks.get(n.wrapping_sub(1)), blocks.get(n.wrapping_sub(2))],
-            comments_only: blocks.iter().all(comment),
+            properties_may_follow: crate::parse::file_properties_may_follow(blocks),
         }
     }
 }
