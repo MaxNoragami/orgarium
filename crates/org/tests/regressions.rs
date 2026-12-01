@@ -154,6 +154,31 @@ fn a_plain_link_starts_at_a_word_start() {
     }
 }
 
+/// `org-element--latex-end-environment`: `\end{NAME}` in any case, anywhere on a line, then only spaces and tabs; and the name is ASCII letters, digits and `*`.
+#[test]
+fn a_latex_environment_ends_where_org_ends_it() {
+    let env = |src: &str| {
+        matches!(
+            &org_syntax::parse(src).blocks[0].kind,
+            BlockKind::Literal(l) if l.kind == org_model::LiteralKind::LatexEnv
+        )
+    };
+    for src in [
+        "\\begin{equation}\n\\end{equation}\n",
+        "\\begin{equation}\nx \\END{Equation} \t\n",
+        "\\begin{a*}\\end{a*}\n",
+    ] {
+        assert!(env(src), "{src:?}");
+    }
+    for src in [
+        "\\begin{equation}\n\\end{equation}2\n",
+        "\\begin{a b}\n\\end{a b}\n",
+        "\\begin{}\n\\end{}\n",
+    ] {
+        assert!(!env(src), "{src:?}");
+    }
+}
+
 /// Macros, inline Babel calls and inline source blocks hold no objects, as `org-element-macro-parser`, `org-element-inline-babel-call-parser` and `org-element-inline-src-block-parser` read them; a table cell reads no calls or source blocks of its own.
 #[test]
 fn macros_calls_and_inline_source_hold_no_objects() {
