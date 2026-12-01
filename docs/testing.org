@@ -10,7 +10,7 @@ The checks:
 
 - Reading a note never panics.
 - Writing what was read gives back the same bytes.
-- The parser finds the same elements and inline objects as Emacs's ~org-element~.
+- The parser finds the same elements and inline objects as Emacs's ~org-element~, each object starting and ending at the same place, without the blanks Org counts after it.
 - Aligning a table keeps its cell text and agrees with ~org-table-align~ within the documented padding rules.
 
 The input sources:

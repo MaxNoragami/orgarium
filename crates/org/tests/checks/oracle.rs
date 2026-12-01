@@ -172,8 +172,23 @@ const CASES: &[(&str, &str, &str)] = &[
 #[test]
 fn we_read_the_cases_as_emacs_does() {
     for (name, src, expected) in CASES {
-        assert_eq!(ours(src), *expected, "{name}");
+        assert_eq!(unplaced(&ours(src)), *expected, "{name}");
     }
+}
+
+/// What `element.el` prints, without where each object starts and ends, as the cases spell it.
+fn unplaced(printed: &str) -> String {
+    let line = |l: &str| {
+        let f: Vec<&str> = l.split('\t').collect();
+        let placed = f.len() == 4
+            && f[0] != "headline"
+            && f[1..3].iter().all(|n| n.parse::<usize>().is_ok());
+        match placed {
+            true => format!("{}\t{}\n", f[0], f[3]),
+            false => format!("{l}\n"),
+        }
+    };
+    printed.lines().map(line).collect()
 }
 
 #[test]
@@ -184,8 +199,9 @@ fn emacs_reads_the_cases_as_expected() {
     };
     let docs: Vec<&str> = CASES.iter().map(|c| c.1).collect();
     let (_, theirs) = emacs.run(&script("element.el"), &docs);
-    for ((name, _, expected), theirs) in CASES.iter().zip(theirs) {
-        assert_eq!(theirs, *expected, "Org {ORG} on {name}");
+    for ((name, src, expected), theirs) in CASES.iter().zip(theirs) {
+        assert_eq!(unplaced(&theirs), *expected, "Org {ORG} on {name}");
+        assert_eq!(ours(src), theirs, "where objects start and end in {name}");
     }
 }
 

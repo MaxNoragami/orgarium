@@ -1,4 +1,4 @@
-;; Print what org-element reads in each document: elements, inline objects, and plain text with U+200B.
+;; Print what org-element reads in each document: elements, inline objects with where they start and end, and plain text with U+200B.
 ;; Usage: emacs -Q --batch -l element.el IN OUT ORG-LISP-DIR ORG-VERSION, documents separated by NUL bytes.
 (let* ((args command-line-args-left)
        (in (pop args))
@@ -51,11 +51,11 @@
         ;; Radio links are implicit references that Folio does not support yet.
         ((and (eq type 'link) (equal (org-element-property :type o) "radio")) nil)
         ((not (org-element-lineage o no-objects))
-        (let ((end (- (org-element-property :end o)
+        (let ((begin (org-element-property :begin o))
+              (end (- (org-element-property :end o)
                       (or (org-element-property :post-blank o) 0))))
-          (format "%s\t%s\n" type
-                  (element-show (buffer-substring-no-properties
-                                 (org-element-property :begin o) end))))))))
+          (format "%s\t%d\t%d\t%s\n" type begin end
+                  (element-show (buffer-substring-no-properties begin end))))))))
   (let ((docs (with-temp-buffer
                 (insert-file-contents in)
                 (split-string (buffer-string) "\0"))))

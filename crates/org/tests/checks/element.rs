@@ -49,19 +49,61 @@ fn type_name(kind: &SpanKind) -> &'static str {
     }
 }
 
-/// Objects of `s` within `range`, and plain text with U+200B when `text`, in `org-element-map` order.
-fn objects(s: &str, spans: &[Span], range: Range<usize>, text: bool, out: &mut Vec<String>) {
-    let mut at = range.start;
+/// A document's places as Emacs counts them: from 1, in characters.
+pub struct Places(Vec<usize>);
+
+impl Places {
+    fn of(doc: &str) -> Self {
+        let mut at = vec![0; doc.len() + 1];
+        let mut n = 1;
+        for (b, c) in doc.char_indices() {
+            at[b] = n;
+            n += 1;
+            at[b + 1..b + c.len_utf8()].fill(n);
+        }
+        at[doc.len()] = n;
+        Places(at)
+    }
+}
+
+/// Where a text starts in the document, and the document's places.
+#[derive(Clone, Copy)]
+struct At<'a>(usize, &'a Places);
+
+impl At<'_> {
+    /// The place of `offset` of the text.
+    fn place(self, offset: usize) -> usize {
+        self.1.0[self.0 + offset]
+    }
+
+    /// The same document, from `offset` of the text on.
+    fn plus(self, offset: usize) -> Self {
+        At(self.0 + offset, self.1)
+    }
+}
+
+/// Objects of `s` within `range`, with where each starts and ends in the document, and plain text with U+200B when `text`, in `org-element-map` order.
+fn objects(
+    s: &str,
+    at: At,
+    spans: &[Span],
+    range: Range<usize>,
+    text: bool,
+    out: &mut Vec<String>,
+) {
+    let mut from = range.start;
     let plain = |from: usize, to: usize, out: &mut Vec<String>| {
         if text && s[from..to].contains('\u{200b}') {
             out.push(format!("TEXT\t{}", show(&s[from..to])));
         }
     };
     for sp in spans {
-        plain(at, sp.range.start, out);
+        plain(from, sp.range.start, out);
         out.push(format!(
-            "{}\t{}",
+            "{}\t{}\t{}\t{}",
             type_name(&sp.kind),
+            at.place(sp.range.start),
+            at.place(sp.range.end),
             show(&s[sp.range.clone()])
         ));
         if let SpanKind::Mark {
@@ -71,18 +113,20 @@ fn objects(s: &str, spans: &[Span], range: Range<usize>, text: bool, out: &mut V
         } = &sp.kind
             && !kind.literal()
         {
-            objects(s, children, inner.clone(), text, out);
+            objects(s, at, children, inner.clone(), text, out);
         }
-        at = sp.range.end;
+        from = sp.range.end;
     }
-    plain(at, range.end, out);
+    plain(from, range.end, out);
 }
 
 /// Objects in `s[range]`, found as the page finds them.
-fn objects_in(s: &str, range: Range<usize>, text: bool, out: &mut Vec<String>) {
+fn objects_in(s: &str, at: At, range: Range<usize>, text: bool, out: &mut Vec<String>) {
+    let at = at.plus(range.start);
     let part = &s[range];
     objects(
         part,
+        at,
         &org_syntax::spans::spans(part),
         0..part.len(),
         text,
@@ -128,7 +172,7 @@ fn element(block: &Block) -> Option<&'static str> {
 }
 
 /// Lines for one block: its element, then its objects.
-fn block(b: &Block, out: &mut Vec<String>) {
+fn block(b: &Block, at: At, out: &mut Vec<String>) {
     let src = b.source.as_str();
     match &b.kind {
         BlockKind::Heading(h) => {
@@ -143,27 +187,34 @@ fn block(b: &Block, out: &mut Vec<String>) {
                 &line[parts.title.clone()],
                 h.tags.join(":")
             ));
-            objects_in(line, parts.title, false, out);
+            objects_in(line, at, parts.title, false, out);
         }
-        BlockKind::Paragraph(_) => objects_in(src, 0..src.len(), true, out),
+        BlockKind::Paragraph(_) => objects_in(src, at, 0..src.len(), true, out),
         BlockKind::ListItem(item) => {
             out.push("item".into());
             let start = (item.indent.len() + item.marker.len()).min(src.len());
             let (tag, text) = item_tag(src, start);
             if let Some(tag) = tag {
-                objects_in(src, tag, false, out);
+                objects_in(src, at, tag, false, out);
             }
-            objects_in(src, text..src.len(), true, out);
+            objects_in(src, at, text..src.len(), true, out);
         }
         BlockKind::Footnote(f) => {
             out.push("footnote-definition".into());
             let start = format!("[fn:{}]{}", f.label, f.gap).len();
-            objects_in(src, start.min(src.len())..src.len(), true, out);
+            objects_in(src, at, start.min(src.len())..src.len(), true, out);
         }
         BlockKind::Table(_) => {
             out.push("table".into());
-            for line in src.lines() {
-                table_row(line, out);
+            let mut start = 0;
+            for line in src.split_inclusive('\n') {
+                let content = line.strip_suffix('\n').unwrap_or(line);
+                table_row(
+                    content.strip_suffix('\r').unwrap_or(content),
+                    at.plus(start),
+                    out,
+                );
+                start += line.len();
             }
         }
         _ => out.extend(element(b).map(str::to_owned)),
@@ -191,7 +242,7 @@ fn item_tag(src: &str, start: usize) -> (Option<Range<usize>>, usize) {
 }
 
 /// Objects in each cell of a table line; a rule or a formula line has none.
-fn table_row(line: &str, out: &mut Vec<String>) {
+fn table_row(line: &str, at: At, out: &mut Vec<String>) {
     let row = line.trim_start();
     if !row.starts_with('|') || row.starts_with("|-") {
         return;
@@ -200,20 +251,27 @@ fn table_row(line: &str, out: &mut Vec<String>) {
     if row.len() > 1 && row.ends_with('|') {
         cells.pop();
     }
+    let mut start = line.len() - row.len() + 1;
     for cell in cells {
+        let at = at.plus(start);
+        start += cell.len() + 1;
         let spans: Vec<_> = org_syntax::spans::cell_spans(cell)
             .into_iter()
             .filter(|span| !matches!(span.kind, SpanKind::Atom(AtomKind::Cookie(_))))
             .collect();
-        objects(cell, &spans, 0..cell.len(), false, out);
+        objects(cell, at, &spans, 0..cell.len(), false, out);
     }
 }
 
 /// What `element.el` prints for `src`, from our parse.
 pub fn ours(src: &str) -> String {
     let mut out = Vec::new();
-    for b in &org_syntax::parse(src).blocks {
-        block(b, &mut out);
+    let places = Places::of(src);
+    let doc = org_syntax::parse(src);
+    let mut start = doc.leading.len();
+    for b in &doc.blocks {
+        block(b, At(start, &places), &mut out);
+        start += b.source.len() + b.trailing.len();
     }
     out.iter().map(|l| format!("{l}\n")).collect()
 }
