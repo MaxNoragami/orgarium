@@ -1,19 +1,9 @@
 //! Folder watcher handling, auto-reload (deferred while leased), and conflict resolution.
 use super::{Arrival, Shell};
-use gpui::{Context, Entity, Window};
-use runtime::{ContentHash, FolderWatcher, WatchEvent};
+use gpui::{Context, Window};
+use runtime::{ContentHash, WatchEvent};
 
 impl Shell {
-    pub(super) fn on_watch(
-        &mut self,
-        _: &Entity<FolderWatcher>,
-        event: &WatchEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.handle_watch_event(event, window, cx);
-    }
-
     /// Process a debounced filesystem event for the open note (and index in watcher-less tests).
     pub(super) fn handle_watch_event(
         &mut self,

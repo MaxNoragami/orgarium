@@ -1,10 +1,10 @@
-//! Background notebook indexer publishing immutable `Arc<IndexSnapshot>` batches.
+//! Background notebook indexer publishing immutable `Arc<Index>` snapshots.
 use crate::cancel::{CancelFlag, CancelGuard};
 use crate::io::{IoPool, WriterGate};
 use crate::path::CanonicalPath;
 use crate::watcher::{FolderWatcher, WatchEvent};
 use gpui::{Context, Entity, EventEmitter, Priority, Subscription, Task};
-use notebook::{IndexSnapshot, IndexState, Note, notes_in, walk_org_files};
+use notebook::{Index, IndexState, Note, notes_in, walk_org_files};
 use org_model::Document;
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -13,21 +13,20 @@ use std::sync::Arc;
 /// Default number of `.org` files read and parsed per background batch.
 pub const INDEX_BATCH_SIZE: usize = 32;
 
-/// Events emitted by [`NotebookIndex`] whenever a new snapshot is published.
+/// Emitted by [`NotebookIndex`] whenever a new snapshot is published.
 #[derive(Clone, Debug)]
 pub enum IndexEvent {
-    Updated(Arc<IndexSnapshot>),
+    Updated(Arc<Index>),
 }
 
-/// Owns the notebook index state and drives off-thread batched scanning.
+/// Owns the notebook index state and drives off-thread batched scanning and watcher refreshes.
 pub struct NotebookIndex {
     io: IoPool,
     batch_size: usize,
     gate: Option<Arc<WriterGate>>,
     root: PathBuf,
     state: IndexState,
-    snapshot: Arc<IndexSnapshot>,
-    /// Paths updated directly from live docs during a scan so stale disk batches do not overwrite them.
+    snapshot: Arc<Index>,
     live_overrides: HashSet<PathBuf>,
     scan_task: Option<Task<()>>,
     pending_refresh: BTreeSet<PathBuf>,
@@ -66,8 +65,7 @@ impl NotebookIndex {
         self
     }
 
-    /// Current immutable snapshot; O(1) `Arc` clone with zero disk I/O on lookup.
-    pub fn snapshot(&self) -> Arc<IndexSnapshot> {
+    pub fn snapshot(&self) -> Arc<Index> {
         Arc::clone(&self.snapshot)
     }
 
@@ -75,7 +73,7 @@ impl NotebookIndex {
         &self.root
     }
 
-    /// Update one file's indexed entries from an already-parsed document; returns `true` if titles or IDs changed.
+    /// Update one file from an already-parsed document; returns `true` only if titles or IDs changed.
     pub fn update_from_doc(
         &mut self,
         path: &CanonicalPath,
@@ -96,84 +94,69 @@ impl NotebookIndex {
         true
     }
 
-    /// Remove a deleted file from the index; returns `true` if it was present.
-    pub fn remove_file(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
-        if !self.state.remove_file(path) {
-            return false;
-        }
-        self.publish(cx);
-        true
+    /// Subscribe this index once to `watcher` so disk changes update the index regardless of window count.
+    pub fn attach_watcher(&mut self, watcher: &Entity<FolderWatcher>, cx: &mut Context<Self>) {
+        self.watch_sub = Some(
+            cx.subscribe(watcher, |idx, _, ev: &WatchEvent, cx| match ev {
+                WatchEvent::Rescan => idx.start_scan(cx),
+                WatchEvent::Changed(paths) => idx.apply_disk_changes(paths.clone(), cx),
+            }),
+        );
     }
 
     /// Walk and parse the notebook in background batches: file I/O on `IoPool`, parsing at `Priority::Low`.
     pub fn start_scan(&mut self, cx: &mut Context<Self>) {
-        let root = self.root.clone();
-        let io = self.io;
-        let batch_size = self.batch_size;
-        let gate = self.gate.clone();
+        let (root, io, batch_size, gate) = (
+            self.root.clone(),
+            self.io,
+            self.batch_size,
+            self.gate.clone(),
+        );
         self.live_overrides.clear();
         self.scan_task = Some(cx.spawn(async move |this, cx| {
             let (_guard, cancel) = CancelGuard::new();
             let bg = cx.background_executor().clone();
-            let walk_cancel = cancel.clone();
+            let wc = cancel.clone();
             let files = io
-                .run(&bg, move || {
-                    walk_org_files(&root, || walk_cancel.is_cancelled())
-                })
+                .run(&bg, move || walk_org_files(&root, || wc.is_cancelled()))
                 .await;
             for chunk in files.chunks(batch_size) {
                 if cancel.is_cancelled() {
                     return;
                 }
-                if let Some(gate) = &gate {
-                    gate.wait().await;
+                if let Some(g) = &gate {
+                    g.wait().await;
                     if cancel.is_cancelled() {
                         return;
                     }
                 }
-                let batch = chunk.to_vec();
-                let parsed = read_and_parse_batch(batch, io, &bg, cancel.clone()).await;
+                let (parsed, _) = read_and_parse(chunk.to_vec(), io, &bg, cancel.clone()).await;
                 if cancel.is_cancelled() {
                     return;
                 }
-                let ok = this.update(cx, |idx, cx| idx.apply_scan_batch(parsed, cx));
+                let ok = this.update(cx, |idx, cx| {
+                    let keep = parsed
+                        .into_iter()
+                        .filter(|(p, _)| !idx.live_overrides.contains(p))
+                        .collect();
+                    if idx.state.upsert_batch(keep) {
+                        idx.publish(cx);
+                    }
+                });
                 if ok.is_err() {
                     return;
                 }
             }
             if !cancel.is_cancelled() {
-                let _ = this.update(cx, |idx, cx| idx.finish_scan(cx));
+                let _ = this.update(cx, |idx, cx| {
+                    idx.scan_task = None;
+                    idx.live_overrides.clear();
+                    if idx.state.set_ready(true) {
+                        idx.publish(cx);
+                    }
+                });
             }
         }));
-    }
-
-    fn apply_scan_batch(&mut self, parsed: Vec<(PathBuf, Vec<Note>)>, cx: &mut Context<Self>) {
-        let filtered: Vec<_> = parsed
-            .into_iter()
-            .filter(|(p, _)| !self.live_overrides.contains(p))
-            .collect();
-        if self.state.upsert_batch(filtered) {
-            self.publish(cx);
-        }
-    }
-
-    fn finish_scan(&mut self, cx: &mut Context<Self>) {
-        self.scan_task = None;
-        self.live_overrides.clear();
-        if self.state.set_ready(true) {
-            self.publish(cx);
-        }
-    }
-
-    /// Subscribe this index once to `watcher` so disk changes update the index regardless of window count.
-    pub fn attach_watcher(&mut self, watcher: &Entity<FolderWatcher>, cx: &mut Context<Self>) {
-        self.watch_sub = Some(cx.subscribe(
-            watcher,
-            |idx, _, event: &WatchEvent, cx| match event {
-                WatchEvent::Rescan => idx.start_scan(cx),
-                WatchEvent::Changed(paths) => idx.apply_disk_changes(paths.clone(), cx),
-            },
-        ));
     }
 
     /// Re-read and re-parse changed `.org` files from disk, removing any that were deleted.
@@ -196,7 +179,7 @@ impl NotebookIndex {
         self.refresh_task = Some(cx.spawn(async move |this, cx| {
             let (_guard, cancel) = CancelGuard::new();
             let bg = cx.background_executor().clone();
-            let (parsed, removed) = read_refresh_batch(batch, io, &bg, cancel.clone()).await;
+            let (parsed, removed) = read_and_parse(batch, io, &bg, cancel.clone()).await;
             if cancel.is_cancelled() {
                 return;
             }
@@ -220,59 +203,19 @@ impl NotebookIndex {
     }
 }
 
-/// Read one batch of files on `IoPool`, then parse them on GPUI's background pool at `Priority::Low`.
-async fn read_and_parse_batch(
-    paths: Vec<PathBuf>,
-    io: IoPool,
-    bg: &gpui::BackgroundExecutor,
-    cancel: CancelFlag,
-) -> Vec<(PathBuf, Vec<Note>)> {
-    let read_cancel = cancel.clone();
-    let raw = io
-        .run(bg, move || {
-            let mut out = Vec::with_capacity(paths.len());
-            for path in paths {
-                if read_cancel.is_cancelled() {
-                    break;
-                }
-                if let Ok(src) = std::fs::read_to_string(&path) {
-                    out.push((path, src));
-                }
-            }
-            out
-        })
-        .await;
-    if cancel.is_cancelled() {
-        return Vec::new();
-    }
-    bg.spawn_with_priority(Priority::Low, async move {
-        let mut parsed = Vec::with_capacity(raw.len());
-        for (path, src) in raw {
-            if cancel.is_cancelled() {
-                break;
-            }
-            let entries = notes_in(&org_syntax::parse(&src), &path);
-            parsed.push((path, entries));
-        }
-        parsed
-    })
-    .await
-}
-
-/// Read changed paths from disk on `IoPool`, separating deleted files from files to parse at `Priority::Low`.
-async fn read_refresh_batch(
+/// Read `paths` on `IoPool`, separating missing files from files parsed at `Priority::Low`.
+async fn read_and_parse(
     paths: Vec<PathBuf>,
     io: IoPool,
     bg: &gpui::BackgroundExecutor,
     cancel: CancelFlag,
 ) -> (Vec<(PathBuf, Vec<Note>)>, Vec<PathBuf>) {
-    let read_cancel = cancel.clone();
+    let rc = cancel.clone();
     let (raw, removed) = io
         .run(bg, move || {
-            let mut raw = Vec::new();
-            let mut removed = Vec::new();
+            let (mut raw, mut removed) = (Vec::new(), Vec::new());
             for path in paths {
-                if read_cancel.is_cancelled() {
+                if rc.is_cancelled() {
                     break;
                 }
                 match std::fs::read_to_string(&path) {
@@ -294,8 +237,7 @@ async fn read_refresh_batch(
                 if cancel.is_cancelled() {
                     break;
                 }
-                let entries = notes_in(&org_syntax::parse(&src), &path);
-                out.push((path, entries));
+                out.push((path.clone(), notes_in(&org_syntax::parse(&src), &path)));
             }
             out
         })

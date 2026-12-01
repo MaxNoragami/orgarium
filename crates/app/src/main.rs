@@ -144,6 +144,10 @@ pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
 }
 
 fn open_window(path: PathBuf, caret: Option<usize>, cx: &mut App) -> Result<(), String> {
+    let path = CanonicalPath::resolve(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (text, base_hash) = runtime::read_note(&path)
+        .map_err(|e| format!("{path}: {e}"))?
+        .map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
     let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -157,30 +161,17 @@ fn open_window(path: PathBuf, caret: Option<usize>, cx: &mut App) -> Result<(), 
         app_id: Some("orgarium".into()),
         ..Default::default()
     };
-    let mut open_err: Option<String> = None;
-    let opened = cx.open_window(options, |window, cx| {
-        let shell = cx.new(|cx| {
-            Shell::open_at(path.clone(), caret, window, cx).unwrap_or_else(|e| {
-                open_err = Some(format!("{}: {e}", path.display()));
-                Shell::open_empty(path.clone(), window, cx)
-            })
-        });
+    cx.open_window(options, |window, cx| {
+        let shell = cx.new(|cx| Shell::new(path, text, base_hash, caret, window, cx));
         let weak = shell.downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |s, cx| s.request_close(window, cx))
                 .unwrap_or(true)
         });
         shell
-    });
-    if let Some(e) = open_err {
-        if let Ok(win) = opened {
-            let _ = win.update(cx, |_, window, _| window.remove_window());
-        }
-        return Err(e);
-    }
-    opened
-        .map(|_| ())
-        .map_err(|e| format!("could not open a window: {e}"))
+    })
+    .map(|_| ())
+    .map_err(|e| format!("could not open a window: {e}"))
 }
 
 fn init(cx: &mut App) {

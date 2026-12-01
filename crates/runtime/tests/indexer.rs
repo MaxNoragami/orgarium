@@ -51,7 +51,7 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
     let snap = index.read_with(cx, |i, _| i.snapshot());
     assert!(snap.is_ready());
     let reference = Index::scan(&root);
-    assert_eq!(snap.notes(), reference.notes.as_slice());
+    assert_eq!(snap.notes(), reference.notes());
     assert_eq!(snap.lookup_id("ID-3"), Some(root.join("n3.org").as_path()));
     assert_eq!(
         snap.title_of("file:n2.org", &root.join("n0.org"))

@@ -1,20 +1,127 @@
-//! Shell page lifecycle, store/index event handling, saving, and multi-window close/quit flushing.
-use super::registry::{
-    Store, acquire_notebook, collect_session, live_other_shells, persist_entries, register_shell,
-};
+//! Shell page lifecycle, store/index event handling, shared notebook registry, saving, and quit/close flushing.
 use super::{Arrival, Miss, Shell, header::Control};
-use gpui::{App, AppContext, Context, Entity, Window};
+use gpui::{App, AppContext, Context, Entity, EntityId, Global, WeakEntity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
-use notebook::{Index, IndexSnapshot, Place};
+use notebook::{Index, Place};
 use runtime::{
-    CanonicalPath, ContentHash, DocumentStore, FlushItem, IndexEvent, NotebookIndex, SaveError,
-    SessionEntry, StoreEvent,
+    CanonicalPath, ContentHash, DocumentStore, FlushItem, FolderWatcher, IndexEvent, IoPool,
+    NotebookIndex, SaveError, SessionEntry, StoreEvent,
 };
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 const QUIT_FLUSH_DEADLINE: Duration = Duration::from_secs(2);
+
+/// Shared process-wide document store installed as a GPUI global.
+struct Store(Entity<DocumentStore>);
+
+impl Global for Store {}
+
+struct SharedNotebook {
+    index: WeakEntity<NotebookIndex>,
+    watcher: Option<WeakEntity<FolderWatcher>>,
+}
+
+/// Shares one `NotebookIndex` and `FolderWatcher` per notebook root across windows,
+/// plus weak `Shell` handles so quit and session snapshots never re-borrow a window on the stack.
+#[derive(Default)]
+struct Notebooks {
+    by_root: BTreeMap<PathBuf, SharedNotebook>,
+    shells: Vec<WeakEntity<Shell>>,
+}
+
+impl Global for Notebooks {}
+
+/// Install the shared document store and notebook registry if not already configured.
+pub fn init_store(cx: &mut App, io: IoPool) {
+    if cx.try_global::<Store>().is_none() {
+        let store = cx.new(|_| DocumentStore::new(io));
+        cx.set_global(Store(store));
+    }
+    if cx.try_global::<Notebooks>().is_none() {
+        cx.set_global(Notebooks::default());
+    }
+}
+
+fn acquire_notebook(
+    root: PathBuf,
+    io: IoPool,
+    cx: &mut App,
+) -> (Entity<NotebookIndex>, Option<Entity<FolderWatcher>>) {
+    if let Some(notebooks) = cx.try_global::<Notebooks>()
+        && let Some(entry) = notebooks.by_root.get(&root)
+        && let Some(index) = entry.index.upgrade()
+    {
+        return (index, entry.watcher.as_ref().and_then(WeakEntity::upgrade));
+    }
+    let index = cx.new(|_| NotebookIndex::new(root.clone(), io));
+    let watcher = (io == IoPool::Blocking)
+        .then(|| FolderWatcher::spawn(root.clone(), cx).ok())
+        .flatten();
+    if let Some(w) = &watcher {
+        index.update(cx, |idx, cx| idx.attach_watcher(w, cx));
+    }
+    index.update(cx, |idx, cx| idx.start_scan(cx));
+    if cx.has_global::<Notebooks>() {
+        let notebooks = cx.global_mut::<Notebooks>();
+        notebooks.by_root.retain(|_, v| v.index.upgrade().is_some());
+        notebooks.by_root.insert(
+            root,
+            SharedNotebook {
+                index: index.downgrade(),
+                watcher: watcher.as_ref().map(Entity::downgrade),
+            },
+        );
+    }
+    (index, watcher)
+}
+
+fn live_other_shells(skip: Option<EntityId>, cx: &App) -> Vec<Entity<Shell>> {
+    cx.try_global::<Notebooks>()
+        .map(|n| {
+            n.shells
+                .iter()
+                .filter_map(WeakEntity::upgrade)
+                .filter(|e| Some(e.entity_id()) != skip)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Persist all open windows to the per-user session file off the UI thread (production only).
+pub fn persist_session(cx: &mut App) {
+    persist_session_with(None, None, cx);
+}
+
+fn persist_session_with(current: Option<SessionEntry>, skip: Option<EntityId>, cx: &mut App) {
+    let Some(store) = cx.try_global::<Store>().map(|s| s.0.clone()) else {
+        return;
+    };
+    let io = store.read(cx).io();
+    if io != IoPool::Blocking {
+        return;
+    }
+    let Some(file) = runtime::default_session_path() else {
+        return;
+    };
+    let mut entries: Vec<SessionEntry> = current.into_iter().collect();
+    for shell in live_other_shells(skip, cx) {
+        let s = shell.read(cx);
+        entries.push(SessionEntry {
+            path: s.path.clone(),
+            caret: s.page.read(cx).editor.sel.head,
+        });
+    }
+    let bg = cx.background_executor().clone();
+    cx.spawn(async move |_| {
+        let _ = io
+            .run(&bg, move || runtime::save_session(&file, &entries))
+            .await;
+    })
+    .detach();
+}
 
 impl Shell {
     /// Open `path` in a new shell (used by tests).
@@ -24,33 +131,14 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::io::Result<Self> {
-        Self::open_at(path, None, window, cx)
-    }
-
-    /// Open `path` in a new shell, restoring `caret` if provided.
-    pub fn open_at(
-        path: PathBuf,
-        caret: Option<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> std::io::Result<Self> {
         let path = CanonicalPath::resolve(&path)?;
-        let (text, base_hash) = match runtime::read_note(&path)? {
-            Some((t, h)) => (t, Some(h)),
-            None => (String::new(), None),
-        };
-        Ok(Self::build(path, text, base_hash, caret, window, cx))
+        let (text, base_hash) =
+            runtime::read_note(&path)?.map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
+        Ok(Self::new(path, text, base_hash, None, window, cx))
     }
 
-    /// Fallback empty shell used only when a secondary window open fails and is immediately removed.
-    pub fn open_empty(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let path = CanonicalPath::resolve(&path).unwrap_or_else(|_| {
-            CanonicalPath::resolve(Path::new(".")).expect("current dir resolves")
-        });
-        Self::build(path, String::new(), None, None, window, cx)
-    }
-
-    fn build(
+    /// Construct a shell for an already-read note, optionally restoring `caret`.
+    pub fn new(
         path: CanonicalPath,
         text: String,
         base_hash: Option<ContentHash>,
@@ -60,30 +148,21 @@ impl Shell {
     ) -> Self {
         let store = cx.global::<Store>().0.clone();
         let io = store.read(cx).io();
-        let root = notebook::root_for(path.as_path());
-        let (index, watcher) = acquire_notebook(root, io, cx);
-        let snap = index.read(cx).snapshot();
-        let page = Self::page(path.as_path(), text, &snap, cx);
-        let doc = page.read(cx).editor.note.doc().clone();
-        let rev = page.read(cx).editor.note.revision();
-        index.update(cx, |idx, cx| idx.update_from_doc(&path, &doc, cx));
-        let snap = index.read(cx).snapshot();
-        page.update(cx, |p, cx| {
-            offer(p, &snap, path.as_path(), cx);
-            if let Some(at) = caret {
-                let len = p.text().len();
-                p.set_caret(p.text().floor_char_boundary(at.min(len)), cx);
-            }
-        });
-        store.update(cx, |s, _| s.register(path.clone(), base_hash, rev));
-        window.focus(&gpui::Focusable::focus_handle(&page, cx), cx);
+        let (index, watcher) = acquire_notebook(notebook::root_for(path.as_path()), io, cx);
+        let page = Self::new_page(text, cx);
+        install_page(&index, &store, &path, base_hash, &page, caret, window, cx);
         let events = cx.subscribe_in(&page, window, Self::on_page);
         let store_events = cx.subscribe(&store, Self::on_store);
         let index_events = cx.subscribe(&index, Self::on_index);
         let watch_events = watcher
             .as_ref()
-            .map(|w| cx.subscribe_in(w, window, Self::on_watch));
-        register_shell(cx.entity().downgrade(), cx);
+            .map(|w| cx.subscribe_in(w, window, |s, _, e, w, cx| s.handle_watch_event(e, w, cx)));
+        let weak = cx.entity().downgrade();
+        if cx.has_global::<Notebooks>() {
+            let notebooks = cx.global_mut::<Notebooks>();
+            notebooks.shells.retain(|w| w.upgrade().is_some());
+            notebooks.shells.push(weak);
+        }
         Self {
             path,
             page,
@@ -105,17 +184,10 @@ impl Shell {
         }
     }
 
-    /// A page for `text`, offering the notes `path` can link to.
-    fn page(
-        path: &Path,
-        text: String,
-        snap: &Arc<IndexSnapshot>,
-        cx: &mut Context<Self>,
-    ) -> Entity<TextPage> {
+    fn new_page(text: String, cx: &mut Context<Self>) -> Entity<TextPage> {
         cx.new(|cx| {
             let mut page = TextPage::new(text, cx);
             page.set_transparent();
-            offer(&mut page, snap, path, cx);
             page
         })
     }
@@ -129,9 +201,7 @@ impl Shell {
     ) {
         match event {
             PageEvent::Changed(rev) => {
-                let path = self.path.clone();
-                let rev = *rev;
-                let weak_page = self.page.downgrade();
+                let (path, rev, weak_page) = (self.path.clone(), *rev, self.page.downgrade());
                 self.store.update(cx, |store, cx| {
                     store.mark_edited(
                         &path,
@@ -188,7 +258,6 @@ impl Shell {
         (page.editor.note.revision(), page.text().to_owned())
     }
 
-    /// Switch the shared notebook index and watcher when navigation enters a different notebook root.
     fn sync_notebook(&mut self, path: &CanonicalPath, window: &mut Window, cx: &mut Context<Self>) {
         let new_root = notebook::root_for(path.as_path());
         if self.index.read(cx).root() == new_root.as_path() {
@@ -199,7 +268,7 @@ impl Shell {
         self._index_events = cx.subscribe(&index, Self::on_index);
         self._watch_events = watcher
             .as_ref()
-            .map(|w| cx.subscribe_in(w, window, Self::on_watch));
+            .map(|w| cx.subscribe_in(w, window, |s, _, e, w, cx| s.handle_watch_event(e, w, cx)));
         self.index = index;
         self._watcher = watcher;
     }
@@ -217,12 +286,7 @@ impl Shell {
         if self.is_blocked(cx) {
             return Err(Miss::Leased);
         }
-        self.sync_notebook(&path, window, cx);
-        let snap = self.index.read(cx).snapshot();
-        let page = Self::page(path.as_path(), text, &snap, cx);
-        let doc = page.read(cx).editor.note.doc().clone();
-        self.index
-            .update(cx, |idx, cx| idx.update_from_doc(&path, &doc, cx));
+        let page = Self::new_page(text, cx);
         let at = match arrival {
             Arrival::Caret(at) => Some(at),
             Arrival::Id(id) => match find(&page, path.as_path(), id.as_deref(), cx) {
@@ -233,35 +297,34 @@ impl Shell {
                 }
             },
         };
-        let snap = self.index.read(cx).snapshot();
-        page.update(cx, |p, cx| {
-            offer(p, &snap, path.as_path(), cx);
-            if let Some(at) = at {
-                p.set_caret(at, cx);
-            }
-        });
-        let rev = page.read(cx).editor.note.revision();
-        self.store
-            .update(cx, |s, _| s.register(path.clone(), Some(hash), rev));
-        window.focus(&gpui::Focusable::focus_handle(&page, cx), cx);
+        self.sync_notebook(&path, window, cx);
+        install_page(
+            &self.index,
+            &self.store,
+            &path,
+            Some(hash),
+            &page,
+            at,
+            window,
+            cx,
+        );
         self._events = cx.subscribe_in(&page, window, Self::on_page);
         self.page = page;
         self.path = path;
         self.conflict = false;
         self.pending_reload = None;
         self.error = None;
-        self.save_session_now(cx);
+        self.save_session(cx);
         cx.notify();
         Ok(())
     }
 
-    fn save_session_now(&self, cx: &mut Context<Self>) {
-        let current = SessionEntry {
+    fn save_session(&self, cx: &mut Context<Self>) {
+        let entry = SessionEntry {
             path: self.path.clone(),
             caret: self.page.read(cx).editor.sel.head,
         };
-        let entries = collect_session(Some(current), Some(cx.entity_id()), cx);
-        persist_entries(entries, cx);
+        persist_session_with(Some(entry), Some(cx.entity_id()), cx);
     }
 
     pub(super) fn fail(&mut self, error: String, cx: &mut Context<Self>) {
@@ -283,7 +346,7 @@ impl Shell {
         if self.is_blocked(cx) {
             return false;
         }
-        self.save_session_now(cx);
+        self.save_session(cx);
         if self.store.read(cx).is_clean(&self.path) {
             return true;
         }
@@ -323,12 +386,11 @@ impl Shell {
                 text,
             });
         }
-        self.save_session_now(cx);
-        let all_clean = {
-            let store = self.store.read(cx);
-            items.iter().all(|it| store.is_clean(&it.path))
-        };
-        if all_clean {
+        self.save_session(cx);
+        if items
+            .iter()
+            .all(|it| self.store.read(cx).is_clean(&it.path))
+        {
             cx.quit();
             return;
         }
@@ -343,7 +405,34 @@ impl Shell {
     }
 }
 
-/// Where `id` is on `page`, as just read from `path`.
+#[allow(clippy::too_many_arguments)]
+fn install_page(
+    index: &Entity<NotebookIndex>,
+    store: &Entity<DocumentStore>,
+    path: &CanonicalPath,
+    base_hash: Option<ContentHash>,
+    page: &Entity<TextPage>,
+    caret: Option<usize>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (doc, rev) = {
+        let note = &page.read(cx).editor.note;
+        (note.doc().clone(), note.revision())
+    };
+    index.update(cx, |idx, cx| idx.update_from_doc(path, &doc, cx));
+    let snap = index.read(cx).snapshot();
+    page.update(cx, |p, cx| {
+        offer(p, &snap, path.as_path(), cx);
+        if let Some(at) = caret {
+            let len = p.text().len();
+            p.set_caret(p.text().floor_char_boundary(at.min(len)), cx);
+        }
+    });
+    store.update(cx, |s, _| s.register(path.clone(), base_hash, rev));
+    window.focus(&gpui::Focusable::focus_handle(page, cx), cx);
+}
+
 fn find(
     page: &Entity<TextPage>,
     path: &Path,
@@ -359,26 +448,22 @@ fn find(
     }
 }
 
-/// Give `page`, the note at `from`, the notes it can link to and the names of the notes its links lead to, sharing `snap` via `Arc` with zero disk I/O.
-fn offer(page: &mut TextPage, snap: &Arc<IndexSnapshot>, from: &Path, cx: &mut Context<TextPage>) {
-    page.set_notes(notes_for(snap, from), cx);
-    let (snap, from) = (Arc::clone(snap), from.to_path_buf());
-    page.set_link_names(move |target| snap.title_of(target, &from), cx);
-}
-
-/// Link targets offered by `[[` completion in the note at `from`.
-fn notes_for(snap: &IndexSnapshot, from: &Path) -> Vec<NoteRef> {
-    snap.notes()
+/// Share `snap` via `Arc` for `[[` completion and link-title lookup with zero disk I/O.
+fn offer(page: &mut TextPage, snap: &Arc<Index>, from: &Path, cx: &mut Context<TextPage>) {
+    let notes = snap
+        .notes()
         .iter()
         .filter(|n| n.path != from || n.heading)
         .map(|n| {
             let rel = n.path.strip_prefix(snap.root()).unwrap_or(&n.path);
-            let detail = rel.with_extension("").display().to_string();
             NoteRef {
                 title: n.title.clone().into(),
                 target: Index::target(n, from),
-                detail: detail.into(),
+                detail: rel.with_extension("").display().to_string().into(),
             }
         })
-        .collect()
+        .collect();
+    page.set_notes(notes, cx);
+    let (snap, from) = (Arc::clone(snap), from.to_path_buf());
+    page.set_link_names(move |target| snap.title_of(target, &from), cx);
 }
