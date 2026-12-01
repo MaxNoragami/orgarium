@@ -201,6 +201,39 @@ fn control(cx: &mut VisualTestContext, name: &str) -> gpui::Bounds<Pixels> {
 }
 
 #[test]
+fn the_edit_menu_opens_on_the_press_before_the_release() {
+    let org = "Copy this text.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    let p = at(cx, &view, org.find("this").unwrap() + 2);
+    cx.simulate_event(MouseDownEvent {
+        position: p,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Right,
+        click_count: 1,
+        first_mouse: false,
+    });
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.context_commands()).is_some(),
+        "open while the button is still down"
+    );
+    let menu = control(cx, "menu");
+    assert!((menu.left() - p.x).abs() < px(2.) && (menu.top() - p.y).abs() < px(2.));
+    cx.simulate_event(MouseUpEvent {
+        position: p,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Right,
+        click_count: 1,
+    });
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.context_commands()).is_some(),
+        "the release leaves it open"
+    );
+}
+
+#[test]
 fn the_edit_menu_works_on_the_selection_it_was_opened_on() {
     let org = "Copy this text.\n";
     let mut cx = app();
