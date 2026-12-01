@@ -7,7 +7,7 @@ cargo run --bin orgarium -- path/to/note.org
 #+end_src
 
 - Run ~cargo run -p note-page --example text_page -- path/to/note.org~ to open the page on its own.
-- Use ~make look~ to render the notes listed in ~crates/page/look/shots~ to ~target/look/~.
+- Use ~make look~ to render the notes listed in ~crates/page/look/shots~ to ~target/look/~, or to the folder ~LOOK_OUT~ names.
 
 * Run the checks
 

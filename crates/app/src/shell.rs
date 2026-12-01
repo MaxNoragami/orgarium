@@ -90,10 +90,9 @@ impl Shell {
 
     /// A page for `text`, offering the notes `path` can link to.
     fn page(path: &Path, text: String, index: &Index, cx: &mut Context<Self>) -> Entity<TextPage> {
-        let notes = notes_for(index, path);
         cx.new(|cx| {
             let mut page = TextPage::new(text, cx);
-            page.set_notes(notes, cx);
+            offer(&mut page, index, path, cx);
             page
         })
     }
@@ -142,9 +141,9 @@ impl Shell {
                 }
             },
         };
-        let notes = notes_for(&self.index, &path);
+        let index = &self.index;
         page.update(cx, |p, cx| {
-            p.set_notes(notes, cx);
+            offer(p, index, &path, cx);
             if let Some(at) = at {
                 p.set_caret(at, cx);
             }
@@ -187,8 +186,8 @@ impl Shell {
             self.index
                 .update(&self.path, self.page.read(cx).editor.note.doc());
             self.saved = text.to_owned();
-            let notes = notes_for(&self.index, &self.path);
-            self.page.update(cx, |p, cx| p.set_notes(notes, cx));
+            let (index, path) = (&self.index, &self.path);
+            self.page.update(cx, |p, cx| offer(p, index, path, cx));
         }
         cx.notify();
         self.error.is_none()
@@ -436,6 +435,13 @@ enum Arrival {
     Id(Option<String>),
     /// Back at a caret left earlier.
     Caret(usize),
+}
+
+/// Give `page`, the note at `from`, the notes it can link to and the names of the notes its links lead to, from `index` as it is now.
+fn offer(page: &mut TextPage, index: &Index, from: &Path, cx: &mut Context<TextPage>) {
+    page.set_notes(notes_for(index, from), cx);
+    let (index, from) = (index.clone(), from.to_path_buf());
+    page.set_link_names(move |target| index.title_of(target, &from), cx);
 }
 
 /// Link targets offered by `[[` completion in the note at `from`.

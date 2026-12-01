@@ -7,12 +7,12 @@ pub(crate) fn link(rest: &str, links: bool) -> Option<Found> {
     if !links {
         return None;
     }
-    let close = rest[2..].find(']')? + 2;
+    let close = path_end(&rest[2..])? + 2;
     let target = &rest[2..close];
-    if target.is_empty() || target.contains('[') {
+    if target.is_empty() {
         return None;
     }
-    let target = &one_line(target);
+    let target = &one_line(&unescape(target));
     let after = &rest[close..];
     if after.starts_with("]]") {
         return Some(Found::Atom(AtomKind::Link(target.to_owned()), close + 2));
@@ -28,6 +28,69 @@ pub(crate) fn link(rest: &str, links: bool) -> Option<Found> {
         inner: start..start + end,
         len: start + end + 2,
     })
+}
+
+/// Where a bracket link's path ends in `s`, the text after `[[`, as `org-link-bracket-re` reads it: at the first `]` that no odd run of backslashes escapes. An unescaped `[` means no link.
+fn path_end(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'[' => return None,
+            b']' => return Some(i),
+            b'\\' => {
+                let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
+                let escaped = run % 2 == 1 && matches!(b.get(i + run), Some(b'[' | b']'));
+                i += run + usize::from(escaped);
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// A link path with its escapes undone, as `org-link-unescape` does: each run of backslashes before a bracket or at the end halved.
+pub fn unescape(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut chars = path.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let run = path[i..].chars().take_while(|&c| c == '\\').count();
+        for _ in 1..run {
+            chars.next();
+        }
+        let before_bracket = matches!(path[i + run..].chars().next(), None | Some('[' | ']'));
+        let keep = if before_bracket { run / 2 } else { run };
+        out.extend(std::iter::repeat_n('\\', keep));
+    }
+    out
+}
+
+/// A link path escaped as `org-link-escape` writes it: each run of backslashes before a bracket or at the end doubled, and each bracket escaped.
+pub fn escape(path: &str) -> String {
+    let mut out = String::with_capacity(path.len() + 4);
+    let mut run = 0;
+    for c in path.chars() {
+        match c {
+            '\\' => run += 1,
+            '[' | ']' => {
+                out.extend(std::iter::repeat_n('\\', run * 2 + 1));
+                run = 0;
+            }
+            _ => {
+                out.extend(std::iter::repeat_n('\\', run));
+                run = 0;
+            }
+        }
+        if c != '\\' {
+            out.push(c);
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', run * 2));
+    out
 }
 
 /// A link path over several lines as Org reads it: each line break, with the spaces and tabs around it, one space.
@@ -167,4 +230,29 @@ fn ends_path(unit: &str) -> bool {
         || c == '-'
         || c == '/'
         || !(c.is_ascii_punctuation() || c.is_whitespace() || c == ZWSP)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_escape_and_unescape_as_org_does() {
+        for (path, written) in [
+            ("a b.org", "a b.org"),
+            ("a[1].org", "a\\[1\\].org"),
+            ("x\\", "x\\\\"),
+            ("x\\]y", "x\\\\\\]y"),
+            ("a\\b", "a\\b"),
+        ] {
+            assert_eq!(escape(path), written, "{path}");
+            assert_eq!(unescape(written), path, "{written}");
+            let link = format!("[[{written}][d]] after");
+            let Some(Found::Span { kind, len, .. }) = super::link(&link, true) else {
+                panic!("{link} is a link")
+            };
+            assert_eq!(kind, MarkKind::Link(path.to_owned()));
+            assert_eq!(len, link.len() - " after".len());
+        }
+    }
 }

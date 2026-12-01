@@ -15,6 +15,8 @@ pub(crate) struct MouseSelection {
     pub unit: Granularity,
     /// The unit the press selected; a drag keeps it whole.
     pub origin: Range<usize>,
+    /// The pointer moved since the press: a drag, not a click.
+    pub dragged: bool,
 }
 
 impl TextPage {
@@ -82,6 +84,7 @@ impl TextPage {
             last: Some(p),
             unit,
             origin,
+            dragged: false,
         });
         self.goal_x = None;
         self.follow = false;
@@ -99,6 +102,7 @@ impl TextPage {
             return;
         }
         mouse.last = Some(p);
+        mouse.dragged = true;
         self.select_to(p, cx);
         let bounds = self.bounds;
         AutoScroll::follow(self, p, bounds, cx);
@@ -129,6 +133,44 @@ impl TextPage {
             mouse.reveal = self.editor.note.reveal_in(self.editor.sel.range());
             cx.notify();
         }
+    }
+
+    /// While a drag holds the button, put the selection's end back under the pointer after a layout that moved the text, as the reveal the drag made did. Returns whether what it opens changed, so the page is laid out again. When the reveals go round, the drag keeps all of them open.
+    pub(crate) fn settle_drag(&mut self, seen: &mut Vec<Reveal>) -> bool {
+        let drag = self.mouse_selection.as_ref().filter(|m| m.dragged);
+        let Some(p) = drag.and_then(|m| m.last) else {
+            return false;
+        };
+        let page = self.to_page(p);
+        let spot = self.layout.hit_spot(page);
+        let Some(mouse) = self.mouse_selection.as_ref() else {
+            return false;
+        };
+        let sel = match mouse.unit {
+            Granularity::Grapheme => Selection {
+                anchor: self.editor.sel.anchor,
+                head: spot.at,
+            },
+            g => spanning(mouse.origin.clone(), self.unit_at_point(page, spot, g)),
+        };
+        if sel == self.editor.sel {
+            return false;
+        }
+        self.editor.set_selection(sel);
+        self.affinity = spot.end && self.editor.sel.head == spot.at;
+        let reveal = self.editor.note.reveal_in(self.editor.sel.range());
+        let round = seen.contains(&reveal);
+        seen.push(reveal.clone());
+        let Some(mouse) = self.mouse_selection.as_mut() else {
+            return false;
+        };
+        let next: Reveal = match round {
+            true => seen.iter().flatten().copied().collect(),
+            false => reveal,
+        };
+        let changed = next != mouse.reveal;
+        mouse.reveal = next;
+        changed
     }
 
     pub(crate) fn mouse_up(&mut self) {

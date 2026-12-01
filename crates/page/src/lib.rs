@@ -14,6 +14,8 @@ mod input;
 mod keys;
 mod layout;
 mod line;
+mod link_bar;
+mod link_field;
 mod links;
 mod marker_press;
 mod markers;
@@ -31,10 +33,12 @@ mod reuse;
 mod rows;
 mod runs;
 mod segments;
+pub use layout::block_work;
 pub use segments::row_work;
 pub mod style;
 mod view;
 
+pub use links::Names;
 pub use notes::NoteRef;
 pub use view::TextPage;
 
@@ -93,6 +97,7 @@ actions!(
         EditLink,
         RemoveLink,
         OpenLink,
+        CopyLink,
         CycleTodo,
         CycleTodoBack,
         PriorityUp,
@@ -211,6 +216,7 @@ pub fn bind_keys_for(cx: &mut App, mac: bool) {
         KeyBinding::new(&format!("{m}-k"), EditLink, ctx),
         KeyBinding::new(&format!("{m}-shift-k"), RemoveLink, ctx),
         KeyBinding::new(&format!("{m}-enter"), OpenLink, ctx),
+        KeyBinding::new(&format!("{m}-shift-c"), CopyLink, ctx),
         KeyBinding::new("escape", Cancel, Some("DatePicker")),
     ]);
 }

@@ -9,6 +9,7 @@ pub enum Icon {
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    Copy,
     ExternalLink,
     Minus,
     Pencil,
@@ -20,11 +21,12 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 12] = [
+    pub const ALL: [Icon; 13] = [
         Icon::Check,
         Icon::ChevronDown,
         Icon::ChevronLeft,
         Icon::ChevronRight,
+        Icon::Copy,
         Icon::ExternalLink,
         Icon::Minus,
         Icon::Pencil,
@@ -42,6 +44,7 @@ impl Icon {
             Icon::ChevronDown => include_bytes!("../icons/chevron-down.svg"),
             Icon::ChevronLeft => include_bytes!("../icons/chevron-left.svg"),
             Icon::ChevronRight => include_bytes!("../icons/chevron-right.svg"),
+            Icon::Copy => include_bytes!("../icons/copy.svg"),
             Icon::ExternalLink => include_bytes!("../icons/external-link.svg"),
             Icon::Minus => include_bytes!("../icons/minus.svg"),
             Icon::Pencil => include_bytes!("../icons/pencil.svg"),

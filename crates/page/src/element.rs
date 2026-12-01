@@ -76,18 +76,22 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Prepaint {
         let (width, left) = column(bounds.size.width);
-        self.view.update(cx, |v, _| {
+        let moved = self.view.update(cx, |v, _| {
+            let scrolled = v.scroll;
             if !v.layout.matches_source(&v.editor.note) {
                 v.mouse_selection = None;
             }
-            let caret_reveal;
-            let reveal = if let Some(mouse) = &v.mouse_selection {
-                &mouse.reveal
-            } else {
-                caret_reveal = v.editor.note.reveal_at(v.editor.sel.head);
-                &caret_reveal
-            };
-            v.layout.update(&v.editor.note, reveal, width, window);
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let reveal = match &v.mouse_selection {
+                    Some(mouse) => mouse.reveal.clone(),
+                    None => v.editor.note.reveal_at(v.editor.sel.head),
+                };
+                v.layout.update(&v.editor.note, &reveal, width, window);
+                if !v.settle_drag(&mut seen) {
+                    break;
+                }
+            }
             let max = (v.layout.height - bounds.size.height).max(px(0.));
             if v.follow
                 && let Some((p, h)) = v.layout.caret_at(v.head())
@@ -101,9 +105,15 @@ impl Element for TextElement {
             }
             v.follow = false;
             v.scroll = v.scroll.clamp(px(0.), max);
+            let moved = v.scroll != scrolled;
             v.bounds = bounds;
             v.column = left;
+            moved
         });
+        if moved {
+            let view = self.view.clone();
+            cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
+        }
         Prepaint {
             hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
         }
@@ -289,14 +299,13 @@ pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bound
     };
     let (a, z) = (r.start - l.start, (r.end - l.start).min(l.len));
     let row = l.row_of(a, false);
-    let (top, pad) = (b.top + l.top + lh * row as f32, lh * 0.14);
+    let top = b.top + l.top + lh * row as f32;
+    let (y0, y1) = match b.chip_top {
+        Some(t) => (top + t, top + t + px(crate::chips::HEIGHT)),
+        None => (top + lh * 0.14, top + lh * 0.86),
+    };
     (l.spans(row, a, z).into_iter())
-        .map(|(x0, x1)| {
-            Bounds::from_corners(
-                point(b.left + x0, top + pad),
-                point(b.left + x1, top + lh - pad),
-            )
-        })
+        .map(|(x0, x1)| Bounds::from_corners(point(b.left + x0, y0), point(b.left + x1, y1)))
         .collect()
 }
 

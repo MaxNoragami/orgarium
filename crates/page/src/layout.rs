@@ -126,6 +126,19 @@ pub(crate) fn blank_lines(text: &str, from: usize, to: usize) -> impl Iterator<I
     })
 }
 
+thread_local! {
+    static BLOCK_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many blocks this thread's layouts have laid out, kept, or moved so far (for tests and tools).
+pub fn block_work() -> usize {
+    BLOCK_WORK.with(std::cell::Cell::get)
+}
+
+fn worked(n: usize) {
+    BLOCK_WORK.with(|w| w.set(w.get() + n));
+}
+
 impl TextLayout {
     pub fn matches_source(&self, note: &Note) -> bool {
         self.revision == note.revision()
@@ -196,9 +209,12 @@ impl TextLayout {
         } else {
             0
         };
-        let mut start = start;
-        let mut end = new_n - kept;
-        let first = start;
+        let same = front == old_n && old_n == new_n && start == front && kept == 0;
+        let (mut start, mut end) = match same {
+            true => (new_n, 0),
+            false => (start, new_n - kept),
+        };
+        let first = start.min(front);
         let old_at = |at: usize| {
             let k = self.blocks.partition_point(|b| b.source.start <= at);
             let k = k.checked_sub(1)?;
@@ -214,6 +230,7 @@ impl TextLayout {
             start = start.min(k);
             end = end.max(k + 1);
         }
+        let start = start.min(new_n);
         let end = end.min(new_n).max(start);
         Span {
             start,
@@ -235,7 +252,9 @@ impl TextLayout {
             .map(|q| (q.top, q.begin))
             .collect();
         let mut part = super::relay::Part::new(y0, from, open);
-        let olds: Vec<Block> = self.blocks.drain(span.start..span.old).collect();
+        let olds: Vec<Block> = (self.blocks[span.start..span.old].iter_mut())
+            .map(|b| std::mem::replace(b, Block::hole()))
+            .collect();
         let (front, kept) = span.same;
         let front = front.saturating_sub(span.start);
         let back = span
@@ -251,6 +270,7 @@ impl TextLayout {
             part.block(note, i, old, (&was, reveal), pass, window);
         }
         drop(candidates);
+        worked(span.new - span.start);
         let next = (span.new < note.doc().blocks.len()).then_some(span.new);
         let next_start = next.map_or(text.len(), |i| {
             note.block(i).map_or(text.len(), |(_, r)| r.start)
@@ -273,7 +293,7 @@ impl TextLayout {
         let gap0 = self.gaps.partition_point(|g| g.source < part.from);
         let (gap1, dy) = match next {
             Some(_) => {
-                let b = &self.blocks[span.start];
+                let b = &self.blocks[span.old];
                 let new_top = part.y + Down::of(b.style.above);
                 (
                     self.gaps.partition_point(|g| g.source < b.source.start),
@@ -282,15 +302,18 @@ impl TextLayout {
             }
             None => (self.gaps.len(), Down::default()),
         };
-        for b in &mut self.blocks[span.start..] {
-            b.set_down(b.down + dy);
-            b.source = b.source.start.wrapping_add_signed(by_text)
-                ..b.source.end.wrapping_add_signed(by_text);
-        }
-        for g in &mut self.gaps[gap1..] {
-            g.down = g.down + dy;
-            g.top = g.down.px();
-            g.source = g.source.wrapping_add_signed(by_text);
+        if dy != Down::default() || by_text != 0 {
+            worked(self.blocks.len() - span.old);
+            for b in &mut self.blocks[span.old..] {
+                b.set_down(b.down + dy);
+                b.source = b.source.start.wrapping_add_signed(by_text)
+                    ..b.source.end.wrapping_add_signed(by_text);
+            }
+            for g in &mut self.gaps[gap1..] {
+                g.down = g.down + dy;
+                g.top = g.down.px();
+                g.source = g.source.wrapping_add_signed(by_text);
+            }
         }
         self.end = match next {
             Some(_) => self.end + dy,
@@ -298,7 +321,7 @@ impl TextLayout {
         };
         self.height = self.end.px();
         self.quotes = part.quotes(std::mem::take(&mut self.quotes), span, dy);
-        self.blocks.splice(span.start..span.start, part.blocks);
+        self.blocks.splice(span.start..span.old, part.blocks);
         self.gaps.splice(gap0..gap1, part.gaps);
     }
 }

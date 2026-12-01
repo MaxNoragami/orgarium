@@ -47,12 +47,26 @@ fn a_title_with_brackets_completes_to_one_link() {
         let notes = vec![note("Plans [Q4]", "id:q4"), note("Plans", "file:a[1].org")];
         v.set_notes(notes, cx);
     });
-    cx.simulate_input("[[plans");
-    cx.simulate_keystrokes("enter");
-    let text = view.read_with(cx, |v, _| v.text().to_owned());
-    assert_eq!(text, "[[id:q4][Plans [Q4]\u{200B}]]\n");
-    let link = view.read_with(cx, |v, _| v.editor.link_at(1).unwrap());
-    assert_eq!(link.range, 0..text.len() - 1, "one link");
+    for (keys, written, target) in [
+        ("down enter", "[[id:q4][Plans [Q4]\u{200B}]]\n", "id:q4"),
+        ("enter", "[[file:a\\[1\\].org][Plans]]\n", "file:a[1].org"),
+    ] {
+        view.update(cx, |v, cx| {
+            v.editor.set_selection(Selection {
+                anchor: 0,
+                head: v.text().len(),
+            });
+            v.editor.type_text("\n");
+            v.set_caret(0, cx);
+        });
+        cx.simulate_input("[[plans");
+        cx.simulate_keystrokes(keys);
+        let text = view.read_with(cx, |v, _| v.text().to_owned());
+        assert_eq!(text, written);
+        let link = view.read_with(cx, |v, _| v.editor.link_at(1).unwrap());
+        assert_eq!(link.range, 0..text.len() - 1, "one link");
+        assert_eq!(link.target, target, "the target reads back");
+    }
 }
 
 #[test]
