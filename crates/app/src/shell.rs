@@ -125,17 +125,20 @@ impl Shell {
     /// Reload / Keep mine buttons shown when a dirty note conflicts with disk.
     fn conflict_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = style::palette();
+        let saving = self.store.read(cx).is_saving(&self.path);
         div()
             .flex()
             .gap_1()
             .child(
                 ui_kit::Button::new("conflict-reload", "Reload", pal)
                     .h(px(24.))
+                    .disabled(saving)
                     .on_click(cx.listener(|s, _, w, cx| s.reload_from_disk(w, cx))),
             )
             .child(
                 ui_kit::Button::new("conflict-keep", "Keep mine", pal)
                     .h(px(24.))
+                    .disabled(saving)
                     .on_click(cx.listener(|s, _, _, cx| s.keep_mine(cx))),
             )
     }

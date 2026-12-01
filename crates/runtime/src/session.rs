@@ -143,6 +143,7 @@ pub fn load_session(file: &Path) -> io::Result<Vec<SessionEntry>> {
         Err(e) => return Err(e),
     };
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for line in raw.lines() {
         let Some((caret_str, path_str)) = line.split_once('\t') else {
             continue;
@@ -153,7 +154,9 @@ pub fn load_session(file: &Path) -> io::Result<Vec<SessionEntry>> {
         if path_str.is_empty() {
             continue;
         }
-        if let Ok(path) = CanonicalPath::resolve(Path::new(path_str)) {
+        if let Ok(path) = CanonicalPath::resolve(Path::new(path_str))
+            && seen.insert(path.clone())
+        {
             out.push(SessionEntry { path, caret });
         }
     }

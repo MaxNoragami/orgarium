@@ -223,3 +223,86 @@ fn clean_quit_awaits_final_session_write() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].path.as_path(), path.as_path());
 }
+
+#[test]
+fn session_resume_deduplicates_and_never_opens_unowned_duplicate_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let a = root.join("a.org");
+    let session_file = root.join("session");
+    fs::write(&a, "base\n").unwrap();
+    fs::write(
+        &session_file,
+        format!("0\t{}\n5\t{}\n", a.display(), a.display()),
+    )
+    .unwrap();
+    assert_eq!(load_session(&session_file).unwrap().len(), 1);
+
+    // Even direct duplicate open_window calls must focus the existing window instead of opening a second.
+    let app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        crate::open_window(a.clone(), None, cx).unwrap();
+        crate::open_window(a.clone(), Some(2), cx).unwrap();
+        assert_eq!(cx.windows().len(), 1);
+    });
+    app.run_until_parked();
+    app.update(|cx| {
+        let win = cx.windows()[0].downcast::<Shell>().unwrap();
+        let _ = win.update(cx, |s, _, cx| {
+            s.page.update(cx, |p, cx| {
+                p.editor.type_text("saved ");
+                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
+            });
+            s.save_now(cx);
+        });
+    });
+    app.run_until_parked();
+    assert_eq!(fs::read_to_string(&a).unwrap(), "saved base\n");
+    app.update(|cx| {
+        for w in cx.windows() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+    });
+    app.run_until_parked();
+}
+
+#[test]
+fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "base").unwrap();
+    let mut app = app();
+    let (gate, ctrl) = WriterGate::pair();
+    app.update(|cx| {
+        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
+        set_store_for_test(store, cx);
+    });
+    let (shell, cx) = open(&mut app, path.clone());
+
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("-local");
+    fs::write(&path, "external").unwrap();
+    shell.update_in(cx, |s, w, cx| {
+        s.handle_watch_event(&WatchEvent::Changed(vec![path.clone()]), w, cx);
+    });
+    cx.run_until_parked();
+    shell.read_with(cx, |s, _| assert!(s.conflict));
+
+    // Pause Keep mine at gate, then attempt Reload while the write is still in flight.
+    shell.update(cx, |s, cx| s.keep_mine(cx));
+    cx.run_until_parked();
+    assert!(ctrl.try_take_started(), "Keep mine write paused at gate");
+
+    shell.update_in(cx, |s, w, cx| s.reload_from_disk(w, cx));
+    cx.run_until_parked();
+
+    ctrl.release();
+    cx.run_until_parked();
+    assert_eq!(text(&shell, cx), "base-local");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "base-local");
+    shell.read_with(cx, |s, _| {
+        assert!(!s.conflict);
+        assert_eq!(s.error, None);
+    });
+}

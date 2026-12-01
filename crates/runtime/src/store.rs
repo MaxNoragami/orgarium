@@ -116,6 +116,12 @@ impl DocumentStore {
         self.docs.get(path).is_none_or(|d| d.is_clean(cx))
     }
 
+    pub fn is_saving(&self, path: &CanonicalPath) -> bool {
+        self.docs
+            .get(path)
+            .is_some_and(|d| d.in_flight.is_some() || d.pending_write.is_some())
+    }
+
     pub fn status(&self, path: &CanonicalPath) -> Option<&SaveStatus> {
         self.docs.get(path).map(|d| &d.status)
     }

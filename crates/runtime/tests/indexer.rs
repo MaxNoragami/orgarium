@@ -153,3 +153,56 @@ async fn rescan_removes_deleted_notes_and_clears_their_ids(cx: &mut TestAppConte
     assert_eq!(snap.lookup_id("keep-id"), Some(b.as_path()));
     assert_eq!(snap.notes().len(), 1);
 }
+
+#[gpui::test]
+async fn rescan_preserves_notes_newly_indexed_by_watcher_mid_scan(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("a.org");
+    fs::write(
+        &a,
+        ":PROPERTIES:\n:ID: existing-id\n:END:\n#+title: Existing\n",
+    )
+    .unwrap();
+
+    let (gate, ctrl) = WriterGate::pair();
+    let index = cx.new(|_| {
+        NotebookIndex::new(root.clone(), IoPool::Background)
+            .with_batch_size(1)
+            .with_gate(gate)
+    });
+
+    index.update(cx, |idx, cx| idx.start_scan(cx));
+    cx.run_until_parked();
+    assert!(
+        ctrl.try_take_started(),
+        "scan batch paused after enumeration"
+    );
+
+    // A new note is created after enumeration and indexed by the watcher before the scan finishes.
+    let new_note = root.join("new.org");
+    fs::write(
+        &new_note,
+        ":PROPERTIES:\n:ID: new-id\n:END:\n#+title: New Note\n",
+    )
+    .unwrap();
+    index.update(cx, |idx, cx| {
+        idx.apply_disk_changes(vec![new_note.clone()], cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        index.read_with(cx, |i, _| i
+            .snapshot()
+            .lookup_id("new-id")
+            .map(ToOwned::to_owned)),
+        Some(new_note.clone())
+    );
+
+    // Finishing the scan must NOT prune the newly watcher-indexed note.
+    ctrl.release();
+    cx.run_until_parked();
+    let snap = index.read_with(cx, |i, _| i.snapshot());
+    assert!(snap.is_ready());
+    assert_eq!(snap.lookup_id("existing-id"), Some(a.as_path()));
+    assert_eq!(snap.lookup_id("new-id"), Some(new_note.as_path()));
+}

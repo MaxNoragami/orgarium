@@ -152,7 +152,7 @@ pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
     .detach();
 }
 
-fn open_window(path: PathBuf, caret: Option<usize>, cx: &mut App) -> Result<(), String> {
+pub(crate) fn open_window(path: PathBuf, caret: Option<usize>, cx: &mut App) -> Result<(), String> {
     let path = CanonicalPath::resolve(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let (text, base_hash) = runtime::read_note(&path)
         .map_err(|e| format!("{path}: {e}"))?
@@ -167,6 +167,9 @@ fn open_window_with(
     caret: Option<usize>,
     cx: &mut App,
 ) -> Result<(), String> {
+    if shell::focus_existing(&path, cx) {
+        return Ok(());
+    }
     let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),

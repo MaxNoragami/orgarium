@@ -199,6 +199,14 @@ impl NotebookIndex {
                 return;
             }
             let _ = this.update(cx, |idx, cx| {
+                if idx.scan_task.is_some() {
+                    for (path, _) in &parsed {
+                        idx.live_overrides.insert(path.clone());
+                    }
+                    for path in &removed {
+                        idx.live_overrides.insert(path.clone());
+                    }
+                }
                 let mut changed = idx.state.upsert_batch(parsed);
                 for path in removed {
                     changed |= idx.state.remove_file(&path);

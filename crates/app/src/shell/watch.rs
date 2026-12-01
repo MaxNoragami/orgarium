@@ -73,6 +73,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.store.read(cx).is_saving(&self.path) {
+            return;
+        }
         let (old_text, old_caret) = {
             let page = self.page.read(cx);
             (page.text().to_owned(), page.editor.sel.head)
@@ -106,25 +109,32 @@ impl Shell {
 
     /// Conflict action: discard un-flushed local edits and load the disk version.
     pub(super) fn reload_from_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_blocked(cx) {
+        if self.is_blocked(cx) || self.store.read(cx).is_saving(&self.path) {
             return;
         }
         let path = self.path.clone();
+        let rev = self.page_rev(cx);
         let store = self.store.clone();
         self.pending_reload_task = Some(cx.spawn_in(window, async move |this, cx| {
             let read = store
                 .read_with(cx, |s, cx| s.read_existing(path.clone(), cx))
                 .await;
-            let _ = this.update_in(cx, |s, window, cx| match read {
-                Ok((text, hash)) if s.path == path => s.apply_reload(text, hash, window, cx),
-                Ok(_) => {}
-                Err(e) => s.fail(format!("{path}: {e}"), cx),
+            let _ = this.update_in(cx, |s, window, cx| {
+                if !s.still_at(&path, rev, cx) || s.store.read(cx).is_saving(&path) {
+                    return;
+                }
+                match read {
+                    Ok((text, hash)) => s.apply_reload(text, hash, window, cx),
+                    Err(e) => s.fail(format!("{path}: {e}"), cx),
+                }
             });
         }));
     }
 
     /// Conflict action: overwrite disk unconditionally with the local buffer.
     pub(super) fn keep_mine(&mut self, cx: &mut Context<Self>) {
+        self.pending_reload = false;
+        self.pending_reload_task = None;
         let path = self.path.clone();
         self.store
             .update(cx, |s, cx| s.force_save(&path, cx))
