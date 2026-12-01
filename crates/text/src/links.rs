@@ -1,6 +1,6 @@
 //! Org links and unfinished link queries, located in the note's source.
 use crate::undo::Group;
-use crate::{Dir, Selection, TextEditor, Unit};
+use crate::{Dir, TextEditor, Unit};
 use org_model::{AtomKind, MarkKind};
 use org_syntax::spans::{Span, SpanKind, spans};
 use std::ops::Range;
@@ -125,44 +125,64 @@ impl TextEditor {
         self.replace_text(range, &source, Group::Other);
     }
 
-    /// Backspace at a link's end or Delete at its start: the label's last or first `unit`, the link whole when that empties it, never a bracket alone. At a date's or a planning item's edge: the date whole. The caret stays at the link's edge, so the next press takes the next character.
-    pub(crate) fn delete_at_edge(&mut self, at: usize, dir: Dir, unit: Unit) -> bool {
+    /// What Backspace or Delete at a link's or a date's edge takes: at a link's end or start, the label's last or first `unit`, the link whole when that empties it; at a date's edge, the date whole.
+    pub(crate) fn edge_delete(&self, at: usize, dir: Dir, unit: Unit) -> Option<Range<usize>> {
         let back = dir == Dir::Back;
-        let edge = |r: &Range<usize>| if back { r.end == at } else { r.start == at };
         if let Some(date) = self.date_at_edge(at, back) {
-            self.replace_text(date, "", Group::Other);
-            return true;
+            return Some(date);
         }
-        let Some(link) = (self.links_near(at).into_iter())
+        let edge = |r: &Range<usize>| if back { r.end == at } else { r.start == at };
+        let link = (self.links_near(at).into_iter())
             .filter(|l| !l.plain && edge(&l.range))
-            .min_by_key(|l| l.range.len())
-        else {
-            return false;
-        };
+            .min_by_key(|l| l.range.len())?;
         let label = link
             .label
             .clone()
             .unwrap_or(link.range.start + 2..link.range.end - 2);
-        let (from, to) = if back {
-            (self.step(label.end, dir, unit).max(label.start), label.end)
+        let part = if back {
+            self.step(label.end, dir, unit).max(label.start)..label.end
         } else {
-            (
-                label.start,
-                self.step(label.start, dir, unit).min(label.end),
-            )
+            label.start..self.step(label.start, dir, unit).min(label.end)
         };
-        let group = if back {
-            Group::Backspace
+        let part = self.keeping_links(part.clone()).unwrap_or(part);
+        Some(if part.start <= label.start && label.end <= part.end {
+            link.range
         } else {
-            Group::Forward
+            part
+        })
+    }
+
+    /// `range`, or `range` with the `]` or zero-width space beside it, whichever deleting leaves every link of its block starting and ending where it did, or gone whole; none when neither does.
+    pub(crate) fn keeping_links(&self, range: Range<usize>) -> Option<Range<usize>> {
+        let Some(inline) = (self.note.block_at(range.start))
+            .and_then(|i| self.note.inline_source(i))
+            .filter(|r| r.start <= range.start && range.end <= r.end)
+        else {
+            return Some(range);
         };
-        if from == label.start && to == label.end {
-            self.replace_text(link.range, "", group);
-        } else {
-            self.replace_text(from..to, "", group);
-            self.sel = Selection::caret(if back { at - (to - from) } else { at });
+        let text = &self.text()[inline.clone()];
+        if !text.contains("[[") {
+            return Some(range);
         }
-        true
+        let local = range.start - inline.start..range.end - inline.start;
+        let next = |i: usize| text[i..].chars().next().map_or(0, char::len_utf8);
+        let prev = |i: usize| text[..i].chars().next_back().map_or(0, char::len_utf8);
+        let escape = |i: usize, n: usize| matches!(&text[i..i + n], "]" | "\u{200B}");
+        let mut tries = vec![local.clone()];
+        if local.start > 0 && escape(local.start - prev(local.start), prev(local.start)) {
+            tries.push(local.start - prev(local.start)..local.end);
+        }
+        if local.end < text.len() && escape(local.end, next(local.end)) {
+            tries.push(local.start..local.end + next(local.end));
+        }
+        let before = bracket_links(text);
+        tries
+            .into_iter()
+            .find(|r| {
+                let after = [&text[..r.start], &text[r.end..]].concat();
+                moved(&before, r) == Some(bracket_links(&after))
+            })
+            .map(|r| inline.start + r.start..inline.start + r.end)
     }
 
     /// The date or planning item that ends (`back`) or starts at `at`.
@@ -243,4 +263,28 @@ fn collect(spans: Vec<Span>, base: usize, text: &str, out: &mut Vec<Link>) {
             plain,
         });
     }
+}
+
+/// The ranges of the bracket links in `text`.
+fn bracket_links(text: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    collect(spans(text), 0, text, &mut out);
+    out.into_iter()
+        .filter(|l| !l.plain)
+        .map(|l| l.range)
+        .collect()
+}
+
+/// `links` as they stand once `cut` is deleted: those inside it gone, the others moved; none when one would lose its start or its end.
+fn moved(links: &[Range<usize>], cut: &Range<usize>) -> Option<Vec<Range<usize>>> {
+    let n = cut.len();
+    let at = |x: usize| match x {
+        x if x <= cut.start => Some(x),
+        x if x >= cut.end => Some(x - n),
+        _ => None,
+    };
+    (links.iter())
+        .filter(|r| !(cut.start <= r.start && r.end <= cut.end))
+        .map(|r| Some(at(r.start)?..at(r.end)?))
+        .collect()
 }
