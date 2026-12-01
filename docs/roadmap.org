@@ -10,7 +10,8 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 
 * Next steps
 
-1. Build the runtime that "The runtime" in the [[file:./architecture.org][architecture]] describes. In order: ~CanonicalPath~, ~Lease~, the document store, and the serialized per-note writer on ~blocking::unblock~; the background index publishing ~Arc<IndexSnapshot>~; the ~notify~ watcher with auto-reload and conflict banner; one process with the lifetime file lock and ~interprocess~ launch hand-off; later, the SQLite cache when backlinks, search, and the agenda arrive.
+1. Runtime follow-ups (deferred from the initial runtime): shared ~Entity<NoteBuffer>~ across views when split panes or dual-window editing of the same file arrive; SQLite cache on a dedicated thread when backlinks, search, and the agenda arrive; optional Unix ~SIGTERM~/~SIGINT~ flush on terminal Ctrl+C or desktop logout; and three-way merge on external conflicts if real use calls for it.
+   Done: ~CanonicalPath~, ~Lease~, single-owner ~DocumentStore~ with live-reader flushing, serialized per-note CAS writer on ~blocking::unblock~, background index publishing ~Arc<Index>~, debounced ~notify~ watcher with auto-reload and conflict banner, serialized session persistence, and single-instance file lock with ~interprocess~ hand-off.
 2. Make bug classes 1, 2, and 8 below impossible, then 3 to 7.
 3. Close the known gaps below.
 4. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
@@ -77,7 +78,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] Inline code wraps before ~/~ and after ~#~.
 - [x] The gap between a nested bullet and its text grows with depth.
 - [x] The text page has keys for the state, the priority, tags, schedule, deadline, inserting a date, the checkbox, heading levels, and Page Up and Page Down.
-- [ ] A link to an ID that moved to another file finds it only after the app starts again, because the index is scanned once. The app reads the target file again, so an ID that moved within its file is found.
+- [x] A link to an ID that moved to another file finds it only after the app starts again, because the index is scanned once. The debounced folder watcher and live index updates now refresh moved and deleted IDs automatically.
 - [ ] Screen-reader activation of a calendar day, the dial's value with Increment and Decrement, and the calendar cursor as the active descendant have no test, because GPUI's test window builds no accessibility tree. The picker's state handles the activation and is tested.
 - [x] Buttons and menus use text characters such as triangles and arrows as icons.
 - [x] The edit menu, dropdowns, and the date picker use heavy borders and large shadows.
@@ -128,8 +129,8 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] After Enter in a list, deleting the new ~-~ and pressing Enter again brings the ~-~ back, so you cannot leave the list that way. Enter on a line whose marker was deleted should leave the list.
 - [ ] Enter in a quote behaves oddly. Quote text should also be set in italic.
 - [x] On Windows, dragging the header does not move the window. The draggable title strip now sets ~WindowControlArea::Drag~ alongside ~start_window_move~.
-- [ ] The link bar asks the index for a link's name while drawing, and for a ~file:~ link that checks the disk on every frame, the caret's blink included. Look the name up once when the caret enters the link.
-- [x] Every save copies the whole index into the link bar's name lookup and rebuilds the ~[[~ list. The index is now shared through an ~Arc<IndexSnapshot>~ with in-memory ~file:~ lookups, and saves rebuild the list only when titles or IDs change.
+- [ ] The link bar asks the index for a link's name while drawing (now in memory on ~Arc<Index>~ with no disk I/O, though still queried per paint). Look the name up once when the caret enters the link.
+- [x] Every save copies the whole index into the link bar's name lookup and rebuilds the ~[[~ list. The index is now shared through an ~Arc<Index>~ with in-memory ~file:~ lookups, and saves rebuild the list only when titles or IDs change.
 - [ ] Export and HTML syntax shows as plain Org text with no look of its own. These need one: export snippets such as ~@@html:<b>@@~, export blocks such as ~#+begin_export html~, the ~#+html:~ and ~#+latex:~ keywords, and ~#+attr_html:~ and other ~#+attr_~ lines. An HTML export block could show as a card with its language, like a code block, and could render its HTML as a preview.
 - [ ] Other Org syntax also has no look of its own: macros such as ~{{{date}}}~, ~#+include:~, inline source blocks such as ~src_python{1+1}~, inline Babel calls such as ~call_f()~, targets such as ~<<here>>~, horizontal rules (~-----~), fixed-width lines starting with ~: ~, comment blocks, and verse and center blocks. Each should read as Org reads it and get a calm look, such as a chip for a macro or a rule for ~-----~.
 - [x] The parser survives random input.

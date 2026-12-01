@@ -50,13 +50,13 @@ The UI thread handles keys, the editors of the open notes, reading the text agai
 
 ** One process, many windows
 
-The app runs as one process for each user, with as many windows as needed, so all open windows share one document store, one index, and one watcher. The primary process holds a kernel file lock beside a local socket (a Unix socket or Windows named pipe through ~interprocess~) for its lifetime. Because the operating system releases that lock if the process dies, a stale socket never needs a timeout guess. A second launch sees the lock held, hands the canonical path over the socket, and exits. Opening a note that is already open focuses its window. Opening another note opens another window in the same process. On macOS, the system's open-file events feed the same handler.
+The app runs as one process for each user, with as many windows as needed, so all open windows share one document store, one index, and one watcher. The primary process holds a kernel file lock beside a local socket (a Unix socket or Windows named pipe through ~interprocess~) for its lifetime. Because the operating system releases that lock if the process dies, a stale socket never needs a timeout guess. A second launch sees the lock held, hands the canonical path over the socket, and exits. Opening a note that is already open (from launch hand-off, session resume, or following a link) focuses its existing window so each canonical path has one live owner; sharing a single buffer across split panes or multiple windows is deferred until split views arrive. Opening another note opens another window in the same process. On macOS, the system's open-file events feed the same handler.
 
 When the hand-off fails, for example in a sandbox, the second process runs on its own. The hash check before each save still prevents a silent overwrite.
 
 ** Shutting down
 
-On window close or quit, the app runs a two-phase shutdown. First it cancels background work, such as indexing, watching, and pending navigation. Then it flushes dirty notes through their writers within a deadline, saves the open notes and carets to a small session file, and releases the watcher and socket. Saving half a second after the last key keeps crash loss small without a separate recovery folder.
+On window close or quit, the app runs a two-phase shutdown. First it cancels background work, such as indexing, watching, and pending navigation. Then it flushes dirty notes through their writers within a deadline, saves the open notes and carets to a small session file, and releases the watcher and socket. Saving half a second after the last key keeps crash loss small without a separate recovery folder. Graceful Unix signal handling (~SIGTERM~/~SIGINT~) is deferred; atomic temp-file renames, 500 ms autosave, and the OS-released kernel lock keep abrupt exit safe.
 
 ** Where work runs
 
@@ -101,7 +101,7 @@ When an open note changes on disk:
 
 ** The index
 
-The window opens with its note at once, and the index builds in the background, a batch of files at a time. Walking the folder and reading files run on ~blocking::unblock~. Parsing runs on GPUI's pool at ~Low~ priority so it never delays user work. Finished batches publish a new read-only ~Arc<IndexSnapshot>~ that the UI swaps in. Link resolution checks ~id:~ and ~file:~ targets in memory with no disk calls on paint, and saving updates the open file's entry without cloning the whole index.
+The window opens with its note at once, and the index builds in the background, a batch of files at a time. Walking the folder and reading files run on ~blocking::unblock~. Parsing runs on GPUI's pool at ~Low~ priority so it never delays user work. Finished batches publish a new read-only ~Arc<Index>~ that the UI swaps in. Link resolution checks ~id:~ and ~file:~ targets in memory with no disk calls on paint, and saving updates the open file's entry without cloning the whole index.
 
 When backlinks, full-text search, and the calendar agenda arrive, a SQLite cache in the app's cache folder (never in the notebook) will persist parsed rows on a dedicated thread. The cache holds only what the notes can rebuild, so deleting it is always safe.
 
