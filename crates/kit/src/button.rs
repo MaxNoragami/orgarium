@@ -13,6 +13,8 @@ use std::rc::Rc;
 pub const BUTTON: &str = "KitButton";
 
 pub(crate) type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+/// Told where a button was drawn.
+pub(crate) type Drawn = Rc<dyn Fn(gpui::Bounds<gpui::Pixels>, &mut App)>;
 
 /// How loud a button is: the one main action, or everything else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,7 +51,7 @@ pub struct Button {
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
     /// Told where the button was drawn, each frame.
-    pub(crate) drawn: Option<Rc<dyn Fn(gpui::Bounds<gpui::Pixels>, &mut App)>>,
+    pub(crate) drawn: Option<Drawn>,
     style: StyleRefinement,
 }
 
