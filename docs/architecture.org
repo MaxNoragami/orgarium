@@ -88,16 +88,16 @@ CPU time a key, the least disturbed run of each case, on an 8-core machine with 
 
 | Case                          | Debug            | Release            |
 |-------------------------------+------------------+--------------------|
-| 250-line note                 | 0.48 to 0.94 ms  | 0.20 to 0.31 ms    |
-| 5,000-line note               | 0.52 to 1.05 ms  | 0.21 to 0.38 ms    |
-| Paragraph of 5,000 bytes      | 9.5 ms           | 1.7 ms             |
-| Paragraph of 20,000 bytes     | 37 ms            | 5.4 ms             |
-| List of 1,250 sub-items       | 0.62 ms          | 0.25 ms            |
-| List of 5,000 sub-items       | 1.0 ms           | 0.40 ms            |
-| Code block of 500 lines       | 4.1 ms           | 1.0 ms             |
-| Code block of 2,000 lines     | 14 ms            | 2.8 ms             |
+| 250-line note                 | 0.50 to 0.81 ms  | 0.20 to 0.31 ms    |
+| 5,000-line note               | 0.52 to 0.90 ms  | 0.23 to 0.37 ms    |
+| Paragraph of 5,000 bytes      | 10 ms            | 1.8 ms             |
+| Paragraph of 20,000 bytes     | 40 ms            | 6.0 ms             |
+| List of 1,250 sub-items       | 0.66 ms          | 0.30 ms            |
+| List of 5,000 sub-items       | 0.96 ms          | 0.44 ms            |
+| Code block of 500 lines       | 3.9 ms           | 1.1 ms             |
+| Code block of 2,000 lines     | 13 ms            | 3.1 ms             |
 
-Each range runs over the three places in the note. The paragraph's words include inline code, which is shaped apart from the words around it at its own size, so each of its rows is shaped in several pieces. That costs about 0.8 ms a key in the 20,000-byte paragraph in a release build. Dependencies are built with ~opt-level = 1~ in a debug build, so the debug times are mostly the page's own code.
+Each range runs over the three places in the note. The paragraph's words include inline code, which is shaped apart from the words around it at its own size, so each of its rows is shaped in several pieces, placed in visual order from one bidi reading of the line, with its underlines and strikes drawn by the page. That costs about 1.4 ms a key in the 20,000-byte paragraph in a release build. Dependencies are built with ~opt-level = 1~ in a debug build, so the debug times are mostly the page's own code.
 
 ** How the speed tests measure
 
@@ -158,7 +158,7 @@ A block is laid out again on every key that changes it, so its cost grows with i
 
 - A line's rows are kept under a key of everything they depend on. When the page drops a block, because it changed or shows differently, it gives the block's rows back to that cache, so the block that replaces it finds them. Without this, a block that a layout left alone loses its rows, and the next key in it shapes every line of it again.
 - A row's shape is kept under its text and style. Its place in the line counts only when it holds a tab, whose stops depend on where the row starts. Typing near the start of a long line moves every row after it, and those rows are found again where their text did not change.
-- A paragraph is one line, so typing in it still measures, breaks, and places every row of the paragraph again. That is most of the 37 ms a key in the 20,000-byte paragraph in a debug build.
+- A paragraph is one line, so typing in it still measures, breaks, and places every row of the paragraph again. That is most of the 40 ms a key in the 20,000-byte paragraph in a debug build.
 
 * Why the parser is our own
 
