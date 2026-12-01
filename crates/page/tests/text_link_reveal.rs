@@ -497,3 +497,26 @@ fn a_link_whose_target_runs_over_lines_opens_on_its_own_rows() {
         );
     }
 }
+
+/// How many blocks laying the page out again looks at after `key` with the caret at `at`.
+fn work_after(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize, key: &str) -> usize {
+    view.update(cx, |v, cx| v.set_caret(at, cx));
+    cx.run_until_parked();
+    let before = note_page::block_work();
+    cx.simulate_keystrokes(key);
+    cx.run_until_parked();
+    note_page::block_work() - before
+}
+
+#[test]
+fn opening_a_link_near_the_top_of_a_long_note_lays_out_only_its_block() {
+    for n in [250, 5000] {
+        let org = format!("See {LINK} here.\n\n{}", "A line of text.\n\n".repeat(n));
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, &org);
+        let before_link = org.find(LINK).unwrap() - 1;
+        let into = work_after(&view, cx, before_link, "right");
+        let out = work_after(&view, cx, before_link + 1, "left left");
+        assert!(into <= 4 && out <= 4, "{n} paragraphs: {into} and {out} blocks");
+    }
+}

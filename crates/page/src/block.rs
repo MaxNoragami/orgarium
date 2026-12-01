@@ -164,6 +164,30 @@ fn from_start(mut shown: Shown, mut chips: Vec<Chip>, start: usize) -> (Shown, V
 }
 
 impl Block {
+    /// A block that holds nothing, left in a laid-out block's place while it is laid out again, so the blocks after it stay where they are in the list.
+    pub(crate) fn hole() -> Self {
+        Block {
+            source: 0..0,
+            top: px(0.),
+            down: Default::default(),
+            height: px(0.),
+            left: px(0.),
+            style: style::block_style(Look::Paragraph),
+            shown: Shown::default(),
+            lines: Vec::new(),
+            pills: Vec::new(),
+            chip_top: None,
+            chips: Vec::new(),
+            gutter: None,
+            place: Place {
+                depth: 0,
+                indent: None,
+                look: Look::Paragraph,
+            },
+            glyph: (px(0.), px(0.)),
+        }
+    }
+
     /// Put the block at `down` on the page.
     pub(crate) fn set_down(&mut self, down: super::down::Down) {
         self.down = down;
