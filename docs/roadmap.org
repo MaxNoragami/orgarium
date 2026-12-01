@@ -16,7 +16,7 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 4. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
 5. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
 
-Done: links and date pills open as editable Org text while the caret is in them, and close into a chip or pill when it leaves. A plain click edits a link, and Ctrl+click follows it. The link bar names where a link leads and its buttons work with the mouse and the keys.
+Done: links and date pills open as editable Org text while the caret is in them, and close into a chip or pill when it leaves. A plain click edits a link, and Ctrl+click follows it. A click on a date pill opens the picker alone. The link bar names where a link leads and its buttons work with the mouse and the keys.
 
 * Tests to carry over to TextPage
 
@@ -50,6 +50,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] An open property drawer shows its Org text in the code face, not rows of keys and values with the keys in a column, as settings show.
 - [ ] A property drawer opens taller than its closed row, so the blocks below it move while the caret is in it. Every other reveal keeps its rows.
 - [ ] Headings have no chevron to fold them on hover.
+- [x] A date in a heading draws as text at the heading's size, with no pill. It is now a pill in the face and size of the heading's chips.
 - [ ] A quote that starts with ~[!type]~ is not drawn as a callout. It shows on the same card as any quote.
 - [ ] Quotes nested three or more deep share one card shade, so only the text indent shows the deeper levels. Their closing fences stack at the bottom of the card as a tall band of padding.
 - [x] A bold word at the start of a list item hides the item's bullet when its marks show.

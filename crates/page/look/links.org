@@ -8,3 +8,6 @@ We meet by the old boathouse on <2026-11-28 Sat 09:00> and paddle down the long 
 SCHEDULED: <2026-11-27 Fri>
 
 Below the heading, a last line of text.
+
+* TODO Lab session <2026-12-03 Thu 08:00-09:30 +1w> :lab:
+** Trip <2026-12-12 Sat>--<2026-12-14 Mon>
