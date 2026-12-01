@@ -54,6 +54,8 @@ pub(super) struct RowIn<'a> {
     pub runs: &'a [TextRun],
     /// The size of a date set as a chip, and how far below the row's top it is drawn.
     pub chip: Option<(Pixels, Pixels)>,
+    /// Left edge where this row's text starts, from the block's text column.
+    pub start_x: Pixels,
 }
 
 /// The row over `range` of `drawn`: its hung prefix up to `body` if it is the first, starting at least `reach` left of the text; its text up to the ink, in one segment, or where inline code changes the size, in a segment for each size and direction, placed in visual order; all on one baseline.
@@ -70,6 +72,7 @@ pub(super) fn row(
         levels,
         runs,
         chip,
+        start_x,
     } = input;
     let from = range.start;
     let stop = range.end.min(drawn.len());
@@ -94,7 +97,7 @@ pub(super) fn row(
         true if split => visual(text_from..ink, cuts, levels),
         true => std::iter::once(text_from..ink).collect(),
     };
-    let mut x = px(0.);
+    let mut x = start_x;
     for piece in pieces {
         let shaped = shape(piece.clone());
         let w = shaped.width();
@@ -115,6 +118,7 @@ pub(super) fn row(
         clusters,
         strokes: strokes(runs, text_from..ink),
         metrics: (ascent, descent),
+        start_x,
     }
 }
 

@@ -127,7 +127,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] A heading with no title, such as ~* ~ or ~* TODO~, has no row: Up skips it and its marks do not show. Item 8 of "Make bug classes impossible" removes the cause.
 - [ ] After Enter in a list, deleting the new ~-~ and pressing Enter again brings the ~-~ back, so you cannot leave the list that way. Enter on a line whose marker was deleted should leave the list.
 - [ ] Enter in a quote behaves oddly. Quote text should also be set in italic.
-- [ ] On Windows, dragging the header does not move the window.
+- [x] On Windows, dragging the header does not move the window. The draggable title strip now sets ~WindowControlArea::Drag~ alongside ~start_window_move~.
 - [ ] The link bar asks the index for a link's name while drawing, and for a ~file:~ link that checks the disk on every frame, the caret's blink included. Look the name up once when the caret enters the link.
 - [x] Every save copies the whole index into the link bar's name lookup and rebuilds the ~[[~ list. The index is now shared through an ~Arc<IndexSnapshot>~ with in-memory ~file:~ lookups, and saves rebuild the list only when titles or IDs change.
 - [ ] Export and HTML syntax shows as plain Org text with no look of its own. These need one: export snippets such as ~@@html:<b>@@~, export blocks such as ~#+begin_export html~, the ~#+html:~ and ~#+latex:~ keywords, and ~#+attr_html:~ and other ~#+attr_~ lines. An HTML export block could show as a card with its language, like a code block, and could render its HTML as a preview.

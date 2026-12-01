@@ -10,7 +10,8 @@ use super::rows::Spot;
 use crate::*;
 use gpui::{
     Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Point, Render, SharedString, Styled, Window, div, px,
+    IntoElement, ParentElement, Pixels, Point, Render, SharedString, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 use org_text::{Dir, Granularity, Selection, TextEditor, Unit};
 use std::time::{Duration, Instant};
@@ -54,6 +55,7 @@ pub struct TextPage {
     pub(crate) painted_hover: Option<Bounds<Pixels>>,
     revision: u64,
     edited_at: Option<Instant>,
+    fill_bg: bool,
 }
 
 impl EventEmitter<PageEvent> for TextPage {}
@@ -96,9 +98,15 @@ impl TextPage {
             hovered: None,
             painted_hover: None,
             edited_at: None,
+            fill_bg: true,
         };
         Blink::pause(&mut page, cx);
         page
+    }
+
+    /// Skip painting the page's own rectangular paper fill when embedded in a rounded shell.
+    pub fn set_transparent(&mut self) {
+        self.fill_bg = false;
     }
 
     /// Whether the caret is drawn now, as it blinks (for tests and tools).
@@ -284,7 +292,7 @@ impl Render for TextPage {
             .track_focus(&self.focus)
             .capture_any_mouse_down(cx.listener(|v, _, _, _| v.inputs += 1))
             .size_full()
-            .bg(style::paper());
+            .when(self.fill_bg, |d| d.bg(style::paper()));
         let el = Self::moves(el, cx);
         let el = Self::link_actions(Self::edits(el, cx), cx);
         let el = Self::command_keys(el, cx);

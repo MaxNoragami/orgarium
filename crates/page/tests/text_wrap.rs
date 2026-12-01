@@ -177,3 +177,38 @@ fn opening_a_marker_keeps_an_overlong_first_word_on_its_row() {
     let open = at(cx, text);
     assert_eq!(open, away, "the word stays where it was drawn");
 }
+
+#[test]
+fn a_date_pill_breaks_before_itself_and_wraps_flush_under_a_todo_chip() {
+    let org = "** TODO buy coffee <2026-12-10 Thu 07:10 +1w>\n** plain heading\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    cx.simulate_resize(size(px(400.), px(800.)));
+    cx.simulate_keystrokes("ctrl-end");
+    cx.run_until_parked();
+    let rows = view.read_with(cx, |v, _| v.row_texts());
+    assert_eq!(
+        rows[0].trim_end(),
+        "buy coffee",
+        "buy and coffee stay together before the date pill: {rows:?}"
+    );
+    assert!(
+        rows[1].contains("Thu"),
+        "the date pill wraps onto row 1: {rows:?}"
+    );
+    let (buy_x, date_x, plain_x) = view.read_with(cx, |v, _| {
+        (
+            v.point_of(org.find("buy").unwrap()).unwrap().x,
+            v.point_of(org.find('<').unwrap()).unwrap().x,
+            v.point_of(org.find("plain").unwrap()).unwrap().x,
+        )
+    });
+    assert!(
+        buy_x > plain_x + px(30.),
+        "row 0 starts after the TODO chip: buy={buy_x:?}, plain={plain_x:?}"
+    );
+    assert!(
+        (date_x - plain_x).abs() < px(1.),
+        "wrapped row 1 aligns flush under the TODO chip: date={date_x:?}, plain={plain_x:?}"
+    );
+}

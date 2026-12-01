@@ -10,6 +10,8 @@ use std::sync::Arc;
 /// How a block's text is broken into rows.
 pub struct Wrap<'a> {
     pub width: Pixels,
+    /// Extra left indent on the first row of line 0 (for heading TODO/priority chips); continuation rows wrap back to 0.
+    pub first_indent: Pixels,
     pub size: Pixels,
     pub line_height: Pixels,
     /// Shown ranges set in code, which breaks only after a space, in order.
@@ -75,8 +77,14 @@ impl LineIn<'_> {
             .chip
             .map(|(s, d)| (f32::from(s).to_bits(), f32::from(d).to_bits())))
         .hash(&mut h);
+        let first_indent = if self.start == 0 {
+            wrap.first_indent
+        } else {
+            px(0.)
+        };
         (
             f32::from(wrap.width).to_bits(),
+            f32::from(first_indent).to_bits(),
             f32::from(wrap.tab).to_bits(),
         )
             .hash(&mut h);
@@ -186,46 +194,63 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     };
     let in_code = |d: usize| super::runs::code_at(line.code, d);
     let breaks = breaks(drawn, &opportunities, line.start, &in_code);
-    let ends = fit.row_ends(&breaks, body, wrap.width);
+    let first_indent = if line.start == 0 {
+        wrap.first_indent
+    } else {
+        px(0.)
+    };
+    let ends = fit.row_ends(
+        &breaks,
+        body,
+        (wrap.width - first_indent).max(px(40.)),
+        wrap.width,
+    );
     let mut cursor = RunCursor::new(&plain);
     let mut shape = |r: Range<usize>| {
-        let origin = tab.origin + measure.at(r.start);
-        let runs = cursor.take(r.clone());
-        let text = &drawn[r];
         let tabs = Tabs {
-            origin,
+            origin: tab.origin + measure.at(r.start),
             every: tab.every,
         };
-        let size = wrap.size_of(runs.first());
-        wrap.caches
-            .shapes
-            .get(row_key(text, &runs, size, tabs), || {
-                let mut s = shape_text(text, &runs, size, window);
-                if text.contains('\t') {
-                    expand_tabs(&mut s, tabs);
-                }
-                s
-            })
+        let runs = cursor.take(r.clone());
+        shape_cached(&drawn[r], &runs, tabs, wrap, window)
     };
     let sizes = sizes(line.runs, wrap);
     let levels = levels(drawn);
     let mut from = 0;
     let mut rows = Vec::new();
     for &end in ends.iter().chain([&part.len()]) {
-        let hang = (body, wrap.reach);
         let row_in = RowIn {
             range: from..end,
             soft: end < part.len(),
-            hang,
+            hang: (body, wrap.reach),
             sizes: &sizes,
             levels: &levels,
             runs: line.runs,
             chip: wrap.chip,
+            start_x: if from == 0 { first_indent } else { px(0.) },
         };
         rows.push(row(drawn, row_in, &mut shape));
         from = end;
     }
     rows
+}
+
+/// Shape one segment with tab expansion, reusing cached shapes.
+fn shape_cached(
+    text: &str,
+    runs: &[TextRun],
+    tabs: Tabs,
+    wrap: &Wrap,
+    window: &Window,
+) -> gpui::ShapedLine {
+    let size = wrap.size_of(runs.first());
+    wrap.caches.shapes.get(row_key(text, runs, size, tabs), || {
+        let mut s = shape_text(text, runs, size, window);
+        if text.contains('\t') {
+            expand_tabs(&mut s, tabs);
+        }
+        s
+    })
 }
 
 /// What a row's shape is kept under: its text and style, and its tab stops when it holds a tab.
@@ -262,14 +287,40 @@ impl Fit<'_> {
         from + self.text[from..b].trim_end().len()
     }
 
-    /// Where each row but the last ends: the first measured from `body`, the hung prefix before it not counted.
-    fn row_ends(&self, breaks: &[usize], body: usize, width: Pixels) -> Vec<usize> {
+    /// Where each row but the last ends: the first measured from `body` against `first_width`, continuation rows against `rest_width`.
+    fn row_ends(
+        &self,
+        breaks: &[usize],
+        body: usize,
+        first_width: Pixels,
+        rest_width: Pixels,
+    ) -> Vec<usize> {
         let len = self.text.len();
-        let breaks: Vec<usize> = (breaks.iter().copied())
+        let mut breaks: Vec<usize> = (breaks.iter().copied())
             .filter(|&b| b > body && self.measure.is_boundary(b) && !self.inside(b))
             .collect();
-        let (mut ends, mut from, avail, mut next) = (Vec::new(), body, width, 0);
-        while self.measure.width(from, self.trimmed(from, len)) > avail {
+        // A widget padded with a leading space merges with a preceding space in UAX #14, placing its break inside the atom; restore the break right before the widget.
+        for a in self.atoms {
+            if a.start > body
+                && self.measure.is_boundary(a.start)
+                && !self.inside(a.start)
+                && self.text[..a.start].ends_with(char::is_whitespace)
+            {
+                breaks.push(a.start);
+            }
+        }
+        breaks.sort_unstable();
+        breaks.dedup();
+        let (mut ends, mut from, mut next) = (Vec::new(), body, 0);
+        loop {
+            let avail = if ends.is_empty() {
+                first_width
+            } else {
+                rest_width
+            };
+            if self.measure.width(from, self.trimmed(from, len)) <= avail {
+                break;
+            }
             while breaks.get(next).is_some_and(|&b| b <= from) {
                 next += 1;
             }
