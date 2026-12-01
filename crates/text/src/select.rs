@@ -1,5 +1,5 @@
-//! Selecting by unit, as repeated clicks do: a word (a widget whole, or a run of letters, of spaces or of punctuation), a paragraph (a line in code and tables), a whole block; and extending by the same unit.
-use crate::{DecoKind, Selection, TextEditor};
+//! Selecting by unit, as repeated clicks do: a word (a closed widget or a date whole, or a run of letters, of spaces or of punctuation), a paragraph (a line in code and tables), a whole block; and extending by the same unit.
+use crate::{DecoKind, Selection, TextEditor, Widget};
 use org_model::BlockKind;
 use std::ops::Range;
 
@@ -65,7 +65,7 @@ pub fn spanning(origin: Range<usize>, unit: Range<usize>) -> Selection {
 }
 
 impl TextEditor {
-    /// The word around `hit`, the text under the pointer: a widget is a word whole; otherwise the run of characters of the same kind, not reaching into a widget or hidden syntax it did not start in.
+    /// The word around `hit`, the text under the pointer: a closed widget, or a date open or closed, is a word whole; otherwise the run of characters of the same kind, not reaching into a widget or hidden syntax it did not start in.
     pub fn word_around(&self, hit: Range<usize>) -> Range<usize> {
         let text = self.text();
         let at = hit.start.min(text.len());
@@ -78,6 +78,9 @@ impl TextEditor {
         let kind = class(c);
         if kind == Class::Newline {
             return at..at;
+        }
+        if let Some(date) = self.date_around(at) {
+            return date;
         }
         let zones = self.zones(at);
         let zone = |o: usize| zones.iter().position(|z| z.start <= o && o < z.end);
@@ -96,6 +99,41 @@ impl TextEditor {
             .last()
             .map_or(from, |(i, c)| from + i + c.len_utf8());
         start..end
+    }
+
+    /// The date or planning item over `at`, open or not: a date is one word.
+    fn date_around(&self, at: usize) -> Option<Range<usize>> {
+        let dates = self.dates(at).into_iter().map(|(r, _)| r);
+        dates.into_iter().find(|r| r.start <= at && at < r.end)
+    }
+
+    /// The date or planning item that the caret at `at` is in or beside, preferring one it is inside, and the widget it is drawn as.
+    pub fn date_at(&self, at: usize) -> Option<(Range<usize>, Widget)> {
+        let near = |back: bool| {
+            let dates = self.dates(if back { at.saturating_sub(1) } else { at });
+            dates
+                .into_iter()
+                .find(|(r, _)| r.start <= at && at <= r.end)
+        };
+        near(false)
+            .filter(|(r, _)| at < r.end)
+            .or_else(|| near(true))
+    }
+
+    /// The dates and planning items in the block at `at`.
+    pub(crate) fn dates(&self, at: usize) -> Vec<(Range<usize>, Widget)> {
+        let Some(i) = self.note.block_at(at) else {
+            return Vec::new();
+        };
+        (self.note.decorations(i).into_iter())
+            .filter_map(|d| match d.kind {
+                DecoKind::Widget {
+                    widget: w @ (Widget::Date(_) | Widget::Planning(..)),
+                    ..
+                } => Some((d.range, w)),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Widgets and hidden syntax in the block at `at`.

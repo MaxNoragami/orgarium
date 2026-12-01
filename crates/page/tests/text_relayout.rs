@@ -2,6 +2,8 @@
 mod common;
 #[path = "relayout/moves.rs"]
 mod moves;
+#[path = "relayout/reveals.rs"]
+mod reveals;
 use common::{app, open};
 use gpui::{Bounds, Entity, Focusable, Pixels, VisualTestContext, point, px};
 use moves::{Oracle, click, keywords_above, scroll, vertical};
@@ -154,14 +156,15 @@ const SETTINGS: [&str; 3] = [
     "#+author: me\n\n#+filetags: :one:two:three:four:five:six:seven:eight:nine:ten:eleven:twelve:\n",
 ];
 
-/// A note of pieces that put the page to work: a settings block, lists with blank lines in them, nested quotes, long code blocks with rows of their own height, runs of short paragraphs that take a long code block thousands of pixels down, headings with tags and property drawers, wrapping paragraphs, and excerpts of real Org.
+/// A note of pieces that put the page to work: a settings block, links and date pills, lists with blank lines in them, nested quotes, long code blocks with rows of their own height, runs of short paragraphs that take a long code block thousands of pixels down, headings with tags and property drawers, wrapping paragraphs, and excerpts of real Org.
 fn document(rng: &mut Rng, seeds: &[String]) -> String {
     let mut out = String::new();
     if rng.one_in(2) {
         out.push_str(SETTINGS[rng.below(SETTINGS.len())]);
     }
     for n in 0..2 + rng.below(5) {
-        let piece = match if n == 0 && rng.one_in(3) { 6 } else { rng.below(7) } {
+        let piece = match if n == 0 && rng.one_in(3) { 6 } else { rng.below(8) } {
+            7 => "See [[https://example.org/a][the site]] and [[id:x]] on <2026-11-28 Sat>.\n* H\nSCHEDULED: <2026-11-28 Sat>\n".to_owned(),
             6 => format!(
                 "{}#+begin_src text\n{}#+end_src\n",
                 "x\n\n".repeat(20 + rng.below(40)),
@@ -318,14 +321,18 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
         let mut model = TextEditor::new(start.clone());
         let mut log = Vec::new();
         for step in 0..16 {
-            let after_vertical = log
-                .last()
-                .is_some_and(|l: &String| l.starts_with("up") || l.starts_with("down"));
+            let after_vertical = (log.iter().rev())
+                .find(|l: &&String| !l.starts_with("scroll"))
+                .is_some_and(|l| l.starts_with("up") || l.starts_with("down"));
             let oracle = ((&fresh, &mut *fresh_cx), after_vertical);
             log.push(act(&mut rng, (&view, cx), &mut model, (&seeds, oracle)));
             let page = drawn(&view, cx);
             let (text, sel) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel));
+            let clicked = (log.iter().rev()).find(|l: &&String| !l.starts_with("scroll"));
+            let by_key = !clicked.is_some_and(|l| l.starts_with("click"));
             let why = if let Some(why) = misplaced(&view, cx) {
+                Some(why)
+            } else if let Some(why) = reveals::wrong_reveal(&view, cx, &model).filter(|_| by_key) {
                 Some(why)
             } else if (text.as_str(), sel) != (model.text(), model.sel) {
                 Some(format!(
@@ -346,7 +353,7 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
     }
 }
 
-/// `text` typed into at `at`, or Backspace pressed, against a fresh page on the text and selection the editor alone leaves, after each of `keys`.
+/// `text` typed into at `at`, or Backspace, Left, or Right pressed, against a fresh page on the text and selection the editor alone leaves, after each of `keys`.
 fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
     let (mut a, mut b) = (app(), app());
     let (view, cx) = open(&mut a, text);
@@ -358,6 +365,14 @@ fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
         if *key == "backspace" {
             cx.simulate_keystrokes(key);
             model.delete(Dir::Back, Unit::Grapheme);
+        } else if *key == "left" || *key == "right" {
+            cx.simulate_keystrokes(key);
+            let dir = if *key == "left" {
+                Dir::Back
+            } else {
+                Dir::Forward
+            };
+            model.move_caret(dir, Unit::Grapheme, false);
         } else {
             cx.simulate_input(key);
             typed(&mut model, key);
@@ -440,4 +455,32 @@ fn a_title_put_in_above_the_page_title_with_the_caret_below_is_drawn_as_fresh() 
     reopen(&fresh, fresh_cx, &text, sel);
     let want = drawn(&fresh, fresh_cx);
     assert!(page == want, "{}", difference(&page, &want));
+}
+
+#[test]
+fn the_caret_moving_into_links_and_pills_and_typing_there_draws_as_fresh() {
+    let text = "See [[https://example.org][the site]] and [[id:x]] on <2026-11-28 Sat>.\n* H\nSCHEDULED: <2026-11-28 Sat>\n\nBelow\n";
+    let keys = [
+        "left",
+        "right",
+        "right",
+        "x",
+        "backspace",
+        "y",
+        "left",
+        "backspace",
+    ];
+    for (needle, k) in [
+        ("[[https", 0),
+        ("site", 2),
+        ("[[id", 0),
+        ("x]]", 1),
+        ("<2026", 0),
+    ] {
+        typed_as_fresh(text, text.find(needle).unwrap() + k, &keys);
+    }
+    let after = text.find(" on").unwrap();
+    typed_as_fresh(text, after, &["backspace", "left", "backspace", "right"]);
+    let planning = text.rfind("Sat>").unwrap() + 4;
+    typed_as_fresh(text, planning, &["left", "x", "right", "backspace"]);
 }

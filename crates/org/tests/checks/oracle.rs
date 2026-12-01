@@ -104,6 +104,11 @@ const CASES: &[(&str, &str, &str)] = &[
         "link\thttps://example.org\nTEXT\t<ZWSP> after\n",
     ),
     (
+        "a bracket link's path escapes its brackets with backslashes",
+        "[[file:a\\[1\\].org][one]] [[x\\\\]] [[a\\b]] [[a[b]] [[c\\\\]d]]\n",
+        "link\t[[file:a\\[1\\].org][one]]\nlink\t[[x\\\\]]\nlink\t[[a\\b]]\n",
+    ),
+    (
         "a bracket link's path can go over lines",
         "See [[https://a\n  b][x]] and [[k \nl]] here\n",
         "link\t[[https://a b][x]]\nlink\t[[k l]]\n",

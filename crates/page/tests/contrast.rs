@@ -82,7 +82,6 @@ fn tints() -> Vec<(String, (Hsla, Hsla))> {
     out.push(("due today".into(), chips::due_today()));
     out.push(("date".into(), chips::date()));
     out.push(("neutral".into(), chips::neutral()));
-    out.push(("setting".into(), chips::setting()));
     out
 }
 

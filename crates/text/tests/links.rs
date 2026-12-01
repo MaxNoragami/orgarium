@@ -105,3 +105,62 @@ fn a_label_is_written_as_org_link_make_string_writes_it() {
         assert_eq!(e.text(), org, "{label}");
     }
 }
+
+/// The link at `needle` in `e`'s text: its source and its target as read.
+fn link_at(e: &TextEditor, needle: &str) -> (String, String) {
+    let link = e
+        .link_at(e.text().find(needle).unwrap() + 1)
+        .expect("a link");
+    (e.text()[link.range].to_owned(), link.target)
+}
+
+#[test]
+fn a_plain_address_retargeted_to_what_a_plain_link_cannot_hold_becomes_a_bracket_link() {
+    let text = "See https://x.org/a now.\n";
+    for (target, title, written) in [
+        ("https://y.org/b", None, "https://y.org/b"),
+        (
+            "file:Trip plans.org",
+            Some("Trip plans"),
+            "[[file:Trip plans.org][Trip plans]]",
+        ),
+        ("file:a[1].org", None, "file:a[1].org"),
+        (
+            "file:a [1].org",
+            None,
+            "[[file:a \\[1\\].org][https://x.org/a]]",
+        ),
+        ("id:abc", Some("Trip"), "[[id:abc][Trip]]"),
+    ] {
+        let mut e = selecting(text, "x.org");
+        e.set_selection(Selection::caret(e.sel.anchor));
+        let draft = e.link_draft().expect("a link to change");
+        assert!(e.apply_link(&draft, target, title));
+        assert_eq!(e.text(), format!("See {written} now.\n"), "{target}");
+        assert_eq!(
+            link_at(&e, &written[..3.min(written.len())]).1,
+            target,
+            "reads back"
+        );
+    }
+}
+
+#[test]
+fn a_bracket_links_target_is_escaped_and_reads_back_as_written() {
+    for target in ["file:a b.org", "file:a[1].org", "id:x]y", "file:c:\\dir\\"] {
+        let mut e = selecting("Read [[id:old][the plan]] now.\n", "plan");
+        e.set_link(target);
+        assert_eq!(link_at(&e, "[[").1, target, "{:?}", e.text());
+        assert!(e.text().contains("][the plan]]"), "{:?}", e.text());
+    }
+}
+
+#[test]
+fn a_draft_changes_nothing_once_the_text_under_it_changed() {
+    let mut e = selecting("Read [[id:old][the plan]] now.\n", "plan");
+    let draft = e.link_draft().unwrap();
+    e.remove_link();
+    let after = e.text().to_owned();
+    assert!(!e.apply_link(&draft, "id:new", None));
+    assert_eq!(e.text(), after);
+}

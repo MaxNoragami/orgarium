@@ -5,7 +5,7 @@
 set -euo pipefail
 WIDTH=980
 HEIGHT=${LOOK_HEIGHT:-1400}
-OUT=target/look
+OUT=${LOOK_OUT:-target/look}
 BIN=${CARGO_TARGET_DIR:-target}/debug/examples/text_page
 export VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}
 

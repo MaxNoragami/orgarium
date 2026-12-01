@@ -220,3 +220,21 @@ pub fn marks_on(cx: &mut VisualTestContext, name: &str) -> Vec<ui_kit::probe::Ma
         .map(|(_, m)| m)
         .collect()
 }
+
+/// The targets the page asks to open.
+pub fn events(
+    view: &Entity<note_page::TextPage>,
+    cx: &mut VisualTestContext,
+) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = opened.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(view, move |_, e: &note_page::PageEvent, _| {
+            if let note_page::PageEvent::Open(t) = e {
+                sink.borrow_mut().push(t.clone());
+            }
+        })
+        .detach()
+    });
+    opened
+}

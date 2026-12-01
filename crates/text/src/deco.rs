@@ -1,7 +1,6 @@
 //! Decorations: what the page draws over the note's text. Every one says which range of text it covers and how the caret treats it; the page has no other rules for any kind of block.
 use crate::{Indent, Look, Note};
 use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
-use org_syntax::spans::{Span, SpanKind};
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -23,7 +22,7 @@ pub enum DecoKind {
         element: Range<usize>,
         label: Option<String>,
     },
-    /// Drawn as one thing; the caret steps over it, a click opens it. With `reveal`, it shows as its text while the caret is in that range (a heading's prefix, its tags), where the caret can edit it.
+    /// Drawn as one thing; the caret steps over it, a click opens it. With `reveal`, it shows as its text while the caret is in that range (a heading's prefix, its tags, a date, a link), where the caret can edit it.
     Widget {
         widget: Widget,
         reveal: Option<Range<usize>>,
@@ -190,8 +189,9 @@ impl Note {
 
     fn inline(&self, i: usize, out: &mut Vec<Deco>) {
         if let Some(r) = self.inline_source(i) {
-            for sp in org_syntax::spans::spans(&self.text()[r.clone()]) {
-                span(sp, r.start, out);
+            let text = &self.text()[r.clone()];
+            for sp in org_syntax::spans::spans(text) {
+                crate::objects::span(sp, r.start, text, out);
             }
         }
     }
@@ -324,35 +324,12 @@ fn tag_chips(start: usize, tags: &[String], out: &mut Vec<Deco>) {
     }
 }
 
-/// `SCHEDULED: <…> DEADLINE: <…>`: each item a pill.
+/// `SCHEDULED: <…> DEADLINE: <…>`: each item a pill that opens as its text while the caret is in it.
 fn planning(at: usize, items: &[org_model::PlanningItem], out: &mut Vec<Deco>) {
     for item in items {
-        out.push(widget(
-            at + item.range.start..at + item.range.end,
-            Widget::Planning(item.kind, item.stamp.clone()),
-        ));
-    }
-}
-
-/// An inline object: dates and the like as widgets; emphasis and links as styled text whose delimiters (or target) hide away from the caret.
-pub(crate) fn span(sp: Span, at: usize, out: &mut Vec<Deco>) {
-    let range = at + sp.range.start..at + sp.range.end;
-    match sp.kind {
-        SpanKind::Atom(AtomKind::Timestamp(t)) => out.push(widget(range, Widget::Date(t))),
-        SpanKind::Atom(kind) => out.push(widget(range, Widget::Object(kind))),
-        SpanKind::Mark {
-            kind,
-            inner,
-            children,
-        } => {
-            let inner = at + inner.start..at + inner.end;
-            out.push(conceal(range.start..inner.start, range.clone(), None));
-            out.push(style(inner.clone(), Face::Mark(kind)));
-            for c in children {
-                span(c, at, out);
-            }
-            out.push(conceal(inner.end..range.end, range, None));
-        }
+        let range = at + item.range.start..at + item.range.end;
+        let w = Widget::Planning(item.kind, item.stamp.clone());
+        out.push(revealed(range.clone(), w, range));
     }
 }
 

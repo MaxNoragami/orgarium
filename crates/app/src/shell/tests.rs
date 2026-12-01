@@ -203,3 +203,31 @@ fn edits_in_two_notes_save_across_a_link_and_back() {
     assert_eq!(fs::read_to_string(&b).unwrap(), format!("{b_text}B"));
     shell.read_with(cx, |s, _| assert_eq!(s.path, a));
 }
+
+#[test]
+fn the_link_bar_names_a_note_as_following_the_link_finds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    fs::create_dir_all(root.join(".git")).unwrap();
+    let a = root.join("a.org");
+    let body = ":PROPERTIES:\n:ID: Root-A\n:END:\n#+title: Alpha\n\nTo [[id:root-a][myself]], to [[id:ROOT-A][me]], and [[file:b.org][b]], [[id:gone][nowhere]].\n";
+    fs::write(&a, body).unwrap();
+    fs::write(root.join("b.org"), "#+title: Beta\n").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a);
+    for (label, shown) in [
+        ("myself", "Alpha"),
+        ("me]", "Alpha"),
+        ("b]", "Beta"),
+        ("nowhere", "No such note"),
+    ] {
+        let at = body.find(label).unwrap();
+        let named = shell.update(cx, |s, cx| {
+            s.page.update(cx, |p, cx| {
+                p.set_caret(at, cx);
+                p.link_destination()
+            })
+        });
+        assert_eq!(named.as_deref(), Some(shown), "{label}");
+    }
+}

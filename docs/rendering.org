@@ -9,9 +9,10 @@ The page draws the decorations that ~crates/text/src/deco.rs~ computes from the 
 - A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below. A quote's fences are the short top and bottom rows of its card, and open as text inside them.
 - Menus and pickers draw over the page and change no block.
 - A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn. A prefix wider than the margin is clipped at the page's left edge rather than moving the text. The caret still moves through it, and the keys still edit it.
-- The only growth allowed is a revealed line wrapping onto another row of its own block, such as file tags opening into their text or a quote's fence with long arguments, and a property drawer opening. A closed property drawer is one row. Open, it shows a row for each of its lines, and the blocks below it move down. It opens only while the caret is in it or beside it, so the rows above the caret never move.
+- A link or a date pill opens in place, in the face of the text around it, when the caret moves into it. A click on a date pill opens only the picker, which draws over the page. An open link sets its label, or the target of a link without a label, in the link style, and its brackets and target muted. A line break in a link's target, with the spaces and tabs around it, shows as the one space Org reads it as, open or closed, so an open link takes no row the closed one did not. The arrow keys still stop on each of its characters. A pill's text takes the pill's place on its row, and every row keeps its height, so opening it moves nothing unless the line then wraps onto more rows of its own block.
+- The only growth allowed is a revealed line wrapping onto another row of its own block, such as file tags opening into their text, a link or a date opening in a long paragraph, or a quote's fence with long arguments, and a property drawer opening. A closed property drawer is one row. Open, it shows a row for each of its lines, and the blocks below it move down. It opens only while the caret is in it or beside it, so the rows above the caret never move.
 
-~crates/page/tests/text_shift.rs~, ~crates/page/tests/text_markers.rs~, ~crates/page/tests/text_keys.rs~, ~crates/page/tests/text_settings.rs~, and ~crates/page/tests/text_drawers.rs~ check these.
+~crates/page/tests/text_shift.rs~, ~crates/page/tests/text_markers.rs~, ~crates/page/tests/text_keys.rs~, ~crates/page/tests/text_settings.rs~, ~crates/page/tests/text_drawers.rs~, and ~crates/page/tests/text_link_reveal.rs~ check these.
 
 * The settings block
 
@@ -31,7 +32,7 @@ While the caret is away, the settings block draws as a page title and rows of se
 - A setting's or the title's indentation is not drawn: every value starts in the value column.
 - Every setting and the title has a row, even with nothing to show, such as ~#+empty:~, an empty ~#+title:~, or ~#+filetags:~ with only chips. The arrow keys stop on it and a click lands on it.
 - The values of ~title~, ~author~, and ~date~, which Org reads as Org text, show their links, emphasis, and dates. Any other value that is one date alone is a date pill. ~#+filetags:~ shows tag chips, split as Org splits them: at ASCII spaces, tabs, and line breaks, then at colons. A non-breaking space stays inside a tag. Org reads the empty pieces of ~::~ as empty tags, which draw nothing. Every other value shows as written.
-- The row under the pointer has a tint behind it.
+- The row under the pointer has one tint behind it, the kit's hover fill (~ui_kit::look::hover~), across the whole row. A key has no box or fill of its own, so nothing is drawn over the tint, and its label is centred on its row.
 
 While the caret is on any line of the settings block, or beside it, the whole block shows as its Org text. ~crates/page/tests/text_settings.rs~ checks the settings block.
 
@@ -50,6 +51,7 @@ While the caret is on any line of the settings block, or beside it, the whole bl
 
 - A heading's tags are chips that end at the right edge of the text column, so the tags of every heading end in one column, as Org's tag column puts them. When the title's last row, as drawn, in either direction, comes within 10 px of them, they take a row of their own below it, still ending at the edge. Tags wider than the column fill rows as wide as the text, each row ending at the edge. A heading of tags alone has them in the column too.
 - A setting's tags follow its key, and wrap onto rows of their own when they do not fit.
+- A date in a heading or the title is a pill in the face and size of the chips beside it, Noto Sans at 12 px, as tall as they are and centred where they are, so it lines up with the state and the tags. A date in a heading at the body's size, from level 4 down, is a pill as in a paragraph. ~style::chip_dates~ says which blocks set dates as chips, and ~crates/page/tests/text_tags.rs~ checks them.
 - A property drawer, ~:PROPERTIES:~ in any letter case where Org reads one, is a pill that counts its properties, such as ~2 properties~, set in the label face and size of the planning line's pills. While the caret is in it or beside it, it shows as its Org text in the code face, a row for each line. [[file:./org-rules.org][Org rules]] says which drawers are property drawers.
 - Other drawers, such as ~:LOGBOOK:~, show as their Org text in the code face.
 

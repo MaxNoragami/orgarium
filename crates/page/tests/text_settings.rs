@@ -73,6 +73,19 @@ fn a_setting_under_the_pointer_is_tinted() {
     let (tint, boxes) = view.read_with(cx, |v, _| (v.hover_tint(), v.block_boxes()));
     let tint = tint.expect("a tint behind the row");
     assert_eq!((tint.top(), tint.size.height), boxes[1]);
+    view.update(cx, |v, cx| {
+        v.record_chips();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (painted, chips) = view.read_with(cx, |v, _| (v.chips_painted().to_vec(), v.chip_boxes()));
+    let key = painted
+        .iter()
+        .find(|c| c.0.as_ref() == "AUTHOR")
+        .expect("the key");
+    assert_eq!(key.2.a, 0., "the key has no fill over the tint");
+    let row = boxes[1].0 + boxes[1].1 / 2.;
+    assert_eq!(chips[0].center().y, row, "the key is centred on its row");
     let body = view.read_with(cx, |v, _| v.point_of(NOTE.find("Body").unwrap()).unwrap());
     cx.simulate_mouse_move(body, None, Modifiers::none());
     cx.run_until_parked();
@@ -391,7 +404,7 @@ fn a_click_on_a_cut_keys_ellipsis_lands_at_the_keys_end() {
 }
 
 #[test]
-fn a_click_on_a_settings_date_opens_its_text_and_the_picker() {
+fn a_click_on_a_settings_date_opens_the_picker_and_leaves_the_settings_closed() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, NOTE);
     put_caret(&view, cx, NOTE.len());
@@ -403,6 +416,8 @@ fn a_click_on_a_settings_date_opens_its_text_and_the_picker() {
         view.read_with(cx, |v, _| v.is_picking()),
         "the picker opens"
     );
+    let caret = view.read_with(cx, |v, _| v.editor.sel);
+    assert_eq!(caret, Selection::caret(NOTE.len()), "the caret stays");
     let line = view.read_with(cx, |v, _| v.shown_at(at));
-    assert_eq!(line, "#+date: <2026-11-28 Sat>", "and the date's text");
+    assert_eq!(line, " Sat 28 Nov ", "the settings stay closed");
 }

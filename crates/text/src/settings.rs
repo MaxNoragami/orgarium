@@ -243,7 +243,7 @@ fn value(range: Range<usize>, text: &str, parsed: bool, out: &mut Vec<Deco>) {
     let spans = org_syntax::spans::spans(&text[range.clone()]);
     if parsed {
         for sp in spans {
-            crate::deco::span(sp, range.start, out);
+            crate::objects::span(sp, range.start, &text[range.clone()], out);
         }
         return;
     }
