@@ -181,7 +181,7 @@ impl TextEditor {
 }
 
 /// `label` as a link description: a zero-width space between two `]` and after a final one, so no `]]` ends the link early. This is what `org-link-make-string` writes, except that it leaves a `]]` in a run of three.
-fn description(label: &str) -> String {
+pub(crate) fn description(label: &str) -> String {
     let mut out = String::with_capacity(label.len());
     for c in label.chars() {
         if c == ']' && out.ends_with(']') {

@@ -195,17 +195,62 @@ fn backspace_after_an_escaped_bracket_keeps_the_link_whole() {
 }
 
 /// The links of `before` as they should stand after `removed` is cut out of the text: those inside it gone whole, the others moved; none when a link would lose a start or an end.
-fn moved(before: &[Range<usize>], removed: Range<usize>) -> Option<Vec<Range<usize>>> {
+fn moved(
+    before: &[Range<usize>],
+    removed: Range<usize>,
+    added: usize,
+) -> Option<Vec<Range<usize>>> {
     let n = removed.len();
     let at = |x: usize| match x {
         x if x <= removed.start => Some(x),
-        x if x >= removed.end => Some(x - n),
+        x if x >= removed.end => Some(x - n + added),
         _ => None,
     };
     (before.iter())
         .filter(|r| !(removed.start <= r.start && r.end <= removed.end))
         .map(|r| Some(at(r.start)?..at(r.end)?))
         .collect()
+}
+
+/// Whether `after` is `text` with one range replaced such that the links `before` stand as `got`: moved, or gone whole, none cut.
+fn replaced_keeping(
+    text: &str,
+    after: &str,
+    before: &[Range<usize>],
+    got: &[Range<usize>],
+) -> bool {
+    if text == after {
+        return before == got;
+    }
+    if after.len() < text.len() {
+        let n = text.len() - after.len();
+        let cut = (0..=after.len()).filter(|&p| {
+            text.is_char_boundary(p)
+                && text.is_char_boundary(p + n)
+                && text[..p] == after[..p]
+                && text[p + n..] == after[p..]
+        });
+        if cut
+            .into_iter()
+            .any(|p| moved(before, p..p + n, 0).as_deref() == Some(got))
+        {
+            return true;
+        }
+    }
+    let (a, b) = (text.as_bytes(), after.as_bytes());
+    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let suffix = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let most = a.len().min(b.len());
+    (prefix.saturating_sub(8)..=prefix).any(|p| {
+        (suffix.saturating_sub(8)..=suffix).any(|q| {
+            p + q <= most && moved(before, p..a.len() - q, b.len() - q - p).as_deref() == Some(got)
+        })
+    })
 }
 
 /// A line of one to three links, with labels and targets that need escapes, and brackets around them.
@@ -304,7 +349,6 @@ fn no_delete_in_or_beside_a_link_moves_where_any_link_starts_or_ends_and_every_k
         for from in (0..text.len()).filter(|&i| text.is_char_boundary(i)) {
             for key in ["<", ">", "{", "}"] {
                 let after = pressing(&text, from, key);
-                let n = text.len() - after.len();
                 let back = "<{".contains(key);
                 let toward = if back { &text[..from] } else { &text[from..] };
                 let mut reach: Vec<char> = toward.chars().collect();
@@ -313,21 +357,12 @@ fn no_delete_in_or_beside_a_link_moves_where_any_link_starts_or_ends_and_every_k
                 }
                 let syntax = reach.iter().take(8).all(|c| "[]\\\u{200B}".contains(*c));
                 assert!(
-                    n > 0 || syntax,
+                    after != text || syntax,
                     "case {case}: {key} at {from} in {text:?} takes nothing"
                 );
                 let got = extents(&TextEditor::new(&after));
-                let cuts = (0..=after.len()).filter(|&p| {
-                    text.is_char_boundary(p)
-                        && text.is_char_boundary(p + n)
-                        && text[..p] == after[..p]
-                        && text[p + n..] == after[p..]
-                });
-                let fits = cuts
-                    .into_iter()
-                    .any(|p| moved(&before, p..p + n) == Some(got.clone()));
                 assert!(
-                    fits,
+                    replaced_keeping(&text, &after, &before, &got),
                     "case {case}: {key} at {from} in {text:?} gives {after:?}: {got:?}"
                 );
             }
@@ -356,4 +391,41 @@ fn a_closed_widget_maps_its_offsets_in_order_and_back() {
         shown.to_shown(close + 1),
         "inside the brackets, at the end"
     );
+}
+
+#[test]
+fn a_delete_in_a_paragraph_of_links_reads_its_links_once_and_checks_once() {
+    let text = format!(
+        "{} end\n",
+        "a [[id:x][label]] b [[https://e.org][site]] ".repeat(20)
+    );
+    for (from, key) in [
+        (at(&text, " end"), "<"),
+        (at(&text, "label") + 2, "<"),
+        (at(&text, "]] b"), ">"),
+    ] {
+        let before = org_text::link_scans();
+        pressing(&text, from, key);
+        let reads = org_text::link_scans() - before;
+        assert!(reads <= 2, "{key} at {from}: {reads} reads");
+    }
+}
+
+#[test]
+fn a_letter_deleted_from_a_label_writes_the_label_again_with_the_escapes_it_needs() {
+    let mut e = TextEditor::new("\n");
+    e.insert_link(0..0, "id:q", "x]]y");
+    let text = e.text().to_owned();
+    assert_eq!(text, "[[id:q][x]\u{200B}]y]]\n");
+    let y = at(&text, "y]]");
+    let mut e = TextEditor::new(&text);
+    e.set_selection(Selection::caret(y));
+    e.delete(Dir::Forward, Unit::Grapheme);
+    assert_eq!(
+        e.text(),
+        "[[id:q][x]\u{200B}]\u{200B}]]\n",
+        "a label ending in ] gets its space"
+    );
+    assert_eq!(e.sel.head, at(e.text(), "]]\n"), "the caret ends the label");
+    assert_eq!(extents(&e), vec![0..e.text().len() - 1]);
 }

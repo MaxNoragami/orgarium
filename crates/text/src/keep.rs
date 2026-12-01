@@ -13,6 +13,23 @@ pub fn link_scans() -> usize {
     SCANS.with(Cell::get)
 }
 
+/// What a key replaces, with what, and where it leaves the caret when that is not where the cut puts it.
+pub(crate) struct Cut {
+    pub range: Range<usize>,
+    pub with: String,
+    pub caret: Option<usize>,
+}
+
+impl Cut {
+    fn of(range: Range<usize>) -> Self {
+        Cut {
+            range,
+            with: String::new(),
+            caret: None,
+        }
+    }
+}
+
 /// How many characters past a cut that breaks a link the search for one that does not looks.
 const REACH: usize = 8;
 
@@ -53,12 +70,27 @@ fn links_in(text: &str, base: usize) -> Vec<Link> {
     out
 }
 
-/// `links` as they stand once `cut` is deleted: those inside it gone, the others moved; none when one would lose its start or its end.
-pub(crate) fn moved(links: &[Range<usize>], cut: &Range<usize>) -> Option<Vec<Range<usize>>> {
+/// Whether `cut` takes part of `link`'s brackets, `[[`, `][`, or `]]`, and not the whole link: that changes what it reads as, whether or not it still ends where it did.
+fn cuts_syntax(link: &Link, cut: &Range<usize>) -> bool {
+    let r = &link.range;
+    if cut.start <= r.start && r.end <= cut.end {
+        return false;
+    }
+    let mut syntax = vec![r.start..r.start + 2, r.end - 2..r.end];
+    if let Some(label) = &link.label {
+        syntax.push(label.start - 2..label.start);
+    }
+    syntax
+        .iter()
+        .any(|s| cut.start < s.end && s.start < cut.end)
+}
+
+/// `links` as they stand once `cut` is replaced with `added` bytes: those inside it gone, the others moved; none when one would lose its start or its end.
+fn moved(links: &[Range<usize>], cut: &Range<usize>, added: usize) -> Option<Vec<Range<usize>>> {
     let n = cut.len();
     let at = |x: usize| match x {
         x if x <= cut.start => Some(x),
-        x if x >= cut.end => Some(x - n),
+        x if x >= cut.end => Some(x - n + added),
         _ => None,
     };
     (links.iter())
@@ -68,22 +100,51 @@ pub(crate) fn moved(links: &[Range<usize>], cut: &Range<usize>) -> Option<Vec<Ra
 }
 
 impl Around {
-    /// Whether deleting `cut` leaves every link where it was, moved, or gone whole.
-    fn keeps(&self, cut: &Range<usize>) -> bool {
+    /// Whether replacing `cut` with `with` leaves every link where it was, moved, or gone whole.
+    fn keeps(&self, cut: &Range<usize>, with: &str) -> bool {
+        if self.links.iter().any(|l| cuts_syntax(l, cut)) {
+            return false;
+        }
         let local = cut.start - self.start..cut.end - self.start;
         let before: Vec<Range<usize>> = (self.links.iter())
             .map(|l| l.range.start - self.start..l.range.end - self.start)
             .collect();
-        let after = [&self.text[..local.start], &self.text[local.end..]].concat();
+        let after = [&self.text[..local.start], with, &self.text[local.end..]].concat();
         let got: Vec<Range<usize>> = links_in(&after, 0).into_iter().map(|l| l.range).collect();
-        moved(&before, &local) == Some(got)
+        moved(&before, &local, with.len()) == Some(got)
     }
 
-    /// The cut nearest `cut` that keeps every link, toward `dir` from the caret: `cut` itself; one or two characters wider at its far end, so an escape such as `\]` or a `]` with its zero-width space goes whole; shorter at its far end; or past up to [`REACH`] characters of link syntax beside the caret, shorter or as long. None when none of these does: then every character within reach, toward `dir`, is link syntax.
-    fn nearest(&self, cut: Range<usize>, dir: Dir) -> Option<Range<usize>> {
+    /// `cut` made inside a link's label as Org reads the label: the label without it, written again with the zero-width spaces it needs, in place of the label. None outside a label, or when that leaves the label empty.
+    fn relabel(&self, cut: &Range<usize>) -> Option<Cut> {
+        let label = (self.links.iter())
+            .filter_map(|l| l.label.clone())
+            .find(|l| l.start <= cut.start && cut.end <= l.end)?;
+        let read =
+            |a: usize, b: usize| self.text[a - self.start..b - self.start].replace('\u{200B}', "");
+        let before = read(label.start, cut.start);
+        let kept = before.clone() + &read(cut.end, label.end);
+        let with = crate::links::description(&kept);
+        if kept.is_empty() || with == self.text[label.start - self.start..label.end - self.start] {
+            return None;
+        }
+        let n = before.chars().count();
+        let shown = with.char_indices().filter(|(_, c)| *c != '\u{200B}');
+        let caret = shown
+            .chain([(with.len(), ' ')])
+            .nth(n)
+            .map_or(with.len(), |(i, _)| i);
+        Some(Cut {
+            caret: Some(label.start + caret),
+            range: label,
+            with,
+        })
+    }
+
+    /// The edit nearest to cutting `cut` that keeps every link, toward `dir` from the caret: `cut` itself; one or two characters wider at its far end, so an escape such as `\]` or a `]` with its zero-width space goes whole; inside a label, the label written again without it; shorter at its far end; or past up to [`REACH`] characters of link syntax beside the caret, shorter or as long. None when none of these does: then every character within reach, toward `dir`, is link syntax.
+    fn nearest(&self, cut: Range<usize>, dir: Dir) -> Option<Cut> {
         let window = self.start..self.start + self.text.len();
         if !(window.start <= cut.start && cut.end <= window.end) || self.links.is_empty() {
-            return Some(cut);
+            return Some(Cut::of(cut));
         }
         let text = &self.text;
         let step = |at: usize, n: usize, fwd: bool| -> Option<usize> {
@@ -139,10 +200,13 @@ impl Around {
                 }
             }
         }
-        tries
-            .into_iter()
-            .filter(|c| !c.is_empty() && window.start <= c.start && c.end <= window.end)
-            .find(|c| self.keeps(c))
+        let fits =
+            |c: &Range<usize>| !c.is_empty() && window.start <= c.start && c.end <= window.end;
+        let mut edits: Vec<Cut> = tries.into_iter().filter(fits).map(Cut::of).collect();
+        if let Some(relabel) = self.relabel(&cut) {
+            edits.insert(edits.len().min(3), relabel);
+        }
+        edits.into_iter().find(|c| self.keeps(&c.range, &c.with))
     }
 }
 
@@ -187,7 +251,7 @@ impl TextEditor {
     }
 
     /// What Backspace or Delete at `at` takes: the date or the label's character at an edge, else one `unit`; then the nearest cut to that which keeps every link. None when no cut within reach does, and the caret moves on instead.
-    pub(crate) fn cut_for(&self, at: usize, dir: Dir, unit: Unit) -> Option<Range<usize>> {
+    pub(crate) fn cut_for(&self, at: usize, dir: Dir, unit: Unit) -> Option<Cut> {
         let to = self.step(at, dir, unit);
         let plain = at.min(to)..at.max(to);
         let around = self.around(&(plain.start.min(at)..plain.end.max(at)));
@@ -195,10 +259,18 @@ impl TextEditor {
             .then(|| self.edge_delete(at, dir, unit, around.as_ref()))
             .flatten();
         let cut = edge.unwrap_or(plain);
-        match &around {
-            Some(a) => a.nearest(cut, dir),
-            None => Some(cut),
-        }
+        let mut cut = match &around {
+            Some(a) => a.nearest(cut, dir)?,
+            None => Cut::of(cut),
+        };
+        let r = &cut.range;
+        let caret = match at {
+            at if at < r.start => at,
+            at if at > r.end => at - r.len() + cut.with.len(),
+            _ => r.start,
+        };
+        cut.caret = cut.caret.or(Some(caret));
+        Some(cut)
     }
 
     /// What Backspace or Delete at a link's or a date's edge takes: at a link's end or start, the label's last or first `unit`, the link whole when that empties it; at a date's edge, the date whole.
@@ -226,15 +298,10 @@ impl TextEditor {
         } else {
             label.start..self.step(label.start, dir, unit).min(label.end)
         };
-        let part = around?
-            .nearest(part.clone(), dir)
-            .filter(|p| label.start <= p.start && p.end <= label.end)
-            .unwrap_or(part);
-        Some(if part.start <= label.start && label.end <= part.end {
-            link.range.clone()
-        } else {
-            part
-        })
+        if part.start <= label.start && label.end <= part.end {
+            return Some(link.range.clone());
+        }
+        Some(part)
     }
 
     /// The date or planning item that ends (`back`) or starts at `at`.
