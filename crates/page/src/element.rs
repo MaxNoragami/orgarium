@@ -80,14 +80,17 @@ impl Element for TextElement {
             if !v.layout.matches_source(&v.editor.note) {
                 v.mouse_selection = None;
             }
-            let caret_reveal;
-            let reveal = if let Some(mouse) = &v.mouse_selection {
-                &mouse.reveal
-            } else {
-                caret_reveal = v.editor.note.reveal_at(v.editor.sel.head);
-                &caret_reveal
-            };
-            v.layout.update(&v.editor.note, reveal, width, window);
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let reveal = match &v.mouse_selection {
+                    Some(mouse) => mouse.reveal.clone(),
+                    None => v.editor.note.reveal_at(v.editor.sel.head),
+                };
+                v.layout.update(&v.editor.note, &reveal, width, window);
+                if !v.settle_drag(&mut seen) {
+                    break;
+                }
+            }
             let max = (v.layout.height - bounds.size.height).max(px(0.));
             if v.follow
                 && let Some((p, h)) = v.layout.caret_at(v.head())

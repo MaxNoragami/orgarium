@@ -399,3 +399,29 @@ fn page_keys_leave_the_text_alone_while_the_field_is_open_and_the_field_writes_o
     );
     assert!(control(cx, "link-field").is_none(), "and closes the field");
 }
+
+#[test]
+fn a_drag_that_opens_a_link_keeps_its_end_under_the_pointer() {
+    let org = "Go [[https://example.org/a/very/long/path/that/goes/on/and/on][here]] then on to the end of the line.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    let from = view.read_with(cx, |v, _| v.point_of(1).unwrap());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    let then = org.find("then").unwrap() + 2;
+    let p = view.read_with(cx, |v, _| v.point_of(then).unwrap());
+    cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let (head, at) = view.read_with(cx, |v, _| {
+        let head = v.editor.sel.head;
+        (head, v.point_of(head).unwrap())
+    });
+    assert!(
+        shown(&view, cx, 0).contains("[[https"),
+        "the drag opened the link"
+    );
+    assert!(
+        (at.x - p.x).abs() < px(12.) && (at.y - p.y).abs() < px(10.),
+        "the end, {head}, is drawn at {at:?}, under the pointer at {p:?}"
+    );
+    cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+}
