@@ -180,9 +180,6 @@ fn no_overlay_is_left_by_back_forward_or_following_a_link() {
             ),
         ];
         for (what, act) in tries {
-            if matches!(overlay, Overlay::LinkField) && what == "Ctrl+Enter" {
-                continue; // ctrl_enter_in_the_link_field_follows_nothing
-            }
             act(cx);
             let what = format!("{what} with the {overlay:?} open");
             assert_eq!(path(&shell, cx), b, "{what}: the note stays");
@@ -219,19 +216,4 @@ fn no_overlay_is_left_by_back_forward_or_following_a_link() {
             "with nothing open, the same Ctrl+click follows"
         );
     }
-}
-
-#[test]
-#[ignore = "known gap in the roadmap: Ctrl+Enter in the link field follows the link"]
-fn ctrl_enter_in_the_link_field_follows_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (shell, cx, history, _) = opened(&mut app, &real(&dir), Overlay::LinkField);
-    let b = path(&shell, cx);
-    cx.simulate_keystrokes(&cmd("enter"));
-    assert_eq!(path(&shell, cx), b, "the note stays");
-    assert_eq!(stacks(&shell, cx), history, "the history stays");
-    let kept = page_state(&shell, cx).0.is_some() && text(&shell, cx) == B;
-    let written = text(&shell, cx).contains("[[draft][to c]]");
-    assert!(kept || written, "the draft is kept or written");
 }
