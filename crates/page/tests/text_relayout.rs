@@ -319,9 +319,9 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
         let mut model = TextEditor::new(start.clone());
         let mut log = Vec::new();
         for step in 0..16 {
-            let after_vertical = log
-                .last()
-                .is_some_and(|l: &String| l.starts_with("up") || l.starts_with("down"));
+            let after_vertical = (log.iter().rev())
+                .find(|l: &&String| !l.starts_with("scroll"))
+                .is_some_and(|l| l.starts_with("up") || l.starts_with("down"));
             let oracle = ((&fresh, &mut *fresh_cx), after_vertical);
             log.push(act(&mut rng, (&view, cx), &mut model, (&seeds, oracle)));
             let page = drawn(&view, cx);

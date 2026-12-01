@@ -83,7 +83,7 @@ pub(super) fn destination(
     fresh.read_with(cx, |v, _| v.editor.sel)
 }
 
-/// Up or Down: the caret goes where it goes on a fresh page, unless the last action was Up or Down too, whose column only the page keeps.
+/// Up or Down: the caret goes where it goes on a fresh page, unless the last action other than a scroll was Up or Down too, whose column only the page keeps.
 pub(super) fn vertical(
     rng: &mut Rng,
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
