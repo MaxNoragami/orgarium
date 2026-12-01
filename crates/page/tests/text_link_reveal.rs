@@ -425,3 +425,32 @@ fn a_drag_that_opens_a_link_keeps_its_end_under_the_pointer() {
     );
     cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
 }
+
+#[test]
+fn a_selection_from_inside_a_closed_links_brackets_is_highlighted_from_its_end() {
+    let org = "a [[https://x.org/p]] b c d\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    let inside = org.find("]] b").unwrap() + 1;
+    view.update(cx, |v, cx| v.set_caret(inside, cx));
+    cx.simulate_keystrokes("shift-right shift-right shift-right shift-right");
+    cx.run_until_parked();
+    let (sel, boxes, pill) = view.read_with(cx, |v, _| {
+        let pill = v.to_page_point(v.pills_drawn()[0].origin).x + v.pills_drawn()[0].size.width;
+        (v.editor.sel.range(), v.selection_boxes(), pill)
+    });
+    assert!(!shown(&view, cx, 0).contains("[["), "the link closed");
+    assert_eq!(boxes.len(), 1);
+    assert!(
+        (boxes[0][0] - pill).abs() < px(1.),
+        "from the pill's end: {boxes:?} {pill:?}"
+    );
+    cx.simulate_keystrokes("backspace");
+    let mut want = org.to_owned();
+    want.replace_range(sel, "");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        want,
+        "what was selected goes"
+    );
+}

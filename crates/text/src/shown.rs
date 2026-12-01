@@ -68,7 +68,7 @@ pub struct Shown {
 }
 
 impl Shown {
-    /// Where text offset `at` shows. Hidden text shows where it was cut.
+    /// Where text offset `at` shows, in order: hidden text shows where it was cut, the inside of a closed widget at its start, and the inside of a closed link that shows its target at the letter, or at its start or end beside the target.
     pub fn to_shown(&self, at: usize) -> usize {
         let first = self.pieces.partition_point(|p| p.source().end < at);
         let Some(p) = self.pieces.get(first) else {
@@ -78,8 +78,8 @@ impl Shown {
         if at < s.start {
             return d.start;
         }
-        if let Some(label) = p.label_source().filter(|l| l.start <= at && at <= l.end) {
-            return d.start + (at - label.start);
+        if let Some(label) = p.label_source() {
+            return d.start + at.clamp(label.start, label.end) - label.start;
         }
         match p {
             Piece::Text { .. } => d.start + (at - s.start),

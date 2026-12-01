@@ -263,3 +263,26 @@ fn no_backspace_or_delete_in_or_beside_a_link_moves_where_any_link_starts_or_end
         }
     }
 }
+
+#[test]
+fn a_closed_widget_maps_its_offsets_in_order_and_back() {
+    let text = "a [[id:abc]] b [[https://x.org/p]] <2026-11-28 Sat> c\n";
+    let note = Note::new(text);
+    let label = |w: &Widget| match w {
+        Widget::Object(org_model::AtomKind::Link(t)) => t.trim_start_matches("id:").to_owned(),
+        _ => "DATE".to_owned(),
+    };
+    let shown = note.shown(0, &Reveal::new(), &label);
+    let at: Vec<usize> = (0..text.len()).map(|o| shown.to_shown(o)).collect();
+    assert!(at.windows(2).all(|w| w[0] <= w[1]), "in order: {at:?}");
+    let pill = shown.text.find("DATE").unwrap();
+    for d in (0..=shown.text.len()).filter(|d| !(pill < *d && *d < pill + 4)) {
+        assert_eq!(shown.to_shown(shown.to_source(d)), d, "shown {d} and back");
+    }
+    let close = text.find("]] b").unwrap() + 1;
+    assert_eq!(
+        shown.to_shown(close),
+        shown.to_shown(close + 1),
+        "inside the brackets, at the end"
+    );
+}
