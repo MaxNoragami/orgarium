@@ -6,6 +6,7 @@ use org_syntax::spans::{Span, SpanKind, spans};
 use std::ops::Range;
 
 /// A link in the note's source: all of it, its target, its label, and whether it is a bare URL.
+#[derive(Clone)]
 pub struct Link {
     pub range: Range<usize>,
     pub target: String,
@@ -13,7 +14,15 @@ pub struct Link {
     pub plain: bool,
 }
 
+/// What Ctrl+K changes, and the text it covered when it was taken.
+#[derive(Clone)]
+pub struct LinkDraft {
+    pub edit: LinkEdit,
+    pub was: String,
+}
+
 /// What Ctrl+K changes.
+#[derive(Clone)]
 pub enum LinkEdit {
     /// The target of this link.
     Retarget(Link),
@@ -95,32 +104,67 @@ impl TextEditor {
 
     /// Do [`Self::link_edit`] with `target`: retarget the link, or wrap the selection as a new link's label.
     pub fn set_link(&mut self, target: &str) {
-        match self.link_edit() {
-            Some(LinkEdit::Retarget(link)) if link.plain && valid_target(target.trim()) => {
-                self.replace_text(link.range, target.trim(), Group::Other);
-            }
-            Some(LinkEdit::Retarget(link)) => {
-                let label = link.label.map(|r| self.text()[r].to_owned());
-                self.insert_link(link.range, target, label.as_deref().unwrap_or_default());
-            }
-            Some(LinkEdit::Wrap(sel)) => {
-                let label = self.text()[sel.clone()].to_owned();
-                self.insert_link(sel, target, &label);
-            }
-            None => {}
+        if let Some(draft) = self.link_draft() {
+            self.apply_link(&draft, target, None);
         }
     }
 
-    /// Replace a query or selection with an Org link; a target with brackets or a label over lines is refused.
+    /// What Ctrl+K changes, held with the text it covers now, so a later edit can check that nothing changed under it.
+    pub fn link_draft(&self) -> Option<LinkDraft> {
+        let edit = self.link_edit()?;
+        let range = match &edit {
+            LinkEdit::Retarget(link) => link.range.clone(),
+            LinkEdit::Wrap(sel) => sel.clone(),
+        };
+        let was = self.text()[range].to_owned();
+        Some(LinkDraft { edit, was })
+    }
+
+    /// Give `draft` the target `target`. A plain address stays plain when `target` reads back as one and no note's `title` came with it; otherwise it becomes a bracket link labelled with `title` or its old text. Nothing, and false, when the text under the draft changed since it was taken.
+    pub fn apply_link(&mut self, draft: &LinkDraft, target: &str, title: Option<&str>) -> bool {
+        let target = target.trim();
+        let range = match &draft.edit {
+            LinkEdit::Retarget(link) => link.range.clone(),
+            LinkEdit::Wrap(sel) => sel.clone(),
+        };
+        if self.text().get(range.clone()) != Some(draft.was.as_str()) || !valid_target(target) {
+            return false;
+        }
+        match &draft.edit {
+            LinkEdit::Retarget(link) if link.plain && title.is_none() && plain_link(target) => {
+                self.replace_text(range, target, Group::Other);
+            }
+            LinkEdit::Retarget(link) if link.plain => {
+                let label = title.unwrap_or(&draft.was).to_owned();
+                self.insert_link(range, target, &label);
+            }
+            LinkEdit::Retarget(link) => {
+                let label = (link.label.clone()).map(|r| self.text()[r].to_owned());
+                let label = label.as_deref().or(title).unwrap_or_default().to_owned();
+                self.insert_link(range, target, &label);
+            }
+            LinkEdit::Wrap(_) => {
+                let label = draft.was.clone();
+                self.insert_link(range, target, &label);
+            }
+        }
+        true
+    }
+
+    /// Replace a query or selection with an Org link, its target escaped as `org-link-make-string` escapes it; an empty target or a label over lines is refused.
     pub fn insert_link(&mut self, range: Range<usize>, target: &str, label: &str) {
         let target = target.trim();
         if !valid_target(target) || label.contains('\n') {
             return;
         }
         let source = if label.is_empty() {
-            format!("[[{target}]]")
+            format!("[[{}]]", org_syntax::escape_link(target))
         } else {
-            format!("[[{target}][{}]]", description(label))
+            format!(
+                "[[{}][{}]]",
+                org_syntax::escape_link(target),
+                description(label)
+            )
         };
         self.replace_text(range, &source, Group::Other);
     }
@@ -217,9 +261,17 @@ fn description(label: &str) -> String {
     out
 }
 
-/// Whether `target` can stand in a link: Org reads a bracket or a line break there as the link's end.
+/// Whether `target` can stand in a link: not empty, and on one line. Brackets are escaped when it is written.
 pub fn valid_target(target: &str) -> bool {
-    !target.is_empty() && !target.contains(['[', ']', '\n', '\r'])
+    !target.trim().is_empty() && !target.contains(['\n', '\r'])
+}
+
+/// Whether `target`, written alone, reads back as one plain link that is all of it.
+fn plain_link(target: &str) -> bool {
+    matches!(
+        spans(target).as_slice(),
+        [Span { range, kind: SpanKind::Mark { kind: MarkKind::Url, .. } }] if *range == (0..target.len())
+    )
 }
 
 fn inside_object(spans: &[Span], at: usize) -> bool {
