@@ -88,9 +88,9 @@ Each key is one command and one undo step. On macOS, Option types a character, s
 
 ** The link bar
 
-While the caret is in a link or beside it, with nothing selected, a bar opens under the caret's row. It starts at the link's start when that is on the caret's row.
+While the caret is in a link or beside it, with nothing selected, a bar opens above the row the link starts on, from the link's start, so it covers neither the link nor the caret's row. When the page has no room for it above, it opens under the row where the link or the caret ends.
 
-- It says where the link leads, as you read it: a note's title for an ~id:~ link, or "No such note" when no note has that ID. A ~file:~ link shows the file's name, and a web address its host and path, without the scheme, ~www.~, the query, or the fragment. Any other target shows as written.
+- It says where the link leads, as you read it: the title of the note that following the link finds, by the notebook's one lookup, ~notebook::Index::resolve~, so an ID in another letter case or one of the note itself is named as it is followed. An ~id:~ link that finds no note shows "No such note". A ~file:~ link shows the file's name, and a web address its host and path, without the scheme, ~www.~, the query, or the fragment. Any other target shows as written.
 - Its buttons are Open link (Ctrl+Enter), Copy link (Ctrl+Shift+C), Change target (Ctrl+K), and Remove link (Ctrl+Shift+K). A plain web address in the text, which has no brackets, has no Remove. Each button's tooltip names its key. On macOS, Cmd replaces Ctrl.
 - The buttons take no focus. A press leaves the caret and the bar where they are, so the click lands on the button. The keys reach the same commands from the text.
 - The bar does not open on hover. A click on a link puts the caret in it, which opens the bar. So the bar never covers text that the pointer is only passing over.

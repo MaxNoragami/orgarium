@@ -38,6 +38,7 @@ pub use segments::row_work;
 pub mod style;
 mod view;
 
+pub use links::Names;
 pub use notes::NoteRef;
 pub use view::TextPage;
 

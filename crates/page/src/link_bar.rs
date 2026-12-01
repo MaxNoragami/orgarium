@@ -1,7 +1,8 @@
 //! The link bar: while the caret is in a link, a bar under it says where the link leads and opens, copies, changes, or removes it.
+use super::links::Names;
 use super::view::TextPage;
+use crate::style;
 use crate::style::card;
-use crate::{NoteRef, style};
 use gpui::{
     ClipboardItem, Context, ParentElement, Pixels, Point, Styled, div, point,
     prelude::FluentBuilder, px,
@@ -9,10 +10,15 @@ use gpui::{
 use org_text::Link;
 use ui_kit::{Button, Icon};
 
-/// Where `target` leads, as a person reads it: a note's title, a file's name, a web address without its scheme, or the target as written.
-pub fn destination(target: &str, notes: &[NoteRef]) -> String {
-    if let Some(note) = notes.iter().find(|n| n.target == target) {
-        return note.title.to_string();
+/// The room the bar takes above a row, with a margin to the page's top.
+const BAR_ROOM: f32 = 44.;
+/// The space between the bar and the text.
+const GAP: f32 = 4.;
+
+/// Where `target` leads, as a person reads it: the title `names` gives the note it leads to, a file's name, a web address without its scheme, or the target as written.
+pub fn destination(target: &str, names: Option<&Names>) -> String {
+    if let Some(title) = names.and_then(|n| n(target)) {
+        return title;
     }
     if target.starts_with("id:") {
         return "No such note".to_owned();
@@ -55,7 +61,7 @@ impl TextPage {
     /// What the link bar says the link at the caret leads to, if it shows (for tests and tools).
     pub fn link_destination(&self) -> Option<String> {
         let link = self.bar_link()?;
-        Some(destination(&link.target, &self.links.notes))
+        Some(destination(&link.target, self.links.names.as_ref()))
     }
 
     pub(crate) fn copy_link(&mut self, cx: &mut Context<Self>) {
@@ -64,18 +70,26 @@ impl TextPage {
         }
     }
 
-    /// Under the caret's row, from the link's start when that is on the row.
-    fn bar_anchor(&self, link: &Link) -> Option<Point<Pixels>> {
-        let (caret, h) = self.layout.caret_at(self.head())?;
-        let start = self.layout.caret(link.range.start).map(|(p, _)| p);
-        let x = start.filter(|p| p.y == caret.y).map_or(caret.x, |p| p.x);
-        self.in_view(point(x, caret.y + h))
+    /// Where the bar goes, from the link's start: above the row the link starts on when there is room for it in the page, so it covers neither the link nor the caret; else under the row where the link or the caret ends. Whether it is above.
+    fn bar_anchor(&self, link: &Link) -> Option<(Point<Pixels>, bool)> {
+        let (start, _) = self.layout.caret(link.range.start)?;
+        let top = self.to_window(start);
+        if top.y - px(BAR_ROOM) >= self.bounds.top() && top.y <= self.bounds.bottom() {
+            return Some((top - point(px(0.), px(GAP)), true));
+        }
+        let (end, h) = self.layout.caret(link.range.end)?;
+        let (caret, ch) = self.layout.caret_at(self.head())?;
+        let below = (end.y + h).max(caret.y + ch) + px(GAP);
+        Some((self.in_view(point(start.x, below))?, false))
     }
 
     /// The bar and where it goes. Its buttons take no focus, so a press leaves the caret, and the bar, where they are.
-    pub(crate) fn link_bar(&self, cx: &mut Context<Self>) -> Option<(gpui::Div, Point<Pixels>)> {
+    pub(crate) fn link_bar(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<(gpui::Div, Point<Pixels>, bool)> {
         let link = self.bar_link()?;
-        let at = self.bar_anchor(&link)?;
+        let (at, above) = self.bar_anchor(&link)?;
         let m = if cfg!(target_os = "macos") {
             "Cmd"
         } else {
@@ -88,7 +102,7 @@ impl TextPage {
                 .about(format!("{label} ({m}+{key})"))
                 .focusable(false)
         };
-        let shown = destination(&link.target, &self.links.notes);
+        let shown = destination(&link.target, self.links.names.as_ref());
         let bar = card()
             .flex()
             .items_center()
@@ -124,7 +138,7 @@ impl TextPage {
                         .on_click(cx.listener(|v, _, _, cx| v.edit(cx, |e| e.remove_link()))),
                 )
             });
-        Some((bar, at))
+        Some((bar, at, above))
     }
 }
 
@@ -134,11 +148,8 @@ mod tests {
 
     #[test]
     fn destinations_read_as_a_person_names_them() {
-        let notes = [NoteRef {
-            title: "Trip plans".into(),
-            target: "id:abc".into(),
-            detail: "".into(),
-        }];
+        let names: Names =
+            std::rc::Rc::new(|t: &str| (t == "id:abc").then(|| "Trip plans".to_owned()));
         let cases = [
             ("id:abc", "Trip plans"),
             ("id:gone", "No such note"),
@@ -150,7 +161,7 @@ mod tests {
             ("elisp:(foo)", "elisp:(foo)"),
         ];
         for (target, shown) in cases {
-            assert_eq!(destination(target, &notes), shown, "{target}");
+            assert_eq!(destination(target, Some(&names)), shown, "{target}");
         }
     }
 }

@@ -76,7 +76,8 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Prepaint {
         let (width, left) = column(bounds.size.width);
-        self.view.update(cx, |v, _| {
+        let moved = self.view.update(cx, |v, _| {
+            let scrolled = v.scroll;
             if !v.layout.matches_source(&v.editor.note) {
                 v.mouse_selection = None;
             }
@@ -104,9 +105,15 @@ impl Element for TextElement {
             }
             v.follow = false;
             v.scroll = v.scroll.clamp(px(0.), max);
+            let moved = v.scroll != scrolled;
             v.bounds = bounds;
             v.column = left;
+            moved
         });
+        if moved {
+            let view = self.view.clone();
+            cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
+        }
         Prepaint {
             hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
         }

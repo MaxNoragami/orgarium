@@ -16,7 +16,12 @@ pub(crate) struct Links {
     completion: Option<Completion>,
     dismissed: Option<usize>,
     pub(crate) field: Option<Field>,
+    /// The title of the note a target leads to, as following it finds it.
+    pub(crate) names: Option<Names>,
 }
+
+/// What names the note a link target leads to.
+pub type Names = std::rc::Rc<dyn Fn(&str) -> Option<String>>;
 
 struct Completion {
     start: usize,
@@ -31,6 +36,16 @@ impl TextPage {
         self.links.notes = notes;
         self.update_links();
         self.field_notes_changed(cx);
+        cx.notify();
+    }
+
+    /// How the link bar names the note a target leads to: by the same lookup that following the link uses.
+    pub fn set_link_names(
+        &mut self,
+        names: impl Fn(&str) -> Option<String> + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.links.names = Some(std::rc::Rc::new(names));
         cx.notify();
     }
 
@@ -170,8 +185,13 @@ impl TextPage {
             let (c, at) = self.shown_completion()?;
             return Some(overlay(at, self.completion_list(c, cx), "completion"));
         }
-        let (bar, at) = self.link_bar(cx)?;
-        Some(overlay(at, bar, "link-bar"))
+        let (bar, at, above) = self.link_bar(cx)?;
+        let corner = if above {
+            gpui::Anchor::BottomLeft
+        } else {
+            gpui::Anchor::TopLeft
+        };
+        Some(overlay_at(at, corner, bar, "link-bar"))
     }
 
     /// Under offset `at`, while that is in view.
@@ -214,8 +234,19 @@ impl TextPage {
 }
 
 pub(crate) fn overlay(at: Point<Pixels>, content: gpui::Div, probe: &'static str) -> AnyElement {
+    overlay_at(at, gpui::Anchor::TopLeft, content, probe)
+}
+
+/// `content` drawn over the page with its `corner` at `at`.
+fn overlay_at(
+    at: Point<Pixels>,
+    corner: gpui::Anchor,
+    content: gpui::Div,
+    probe: &'static str,
+) -> AnyElement {
     deferred(
         anchored()
+            .anchor(corner)
             .position(at)
             .snap_to_window_with_margin(px(8.))
             .child(content.child(ui_kit::probe(probe)).occlude()),

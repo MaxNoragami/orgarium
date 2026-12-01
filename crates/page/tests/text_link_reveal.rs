@@ -232,7 +232,10 @@ fn the_link_bar_names_the_note_and_its_buttons_work_by_mouse_and_by_key() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
     let notes = vec![note("Trip plans", "id:abc"), note("Packing", "id:pack")];
-    view.update(cx, |v, cx| v.set_notes(notes, cx));
+    view.update(cx, |v, cx| {
+        v.set_notes(notes, cx);
+        v.set_link_names(|t| (t == "id:abc").then(|| "Trip plans".to_owned()), cx);
+    });
     let opened = events(&view, cx);
     let plan = org.find("plan").unwrap();
     view.update(cx, |v, cx| v.set_caret(plan, cx));
@@ -517,6 +520,78 @@ fn opening_a_link_near_the_top_of_a_long_note_lays_out_only_its_block() {
         let before_link = org.find(LINK).unwrap() - 1;
         let into = work_after(&view, cx, before_link, "right");
         let out = work_after(&view, cx, before_link + 1, "left left");
-        assert!(into <= 4 && out <= 4, "{n} paragraphs: {into} and {out} blocks");
+        assert!(
+            into <= 4 && out <= 4,
+            "{n} paragraphs: {into} and {out} blocks"
+        );
     }
+}
+
+/// The link bar's box, with the caret at `at`.
+fn bar_with_caret(
+    view: &Entity<TextPage>,
+    cx: &mut VisualTestContext,
+    at: usize,
+) -> gpui::Bounds<Pixels> {
+    view.update(cx, |v, cx| v.set_caret(at, cx));
+    cx.run_until_parked();
+    cx.run_until_parked();
+    cx.update(|_, cx| ui_kit::Controls::get(cx, "link-bar"))
+        .expect("the bar")
+}
+
+#[test]
+fn the_link_bar_sits_above_the_links_row_and_below_it_only_without_room() {
+    let wrapped = format!(
+        "Lead.\n\n{}[[https://example.org/a][a label that wraps]] {}\n\nNext line [[id:x][another]].\n",
+        "word ".repeat(30),
+        "tail ".repeat(10)
+    );
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &wrapped);
+    let start = wrapped.find("[[https").unwrap();
+    let caret = wrapped.find("wraps").unwrap();
+    let bar = bar_with_caret(&view, cx, caret);
+    let boxes = view.read_with(cx, |v, _| {
+        (
+            v.grapheme_box(start).unwrap(),
+            v.grapheme_box(caret).unwrap(),
+        )
+    });
+    assert!(
+        bar.bottom() <= boxes.0.top(),
+        "above the link's first row: {bar:?} {boxes:?}"
+    );
+    assert!(
+        bar.intersect(&boxes.1).size.height <= px(0.),
+        "off the caret's row"
+    );
+
+    let org = format!(
+        "{}[[https://example.org/a][near the top]] then text.\n{}",
+        "Lead.\n\n".repeat(30),
+        "More.\n\n".repeat(30)
+    );
+    let mut cx2 = app();
+    let (view, cx) = open(&mut cx2, &org);
+    let at = org.find("near").unwrap();
+    bar_with_caret(&view, cx, at);
+    let row = view.read_with(cx, |v, _| v.grapheme_box(at).unwrap());
+    let middle = gpui::point(px(450.), px(400.));
+    cx.simulate_mouse_move(middle, None, Modifiers::none());
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: middle,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), -(row.top() - px(10.)))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let bar = cx
+        .update(|_, cx| ui_kit::Controls::get(cx, "link-bar"))
+        .expect("the bar");
+    let row = view.read_with(cx, |v, _| v.grapheme_box(at).unwrap());
+    assert!(row.top() < px(44.), "the row is near the top: {row:?}");
+    assert!(
+        bar.top() >= row.bottom() - px(4.),
+        "below when there is no room above: {bar:?} {row:?}"
+    );
 }
