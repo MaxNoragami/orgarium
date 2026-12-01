@@ -73,12 +73,12 @@ fn revealing_a_fence_moves_nothing() {
 fn nested(depth: usize) -> String {
     let names = ["quote", "center", "note", "aside", "box", "panel", "frame"];
     let mut out = String::from("Before.\n\n");
-    for k in 0..depth {
+    for (k, name) in names.iter().enumerate().take(depth) {
         let words = "ab ".repeat(90);
-        out.push_str(&format!("#+begin_{}\nLevel {k} {words}\n", names[k]));
+        out.push_str(&format!("#+begin_{name}\nLevel {k} {words}\n"));
     }
-    for k in (0..depth).rev() {
-        out.push_str(&format!("#+end_{}\n", names[k]));
+    for name in names.iter().take(depth).rev() {
+        out.push_str(&format!("#+end_{name}\n"));
     }
     out.push_str("\nAfter.\n");
     out
@@ -118,8 +118,7 @@ fn text_inside_cards(org: &str, width: f32) {
         let top = boxes[0][1];
         let inner = cards
             .iter()
-            .filter(|c| c[0] <= top && top < c[1])
-            .last()
+            .rfind(|c| c[0] <= top && top < c[1])
             .expect("a card around it");
         for b in &boxes {
             assert!(
