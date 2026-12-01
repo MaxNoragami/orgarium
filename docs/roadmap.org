@@ -28,7 +28,7 @@ Several bugs found in review came back in new forms, because a fix guarded one c
 4. Work out the hovered row while painting, from the pointer position and the current layout. The page keeps a copy of the hovered row that went stale after a scroll and again after a drag.
 5. Let an open overlay own its draft. A menu, the date picker, or the link field must commit or discard before anything replaces the page, enforced where the page is swapped. Today every way of leaving a note calls ~may_leave~, and a new one must remember to.
 6. Give a note's path a type that can only be built resolved. A symbolic link once split one note into two files. Opening and following now resolve paths, but a path that skips that step would still compare wrong.
-7. Tie every requirement to a test. A date in a heading was drawn as a pill until the old page was deleted, and no test noticed, because the requirement in ~docs/requirements/editor.org~ had none. Tag each requirement line with the test that covers it, or list it here as not built, and let ~make check~ fail on a line that has neither. A rewrite then cannot drop a requirement silently.
+7. Tie every requirement to a test. The text page never drew a date in a heading as a pill, and no test noticed when it replaced the old page, because the requirement in ~docs/requirements/editor.org~ had none. Tag each requirement line with the test that covers it, or list it here as not built, and let ~make check~ fail on a line that has neither. A rewrite then cannot drop a requirement silently.
 
 * Tests to carry over to TextPage
 
