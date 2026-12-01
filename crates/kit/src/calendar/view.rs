@@ -9,14 +9,15 @@
 //! styled facade (Apache-2.0); see NOTICE.
 use super::day::{SQUIRCLE, band_bars, cap, shades};
 use super::grid::{DOT, ROW, WIDTH, day_at};
+use super::pointer::{Held, Press, follow};
 use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
 use crate::{Button, CONTEXT, Icon, Palette, look};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
     AccessibleAction, Action, App, Bounds, CursorStyle, Div, ElementId, FocusHandle, FontWeight,
     Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Pixels, RenderOnce, Role, Stateful, StatefulInteractiveElement,
-    Styled, Window, canvas, div, prelude::FluentBuilder, px,
+    ParentElement, Pixels, RenderOnce, Role, Stateful, StatefulInteractiveElement, Styled, Window,
+    canvas, div, prelude::FluentBuilder, px,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -55,6 +56,7 @@ pub struct Calendar {
     keys_disabled: Option<Vec<NaiveDate>>,
     grips: Vec<NaiveDate>,
     grabbing: bool,
+    held: Option<Held>,
     on_event: Handler,
 }
 
@@ -76,6 +78,7 @@ impl Calendar {
             keys_disabled: None,
             grips: Vec::new(),
             grabbing: false,
+            held: None,
             on_event: Rc::new(|_, _, _| {}),
         }
     }
@@ -232,14 +235,15 @@ impl Calendar {
             let (bounds, weeks) = (bounds.clone(), weeks.clone());
             move |p| day_at(bounds.get(), &weeks, p)
         };
-        let (f1, f2, f3, f4, f5) = (
-            self.on_event.clone(),
-            self.on_event.clone(),
+        let (press, move_, follow_) = (
             self.on_event.clone(),
             self.on_event.clone(),
             self.on_event.clone(),
         );
-        let (a1, a2, a3) = (at.clone(), at.clone(), at);
+        let held = self.held.clone();
+        let (h1, h2, h3) = (held.clone(), held.clone(), held);
+        let (a1, a2) = (at.clone(), at);
+        let shown = weeks.clone();
         div()
             .id("calendar-days")
             .relative()
@@ -270,6 +274,9 @@ impl Calendar {
                             let quad = gpui::fill(bar.bounds, fill).corner_radii(corners);
                             look::paint_bar(quad, window, cx);
                         }
+                        if let Some(h) = h3 {
+                            follow(h, b, shown, follow_, window);
+                        }
                     },
                 )
                 .absolute()
@@ -277,27 +284,28 @@ impl Calendar {
             )
             .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, w, cx| {
                 if let Some(d) = a1(e.position) {
-                    f1(&CalendarEvent::Press(d), w, cx);
+                    if let Some(h) = &h1 {
+                        h.update(cx, |h, _| *h = Some(Press::new(e.position)));
+                    }
+                    press(&CalendarEvent::Press(d), w, cx);
                 }
             })
             .on_mouse_move(move |e: &MouseMoveEvent, w, cx| {
-                let Some(d) = a2(e.position).filter(|d| Some(*d) != hovered) else {
+                let pressed = h2.as_ref().is_some_and(|h| h.read(cx).is_some());
+                if pressed || e.pressed_button.is_some() {
                     return;
-                };
-                match e.pressed_button {
-                    Some(MouseButton::Left) => f2(&CalendarEvent::Drag(d), w, cx),
-                    _ => f2(&CalendarEvent::Hover(Some(d)), w, cx),
+                }
+                if let Some(d) = a2(e.position).filter(|d| Some(*d) != hovered) {
+                    move_(&CalendarEvent::Hover(Some(d)), w, cx);
                 }
             })
-            .on_mouse_up(MouseButton::Left, move |e: &MouseUpEvent, w, cx| {
-                f3(&CalendarEvent::Release(a3(e.position)), w, cx)
-            })
-            .on_mouse_up_out(MouseButton::Left, move |_: &MouseUpEvent, w, cx| {
-                f4(&CalendarEvent::Release(None), w, cx)
-            })
-            .on_hover(move |on, w, cx| {
-                if !*on {
-                    f5(&CalendarEvent::Hover(None), w, cx)
+            .on_hover({
+                let (f, h) = (self.on_event.clone(), self.held.clone());
+                move |on, w, cx| {
+                    let pressed = h.as_ref().is_some_and(|h| h.read(cx).is_some());
+                    if !*on && !pressed {
+                        f(&CalendarEvent::Hover(None), w, cx)
+                    }
                 }
             })
     }
@@ -379,7 +387,8 @@ impl Calendar {
 }
 
 impl RenderOnce for Calendar {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.held = Some(window.use_keyed_state("calendar-press", cx, |_, _| None));
         let keyboard = self.focus.is_focused(window) && look::keyboard(window, cx);
         let body = match self.state.view() {
             CalendarView::Day => self.days(keyboard),
