@@ -1,5 +1,5 @@
 //! Objects Org reads as one piece with no objects inside: export snippets, macros, inline Babel calls and inline source blocks. The parser keeps them as text, but nothing inside them is read as an object.
-use crate::closers::Source;
+use crate::closers::{Source, work};
 use crate::inline::{Found, prev_char};
 use crate::link::joins_latin_word;
 use crate::spans::Opaque;
@@ -12,6 +12,7 @@ pub(crate) fn export_snippet(src: &mut Source, i: usize) -> Option<Found> {
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
         .count();
+    work::add(backend + 1);
     if backend == 0 || after.as_bytes().get(backend) != Some(&b':') {
         return None;
     }
@@ -31,6 +32,7 @@ pub(crate) fn macro_call(src: &mut Source, i: usize) -> Option<Found> {
         .bytes()
         .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         .count();
+    work::add(name + 1);
     let tail = &after[name..];
     let open = i + 3 + name;
     let len = match tail.starts_with('(') {
@@ -53,8 +55,9 @@ pub(crate) fn babel(src: &mut Source, i: usize) -> Option<Found> {
     if prev_char(s, i).is_some_and(joins_latin_word) {
         return None;
     }
-    let banned: &[u8] = if body == b'(' { b" \t\n[(" } else { b" \t\n[{" };
-    let name = after.bytes().take_while(|b| !banned.contains(b)).count();
+    let banned: &'static [u8] = if body == b'(' { b" \t\n[(" } else { b" \t\n[{" };
+    let from = i + rest.len() - after.len();
+    let name = src.find_any(from, banned).unwrap_or(s.len()) - from;
     if name == 0 {
         return None;
     }

@@ -1,7 +1,7 @@
 //! Inline Org objects: emphasis, links, timestamps, LaTeX fragments,
 //! footnote references and statistics cookies. Rules follow
 //! `org-element.el` (`org-element--parse-generic-emphasis` and friends).
-use crate::closers::Source;
+use crate::closers::{MAX_DEPTH, Source, Text, work};
 use crate::link::{link, url};
 use crate::opaque;
 use org_model::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
@@ -14,14 +14,14 @@ pub fn parse(s: &str) -> Rich {
 
 pub(crate) fn parse_in(s: &str, scope: Scope) -> Rich {
     let mut rich = Rich::default();
-    into(&mut rich, s, scope);
+    into(&mut rich, &mut Text::new(s).source(), scope);
     rich
 }
 
-fn into(rich: &mut Rich, s: &str, scope: Scope) {
+fn into(rich: &mut Rich, src: &mut Source, scope: Scope) {
+    let s = src.s;
     let mut plain = 0;
     let mut i = 0;
-    let src = &mut Source::new(s);
     while i < s.len() {
         match object_at(src, i, scope) {
             Some(Found::Atom(kind, len)) => {
@@ -52,11 +52,11 @@ fn into(rich: &mut Rich, s: &str, scope: Scope) {
                     range: start..start,
                     kind: kind.clone(),
                 });
-                let body = &s[i + inner.start..i + inner.end];
-                if kind.literal() {
-                    rich.text.push_str(body);
+                let body = i + inner.start..i + inner.end;
+                if kind.literal() || src.depth >= MAX_DEPTH {
+                    rich.text.push_str(&s[body]);
                 } else {
-                    into(rich, body, scope.inside(&kind));
+                    into(rich, &mut src.inside(body), scope.inside(&kind));
                 }
                 rich.marks[slot].range.end = rich.text.len();
                 if let MarkKind::Footnote(_) = kind {
@@ -131,7 +131,7 @@ pub(crate) fn object_at(src: &mut Source, i: usize, scope: Scope) -> Option<Foun
         }
         '[' | '<' => {
             if scope != Scope::LinkLabel
-                && let Some((t, len)) = crate::time::parse(rest)
+                && let Some((t, len)) = timestamp(src, i)
             {
                 return Some(Found::Atom(AtomKind::Timestamp(t), len));
             }
@@ -154,7 +154,7 @@ pub(crate) fn object_at(src: &mut Source, i: usize, scope: Scope) -> Option<Foun
         {
             opaque::babel(src, i)
         }
-        c if scope.links() && c.is_ascii_alphabetic() => url(s, i),
+        c if scope.links() && c.is_ascii_alphabetic() => url(src, i),
         _ => None,
     }
 }
@@ -162,7 +162,9 @@ pub(crate) fn object_at(src: &mut Source, i: usize, scope: Scope) -> Option<Foun
 /// A named target contains plain text, as `org-target-regexp` in `ol.el` reads it.
 fn target(rest: &str) -> Option<Found> {
     let name = rest.strip_prefix("<<")?;
-    let end = name.find(['<', '>', '\n', '\r'])?;
+    let end = name.find(['<', '>', '\n', '\r']);
+    work::add(end.map_or(name.len(), |e| e + 1));
+    let end = end?;
     let title = &name[..end];
     if title.is_empty() || title.starts_with([' ', '\t']) || title.ends_with([' ', '\t']) {
         return None;
@@ -180,6 +182,7 @@ fn footnote(src: &mut Source, i: usize) -> Option<Found> {
         - after
             .trim_start_matches(|c: char| c.is_alphanumeric() || "-_".contains(c))
             .len();
+    work::add(label + 1);
     let inline = after[label..].starts_with(':');
     if !inline && (label == 0 || !after[label..].starts_with(']')) {
         return None;
@@ -196,9 +199,32 @@ fn footnote(src: &mut Source, i: usize) -> Option<Found> {
     })
 }
 
+/// A timestamp at `i`, as `crate::time::parse` reads it; a diary sexp's `<%%(` looks for its `>` once for all.
+fn timestamp(src: &mut Source, i: usize) -> Option<(org_model::Timestamp, usize)> {
+    let rest = &src.s[i..];
+    if rest.starts_with("<%%") {
+        let end = src.find_any(i + 1, b">\n")?;
+        return crate::time::parse(&rest[..=end - i]);
+    }
+    let end = rest[1..]
+        .find(['<', '[', '\n'])
+        .map_or(rest.len(), |k| k + 1);
+    work::add(end);
+    crate::time::parse(rest)
+}
+
+/// A statistics cookie, `[n/m]` or `[n%]`, read from `[` up to the first byte that cannot be in one.
 fn cookie(src: &mut Source, i: usize) -> Option<Found> {
     let rest = &src.s[i..];
-    let end = src.find(i, "]")? - i;
+    let n = rest[1..]
+        .bytes()
+        .take_while(|b| b.is_ascii_digit() || matches!(b, b'/' | b'%'))
+        .count();
+    work::add(n + 1);
+    let end = 1 + n;
+    if rest.as_bytes().get(end) != Some(&b']') {
+        return None;
+    }
     let inner = &rest[1..end];
     let ok = match inner.split_once('/') {
         Some((a, b)) => [a, b].iter().all(|p| p.bytes().all(|b| b.is_ascii_digit())),
@@ -241,6 +267,7 @@ fn entity(rest: &str) -> Option<Found> {
         - body
             .trim_start_matches(|c: char| c.is_ascii_alphabetic())
             .len();
+    work::add(letters + 1);
     let name = match special {
         Some(s) if !body[s.len()..].starts_with(|c: char| c.is_alphabetic()) => s,
         _ => &body[..letters],
@@ -267,6 +294,7 @@ fn command(rest: &str) -> Option<Found> {
         .iter()
         .take_while(|c| c.is_ascii_alphabetic())
         .count();
+    work::add(n);
     if n == 1 {
         return None;
     }
@@ -283,6 +311,7 @@ fn command(rest: &str) -> Option<Found> {
             .iter()
             .take_while(|c| !banned.contains(c))
             .count();
+        work::add(len + 2);
         if b.get(n + 1 + len) != Some(&close) {
             break;
         }
@@ -326,7 +355,9 @@ fn math_dollar(src: &mut Source, i: usize) -> Option<Found> {
     if first.is_whitespace() || ".,;".contains(first) {
         return None;
     }
-    let k = body.find('$')?;
+    let k = body.find('$');
+    work::add(k.map_or(body.len(), |k| k + 1));
+    let k = k?;
     let before = body[..k].chars().next_back()?;
     if before.is_whitespace() || ".,".contains(before) || !after_ok(k) {
         return None;

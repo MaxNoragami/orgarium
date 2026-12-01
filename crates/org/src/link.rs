@@ -1,5 +1,5 @@
 //! Links: bracket links and plain URLs, as `org-element-link-parser` reads them.
-use crate::closers::Source;
+use crate::closers::{Source, work};
 use crate::inline::{Found, ZWSP, prev_char};
 use org_model::{AtomKind, MarkKind};
 
@@ -38,8 +38,10 @@ fn path_end(s: &str) -> Option<usize> {
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            b'[' => return None,
-            b']' => return Some(i),
+            b'[' | b']' => {
+                work::add(i + 1);
+                return (b[i] == b']').then_some(i);
+            }
             b'\\' => {
                 let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
                 let escaped = run % 2 == 1 && matches!(b.get(i + run), Some(b'[' | b']'));
@@ -48,6 +50,7 @@ fn path_end(s: &str) -> Option<usize> {
             _ => i += 1,
         }
     }
+    work::add(b.len());
     None
 }
 
@@ -142,7 +145,8 @@ const LINK_TYPES: [&str; 24] = [
 ];
 
 /// A plain link such as `https://x.org` or `file:a.org`, as `org-link-plain-re` reads it.
-pub(crate) fn url(s: &str, i: usize) -> Option<Found> {
+pub(crate) fn url(src: &mut Source, i: usize) -> Option<Found> {
+    let s = src.s;
     if prev_char(s, i).is_some_and(joins_latin_word) {
         return None;
     }
@@ -151,18 +155,8 @@ pub(crate) fn url(s: &str, i: usize) -> Option<Found> {
         let b = rest.as_bytes();
         b.len() > t.len() && b[..t.len()].eq_ignore_ascii_case(t.as_bytes()) && b[t.len()] == b':'
     })?;
-    let path = &rest[kind.len() + 1..];
-    let mut end = None;
-    let (mut at, mut units) = (0, 0);
-    while let Some(len) = path_unit(&path[at..]) {
-        let unit = &path[at..at + len];
-        at += len;
-        units += 1;
-        if units > 1 && ends_path(unit) {
-            end = Some(at);
-        }
-    }
-    let len = kind.len() + 1 + end?;
+    work::add(kind.len() + 1);
+    let len = plain_path_end(src, i + kind.len() + 1)? - i;
     Some(Found::Span {
         kind: MarkKind::Url,
         inner: 0..len,
@@ -209,6 +203,69 @@ fn word(c: char) -> bool {
 /// A character of a link path that is no space or bracket.
 fn plain_path_char(c: char) -> bool {
     !" \t\n[]()<>".contains(c)
+}
+
+/// Bytes that end a run of plain path characters.
+const PATH_STOP: &[u8] = b" \t\n[]()<>";
+
+/// Where a plain link's path from `p` of `src.s` ends: after the last of its pieces, but the first, that may end a path, as `org-link-plain-re` reads it. A run of plain characters, and the pieces after it, are read once for all the paths that reach them.
+fn plain_path_end(src: &mut Source, p: usize) -> Option<usize> {
+    let s = src.s;
+    let run = src.find_any(p, PATH_STOP).unwrap_or(s.len());
+    if run == p {
+        let first = path_unit(&s[run..])?;
+        return tail(src, run + first);
+    }
+    let after = tail(src, run);
+    let in_run = match src.run_ok {
+        Some((end, ok)) if end == run => ok,
+        _ => {
+            let k = s[..run].rfind(|c: char| !plain_path_char(c) || ends_path_char(c));
+            work::add(run - k.unwrap_or(0));
+            let ok = k.filter(|&k| plain_path_char(s[k..].chars().next().unwrap_or(' ')));
+            src.run_ok = Some((run, ok));
+            ok
+        }
+    };
+    let first = s[p..].chars().next().map_or(1, char::len_utf8);
+    let in_run = in_run
+        .filter(|&k| k >= p + first)
+        .map(|k| k + s[k..].chars().next().map_or(1, char::len_utf8));
+    after.or(in_run)
+}
+
+/// Where the last piece that may end a path ends, among the pieces from `at` on, each read once.
+fn tail(src: &mut Source, at: usize) -> Option<usize> {
+    let s = src.s;
+    let mut chain = Vec::new();
+    let mut k = at;
+    let mut known = None;
+    loop {
+        if let Some(&best) = src.tails.get(&k) {
+            known = best;
+            break;
+        }
+        let Some(len) = path_unit(&s[k..]) else {
+            break;
+        };
+        work::add(len);
+        chain.push((k, k + len, ends_path(&s[k..k + len])));
+        k += len;
+    }
+    let mut best = known;
+    for (start, end, ok) in chain.into_iter().rev() {
+        if best.is_none() && ok {
+            best = Some(end);
+        }
+        src.tails.insert(start, best);
+    }
+    best
+}
+
+/// Whether a single character may end a path.
+fn ends_path_char(c: char) -> bool {
+    let mut b = [0; 4];
+    ends_path(c.encode_utf8(&mut b))
 }
 
 /// The length of one piece of a link path at the start of `s`: a character, or a bracketed group.
@@ -264,7 +321,8 @@ mod tests {
             assert_eq!(escape(path), written, "{path}");
             assert_eq!(unescape(written), path, "{written}");
             let link = format!("[[{written}][d]] after");
-            let Some(Found::Span { kind, len, .. }) = super::link(&mut Source::new(&link), 0, true)
+            let Some(Found::Span { kind, len, .. }) =
+                super::link(&mut crate::closers::Text::new(&link).source(), 0, true)
             else {
                 panic!("{link} is a link")
             };
