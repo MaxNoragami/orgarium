@@ -42,7 +42,9 @@ impl TextPage {
             &input,
             window,
             |page, input, event, window, cx| match event {
-                InputEvent::PressEnter { .. } => {
+                InputEvent::PressEnter {
+                    secondary: false, ..
+                } => {
                     let typed = input.read(cx).value().to_string();
                     page.field_accept(typed, window, cx);
                 }

@@ -145,6 +145,9 @@ impl TextPage {
     }
 
     pub(crate) fn open_link(&self, cx: &mut Context<Self>) {
+        if self.has_overlay() {
+            return;
+        }
         if let Some(link) = self.editor.link_at(self.editor.sel.head) {
             cx.emit(PageEvent::Open(link.target));
         }

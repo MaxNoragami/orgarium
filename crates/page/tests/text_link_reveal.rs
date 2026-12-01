@@ -595,3 +595,20 @@ fn the_link_bar_sits_above_the_links_row_and_below_it_only_without_room() {
         "below when there is no room above: {bar:?} {row:?}"
     );
 }
+
+#[test]
+fn ctrl_enter_in_the_link_field_follows_nothing() {
+    let org = "Read [[id:abc][the plan]] now.\n";
+    let mut cx = app();
+    let (view, cx) = field_on(&mut cx, org, "plan", vec![]);
+    let opened = events(&view, cx);
+    cx.simulate_input("id:new");
+    cx.simulate_keystrokes("ctrl-enter");
+    assert!(opened.borrow().is_empty(), "no link followed");
+    assert!(control(cx, "link-field").is_some(), "the field stays open");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        org,
+        "the note is unchanged"
+    );
+}
