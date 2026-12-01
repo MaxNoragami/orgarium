@@ -10,8 +10,8 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 
 * Next steps
 
-1. Make stale layout and offset mix-ups impossible: items 1 and 2 of "Make bug classes impossible" below.
-2. Move work off the UI thread, as "Threads, files, and other writers" in the [[file:./architecture.org][architecture]] describes. Today the index is read before the window shows, and opening and saving a note run on the UI thread. In order: the index, opening, and saving in the background; the index as read-only snapshots; the folder watcher with reload and three-way merge; the SQLite cache; one document per file shared by every view, and a second copy of the app handing its note to the first.
+1. Build the runtime that "The runtime" in the [[file:./architecture.org][architecture]] describes, after Sol reviews it as a design with its line targets and the code it deletes. In order: ~Ctx~ and ~Scope~; the document store with leases; saving through one writer per note on the blocking pool; the index in the background, as snapshots; one process with the launch hand-off, shutdown, and recovery; the watcher with reload and three-way merge; the SQLite cache.
+2. Make bug classes 1, 2, and 8 below impossible, then 3 to 7.
 3. Close the known gaps below.
 4. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
 5. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
@@ -128,6 +128,8 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] After Enter in a list, deleting the new ~-~ and pressing Enter again brings the ~-~ back, so you cannot leave the list that way. Enter on a line whose marker was deleted should leave the list.
 - [ ] Enter in a quote behaves oddly. Quote text should also be set in italic.
 - [ ] On Windows, dragging the header does not move the window.
+- [ ] The link bar asks the index for a link's name while drawing, and for a ~file:~ link that checks the disk on every frame, the caret's blink included. Look the name up once when the caret enters the link.
+- [ ] Every save copies the whole index into the link bar's name lookup and rebuilds the ~[[~ list. Share the index through an ~Arc~ and rebuild the list only when titles or IDs change.
 - [ ] Export and HTML syntax shows as plain Org text with no look of its own. These need one: export snippets such as ~@@html:<b>@@~, export blocks such as ~#+begin_export html~, the ~#+html:~ and ~#+latex:~ keywords, and ~#+attr_html:~ and other ~#+attr_~ lines. An HTML export block could show as a card with its language, like a code block, and could render its HTML as a preview.
 - [ ] Other Org syntax also has no look of its own: macros such as ~{{{date}}}~, ~#+include:~, inline source blocks such as ~src_python{1+1}~, inline Babel calls such as ~call_f()~, targets such as ~<<here>>~, horizontal rules (~-----~), fixed-width lines starting with ~: ~, comment blocks, and verse and center blocks. Each should read as Org reads it and get a calm look, such as a chip for a macro or a rule for ~-----~.
 - [x] The parser survives random input.
