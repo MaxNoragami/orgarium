@@ -11,11 +11,23 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 * Next steps
 
 1. Open links and date pills as editable Org text while the caret is in them, closing them into a chip or pill when it leaves. A plain click edits a link and Ctrl+click follows it. Today both are widgets the caret steps over.
-2. Close the known gaps below.
-3. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
-4. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-5. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
-6. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
+2. Make stale layout and offset mix-ups impossible: items 1 and 2 of "Make bug classes impossible" below.
+3. Close the known gaps below.
+4. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
+5. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+6. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+7. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
+
+* Make bug classes impossible
+
+Several bugs found in review came back in new forms, because a fix guarded one case instead of removing the cause. Each item below replaces a convention with a structure the compiler or the data enforces.
+
+1. Key layout reuse by what layout reads. A block's id says which block it is, and reuse compares ids, so every new input that changes how a block looks has needed its own rule for renewing ids: trailing blank lines, the list indent, joining the settings block, and becoming the title. Reuse a laid-out block only when its text and every input to its layout are equal: its decorations, indent, role, and width. A new input then cannot leave a block stale.
+2. Give offsets in the Org source and offsets in the drawn text separate types, converted only through the layout. Mixing them caused a tag click one byte off, a click on a cut key's ellipsis landing in hidden text, and caret positions out of order in right-to-left text with inline code.
+3. Read Org once. ~crates/text/src/settings.rs~ decides which keyword lines form the settings block with rules of its own, and review found it disagreeing with Org four times. Give the parser an element model with keywords and the affiliated lines attached to them, as ~org-element~ has, and let settings, drawers, and tags read its elements.
+4. Work out the hovered row while painting, from the pointer position and the current layout. The page keeps a copy of the hovered row that went stale after a scroll and again after a drag.
+5. Let an open overlay own its draft. A menu, the date picker, or the link field must commit or discard before anything replaces the page, enforced where the page is swapped. Today every way of leaving a note calls ~may_leave~, and a new one must remember to.
+6. Give a note's path a type that can only be built resolved. A symbolic link once split one note into two files. Opening and following now resolve paths, but a path that skips that step would still compare wrong.
 
 * Tests to carry over to TextPage
 
