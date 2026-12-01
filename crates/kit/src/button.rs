@@ -198,6 +198,7 @@ impl Button {
             chosen: quiet && self.on,
             cursor: quiet && ((self.choice && focused) || (self.pointed && keyboard)),
             hovered: false,
+            disabled: false,
         }
     }
 

@@ -254,11 +254,15 @@ impl TextPage {
         let pal = style::palette();
         Some(match s.tab {
             Tab::Date => {
-                let days = s.calendar.weeks().into_iter().flatten();
+                let days: Vec<_> = s.calendar.weeks().into_iter().flatten().collect();
+                let not = |keys| days.iter().filter(move |d| !s.takes(**d, keys)).copied();
                 Calendar::new("picker-calendar", &s.calendar, &p.calendar, pal)
                     .marks(s.marks())
                     .band(s.band())
-                    .disabled(days.filter(|d| !s.allows_day(*d)).collect::<Vec<_>>())
+                    .disabled(not(false).collect::<Vec<_>>())
+                    .keys_disabled(not(true).collect::<Vec<_>>())
+                    .grips(s.grips())
+                    .grabbing(s.grabbed().is_some())
                     .on_event(
                         cx.listener(|v, e, window, cx| v.pick(Action::Calendar(*e), window, cx)),
                     )

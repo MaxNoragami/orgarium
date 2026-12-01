@@ -2,7 +2,8 @@
 //! a person finds a button by its name; so can a script, and a check can
 //! tell whether it is inside the window and big enough to hit.
 use gpui::{
-    App, Bounds, BoxShadow, Global, Hsla, IntoElement, Pixels, SharedString, Styled, canvas,
+    App, Bounds, BoxShadow, CursorStyle, Global, Hsla, IntoElement, Pixels, SharedString, Styled,
+    canvas,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,6 +21,8 @@ pub struct Controls {
     pub marks: Vec<(SharedString, Mark)>,
     /// The bars of a calendar's band, as painted.
     pub band: Vec<Bar>,
+    /// The pointer's shape each item set, by name, from [`crate::look::set_pointer`].
+    pub cursors: BTreeMap<SharedString, CursorStyle>,
 }
 
 /// Why an item shows a mark.
@@ -49,6 +52,8 @@ pub struct Mark {
     pub hover: Option<Hsla>,
     /// The radii of its corners in pixels: top left, top right, bottom right, bottom left.
     pub corners: [f32; 4],
+    /// The item is not pickable now, and its mark shows faded.
+    pub disabled: bool,
 }
 
 /// A quad painted for a calendar's band: where, its corners as in [`Mark`], and its color.
@@ -71,6 +76,7 @@ impl Controls {
         c.texts.clear();
         c.marks.clear();
         c.band.clear();
+        c.cursors.clear();
     }
 
     pub fn get(cx: &App, name: &str) -> Option<Bounds<Pixels>> {

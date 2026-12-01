@@ -1,0 +1,30 @@
+#+title: Writing rules
+
+These docs are for any developer who opens the repository. Write so a tired engineer understands them on the first read.
+
+* Pick one mode per document
+
+- *How-to.* Steps to a goal, for someone who knows the basics. Name it by the task, such as "Set up a development machine".
+- *Reference.* Facts for lookup, with no instructions and no opinion. Mirror the structure of what it describes.
+- *Explanation.* The why behind a design, with its trade-offs. Title it so "About" fits in front.
+- *Tutorial.* A guided first project that produces a visible result at every step.
+
+Split a document that mixes modes, and link the parts.
+
+* Write plain sentences
+
+- Write to "you", in the present tense, in the active voice. Say who does what.
+- Write steps as commands, one per sentence, with the condition before the step.
+- Use the short word: "use", not "utilize". Cut words that do no work, such as "in order to" or "it is important to note that".
+- Name the real thing: the file, the command, the crate, the flag.
+- Keep sentences short, about 25 words at most. Split a sentence that carries two thoughts.
+- Give each thing one name and keep it everywhere.
+- Write for any developer. Leave out personal paths, machines, and notes. Name the setting that points at them, such as ~NOTES_CORPUS~.
+
+* Format
+
+- Write headings in sentence case, and make them say the point.
+- Use numbered lists for sequences and bullets for everything else.
+- Put code, paths, and keys in code font.
+- Use straight quotes, periods, and commas. Avoid em dashes, semicolons, and slashes.
+- Leave out filler, hedging, sales words, decorative emoji, and closing summaries.

@@ -15,12 +15,13 @@ The checks:
 
 The input sources:
 
-- Fixed examples in the tests.
-- The Org files in ~docs/~.
+- Fixed examples in ~crates/testkit/fixed~.
+- Frozen sources in ~crates/testkit/sources~: a copy of the Org files in ~docs/~ and the top-level ones, taken on 2026-12-01.
 - Random Org-like documents, and random cuts and splices of the files above.
 - Real notes in the folders that ~NOTES_CORPUS~ names.
+- The Org files in ~docs/~ as they are now, and random documents cut from them.
 
-~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy on the page.
+~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. The random documents depend only on the seed, the generators, and the files in ~crates/testkit~, so editing the docs never changes them and cannot turn ~make check~ red. Change the frozen sources or the fixed examples on purpose, in a commit of their own, and run the Emacs checks with it. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy on the page. ~make docs-fuzz~ runs the parser checks over the docs as they are now and over random documents cut from them, so the docs still get checked. ~make all~ runs all three.
 
 * Compare with a reference
 
@@ -46,12 +47,16 @@ A reference never reads the code under test. It does not take a step count, a se
 
 A control with rules, such as the date picker, keeps one state and one function that applies an action to it. A property test runs random sequences of clicks, keys, and drags and checks every rule after every step. One such test finds the cases that many hand-written tests miss.
 
-~crates/page/src/picker/props.rs~ opens the picker on dates of every kind: none yet, a date, a time, a time range, a date range, repeaters, warnings, reversed ranges and times, odd spacing, and a diary sexp, as a heading's planning item or a date in text. It sends 3,000 random sequences of up to 60 actions, drawn from the controls the card shows in the state it is in: clicks, drags, and screen-reader activations on any shown day, disabled days included, hovers, arrow keys with and without Shift, Enter, month and year moves, dial presses and drags, digits and steps on the clock, tabs, ends added and removed, the types the list offers, repeat and reminder changes, All day, and Done, Escape, a press outside, and Remove. Some actions come on purpose from controls the card hides or disables, such as the clock on the date tab or a type another item has. Each tab gets its own control half the time and any control on the card otherwise, and the test fails if a family of controls, such as the clock, All day, or the repeat options, gets few actions. ~FUZZ_CASES~ and ~FUZZ_SEED~ change the count and the inputs.
+~crates/page/src/picker/props.rs~ opens the picker on dates of every kind: none yet, a date, a time, a time range, a date range, repeaters, warnings, reversed ranges and times, odd spacing, and a diary sexp, as a heading's planning item or a date in text. It sends 3,000 random sequences of up to 60 actions, drawn from the controls the card shows in the state it is in: clicks, drags, and screen-reader activations on any shown day, disabled days included, drags that hold an end of a range or the day of a time range, with Page Up and Page Down, keys, Escape, cancels, moves with the button up, and tab switches in between, hovers, arrow keys with and without Shift, Enter, month and year moves, dial presses and drags, digits and steps on the clock, tabs, ends added and removed, the types the list offers, repeat and reminder changes, All day, and Done, Escape, a press outside, and Remove. Some actions come on purpose from controls the card hides or disables, such as the clock on the date tab or a type another item has. Each tab gets its own control half the time and any control on the card otherwise, and the test fails if a family of controls, such as the clock, All day, or the repeat options, gets few actions. ~FUZZ_CASES~ and ~FUZZ_SEED~ change the count and the inputs.
 
 ~crates/page/src/picker/oracle.rs~ says what each action should do, reading and changing dates straight from ~org_model~ rather than through the picker's own helpers. After every step it checks:
 
 - No action panics, and one from a hidden or disabled control changes nothing.
-- A click, an activation, or Enter on a day sets exactly the edited end to that day if the date stays in order or is as opened, and changes nothing otherwise. A drag sets the start and the end to the days it ran between, in order, each keeping its time.
+- Enter on a day sets exactly the edited end to that day if the date stays in order or is as opened, and changes nothing otherwise. A click or an activation does the same to the nearer end of a range, or the other end if the nearer cannot take it. A drag sets the start and the end to the days it ran between, in order, each keeping its time.
+- The reference follows each press from the events alone: the end under it when the button went down, whether a drag or a turn of the month came, and the day of the release. The press the picker holds, and the end it holds, must be the reference's after every step.
+- A press that never moved is a click on its day. A drag from an end moves only that end. Past the other end the two swap, each keeping its time. A drag let go off the days, or on its own day, changes nothing. While the end is held, the band runs between the days the drop would leave. The keys go on with the end a click or a drop moved.
+- While a press is held, a key other than Page Up or Page Down changes nothing, and Escape or a cancel lets go and keeps the card open.
+- The days drawn disabled are exactly the days the next pick cannot take: the drop while an end is held, else a click, or Enter after a key.
 - Shift with an arrow moves exactly the end, and the keys edit the end while there is one.
 - A time from the clock that keeps the date in order is taken exactly. Any other time becomes the nearest one that does: the end's own time as opened within the same hour, else the other end's time on the same day, else nothing changes.
 - Done and Enter close without writing when the date and its type are as opened, and write otherwise; a new date is always written. Escape and a press outside close without writing. Remove takes an existing date out and writes nothing for a new one.

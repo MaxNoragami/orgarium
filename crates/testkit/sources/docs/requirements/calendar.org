@@ -1,0 +1,21 @@
+#+title: Calendar
+
+* Side panel
+
+- The panel sits beside the note when the window is wide enough, and collapses to a toggle when it is narrow.
+- The top shows a month with a dot on each day that has entries. A click on a day focuses it.
+- Below the month, a week list shows entries grouped by day, with times, kinds, and tags.
+- Dragging an entry onto a day reschedules it.
+
+* Full calendar
+
+- Views: a month grid, a week grid with times, and a day list.
+- Keys: ~n~ and ~p~ move to the next and previous period, ~t~ jumps to today, and ~d~, ~w~, and ~m~ switch views.
+- Entries come from active timestamps, ~SCHEDULED~, ~DEADLINE~ with its warning period, repeaters, and ranges.
+- Timed entries show as blocks colored by tag.
+- Overdue deadlines and scheduled items carry forward to today, as in ~org-agenda~.
+- A click on an entry opens its heading. Dragging in the week view reschedules it.
+
+* Reference
+
+For the same notes and date range, the agenda matches the output of ~org-agenda~ run with ~emacs --batch~.
