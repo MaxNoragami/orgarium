@@ -138,6 +138,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [x] Inline code is set at the body size, so IBM Plex Mono looks larger than the ETbb around it. Code is now shaped apart at the size that matches the x-height of the text around it, as a code block is.
 - [ ] Right-to-left paragraphs are drawn left-aligned, with no paragraph direction. At a change of direction, one offset has two places on screen, and the caret shows only one of them. Arrow keys move in logical order.
 - [ ] Typing in a paragraph of 20,000 bytes costs about 40 ms a key in a debug build and 6.0 ms in a release build, because the page measures and breaks the paragraph's one line again on every key. A code block of 2,000 lines costs about 14 ms in a debug build, because the page lays the whole block out again and the note parses it again.
+- [ ] Dense brackets and colons cost the page more than words: 20,000 bytes of ~[fn::~ take about 11 ms a key in a release build, with or without the inline footnotes they open, against 6 ms for words, so ~make bench~ types in 10,000 bytes of nested footnotes.
 - [x] Typing in a list of 5,000 sub-items costs 1.1 ms a key in a debug build, against 0.7 ms in a list of 1,250. The note reads the list's structure again only when an edit changes what the lists read.
 - [x] An edit in a long list without headings is read again from the edited item, not from the top of the note.
 - [x] The first key after a layout that left a large block alone no longer shapes every line of that block again.

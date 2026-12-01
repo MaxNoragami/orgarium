@@ -133,6 +133,29 @@ pub fn in_openers(len: usize) -> Case {
     }
 }
 
+/// Typing in a paragraph of about `len` bytes of one shape: `nested` for inline footnotes nested to the paragraph's end, typing in the innermost; `[x` for openers that a `]` at the end closes; `src_` for one run of inline source openers; typing at the end in the last two.
+pub fn in_shape(shape: &str, len: usize) -> Case {
+    let n = len / 6;
+    let para = match shape {
+        "nested" => format!("{}x{}", "[fn::".repeat(n), "]".repeat(n)),
+        "[x" => format!("{}]", "[x ".repeat(2 * n)),
+        _ => "src_".repeat(len / 4),
+    };
+    let text = format!("#+title: Shapes\n\n{para}\n\nEnd.\n");
+    let at = match shape {
+        "nested" => text.find('x').expect("the innermost footnote") + 1,
+        _ => text.find("\n\nEnd.").expect("the paragraph's end"),
+    };
+    let name = format!("{len}-byte paragraph of {shape}");
+    let elsewhere = end_line(&text);
+    Case {
+        name,
+        text,
+        at,
+        elsewhere,
+    }
+}
+
 /// Typing in the middle of a list of one item holding `n` sub-items, every tenth holding one more.
 pub fn in_list(n: usize) -> Case {
     let mut text = String::from("#+title: Nested list\n\n- the parent\n");
