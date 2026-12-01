@@ -1,43 +1,35 @@
 #+title: Org rules
 
-Where the app reads or writes Org in a way that is not obvious. Everything else follows the pinned Org, and the Emacs tests check it.
+This page lists where the app reads or writes Org in a way that is not obvious. Everything else follows the pinned Org release, and the Emacs tests check it.
 
 * Differences from Org
 
-Each is a named exception in ~crates/org/tests/checks/exceptions.rs~ or a known gap in the [[file:./roadmap.org][roadmap]].
+Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ or a known gap in the [[file:./roadmap.org][roadmap]].
 
-- *Empty tags.* ~:a::b:~ is text. Org reads tags ~a~ and ~b~.
-- *Priority later in a title.* A ~[#A]~ after the start of a title is text. Org takes it and drops the text before it.
-- *Planning.* A planning line needs a date and capital keywords.
-- *Dates.* A timestamp needs a real date with a four-digit year, so ~[-124-11-25]~ is text.
-- *Dynamic blocks.* ~#+begin:~ to a line starting ~#+end:~ is a dynamic block, with or without a name.
-- *Unclosed openers.* ~#+begin: x~ with no closer is a keyword. Org reads a paragraph.
-- *Colon keywords.* ~#+::x~ is text. Org reads a keyword named ~:~.
-- *A drawer named END* is text.
-- *Paragraph breaks.* A line that starts like a block, drawer, or footnote ends a paragraph even when that element is incomplete.
-- *Link labels.* A label ends at the first ~]]~, so ~[[a][]]]~ is text.
-- *Subscripts.* The parser reads no subscripts or superscripts.
-- *Footnotes.* Only lower-case ~[fn:~ starts one.
-- *Radio targets* do not turn their occurrences into links.
-- *Settings block.* A comment ends it, though Org reads keywords after a comment as the note's too.
-- *Checkboxes* toggle from any line of an item. Org works only from its first line.
+- ~:a::b:~ is text. Org reads the tags ~a~ and ~b~.
+- A ~[#A]~ after the start of a title is text. Org reads a priority and drops the text before it.
+- A planning line needs a date and keywords in capitals.
+- A timestamp needs a real date with a four-digit year, so ~[-124-11-25]~ is text.
+- ~#+begin:~ up to a line that starts with ~#+end:~ is a dynamic block, with or without a name.
+- ~#+begin: x~ with no closer is a keyword. Org reads a paragraph.
+- ~#+::x~ is text. Org reads a keyword named ~:~.
+- A drawer named ~END~ is text.
+- A line that starts like a block, a drawer, or a footnote ends a paragraph, even when that element is incomplete.
+- A link label ends at the first ~]]~, so ~[[a][]]]~ is text.
+- The parser reads no subscripts or superscripts.
+- Only a lower-case ~[fn:~ starts a footnote.
+- A radio target does not turn other text into links.
+- A comment ends the settings block. Org also reads keywords after a comment as the note's.
+- A checkbox toggles from any line of its item. Org toggles it only from the first line.
 
 * Choices where Org is unclear
 
-- *Zero-width spaces.* Kept in the source. Dropped from a block's rich text only where they separate a delimiter from a word.
-- *TODO declarations.* Every ~#+TODO:~-style line read as a keyword counts, inside drawers and quotes too. Inside a source or example block it is text.
-- *TODO words.* ~WAIT(w@/!)~ is ~WAIT~. Only a whole-word ~|~ separates open from done states. With nothing after it, the last word before is done.
-- *Property drawers.* Only right under a headline, its planning line, or at the top of the file, and only when every line is a property.
-- *Title.* All ~#+title:~ values joined with a space.
+- The source keeps every zero-width space. A block's rich text drops one only where it separates a delimiter from a word.
+- Every ~#+TODO:~ line that reads as a keyword declares states, inside drawers and quotes too. Inside a source or example block, the line is text.
 
 * What commands write
 
-- *Heading commands* change only their part of the headline.
-- *Tag column.* A command keeps tags ending in the column they ended in, counting columns as ~string-width~ does. Org aligns to its own tags column instead.
-- *Cycling* runs through the states in the order Org reads the declarations, then none.
-- *Closing.* Becoming done adds ~CLOSED:~ at the front of the planning line. Leaving done removes it.
-- *Priorities.* ~#+PRIORITIES:~ counts only with all three values. Above the highest or below the lowest is none.
-- *Levels.* One star at a time. A level 1 heading is not promoted.
-- *Checkboxes.* Parents and statistics cookies update in the same step. ~:ORDERED:~ blocks ticking out of order. ~[%]~ rounds down.
-- *Links.* Written as ~org-link-make-string~ does, except that a ~]]~ in a run of three ~]~ also gets a zero-width space.
-- *Tables.* Alignment keeps dates as written.
+Commands write what Org writes, and ~crates/text/tests/command_parity.rs~ compares them with Emacs. Two choices differ:
+
+- A command keeps the tags ending in the column where they ended, and counts columns as ~string-width~ does. Org aligns tags to its own tags column instead.
+- A link label gets a zero-width space between every two ~]~ and after a final one. ~org-link-make-string~ leaves a ~]]~ in a run of three.

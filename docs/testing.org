@@ -1,15 +1,15 @@
 #+title: About the tests
 
-The tests prove properties of every note, not lists of cases.
+The tests check properties that hold for every note, not a list of cases.
 
 * Compare with a reference
 
-A reference covers every input, where a hand-written expectation covers one.
+A hand-written expectation covers one case. A reference covers every input, so use one wherever it exists.
 
 | Property | Reference |
 |---+---|
-| Writing is lossless | The input itself |
-| Reading again after an edit | A full parse of the same text |
+| Writing loses nothing | The input itself |
+| Parsing again after an edit | A full parse of the same text |
 | Undo and redo | A history of whole-text snapshots |
 | Laying out again after an edit | A page opened fresh on the same text |
 | Org syntax and commands | Emacs, at the pinned Org release |
@@ -17,30 +17,26 @@ A reference covers every input, where a hand-written expectation covers one.
 | Contrast | The colors as painted |
 | Date picker rules | An oracle that reads dates through ~org_model~ |
 
-A reference never reads the code under test. It takes no step count, selection, return value, or probe from the system it checks, because a check that copies its answer passes whatever that answer is. Record what a test inspects when it is painted or written, not from an earlier pass.
+A reference never reads the code under test. It takes no step count, selection, return value, or probe from the system it checks, because a check that copies its answer passes whatever the answer is. Record what a test inspects at the moment the code paints or writes it.
 
 * Inputs
 
-The parser checks run over fixed examples (~crates/testkit/fixed~), a frozen copy of the docs (~crates/testkit/sources~), and random documents built from them. Editing the docs therefore never changes ~make check~. Change the frozen sources on purpose, in a commit of their own.
+The parser checks run over fixed examples in ~crates/testkit/fixed~, a frozen copy of the docs in ~crates/testkit/sources~, and random documents built from both. Editing the docs therefore never changes what ~make check~ tests. Change the frozen copy on purpose, in a commit of its own.
 
-~make docs-fuzz~ runs them over the live docs, and ~make corpus~ over real notes.
+~make docs-fuzz~ runs the same checks over the docs as they are now. ~make corpus~ runs them over real notes.
 
-* Real notes are private and opt-in
+* Real notes stay private
 
-Never commit real notes. The corpus tests read them at run time and report failures by note number, without file names or text. ~make corpus~ fails when ~NOTES_CORPUS~ is not set.
+Never commit real notes. The corpus tests read them at run time from the folders that ~NOTES_CORPUS~ names, and report a failure by note number, without file names or text.
 
 * Random tests are reproducible
 
-A random test reports its seed, and the same seed gives the same inputs. Controls with rules get random action sequences, checked after every step.
+A random test reports its seed, and the same seed gives the same inputs. A control with rules gets random sequences of actions, and the test checks every rule after every action.
 
 * A test that cannot run says so
 
-A test that needs Emacs or the corpus reports SKIPPED and the reason, never a silent pass.
-
-* Speed tests compare ratios
-
-~make check~ holds ratios, not times, because a time changes with load. "Speed" in [[file:./architecture.org][About the architecture]] explains.
+A test that needs Emacs or the corpus reports SKIPPED and the reason. It never passes silently.
 
 * People check the looks
 
-Tests do not check how the page looks. After a visual change, run ~make look~ and put screenshots in the review.
+The tests do not check how the page looks. After a visual change, run ~make look~ and put screenshots in the review.
