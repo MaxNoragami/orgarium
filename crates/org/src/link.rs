@@ -70,10 +70,11 @@ fn first_link(rest: &str) -> Option<Found> {
             }
             continue;
         }
-        if i > 0 && s.as_bytes().get(i) == Some(&b']') {
-            if let Some(found) = bracket(rest, i + 2) {
-                return Some(found);
-            }
+        if i > 0
+            && s.as_bytes().get(i) == Some(&b']')
+            && let Some(found) = bracket(rest, i + 2)
+        {
+            return Some(found);
         }
         failed[i] = true;
     }
