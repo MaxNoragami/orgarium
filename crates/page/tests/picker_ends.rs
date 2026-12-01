@@ -401,3 +401,33 @@ fn a_press_that_slips_a_few_pixels_is_a_click() {
         "past the slop, a drag"
     );
 }
+
+#[test]
+fn an_end_a_pick_cannot_take_shows_faded_under_its_one_mark() {
+    let late = "Shift <2026-11-20 Fri 12:00>--<2026-11-25 Wed 09:00> here\n";
+    let faded = |cx: &mut VisualTestContext, name: &str| {
+        let marks = common::marks_on(cx, name);
+        assert_eq!(marks.len(), 1, "{name}: one mark");
+        marks[0].disabled
+    };
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, late);
+    assert!(
+        !faded(cx, "day-2026-11-20"),
+        "a click can take the start day"
+    );
+    press(cx, "day-2026-11-25");
+    over(cx, "day-2026-11-20");
+    assert!(
+        faded(cx, "day-2026-11-20"),
+        "the held end cannot drop on the start"
+    );
+    let_go(cx, "day-2026-11-20");
+    assert!(!faded(cx, "day-2026-11-20"), "let go");
+    click(cx, "edit-end");
+    cx.simulate_keystrokes("home left left left");
+    assert!(
+        faded(cx, "day-2026-11-20"),
+        "Enter on the end cannot take it"
+    );
+}

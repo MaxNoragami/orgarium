@@ -331,6 +331,7 @@ impl Calendar {
             chosen: picked,
             cursor: keyboard && day == s.cursor(),
             hovered: hovered && !keyboard,
+            disabled: !allowed,
         };
         let name = format!("day-{day}");
         // Days inside a band keep the ink, as on the paper. A disabled day

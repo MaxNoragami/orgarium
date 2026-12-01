@@ -52,6 +52,8 @@ pub struct Mark {
     pub hover: Option<Hsla>,
     /// The radii of its corners in pixels: top left, top right, bottom right, bottom left.
     pub corners: [f32; 4],
+    /// The item is not pickable now, and its mark shows faded.
+    pub disabled: bool,
 }
 
 /// A quad painted for a calendar's band: where, its corners as in [`Mark`], and its color.

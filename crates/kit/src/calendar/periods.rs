@@ -39,7 +39,7 @@ fn mark(
     let state = look::State {
         chosen,
         cursor: chosen && keyboard,
-        hovered: false,
+        ..Default::default()
     };
     let fills = look::Fills {
         text,
