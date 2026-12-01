@@ -126,29 +126,42 @@ fn the_link_bar_field_and_completion_sit_on_the_raised_surface() {
     raised_around(cx, "completion");
 }
 
+/// Press at `at`, and say whether the type list shows after the press and after the release.
+fn press(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) -> (bool, bool) {
+    let listed = |cx: &mut VisualTestContext| bounds(cx, "kind-scheduled").is_some();
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    let down = listed(cx);
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    (down, listed(cx))
+}
+
 #[test]
 fn the_type_list_closes_on_a_press_outside_and_toggles_on_its_button() {
     let note = "* Report\nDEADLINE: <2026-11-28 Sat>\n";
     let mut cx = app();
     let (view, cx) = open_on(&mut cx, note);
-    let listed = |cx: &mut VisualTestContext| bounds(cx, "kind-scheduled").is_some();
-    click(cx, "kind");
-    assert!(listed(cx), "the button opens the list");
-    click(cx, "kind");
-    assert!(
-        !listed(cx),
-        "a press on its button closes it, and the click does not reopen it"
+    let kind = bounds(cx, "kind").unwrap().center();
+    assert_eq!(
+        press(cx, kind),
+        (false, true),
+        "the button opens the list on its click"
+    );
+    assert_eq!(
+        press(cx, kind),
+        (true, false),
+        "a press on its button leaves the list, and its click closes it"
     );
     assert!(picking(&view, cx));
-    click(cx, "kind");
-    assert!(listed(cx), "and opens it again");
+    assert_eq!(press(cx, kind), (false, true), "and opens it again");
     let card = bounds(cx, "picker").unwrap();
     let list = bounds(cx, "kind-scheduled").unwrap();
     let outside = point(card.left() + px(4.), card.top() + px(4.));
     assert!(!list.contains(&outside) && !bounds(cx, "kind").unwrap().contains(&outside));
-    cx.simulate_click(outside, Modifiers::none());
-    cx.run_until_parked();
-    assert!(!listed(cx), "a press outside the list closes it");
+    assert_eq!(
+        press(cx, outside),
+        (false, false),
+        "a press outside the list closes it on the press"
+    );
     assert!(picking(&view, cx), "and leaves the picker open");
     assert_eq!(org(&view, cx), note);
 }
