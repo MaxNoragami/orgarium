@@ -1,13 +1,15 @@
 //! Links: bracket links and plain URLs, as `org-element-link-parser` reads them.
+use crate::closers::Source;
 use crate::inline::{Found, ZWSP, prev_char};
 use org_model::{AtomKind, MarkKind};
 
 /// A bracket link, `[[path]]` or `[[path][label]]`, where links may be.
-pub(crate) fn link(rest: &str, links: bool) -> Option<Found> {
+pub(crate) fn link(src: &mut Source, i: usize, links: bool) -> Option<Found> {
     if !links {
         return None;
     }
-    let close = rest[2..].find(']')? + 2;
+    let rest = &src.s[i..];
+    let close = src.find(i + 2, "]")? - i;
     let target = &rest[2..close];
     if target.is_empty() || target.contains('[') {
         return None;
@@ -17,8 +19,8 @@ pub(crate) fn link(rest: &str, links: bool) -> Option<Found> {
     if after.starts_with("]]") {
         return Some(Found::Atom(AtomKind::Link(target.to_owned()), close + 2));
     }
-    let desc = after.strip_prefix("][")?;
-    let end = desc.find("]]")?;
+    after.strip_prefix("][")?;
+    let end = src.find(i + close + 2, "]]")? - (i + close + 2);
     if end == 0 {
         return None;
     }

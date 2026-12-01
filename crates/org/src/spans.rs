@@ -1,6 +1,7 @@
 //! Inline Org objects with their places in the source: what the page
 //! draws over the text (a date as a pill, emphasis delimiters hidden
 //! away from the caret), found by the same scanner the parser uses.
+use crate::closers::Source;
 use crate::inline::{Found, Scope, object_at};
 use org_model::{AtomKind, MarkKind};
 use std::ops::Range;
@@ -42,7 +43,7 @@ pub fn cell_spans(s: &str) -> Vec<Span> {
 /// Objects in `s[within]`, read as Org reads an object's contents: as text of its own, with edges where it starts and ends.
 fn scan(s: &str, within: Range<usize>, scope: Scope, out: &mut Vec<Span>) {
     let mut i = within.start;
-    let part = &s[within.clone()];
+    let part = &mut Source::new(&s[within.clone()]);
     while i < within.end {
         match object_at(part, i - within.start, scope) {
             Some(Found::Atom(kind, len)) => {
