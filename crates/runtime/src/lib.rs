@@ -16,9 +16,9 @@ pub use io::{
     hash_bytes, read_existing, read_note,
 };
 pub use path::CanonicalPath;
-pub use session::{SessionEntry, default_session_path, load_session, save_session};
+pub use session::{SessionEntry, SessionWriter, default_session_path, load_session, save_session};
 pub use store::{
-    AUTOSAVE_DELAY, DocumentStore, FlushItem, Lease, LeaveError, SaveError, SaveStatus, StoreEvent,
+    AUTOSAVE_DELAY, DocumentStore, Lease, LeaveError, NoteReader, SaveError, SaveStatus, StoreEvent,
 };
 pub use watcher::{
     FolderWatcher, RawWatchEvent, WATCH_DEBOUNCE, WatchEvent, is_relevant_org, start_raw_watcher,

@@ -1,5 +1,6 @@
 //! Debounced folder watcher feeding open notes and the notebook index.
-use gpui::{App, AppContext, Entity, EventEmitter, Task};
+use crate::io::IoPool;
+use gpui::{App, AppContext, AsyncApp, Entity, EventEmitter, Task, WeakEntity};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -49,13 +50,32 @@ pub fn start_raw_watcher(
 }
 
 impl FolderWatcher {
-    /// Start watching `root` recursively on a dedicated OS watcher thread.
-    pub fn spawn(root: PathBuf, cx: &mut App) -> notify::Result<Entity<Self>> {
-        let (watcher, rx) = start_raw_watcher(&root)?;
-        Ok(Self::from_channel(root, Some(watcher), rx, cx))
+    /// Start watching `root` recursively without blocking the UI thread during directory walk/registration.
+    pub fn spawn(root: PathBuf, io: IoPool, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| {
+            let task = cx.spawn(async move |this, cx| {
+                let bg = cx.background_executor().clone();
+                let watch_root = root.clone();
+                let started = io.run(&bg, move || start_raw_watcher(&watch_root)).await;
+                let Ok((watcher, rx)) = started else {
+                    return;
+                };
+                if this
+                    .update(cx, |w: &mut Self, _| w._watcher = Some(watcher))
+                    .is_err()
+                {
+                    return;
+                }
+                debounce_loop(this, cx, root, rx).await;
+            });
+            Self {
+                _watcher: None,
+                _task: task,
+            }
+        })
     }
 
-    /// Drive debouncing and filtering from `rx` (used by [`Self::spawn`] and deterministic tests).
+    /// Drive debouncing and filtering from `rx` (used by deterministic tests).
     pub fn from_channel(
         root: PathBuf,
         watcher: Option<RecommendedWatcher>,
@@ -64,37 +84,45 @@ impl FolderWatcher {
     ) -> Entity<Self> {
         cx.new(|cx| {
             let task = cx.spawn(async move |this, cx| {
-                let mut paths = BTreeSet::new();
-                let mut rescan = false;
-                while let Ok(first) = rx.recv().await {
-                    collect(first, &root, &mut paths, &mut rescan);
-                    cx.background_executor().timer(WATCH_DEBOUNCE).await;
-                    while let Ok(more) = rx.try_recv() {
-                        collect(more, &root, &mut paths, &mut rescan);
-                    }
-                    let event = if rescan {
-                        paths.clear();
-                        rescan = false;
-                        Some(WatchEvent::Rescan)
-                    } else if !paths.is_empty() {
-                        let batch = std::mem::take(&mut paths).into_iter().collect();
-                        Some(WatchEvent::Changed(batch))
-                    } else {
-                        None
-                    };
-                    if let Some(ev) = event {
-                        let ok = this.update(cx, |_, cx| cx.emit(ev));
-                        if ok.is_err() {
-                            return;
-                        }
-                    }
-                }
+                debounce_loop(this, cx, root, rx).await;
             });
             Self {
                 _watcher: watcher,
                 _task: task,
             }
         })
+    }
+}
+
+async fn debounce_loop(
+    this: WeakEntity<FolderWatcher>,
+    cx: &mut AsyncApp,
+    root: PathBuf,
+    rx: async_channel::Receiver<RawWatchEvent>,
+) {
+    let mut paths = BTreeSet::new();
+    let mut rescan = false;
+    while let Ok(first) = rx.recv().await {
+        collect(first, &root, &mut paths, &mut rescan);
+        cx.background_executor().timer(WATCH_DEBOUNCE).await;
+        while let Ok(more) = rx.try_recv() {
+            collect(more, &root, &mut paths, &mut rescan);
+        }
+        let event = if rescan {
+            paths.clear();
+            rescan = false;
+            Some(WatchEvent::Rescan)
+        } else if !paths.is_empty() {
+            let batch = std::mem::take(&mut paths).into_iter().collect();
+            Some(WatchEvent::Changed(batch))
+        } else {
+            None
+        };
+        if let Some(ev) = event
+            && this.update(cx, |_, cx| cx.emit(ev)).is_err()
+        {
+            return;
+        }
     }
 }
 

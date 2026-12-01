@@ -109,3 +109,11 @@ fn real_os_watcher_reports_org_changes_and_filters_hidden_files() {
     }
     assert!(saw_note, "OS watcher observed modification to note.org");
 }
+
+#[gpui::test]
+async fn folder_watcher_spawn_returns_immediately_without_blocking(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("does-not-exist");
+    let _watcher = cx.update(|cx| FolderWatcher::spawn(missing, IoPool::Background, cx));
+    cx.run_until_parked();
+}

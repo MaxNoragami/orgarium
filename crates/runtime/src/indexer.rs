@@ -120,6 +120,7 @@ impl NotebookIndex {
             let files = io
                 .run(&bg, move || walk_org_files(&root, || wc.is_cancelled()))
                 .await;
+            let mut seen: HashSet<PathBuf> = files.iter().cloned().collect();
             for chunk in files.chunks(batch_size) {
                 if cancel.is_cancelled() {
                     return;
@@ -130,7 +131,11 @@ impl NotebookIndex {
                         return;
                     }
                 }
-                let (parsed, _) = read_and_parse(chunk.to_vec(), io, &bg, cancel.clone()).await;
+                let (parsed, removed) =
+                    read_and_parse(chunk.to_vec(), io, &bg, cancel.clone()).await;
+                for gone in &removed {
+                    seen.remove(gone);
+                }
                 if cancel.is_cancelled() {
                     return;
                 }
@@ -139,7 +144,13 @@ impl NotebookIndex {
                         .into_iter()
                         .filter(|(p, _)| !idx.live_overrides.contains(p))
                         .collect();
-                    if idx.state.upsert_batch(keep) {
+                    let mut changed = idx.state.upsert_batch(keep);
+                    for gone in &removed {
+                        if !idx.live_overrides.contains(gone) {
+                            changed |= idx.state.remove_file(gone);
+                        }
+                    }
+                    if changed {
                         idx.publish(cx);
                     }
                 });
@@ -150,8 +161,12 @@ impl NotebookIndex {
             if !cancel.is_cancelled() {
                 let _ = this.update(cx, |idx, cx| {
                     idx.scan_task = None;
-                    idx.live_overrides.clear();
-                    if idx.state.set_ready(true) {
+                    let overrides = std::mem::take(&mut idx.live_overrides);
+                    let mut changed = idx
+                        .state
+                        .retain_paths(|p| seen.contains(p) || overrides.contains(p));
+                    changed |= idx.state.set_ready(true);
+                    if changed {
                         idx.publish(cx);
                     }
                 });

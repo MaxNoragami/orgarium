@@ -8,11 +8,14 @@ pub mod header;
 mod history;
 #[cfg(test)]
 mod nav_tests;
+mod registry;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod tests;
 mod watch;
 
-pub use doc::{init_store, persist_session};
+pub use registry::{focus_existing, init_store, persist_session, store};
 
 use gpui::{
     Context, CursorStyle, Decorations, Div, Entity, FocusHandle, FontWeight, HitboxBehavior,
@@ -23,7 +26,7 @@ use gpui::{
 use header::{Control, FocusPage, NextControl, PrevControl, SwitchFocus};
 use history::{History, Step};
 use note_page::{TextPage, style};
-use runtime::{CanonicalPath, ContentHash, DocumentStore, FolderWatcher, NotebookIndex};
+use runtime::{CanonicalPath, DocumentStore, FolderWatcher, NotebookIndex};
 
 actions!(app, [Quit, SaveNow, GoBack, GoForward]);
 
@@ -38,7 +41,7 @@ pub struct Shell {
     pub(super) conflict: bool,
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,
-    pub(super) pending_reload: Option<(String, ContentHash)>,
+    pub(super) pending_reload: bool,
     pub(super) pending_reload_task: Option<Task<()>>,
     pub(super) index: Entity<NotebookIndex>,
     pub(super) _watcher: Option<Entity<FolderWatcher>>,
@@ -57,6 +60,8 @@ pub struct Shell {
 pub(super) enum Miss {
     /// An overlay or lease holds a draft on the current note.
     Leased,
+    /// Another window already owns this canonical path.
+    AlreadyOpen,
     /// It does not hold the ID the link names.
     NoId,
 }

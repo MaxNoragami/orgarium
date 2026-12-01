@@ -24,8 +24,7 @@ impl Shell {
                     self.index
                         .update(cx, |idx, cx| idx.apply_disk_changes(paths.clone(), cx));
                 }
-                let open_touched = paths.iter().any(|p| p == self.path.as_path());
-                if open_touched {
+                if paths.iter().any(|p| p == self.path.as_path()) {
                     self.check_open_note_on_disk(window, cx);
                 }
             }
@@ -48,15 +47,17 @@ impl Shell {
                     return;
                 }
                 if s.store.read(cx).base_hash(&path) == Some(disk_hash) {
+                    s.pending_reload = false;
                     return;
                 }
-                if s.store.read(cx).is_clean(&path) {
+                if s.store.read(cx).is_clean(&path, cx) {
                     if s.is_blocked(cx) {
-                        s.pending_reload = Some((disk_text, disk_hash));
+                        s.pending_reload = true;
                     } else {
                         s.apply_reload(disk_text, disk_hash, window, cx);
                     }
                 } else {
+                    s.pending_reload = false;
                     s.store
                         .update(cx, |store, cx| store.mark_conflict(&path, cx));
                 }
@@ -78,30 +79,26 @@ impl Shell {
         };
         let caret = remap_caret(&old_text, old_caret, &text);
         let path = self.path.clone();
-        self.pending_reload = None;
+        self.pending_reload = false;
         self.conflict = false;
         let _ = self.commit_open(path, text, hash, Arrival::Caret(caret), window, cx);
     }
 
-    /// Flush a reload that was deferred while an overlay or lease held a draft.
+    /// Re-check disk once an overlay or lease that deferred a reload is released.
     pub(super) fn maybe_flush_deferred_reload(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.pending_reload.is_none() || self.is_blocked(cx) {
+        if !self.pending_reload || self.is_blocked(cx) {
             return;
         }
+        self.pending_reload = false;
         let weak = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
             let _ = weak.update(cx, |s, cx| {
-                if s.is_blocked(cx) {
-                    return;
-                }
-                if let Some((text, hash)) = s.pending_reload.take()
-                    && s.store.read(cx).is_clean(&s.path)
-                {
-                    s.apply_reload(text, hash, window, cx);
+                if !s.is_blocked(cx) && s.store.read(cx).is_clean(&s.path, cx) {
+                    s.check_open_note_on_disk(window, cx);
                 }
             });
         });
@@ -128,10 +125,9 @@ impl Shell {
 
     /// Conflict action: overwrite disk unconditionally with the local buffer.
     pub(super) fn keep_mine(&mut self, cx: &mut Context<Self>) {
-        let (rev, text) = self.snapshot(cx);
         let path = self.path.clone();
         self.store
-            .update(cx, |s, cx| s.force_save(&path, rev, text, cx))
+            .update(cx, |s, cx| s.force_save(&path, cx))
             .detach();
     }
 }

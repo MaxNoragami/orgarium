@@ -1,4 +1,5 @@
 //! Back and forward through the notes followed links led to, as in a browser.
+use super::registry::focus_open_note;
 use super::{Arrival, Shell};
 use gpui::{Context, Window};
 use notebook::{LinkTarget, parse_link};
@@ -108,23 +109,21 @@ impl Shell {
         }
     }
 
-    /// Follow a link: notes open here asynchronously, everything else in the system.
+    /// Follow a link: notes open here asynchronously (or focus the window that already owns them).
     pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_blocked(cx) {
             return;
         }
+        let self_id = cx.entity_id();
         let here = self.here(cx);
-        let (rev, text) = self.snapshot(cx);
         let from_path = self.path.clone();
         let store = self.store.clone();
-        let leave = store.update(cx, |s, cx| {
-            s.prepare_leave(&from_path, rev, text, false, cx)
-        });
+        let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, false, cx));
         let target = target.to_owned();
         self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
-            if leave.await.is_err() {
+            let Ok(flushed_rev) = leave.await else {
                 return;
-            }
+            };
             let dest = this
                 .update(cx, |s, cx| s.resolve_target(&target, cx))
                 .ok()
@@ -142,6 +141,12 @@ impl Shell {
                     return;
                 }
             };
+            if cx
+                .update(|_, cx| focus_open_note(&path, Some(self_id), Arrival::Id(id.clone()), cx))
+                .unwrap_or(false)
+            {
+                return;
+            }
             let read = store
                 .read_with(cx, |s, cx| s.read_existing(path.clone(), cx))
                 .await;
@@ -153,6 +158,9 @@ impl Shell {
                 }
             };
             let _ = this.update_in(cx, |s, window, cx| {
+                if !s.still_at(&from_path, flushed_rev, cx) {
+                    return;
+                }
                 if s.commit_open(path, body, hash, Arrival::Id(id), window, cx)
                     .is_ok()
                     && s.here(cx) != here
@@ -171,21 +179,30 @@ impl Shell {
         if self.is_blocked(cx) {
             return;
         }
+        let self_id = cx.entity_id();
         let here = self.here(cx);
-        let (rev, text) = self.snapshot(cx);
         let from_path = self.path.clone();
         let store = self.store.clone();
-        let leave = store.update(cx, |s, cx| {
-            s.prepare_leave(&from_path, rev, text, false, cx)
-        });
+        let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, false, cx));
         self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
-            if leave.await.is_err() {
+            let Ok(flushed_rev) = leave.await else {
+                return;
+            };
+            if cx
+                .update(|_, cx| {
+                    focus_open_note(&to.path, Some(self_id), Arrival::Caret(to.caret), cx)
+                })
+                .unwrap_or(false)
+            {
                 return;
             }
             let read = store
                 .read_with(cx, |s, cx| s.read_existing(to.path.clone(), cx))
                 .await;
             let _ = this.update_in(cx, |s, window, cx| {
+                if !s.still_at(&from_path, flushed_rev, cx) {
+                    return;
+                }
                 match read {
                     Ok((body, hash)) => {
                         if s.commit_open(to.path, body, hash, Arrival::Caret(to.caret), window, cx)

@@ -1,6 +1,6 @@
 //! Off-thread file I/O, content hashing, and compare-and-swap atomic writes.
 use crate::CanonicalPath;
-use gpui::BackgroundExecutor;
+use gpui::{App, BackgroundExecutor, Task};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -31,6 +31,16 @@ impl IoPool {
             IoPool::Blocking => blocking::unblock(f).await,
             IoPool::Background => exec.spawn(async move { f() }).await,
         }
+    }
+
+    /// Spawn a blocking file operation off the UI thread and return a GPUI `Task`.
+    pub fn spawn<T: Send + 'static>(
+        self,
+        cx: &App,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Task<T> {
+        let bg = cx.background_executor().clone();
+        cx.spawn(async move |_| self.run(&bg, f).await)
     }
 }
 
@@ -77,12 +87,51 @@ pub enum WriteCheck {
 }
 
 /// Atomically write `text` to `path` only if the file on disk still matches `expected_base`.
+///
+/// Checks the destination first to fast-fail on an existing conflict, stages and syncs the
+/// temporary file, then revalidates the destination immediately before the final rename.
 pub fn compare_and_write(
     path: &CanonicalPath,
     expected_base: Option<ContentHash>,
     text: &str,
 ) -> io::Result<WriteCheck> {
-    let current = match fs::read(path.as_path()) {
+    compare_and_write_inner(path, expected_base, text, || {})
+}
+
+fn compare_and_write_inner(
+    path: &CanonicalPath,
+    expected_base: Option<ContentHash>,
+    text: &str,
+    on_staged: impl FnOnce(),
+) -> io::Result<WriteCheck> {
+    if let Some(conflict) = check_disk_base(path.as_path(), expected_base)? {
+        return Ok(conflict);
+    }
+    let tmp = stage_temp(path.as_path(), text.as_bytes())?;
+    on_staged();
+    match check_disk_base(path.as_path(), expected_base) {
+        Ok(Some(conflict)) => {
+            let _ = fs::remove_file(&tmp);
+            return Ok(conflict);
+        }
+        Ok(None) => {}
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+    }
+    if let Err(e) = fs::rename(&tmp, path.as_path()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(WriteCheck::Written(hash_bytes(text.as_bytes())))
+}
+
+fn check_disk_base(
+    path: &Path,
+    expected_base: Option<ContentHash>,
+) -> io::Result<Option<WriteCheck>> {
+    let current = match fs::read(path) {
         Ok(bytes) => Some(bytes),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
@@ -90,17 +139,15 @@ pub fn compare_and_write(
     let disk_hash = current.as_deref().map(hash_bytes);
     if disk_hash != expected_base {
         let disk_text = current.map(|b| String::from_utf8_lossy(&b).into_owned());
-        return Ok(WriteCheck::Conflict {
+        return Ok(Some(WriteCheck::Conflict {
             disk_text,
             disk_hash,
-        });
+        }));
     }
-    atomic_write(path.as_path(), text.as_bytes())?;
-    Ok(WriteCheck::Written(hash_bytes(text.as_bytes())))
+    Ok(None)
 }
 
-/// Write `bytes` to a unique temp file beside `path`, flush it to disk, and rename it over `path`.
-pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn stage_temp(path: &Path, bytes: &[u8]) -> io::Result<std::path::PathBuf> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = dir.join(format!(".orgarium.{}.{seq}.tmp", std::process::id()));
@@ -114,6 +161,12 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
+    Ok(tmp)
+}
+
+/// Write `bytes` to a unique temp file beside `path`, flush it to disk, and rename it over `path`.
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = stage_temp(path, bytes)?;
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
@@ -177,5 +230,41 @@ impl GateController {
     /// Total number of writes that reached the barrier.
     pub fn writes(&self) -> usize {
         self.gate.writes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compare_and_write_revalidates_after_staging_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
+        fs::write(path.as_path(), "base").unwrap();
+        let base = Some(hash_bytes(b"base"));
+
+        let res = compare_and_write_inner(&path, base, "mine", || {
+            fs::write(path.as_path(), "external-mid-write").unwrap();
+        })
+        .unwrap();
+
+        assert_eq!(
+            res,
+            WriteCheck::Conflict {
+                disk_text: Some("external-mid-write".into()),
+                disk_hash: Some(hash_bytes(b"external-mid-write")),
+            }
+        );
+        assert_eq!(
+            fs::read_to_string(path.as_path()).unwrap(),
+            "external-mid-write"
+        );
+        let leftovers: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp file must be cleaned up");
     }
 }

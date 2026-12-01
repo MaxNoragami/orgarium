@@ -385,18 +385,24 @@ fn open_or_focus_reuses_existing_window_and_opens_second_for_another_note() {
     app.update(|cx| {
         crate::init(cx);
         crate::open_or_focus(ca.clone(), cx);
+    });
+    app.run_until_parked();
+    app.update(|cx| {
         assert_eq!(cx.windows().len(), 1);
         crate::open_or_focus(ca.clone(), cx);
+    });
+    app.run_until_parked();
+    app.update(|cx| {
         assert_eq!(
             cx.windows().len(),
             1,
             "reuses existing window for same note"
         );
         crate::open_or_focus(cb.clone(), cx);
-        assert_eq!(cx.windows().len(), 2, "opens second window for other note");
     });
     app.run_until_parked();
     app.update(|cx| {
+        assert_eq!(cx.windows().len(), 2, "opens second window for other note");
         for w in cx.windows() {
             let _ = w.update(cx, |_, window, _| window.remove_window());
         }
@@ -411,10 +417,13 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
     let ca = runtime::CanonicalPath::resolve(&a).unwrap();
     let cb = runtime::CanonicalPath::resolve(&b).unwrap();
     let app = app();
-    let (w1, w2) = app.update(|cx| {
+    app.update(|cx| {
         crate::init(cx);
         crate::open_or_focus(ca.clone(), cx);
         crate::open_or_focus(cb.clone(), cx);
+    });
+    app.run_until_parked();
+    let (w1, w2) = app.update(|cx| {
         let wins: Vec<_> = cx
             .windows()
             .into_iter()
@@ -423,7 +432,6 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
         assert_eq!(wins.len(), 2);
         (wins[0], wins[1])
     });
-    app.run_until_parked();
 
     // Both windows share the exact same NotebookIndex entity.
     let (idx1, idx2, lease2) = app.update(|cx| {

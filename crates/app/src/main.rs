@@ -122,25 +122,34 @@ fn main() {
     });
 }
 
-/// Focus an existing window already showing `path`, or open a new window in this process.
+/// Focus an existing window already showing `path`, or read the note off the UI thread and open a new window.
 pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
-    for handle in cx.windows() {
-        if let Some(win) = handle.downcast::<Shell>()
-            && win.read_with(cx, |s, _| s.path == path).unwrap_or(false)
-        {
-            let _ = win.update(cx, |_, window, cx| {
-                window.activate_window();
-                cx.activate(true);
-            });
-            return;
-        }
+    if shell::focus_existing(&path, cx) {
+        return;
     }
-    if let Err(e) = open_window(path.into_path_buf(), None, cx) {
-        eprintln!("orgarium: {e}");
-    } else {
-        shell::persist_session(cx);
-    }
-    cx.activate(true);
+    let read = shell::store(cx).read(cx).read_note(path.clone(), cx);
+    cx.spawn(async move |cx| {
+        let res = read.await;
+        cx.update(|cx| {
+            if shell::focus_existing(&path, cx) {
+                return;
+            }
+            match res {
+                Ok(found) => {
+                    let (text, base_hash) =
+                        found.map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
+                    if let Err(e) = open_window_with(path, text, base_hash, None, cx) {
+                        eprintln!("orgarium: {e}");
+                    } else {
+                        shell::persist_session(cx);
+                    }
+                    cx.activate(true);
+                }
+                Err(e) => eprintln!("orgarium: {path}: {e}"),
+            }
+        });
+    })
+    .detach();
 }
 
 fn open_window(path: PathBuf, caret: Option<usize>, cx: &mut App) -> Result<(), String> {
@@ -148,6 +157,16 @@ fn open_window(path: PathBuf, caret: Option<usize>, cx: &mut App) -> Result<(), 
     let (text, base_hash) = runtime::read_note(&path)
         .map_err(|e| format!("{path}: {e}"))?
         .map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
+    open_window_with(path, text, base_hash, caret, cx)
+}
+
+fn open_window_with(
+    path: CanonicalPath,
+    text: String,
+    base_hash: Option<runtime::ContentHash>,
+    caret: Option<usize>,
+    cx: &mut App,
+) -> Result<(), String> {
     let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),

@@ -1,13 +1,18 @@
 use gpui::{AppContext, TestAppContext};
 use runtime::{
-    AUTOSAVE_DELAY, CancelGuard, CanonicalPath, DocumentStore, FlushItem, IoPool, LeaveError,
-    SaveError, SaveStatus, SessionEntry, StoreEvent, WriteCheck, WriterGate, compare_and_write,
-    hash_bytes, load_session, read_note, save_session,
+    AUTOSAVE_DELAY, CancelGuard, CanonicalPath, DocumentStore, IoPool, LeaveError, NoteReader,
+    SaveError, SaveStatus, SessionEntry, SessionWriter, StoreEvent, WriteCheck, WriterGate,
+    compare_and_write, hash_bytes, load_session, read_note, save_session,
 };
 use std::fs;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+fn buf_reader(buf: &Arc<Mutex<(u64, String)>>) -> NoteReader {
+    let b = Arc::clone(buf);
+    Box::new(move |_| Some(b.lock().unwrap().clone()))
+}
 
 #[test]
 fn cancel_guard_flips_flag_when_dropped() {
@@ -46,13 +51,11 @@ fn compare_and_write_detects_external_changes_and_leaves_disk_untouched() {
     let dir = tempfile::tempdir().unwrap();
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
 
-    // Brand-new file with expected_base = None writes cleanly.
     let WriteCheck::Written(h1) = compare_and_write(&path, None, "v1").unwrap() else {
         panic!("expected Written");
     };
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "v1");
 
-    // External modification causes Conflict without overwriting.
     fs::write(path.as_path(), "external").unwrap();
     let check = compare_and_write(&path, Some(h1), "v2").unwrap();
     assert_eq!(
@@ -64,7 +67,6 @@ fn compare_and_write_detects_external_changes_and_leaves_disk_untouched() {
     );
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "external");
 
-    // External deletion also reports Conflict instead of silently recreating.
     fs::remove_file(path.as_path()).unwrap();
     let deleted = compare_and_write(&path, Some(h1), "v2").unwrap();
     assert_eq!(
@@ -82,41 +84,95 @@ async fn writer_coalesces_edits_while_write_is_in_flight(cx: &mut TestAppContext
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "v0").unwrap();
     let (_, base) = read_note(&path).unwrap().unwrap();
+    let buf = Arc::new(Mutex::new((0, "v0".to_owned())));
 
     let (gate, ctrl) = WriterGate::pair();
-    let store = cx.new(|_| {
+    let store = cx.new(|cx| {
         let mut s = DocumentStore::new(IoPool::Background).with_gate(gate);
-        s.register(path.clone(), Some(base), 0);
+        s.register(path.clone(), None, Some(base), 0, buf_reader(&buf), cx)
+            .unwrap();
         s
     });
 
-    let t1 = store.update(cx, |s, cx| s.save_now(&path, 1, "v1".into(), cx));
+    *buf.lock().unwrap() = (1, "v1".into());
+    let t1 = store.update(cx, |s, cx| s.save_now(&path, cx));
     cx.run_until_parked();
     assert!(ctrl.try_take_started(), "write #1 paused at gate");
     assert_eq!(ctrl.writes(), 1);
 
-    // While write #1 is in flight, v2 and v3 arrive; v2 must be coalesced into v3.
-    let t2 = store.update(cx, |s, cx| s.save_now(&path, 2, "v2".into(), cx));
-    let t3 = store.update(cx, |s, cx| s.save_now(&path, 3, "v3".into(), cx));
+    *buf.lock().unwrap() = (2, "v2".into());
+    let t2 = store.update(cx, |s, cx| s.save_now(&path, cx));
+    *buf.lock().unwrap() = (3, "v3".into());
+    let t3 = store.update(cx, |s, cx| s.save_now(&path, cx));
     cx.run_until_parked();
     assert_eq!(ctrl.writes(), 1, "only one write in flight at a time");
 
-    // Release write #1 -> write #3 starts automatically with updated base hash.
     ctrl.release();
     cx.run_until_parked();
-    assert_eq!(t1.await, Ok(()));
     assert!(ctrl.try_take_started(), "coalesced write #3 paused at gate");
     assert_eq!(ctrl.writes(), 2);
 
-    // Release write #3 -> both t2 and t3 resolve and disk holds v3.
     ctrl.release();
     cx.run_until_parked();
-    assert_eq!(t2.await, Ok(()));
-    assert_eq!(t3.await, Ok(()));
+    assert_eq!(t1.await, Ok(3));
+    assert_eq!(t2.await, Ok(3));
+    assert_eq!(t3.await, Ok(3));
     assert_eq!(ctrl.writes(), 2, "v2 was coalesced away");
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "v3");
-    store.read_with(cx, |s, _| {
-        assert!(s.is_clean(&path));
+    store.read_with(cx, |s, cx| {
+        assert!(s.is_clean(&path, cx));
+        assert_eq!(s.status(&path), Some(&SaveStatus::Clean));
+    });
+}
+
+#[gpui::test]
+async fn force_save_queues_behind_in_flight_write_without_racing(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
+    fs::write(path.as_path(), "base").unwrap();
+    let (_, base) = read_note(&path).unwrap().unwrap();
+    let buf = Arc::new(Mutex::new((1, "first".to_owned())));
+
+    let (gate, ctrl) = WriterGate::pair();
+    let store = cx.new(|cx| {
+        let mut s = DocumentStore::new(IoPool::Background).with_gate(gate);
+        s.register(path.clone(), None, Some(base), 0, buf_reader(&buf), cx)
+            .unwrap();
+        s
+    });
+
+    let normal = store.update(cx, |s, cx| s.save_now(&path, cx));
+    cx.run_until_parked();
+    assert!(ctrl.try_take_started());
+    assert_eq!(ctrl.writes(), 1);
+
+    // Disk changes externally AND user triggers Keep mine while write #1 is still in flight.
+    fs::write(path.as_path(), "external").unwrap();
+    *buf.lock().unwrap() = (2, "mine".into());
+    let forced = store.update(cx, |s, cx| s.force_save(&path, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        ctrl.writes(),
+        1,
+        "forced write must wait for in-flight write"
+    );
+
+    // Releasing write #1 hits Conflict and immediately launches the queued forced write.
+    ctrl.release();
+    cx.run_until_parked();
+    assert_eq!(normal.await, Err(SaveError::Conflict));
+    assert!(
+        ctrl.try_take_started(),
+        "queued forced write started after #1"
+    );
+    assert_eq!(ctrl.writes(), 2);
+
+    ctrl.release();
+    cx.run_until_parked();
+    assert_eq!(forced.await, Ok(2));
+    assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "mine");
+    store.read_with(cx, |s, cx| {
+        assert!(s.is_clean(&path, cx));
         assert_eq!(s.status(&path), Some(&SaveStatus::Clean));
     });
 }
@@ -127,26 +183,24 @@ async fn lease_blocks_prepare_leave_until_dropped(cx: &mut TestAppContext) {
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "orig").unwrap();
     let (_, base) = read_note(&path).unwrap().unwrap();
+    let buf = Arc::new(Mutex::new((1, "draft".to_owned())));
 
-    let store = cx.new(|_| {
+    let store = cx.new(|cx| {
         let mut s = DocumentStore::new(IoPool::Background);
-        s.register(path.clone(), Some(base), 0);
+        s.register(path.clone(), None, Some(base), 0, buf_reader(&buf), cx)
+            .unwrap();
         s
     });
 
     let lease = store.read_with(cx, |s, _| s.lease(&path).unwrap());
-    let blocked = store.update(cx, |s, cx| {
-        s.prepare_leave(&path, 1, "draft".into(), false, cx)
-    });
+    let blocked = store.update(cx, |s, cx| s.prepare_leave(&path, false, cx));
     assert_eq!(blocked.await, Err(LeaveError::Leased));
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "orig");
 
     drop(lease);
-    let allowed = store.update(cx, |s, cx| {
-        s.prepare_leave(&path, 1, "draft".into(), false, cx)
-    });
+    let allowed = store.update(cx, |s, cx| s.prepare_leave(&path, false, cx));
     cx.run_until_parked();
-    assert_eq!(allowed.await, Ok(()));
+    assert_eq!(allowed.await, Ok(1));
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "draft");
 }
 
@@ -157,26 +211,26 @@ async fn autosave_debounces_and_snapshots_text_only_once(cx: &mut TestAppContext
     fs::write(path.as_path(), "a").unwrap();
     let (_, base) = read_note(&path).unwrap().unwrap();
 
+    let buf = Arc::new(Mutex::new((0u64, "a".to_owned())));
     let snapshots = Arc::new(AtomicUsize::new(0));
-    let store = cx.new(|_| {
+    let reader: NoteReader = {
+        let b = Arc::clone(&buf);
+        let c = Arc::clone(&snapshots);
+        Box::new(move |_| {
+            c.fetch_add(1, Ordering::Relaxed);
+            Some(b.lock().unwrap().clone())
+        })
+    };
+    let store = cx.new(|cx| {
         let mut s = DocumentStore::new(IoPool::Background);
-        s.register(path.clone(), Some(base), 0);
+        s.register(path.clone(), None, Some(base), 0, reader, cx)
+            .unwrap();
         s
     });
 
     for (rev, body) in [(1, "ab"), (2, "abc"), (3, "abcd")] {
-        let count = Arc::clone(&snapshots);
-        store.update(cx, |s, cx| {
-            s.mark_edited(
-                &path,
-                rev,
-                move |_| {
-                    count.fetch_add(1, Ordering::Relaxed);
-                    Some((rev, body.into()))
-                },
-                cx,
-            );
-        });
+        *buf.lock().unwrap() = (rev, body.into());
+        store.update(cx, |s, cx| s.mark_edited(&path, rev, cx));
         cx.executor().advance_clock(Duration::from_millis(200));
         cx.run_until_parked();
     }
@@ -195,11 +249,13 @@ async fn external_edit_causes_conflict_status_and_event(cx: &mut TestAppContext)
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "base").unwrap();
     let (_, base) = read_note(&path).unwrap().unwrap();
+    let buf = Arc::new(Mutex::new((1, "from app".to_owned())));
 
-    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let store = cx.new(|_| {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let store = cx.new(|cx| {
         let mut s = DocumentStore::new(IoPool::Background);
-        s.register(path.clone(), Some(base), 0);
+        s.register(path.clone(), None, Some(base), 0, buf_reader(&buf), cx)
+            .unwrap();
         s
     });
     let log = Arc::clone(&events);
@@ -210,7 +266,7 @@ async fn external_edit_causes_conflict_status_and_event(cx: &mut TestAppContext)
     });
 
     fs::write(path.as_path(), "from emacs").unwrap();
-    let save = store.update(cx, |s, cx| s.save_now(&path, 1, "from app".into(), cx));
+    let save = store.update(cx, |s, cx| s.save_now(&path, cx));
     cx.run_until_parked();
     assert_eq!(save.await, Err(SaveError::Conflict));
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "from emacs");
@@ -253,6 +309,47 @@ fn session_round_trips_open_notes_and_carets() {
 }
 
 #[gpui::test]
+async fn session_writer_serializes_and_coalesces_writes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let file = root.join("session");
+    let a = CanonicalPath::resolve(&root.join("a.org")).unwrap();
+    fs::write(a.as_path(), "alpha").unwrap();
+
+    let (gate, ctrl) = WriterGate::pair();
+    let writer = cx.new(|_| SessionWriter::new(file.clone(), IoPool::Background).with_gate(gate));
+
+    let mk = |caret| {
+        vec![SessionEntry {
+            path: a.clone(),
+            caret,
+        }]
+    };
+    writer.update(cx, |w, cx| w.enqueue(mk(1), cx));
+    cx.run_until_parked();
+    assert!(ctrl.try_take_started());
+    assert_eq!(ctrl.writes(), 1);
+
+    writer.update(cx, |w, cx| w.enqueue(mk(2), cx));
+    let flushed = writer.update(cx, |w, cx| w.flush(mk(3), Duration::from_secs(2), cx));
+    cx.run_until_parked();
+    assert_eq!(ctrl.writes(), 1, "writes are strictly serialized");
+
+    ctrl.release();
+    cx.run_until_parked();
+    assert!(
+        ctrl.try_take_started(),
+        "latest snapshot coalesced and started"
+    );
+    assert_eq!(ctrl.writes(), 2);
+
+    ctrl.release();
+    cx.run_until_parked();
+    flushed.await;
+    assert_eq!(load_session(&file).unwrap(), mk(3));
+}
+
+#[gpui::test]
 async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let a = CanonicalPath::resolve(&dir.path().join("a.org")).unwrap();
@@ -261,69 +358,43 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
     fs::write(b.as_path(), "b0").unwrap();
     let (_, ha) = read_note(&a).unwrap().unwrap();
     let (_, hb) = read_note(&b).unwrap().unwrap();
+    let ba = Arc::new(Mutex::new((1u64, "a1".to_owned())));
+    let bb = Arc::new(Mutex::new((1u64, "b1".to_owned())));
 
     let (gate, ctrl) = WriterGate::pair();
-    let store = cx.new(|_| {
+    let store = cx.new(|cx| {
         let mut s = DocumentStore::new(IoPool::Background).with_gate(gate);
-        s.register(a.clone(), Some(ha), 0);
-        s.register(b.clone(), Some(hb), 0);
+        s.register(a.clone(), None, Some(ha), 0, buf_reader(&ba), cx)
+            .unwrap();
+        s.register(b.clone(), None, Some(hb), 0, buf_reader(&bb), cx)
+            .unwrap();
         s
     });
 
-    // Pause both writes and advance past deadline -> flush_all times out cleanly.
     let timed = store.update(cx, |s, cx| {
-        s.flush_all(
-            vec![
-                FlushItem {
-                    path: a.clone(),
-                    rev: 1,
-                    text: "a1".into(),
-                },
-                FlushItem {
-                    path: b.clone(),
-                    rev: 1,
-                    text: "b1".into(),
-                },
-            ],
-            Duration::from_millis(500),
-            cx,
-        )
+        s.flush_all(vec![a.clone(), b.clone()], Duration::from_millis(500), cx)
     });
     cx.run_until_parked();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
     assert!(matches!(timed.await, Err(SaveError::Io(_))));
 
-    // Release the two paused writes so the store finishes them, then flush a second round cleanly.
     ctrl.release();
     ctrl.release();
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(a.as_path()).unwrap(), "a1");
     assert_eq!(fs::read_to_string(b.as_path()).unwrap(), "b1");
 
+    *ba.lock().unwrap() = (2, "a2".into());
+    *bb.lock().unwrap() = (2, "b2".into());
     let ok = store.update(cx, |s, cx| {
-        s.flush_all(
-            vec![
-                FlushItem {
-                    path: a.clone(),
-                    rev: 2,
-                    text: "a2".into(),
-                },
-                FlushItem {
-                    path: b.clone(),
-                    rev: 2,
-                    text: "b2".into(),
-                },
-            ],
-            Duration::from_secs(2),
-            cx,
-        )
+        s.flush_all(vec![a.clone(), b.clone()], Duration::from_secs(2), cx)
     });
     cx.run_until_parked();
     ctrl.release();
     ctrl.release();
     cx.run_until_parked();
-    assert_eq!(ok.await, Ok(()));
+    assert!(ok.await.is_ok());
     assert_eq!(fs::read_to_string(a.as_path()).unwrap(), "a2");
     assert_eq!(fs::read_to_string(b.as_path()).unwrap(), "b2");
 }

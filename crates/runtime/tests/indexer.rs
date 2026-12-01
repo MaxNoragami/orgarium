@@ -123,3 +123,33 @@ async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
         Some("Live New")
     );
 }
+
+#[gpui::test]
+async fn rescan_removes_deleted_notes_and_clears_their_ids(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("a.org");
+    let b = root.join("b.org");
+    fs::write(&a, ":PROPERTIES:\n:ID: gone-id\n:END:\n#+title: A\n").unwrap();
+    fs::write(&b, ":PROPERTIES:\n:ID: keep-id\n:END:\n#+title: B\n").unwrap();
+
+    let index = cx.new(|_| NotebookIndex::new(root.clone(), IoPool::Background));
+    index.update(cx, |idx, cx| idx.start_scan(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        index.read_with(cx, |i, _| i
+            .snapshot()
+            .lookup_id("gone-id")
+            .map(ToOwned::to_owned)),
+        Some(a.clone())
+    );
+
+    fs::remove_file(&a).unwrap();
+    index.update(cx, |idx, cx| idx.start_scan(cx));
+    cx.run_until_parked();
+
+    let snap = index.read_with(cx, |i, _| i.snapshot());
+    assert_eq!(snap.lookup_id("gone-id"), None);
+    assert_eq!(snap.lookup_id("keep-id"), Some(b.as_path()));
+    assert_eq!(snap.notes().len(), 1);
+}

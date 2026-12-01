@@ -354,12 +354,22 @@ impl IndexState {
 
     /// Remove a deleted file's entries; returns `true` if it was present.
     pub fn remove_file(&mut self, path: &Path) -> bool {
-        if self.by_file.remove(path).is_some() {
+        let removed = self.by_file.remove(path).is_some();
+        if removed {
             self.revision += 1;
-            true
-        } else {
-            false
         }
+        removed
+    }
+
+    /// Drop indexed files not matching `keep`; returns `true` if any were removed.
+    pub fn retain_paths(&mut self, mut keep: impl FnMut(&Path) -> bool) -> bool {
+        let before = self.by_file.len();
+        self.by_file.retain(|p, _| keep(p));
+        let changed = self.by_file.len() != before;
+        if changed {
+            self.revision += 1;
+        }
+        changed
     }
 
     /// Mark whether the initial scan has completed; returns `true` if the flag changed.
@@ -394,9 +404,7 @@ fn normalize(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
-            Component::ParentDir => {
-                out.pop();
-            }
+            Component::ParentDir => _ = out.pop(),
             Component::CurDir => {}
             c => out.push(c),
         }
@@ -408,12 +416,8 @@ fn relative(path: &Path, base: &Path) -> PathBuf {
     let (p, b): (Vec<_>, Vec<_>) = (path.components().collect(), base.components().collect());
     let common = p.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let mut out = PathBuf::new();
-    for _ in common..b.len() {
-        out.push("..");
-    }
-    for c in &p[common..] {
-        out.push(c);
-    }
+    out.extend(std::iter::repeat_n("..", b.len() - common));
+    out.extend(&p[common..]);
     out
 }
 

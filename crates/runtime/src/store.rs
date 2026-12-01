@@ -1,138 +1,26 @@
-//! UI-thread document store with RAII leases and serialized per-note saving.
+//! UI-thread document store with single-owner enforcement, RAII leases, and serialized per-note saving.
+mod doc;
+
+pub use doc::{Lease, LeaveError, NoteReader, SaveError, SaveStatus, StoreEvent};
+
 use crate::io::{
     ContentHash, IoPool, WriteCheck, WriterGate, atomic_write, compare_and_write, hash_bytes,
-    read_existing,
+    read_existing, read_note,
 };
 use crate::path::CanonicalPath;
-use gpui::{App, Context, EventEmitter, Task};
+use doc::OpenDoc;
+use gpui::{App, Context, EntityId, EventEmitter, Task};
 use std::collections::BTreeMap;
-use std::fmt;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 /// Pause after the last edit before autosave writes the note.
 pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(500);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SaveStatus {
-    Clean,
-    Dirty,
-    Saving,
-    Conflict,
-    Error(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SaveError {
-    Conflict,
-    Io(String),
-}
-
-impl fmt::Display for SaveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SaveError::Conflict => write!(f, "Not saved: file changed on disk"),
-            SaveError::Io(e) => write!(f, "Not saved: {e}"),
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct FlushItem {
-    pub path: CanonicalPath,
-    pub rev: u64,
-    pub text: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LeaveError {
-    Leased,
-    Save(SaveError),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StoreEvent {
-    Saved {
-        path: CanonicalPath,
-        rev: u64,
-    },
-    Conflict {
-        path: CanonicalPath,
-    },
-    Error {
-        path: CanonicalPath,
-        message: String,
-    },
-}
-
-/// RAII guard preventing a note from being replaced or reloaded while a draft is open.
-pub struct Lease(Arc<AtomicUsize>);
-
-impl Drop for Lease {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Release);
-    }
-}
-
-struct OpenDoc {
-    base_hash: Option<ContentHash>,
-    rev: u64,
-    saved_rev: u64,
-    status: SaveStatus,
-    leases: Arc<AtomicUsize>,
-    in_flight: Option<u64>,
-    pending_write: Option<(u64, String)>,
-    debounce: Option<Task<()>>,
-    write_task: Option<Task<()>>,
-    waiters: Vec<(u64, async_channel::Sender<Result<(), SaveError>>)>,
-}
-
-impl OpenDoc {
-    fn new(base_hash: Option<ContentHash>, rev: u64) -> Self {
-        Self {
-            base_hash,
-            rev,
-            saved_rev: rev,
-            status: SaveStatus::Clean,
-            leases: Arc::new(AtomicUsize::new(0)),
-            in_flight: None,
-            pending_write: None,
-            debounce: None,
-            write_task: None,
-            waiters: Vec::new(),
-        }
-    }
-
-    fn is_leased(&self) -> bool {
-        self.leases.load(Ordering::Acquire) > 0
-    }
-
-    fn is_clean(&self) -> bool {
-        self.rev == self.saved_rev && self.in_flight.is_none() && self.pending_write.is_none()
-    }
-
-    fn notify_waiters_up_to(&mut self, rev: u64) {
-        self.waiters.retain(|(target, tx)| {
-            if *target <= rev {
-                let _ = tx.try_send(Ok(()));
-                false
-            } else {
-                true
-            }
-        });
-    }
-
-    fn fail_waiters(&mut self, err: &SaveError) {
-        for (_, tx) in self.waiters.drain(..) {
-            let _ = tx.try_send(Err(err.clone()));
-        }
-    }
-}
-
-/// UI-thread owner of open note metadata, leases, and serialized per-note writers.
+/// UI-thread owner of open note metadata, leases, single-owner handles, and serialized per-note writers.
 pub struct DocumentStore {
     io: IoPool,
     gate: Option<Arc<WriterGate>>,
@@ -159,9 +47,31 @@ impl DocumentStore {
         self.io
     }
 
-    /// Register an opened or freshly reloaded note, preserving any active leases on that path.
-    pub fn register(&mut self, path: CanonicalPath, base_hash: Option<ContentHash>, rev: u64) {
+    /// Return the live owner entity of `path`, if an open window currently holds it.
+    pub fn owner_of(&self, path: &CanonicalPath, cx: &App) -> Option<EntityId> {
+        let doc = self.docs.get(path)?;
+        doc.is_alive(cx).then_some(doc.owner).flatten()
+    }
+
+    /// Register or reload `path` for `owner`; rejects a different live owner so dirty state is never wiped.
+    pub fn register(
+        &mut self,
+        path: CanonicalPath,
+        owner: Option<EntityId>,
+        base_hash: Option<ContentHash>,
+        rev: u64,
+        reader: NoteReader,
+        cx: &App,
+    ) -> Result<(), EntityId> {
         if let Some(doc) = self.docs.get_mut(&path) {
+            if let Some(existing) = doc.owner
+                && Some(existing) != owner
+                && doc.is_alive(cx)
+            {
+                return Err(existing);
+            }
+            doc.owner = owner;
+            doc.reader = Some(reader);
             doc.base_hash = base_hash;
             doc.rev = rev;
             doc.saved_rev = rev;
@@ -169,7 +79,26 @@ impl DocumentStore {
             doc.debounce = None;
             doc.pending_write = None;
         } else {
-            self.docs.insert(path, OpenDoc::new(base_hash, rev));
+            self.docs
+                .insert(path, OpenDoc::new(owner, reader, base_hash, rev));
+        }
+        Ok(())
+    }
+
+    /// Relinquish ownership of `path` after a window navigates away or closes.
+    pub fn release_owner(&mut self, path: &CanonicalPath, owner: EntityId, cx: &App) {
+        let remove = if let Some(doc) = self.docs.get_mut(path)
+            && doc.owner == Some(owner)
+        {
+            doc.owner = None;
+            doc.reader = None;
+            doc.debounce = None;
+            doc.is_clean(cx) && !doc.is_leased()
+        } else {
+            false
+        };
+        if remove {
+            self.docs.remove(path);
         }
     }
 
@@ -183,8 +112,8 @@ impl DocumentStore {
         self.docs.get(path).is_some_and(OpenDoc::is_leased)
     }
 
-    pub fn is_clean(&self, path: &CanonicalPath) -> bool {
-        self.docs.get(path).is_none_or(OpenDoc::is_clean)
+    pub fn is_clean(&self, path: &CanonicalPath, cx: &App) -> bool {
+        self.docs.get(path).is_none_or(|d| d.is_clean(cx))
     }
 
     pub fn status(&self, path: &CanonicalPath) -> Option<&SaveStatus> {
@@ -200,24 +129,20 @@ impl DocumentStore {
             return;
         };
         doc.debounce = None;
-        doc.pending_write = None;
+        if !doc.pending_write.as_ref().is_some_and(|p| p.2) {
+            doc.pending_write = None;
+        }
         doc.status = SaveStatus::Conflict;
-        doc.fail_waiters(&SaveError::Conflict);
+        doc.fail_waiters(&SaveError::Conflict, false);
         cx.emit(StoreEvent::Conflict { path: path.clone() });
     }
 
-    /// Record an edit with zero text copy; `read_text` runs once after the 500 ms debounce timer.
-    pub fn mark_edited(
-        &mut self,
-        path: &CanonicalPath,
-        rev: u64,
-        read_text: impl FnOnce(&App) -> Option<(u64, String)> + 'static,
-        cx: &mut Context<Self>,
-    ) {
+    /// Record an edit with zero text copy; the registered live reader runs once after 500 ms.
+    pub fn mark_edited(&mut self, path: &CanonicalPath, rev: u64, cx: &mut Context<Self>) {
         let Some(doc) = self.docs.get_mut(path) else {
             return;
         };
-        doc.rev = rev;
+        doc.rev = doc.rev.max(rev);
         if doc.status == SaveStatus::Conflict {
             return;
         }
@@ -226,74 +151,72 @@ impl DocumentStore {
         doc.debounce = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(AUTOSAVE_DELAY).await;
             let _ = this.update(cx, |store, cx| {
-                if let Some((snap_rev, text)) = read_text(cx) {
+                let snap = store.docs.get(&target).and_then(|d| d.live_snapshot(cx));
+                if let Some((snap_rev, text)) = snap {
                     store.enqueue_write(&target, snap_rev, text, false, cx);
                 }
             });
         }));
     }
 
-    /// Flush `text` at `rev` immediately (Ctrl+S, navigation, or close), serialized per note.
+    /// Flush `path` from its live buffer until disk matches the latest revision.
     pub fn save_now(
         &mut self,
         path: &CanonicalPath,
-        rev: u64,
-        text: String,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(), SaveError>> {
-        self.write_and_wait(path, rev, text, false, cx)
+    ) -> Task<Result<u64, SaveError>> {
+        self.flush_live(path.clone(), false, cx)
     }
 
     /// Overwrite `path` on disk unconditionally after the user explicitly chooses "Keep mine".
     pub fn force_save(
         &mut self,
         path: &CanonicalPath,
-        rev: u64,
-        text: String,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(), SaveError>> {
-        self.write_and_wait(path, rev, text, true, cx)
+    ) -> Task<Result<u64, SaveError>> {
+        self.flush_live(path.clone(), true, cx)
     }
 
-    /// Enforce leases and flush dirty changes before leaving or replacing `path`.
+    /// Enforce leases and flush dirty changes from the live buffer before leaving or replacing `path`.
     pub fn prepare_leave(
         &mut self,
         path: &CanonicalPath,
-        rev: u64,
-        text: String,
         page_overlay: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(), LeaveError>> {
+    ) -> Task<Result<u64, LeaveError>> {
         if page_overlay || self.is_leased(path) {
             return Task::ready(Err(LeaveError::Leased));
         }
-        let save = self.save_now(path, rev, text, cx);
+        let save = self.flush_live(path.clone(), false, cx);
         cx.spawn(async move |_, _| save.await.map_err(LeaveError::Save))
     }
 
-    /// Flush all provided dirty notes concurrently within `deadline`.
+    /// Flush all provided notes concurrently from their live buffers within `deadline`.
     pub fn flush_all(
         &mut self,
-        items: Vec<FlushItem>,
+        paths: Vec<CanonicalPath>,
         deadline: Duration,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(), SaveError>> {
-        let tasks: Vec<_> = items
+    ) -> Task<Result<Vec<(CanonicalPath, u64)>, SaveError>> {
+        let tasks: Vec<_> = paths
             .into_iter()
-            .map(|i| self.save_now(&i.path, i.rev, i.text, cx))
+            .map(|p| {
+                let task = self.flush_live(p.clone(), false, cx);
+                (p, task)
+            })
             .collect();
         if tasks.is_empty() {
-            return Task::ready(Ok(()));
+            return Task::ready(Ok(Vec::new()));
         }
         let count = tasks.len();
         cx.spawn(async move |_, cx| {
             let (tx, rx) = async_channel::bounded(count + 1);
             let _waiters: Vec<_> = tasks
                 .into_iter()
-                .map(|t| {
+                .map(|(p, t)| {
                     let tx = tx.clone();
                     cx.spawn(async move |_| {
-                        let _ = tx.send(Some(t.await)).await;
+                        let _ = tx.send(Some(t.await.map(|rev| (p, rev)))).await;
                     })
                 })
                 .collect();
@@ -304,10 +227,11 @@ impl DocumentStore {
                     let _ = tx.send(None).await;
                 })
             };
+            let mut flushed = Vec::with_capacity(count);
             let mut first_err = None;
             for _ in 0..count {
                 match rx.recv().await {
-                    Ok(Some(Ok(()))) => {}
+                    Ok(Some(Ok(pair))) => flushed.push(pair),
                     Ok(Some(Err(e))) => {
                         first_err.get_or_insert(e);
                     }
@@ -317,8 +241,16 @@ impl DocumentStore {
                     }
                 }
             }
-            first_err.map_or(Ok(()), Err)
+            first_err.map_or(Ok(flushed), Err)
         })
+    }
+
+    pub fn read_note(
+        &self,
+        path: CanonicalPath,
+        cx: &App,
+    ) -> Task<io::Result<Option<(String, ContentHash)>>> {
+        self.io.spawn(cx, move || read_note(&path))
     }
 
     pub fn read_existing(
@@ -326,25 +258,58 @@ impl DocumentStore {
         path: CanonicalPath,
         cx: &App,
     ) -> Task<io::Result<(String, ContentHash)>> {
-        let (io, bg) = (self.io, cx.background_executor().clone());
-        cx.spawn(async move |_| io.run(&bg, move || read_existing(&path)).await)
+        self.io.spawn(cx, move || read_existing(&path))
     }
 
     pub fn resolve_path(&self, path: PathBuf, cx: &App) -> Task<io::Result<CanonicalPath>> {
-        let (io, bg) = (self.io, cx.background_executor().clone());
-        cx.spawn(async move |_| io.run(&bg, move || CanonicalPath::resolve(&path)).await)
+        self.io.spawn(cx, move || CanonicalPath::resolve(&path))
     }
 
-    fn write_and_wait(
+    fn flush_live(
         &mut self,
-        path: &CanonicalPath,
-        rev: u64,
-        text: String,
+        path: CanonicalPath,
         force: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(), SaveError>> {
+    ) -> Task<Result<u64, SaveError>> {
+        let first = self.step_flush(&path, force, cx);
+        cx.spawn(async move |this, cx| {
+            let mut next = first;
+            loop {
+                match next {
+                    FlushStep::Done(rev) => return Ok(rev),
+                    FlushStep::Wait(rev, rx) => {
+                        rx.recv().await.unwrap_or(Ok(()))?;
+                        let check = this.update(cx, |s, cx| {
+                            let Some(doc) = s.docs.get(&path) else {
+                                return FlushStep::Done(rev);
+                            };
+                            if doc.is_clean(cx) {
+                                FlushStep::Done(doc.saved_rev)
+                            } else {
+                                s.step_flush(&path, false, cx)
+                            }
+                        });
+                        match check {
+                            Ok(step) => next = step,
+                            Err(_) => return Ok(rev),
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    fn step_flush(
+        &mut self,
+        path: &CanonicalPath,
+        force: bool,
+        cx: &mut Context<Self>,
+    ) -> FlushStep {
         let Some(doc) = self.docs.get_mut(path) else {
-            return Task::ready(Ok(()));
+            return FlushStep::Done(0);
+        };
+        let Some((rev, text)) = doc.live_snapshot(cx) else {
+            return FlushStep::Done(doc.saved_rev);
         };
         doc.debounce = None;
         doc.rev = doc.rev.max(rev);
@@ -355,12 +320,12 @@ impl DocumentStore {
         {
             doc.saved_rev = doc.rev;
             doc.status = SaveStatus::Clean;
-            return Task::ready(Ok(()));
+            return FlushStep::Done(rev);
         }
         let (tx, rx) = async_channel::bounded(1);
-        doc.waiters.push((rev, tx));
+        doc.waiters.push((rev, force, tx));
         self.enqueue_write(path, rev, text, force, cx);
-        cx.spawn(async move |_, _| rx.recv().await.unwrap_or(Ok(())))
+        FlushStep::Wait(rev, rx)
     }
 
     fn enqueue_write(
@@ -374,8 +339,12 @@ impl DocumentStore {
         let Some(doc) = self.docs.get_mut(path) else {
             return;
         };
-        if !force && doc.in_flight.is_some() {
-            doc.pending_write = Some((rev, text));
+        if let Some(flight_rev) = doc.in_flight {
+            if !force && rev <= flight_rev {
+                return;
+            }
+            let prev_force = doc.pending_write.as_ref().is_some_and(|p| p.2);
+            doc.pending_write = Some((rev, text, force || prev_force));
             return;
         }
         if !force && rev == doc.saved_rev && doc.status == SaveStatus::Clean {
@@ -441,8 +410,8 @@ impl DocumentStore {
                     path: path.clone(),
                     rev,
                 });
-                if let Some((next_rev, next_text)) = doc.pending_write.take() {
-                    self.launch_write(path, next_rev, next_text, false, cx);
+                if let Some((next_rev, next_text, next_force)) = doc.pending_write.take() {
+                    self.launch_write(path, next_rev, next_text, next_force, cx);
                 } else {
                     doc.status = if doc.rev == doc.saved_rev {
                         SaveStatus::Clean
@@ -452,22 +421,42 @@ impl DocumentStore {
                 }
             }
             Ok(WriteCheck::Conflict { .. }) => {
-                doc.debounce = None;
-                doc.pending_write = None;
-                doc.status = SaveStatus::Conflict;
-                doc.fail_waiters(&SaveError::Conflict);
-                cx.emit(StoreEvent::Conflict { path });
+                self.fail_write(path, SaveError::Conflict, cx);
             }
             Err(e) => {
-                let err = SaveError::Io(e.to_string());
-                doc.pending_write = None;
-                doc.status = SaveStatus::Error(err.to_string());
-                doc.fail_waiters(&err);
-                cx.emit(StoreEvent::Error {
-                    path,
-                    message: err.to_string(),
-                });
+                self.fail_write(path, SaveError::Io(e.to_string()), cx);
             }
         }
     }
+
+    fn fail_write(&mut self, path: CanonicalPath, err: SaveError, cx: &mut Context<Self>) {
+        let Some(doc) = self.docs.get_mut(&path) else {
+            return;
+        };
+        if matches!(err, SaveError::Conflict) {
+            doc.debounce = None;
+        }
+        if let Some((next_rev, next_text, true)) = doc.pending_write.take() {
+            doc.fail_waiters(&err, false);
+            self.launch_write(path, next_rev, next_text, true, cx);
+            return;
+        }
+        doc.pending_write = None;
+        doc.fail_waiters(&err, true);
+        match err {
+            SaveError::Conflict => {
+                doc.status = SaveStatus::Conflict;
+                cx.emit(StoreEvent::Conflict { path });
+            }
+            SaveError::Io(message) => {
+                doc.status = SaveStatus::Error(message.clone());
+                cx.emit(StoreEvent::Error { path, message });
+            }
+        }
+    }
+}
+
+enum FlushStep {
+    Done(u64),
+    Wait(u64, async_channel::Receiver<Result<(), SaveError>>),
 }
