@@ -17,6 +17,8 @@ pub struct Controls {
     pub over: BTreeSet<SharedString>,
     /// Notes drawn for the eye only, such as a tooltip: no hit targets.
     pub shown: BTreeSet<SharedString>,
+    /// Where each note's element was drawn, by name.
+    pub noted: BTreeMap<SharedString, Bounds<Pixels>>,
     /// The text each button showed, by name.
     pub texts: BTreeMap<SharedString, SharedString>,
     /// The marks drawn on items, in drawing order, with the item's name.
@@ -103,6 +105,7 @@ impl Controls {
         c.drawn.clear();
         c.over.clear();
         c.shown.clear();
+        c.noted.clear();
         c.texts.clear();
         c.marks.clear();
         c.band.clear();
@@ -133,7 +136,7 @@ pub trait Probed: ParentElement + Sized {
         if ON { self.child(probe(name)) } else { self }
     }
 
-    /// Record `name` as shown, for a note that is not a control.
+    /// Record `name` as shown, with this element's bounds, for a note that is not a control.
     fn note(self, name: impl FnOnce() -> SharedString) -> Self {
         if ON { self.child(note(name())) } else { self }
     }
@@ -218,14 +221,19 @@ fn probe(name: impl Into<SharedString>) -> impl IntoElement {
 fn note(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
-        move |_, window, cx| {
+        move |b, window, cx| {
             let ink = window.text_style().color;
             let c = cx.default_global::<Controls>();
             c.shown.insert(name.clone());
+            c.noted.insert(name.clone(), b);
             c.inks.insert(name, ink);
         },
         |_, _, _, _| {},
     )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// A child that records `mark` on the item `name` when the item is painted: an item laid out but not painted records nothing.

@@ -119,6 +119,7 @@ impl TextPage {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
+                    .note(|| "link-bar label".into())
                     .child(shown),
             )
             .child(
