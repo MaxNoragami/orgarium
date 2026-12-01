@@ -78,7 +78,7 @@ const LINK_TYPES: [&str; 24] = [
 
 /// A plain link such as `https://x.org` or `file:a.org`, as `org-link-plain-re` reads it.
 pub(crate) fn url(s: &str, i: usize) -> Option<Found> {
-    if prev_char(s, i).is_some_and(|p| p.is_alphanumeric()) {
+    if prev_char(s, i).is_some_and(joins_latin_word) {
         return None;
     }
     let rest = &s[i..];
@@ -103,6 +103,28 @@ pub(crate) fn url(s: &str, i: usize) -> Option<Found> {
         inner: 0..len,
         len,
     })
+}
+
+/// Whether a link type after `c` is inside a word, so not at the `word-start` that `org-link-plain-re` needs.
+///
+/// Emacs sees a word start between word characters of different scripts, so only a Latin word character joins a type that follows: an ASCII letter or digit, `$`, `%` or `'`, which Org's syntax table makes word characters, a Latin letter, `²`, `³`, `¹` or `µ`, and any combining mark.
+pub(crate) fn joins_latin_word(c: char) -> bool {
+    let latin = |c: char| match c as u32 {
+        0xB2 | 0xB3 | 0xB5 | 0xB9 => true,
+        0xC0..=0x24F => c != '×' && c != '÷',
+        0x2B0..=0x2FF | 0x1E00..=0x1EFF | 0x2C60..=0x2C7F | 0xA720..=0xA7FF | 0xAB30..=0xAB6F => {
+            c.is_alphabetic()
+        }
+        0xFB00..=0xFB06 => true,
+        _ => false,
+    };
+    let combining = |c: char| {
+        matches!(c as u32,
+            0x300..=0x36F | 0x483..=0x489 | 0x591..=0x5BD | 0x610..=0x61A | 0x64B..=0x65F
+            | 0x670 | 0x6D6..=0x6DC | 0x900..=0x903 | 0x93A..=0x94F | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
+    };
+    c.is_ascii_alphanumeric() || matches!(c, '$' | '%' | '\'') || latin(c) || combining(c)
 }
 
 /// A character of a link path that is no space or bracket.

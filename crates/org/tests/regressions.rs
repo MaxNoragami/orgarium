@@ -106,3 +106,28 @@ fn property_lines_are_read_as_org_property_drawer_re_reads_them() {
         "no space after the key"
     );
 }
+
+/// `org-link-plain-re` needs a word start, and Emacs sees one between word characters of different scripts.
+#[test]
+fn a_plain_link_starts_at_a_word_start() {
+    let links = |s: &str| org_syntax::spans::spans(s).len();
+    for s in [
+        "http://x",
+        "-http://x",
+        "字http://x",
+        "Жhttp://x",
+        "×http://x",
+    ] {
+        assert_eq!(links(s), 1, "{s}");
+    }
+    for s in [
+        "ahttp://x",
+        "1http://x",
+        "'http://x",
+        "$http://x",
+        "éhttp://x",
+        "\u{301}http://x",
+    ] {
+        assert_eq!(links(s), 0, "{s}");
+    }
+}
