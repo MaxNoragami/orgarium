@@ -279,7 +279,8 @@ impl RenderOnce for Button {
             shown.texts.insert(self.id.clone(), self.text.clone());
         }
         let icon_only = self.text.is_empty() && self.detail.is_none();
-        let tip_text = self.about.clone();
+        // An icon alone shows its label as its tooltip when it has no other.
+        let tip_text = (self.about.clone()).or_else(|| icon_only.then(|| label.clone()));
         let labels = crate::probe::Labels {
             text: self.text.clone(),
             label: label.clone(),

@@ -6,6 +6,8 @@ mod guard_tests;
 pub mod header;
 mod history;
 #[cfg(test)]
+mod labels_tests;
+#[cfg(test)]
 mod nav_tests;
 #[cfg(test)]
 mod tests;
