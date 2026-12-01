@@ -46,6 +46,8 @@ pub struct TextEditor {
     pub note: Note,
     pub sel: Selection,
     history: History,
+    /// The empty pair of delimiters a mark key just put at the caret: where it starts, its delimiter, and the text's revision after it.
+    pub(crate) pair: Option<(usize, char, u64)>,
 }
 
 impl TextEditor {
@@ -54,6 +56,7 @@ impl TextEditor {
             note: Note::new(text),
             sel: Selection::default(),
             history: History::default(),
+            pair: None,
         }
     }
 
@@ -144,6 +147,7 @@ impl TextEditor {
     }
 
     pub fn set_selection(&mut self, sel: Selection) {
+        self.pair = None;
         let len = self.text().len();
         let fit = |o: usize| {
             let o = self.text().floor_char_boundary(o.min(len));

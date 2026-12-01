@@ -99,24 +99,29 @@ impl TextEditor {
     }
 
     /// Emphasis on the selection: delimiters around it, or taken away if
-    /// it is already exactly that. With no selection, a pair to type in,
-    /// or, between an empty pair, the pair taken away. Stars at a line's
-    /// start before a space are a heading's, so bold there does nothing.
+    /// it is already exactly that. With no selection, a pair to type in;
+    /// the same key again, before anything else changes the text or moves
+    /// the caret, takes that pair away. Stars at a line's start before a
+    /// space are a heading's, so bold there does nothing.
     pub fn toggle_mark(&mut self, delimiter: char) {
         let r = self.sel.range();
-        let text = self.text();
         let d = delimiter.len_utf8();
+        let revision = self.note.revision();
+        if let Some((at, _, _)) = (self.pair.take())
+            .filter(|&(at, c, rev)| c == delimiter && rev == revision && r == (at + d..at + d))
+        {
+            self.edit(at..at + 2 * d, "");
+            self.sel = Selection::caret(at);
+            return;
+        }
+        let text = self.text();
         if delimiter == '*' && r.is_empty() && heading_stars(text, r.start) {
             return;
         }
         let wrapped = r.start >= d
             && text[..r.start].ends_with(delimiter)
             && text[r.end..].starts_with(delimiter);
-        let empty_pair = wrapped
-            && r.is_empty()
-            && !text[..r.start - d].ends_with(delimiter)
-            && !text[r.end + d..].starts_with(delimiter);
-        if wrapped && (!r.is_empty() || empty_pair) {
+        if wrapped && !r.is_empty() {
             let inner = text[r.clone()].to_owned();
             self.edit(r.start - d..r.end + d, &inner);
             self.sel = Selection {
@@ -132,6 +137,9 @@ impl TextEditor {
             anchor: r.start + d,
             head: r.start + d + inner.len(),
         };
+        if r.is_empty() {
+            self.pair = Some((r.start, delimiter, self.note.revision()));
+        }
     }
 
     /// Tab and Shift+Tab on list items: two spaces more or less, as one undo step.
@@ -282,14 +290,12 @@ fn keyword(kind: PlanningKind) -> &'static str {
     }
 }
 
-/// Whether `at` is in or at the end of a run of stars that starts a line and a space or tab follows: a heading's stars, now or once more stars are typed there.
+/// Whether `at` is in or at the end of a run of stars that starts a line and a space follows: a heading's stars, now or once more stars are typed there.
 fn heading_stars(text: &str, at: usize) -> bool {
     let start = text[..at].rfind('\n').map_or(0, |n| n + 1);
     let end = text[at..].find('\n').map_or(text.len(), |n| at + n);
     text[start..at].chars().all(|c| c == '*')
-        && text[at..end]
-            .trim_start_matches('*')
-            .starts_with([' ', '\t'])
+        && text[at..end].trim_start_matches('*').starts_with(' ')
 }
 
 #[cfg(test)]
@@ -380,6 +386,20 @@ mod tests {
         e.toggle_mark('/');
         e.toggle_mark('/');
         assert_eq!(e.text(), "Say \n** Two\n", "any other mark toggles there");
+        let mut e = TextEditor::new("ab/\n");
+        e.set_selection(Selection::caret(3));
+        e.toggle_mark('/');
+        e.toggle_mark('/');
+        assert_eq!(
+            e.text(),
+            "ab/\n",
+            "after a delimiter, exactly the pair made"
+        );
+        e.toggle_mark('/');
+        e.set_selection(Selection::caret(0));
+        e.set_selection(Selection::caret(4));
+        e.toggle_mark('/');
+        assert_eq!(e.text(), "ab/////\n", "only right after the pair is made");
     }
 
     #[test]

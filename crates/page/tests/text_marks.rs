@@ -124,16 +124,24 @@ fn typing_at_a_marks_outer_edge_stays_inside() {
 
 #[test]
 fn two_presses_at_the_caret_give_the_text_back_anywhere_on_a_line() {
-    let places = [
-        (" word\n", 0, "before a space at the line's start"),
-        ("word\n", 0, "at the line's start"),
-        ("word\n", 2, "mid-word"),
-        ("Say   word\n", 4, "after spaces"),
-        ("a\n\nb\n", 2, "on an empty line"),
-        ("** Two\n", 1, "between a heading's stars"),
-    ];
     for (key, d) in MARKS {
+        let places = [
+            (
+                " word\n".to_owned(),
+                0,
+                "before a space at the line's start",
+            ),
+            ("\tword\n".to_owned(), 0, "before a tab at the line's start"),
+            ("word\n".to_owned(), 0, "at the line's start"),
+            ("word\n".to_owned(), 2, "mid-word"),
+            ("Say   word\n".to_owned(), 4, "after spaces"),
+            ("a\n\nb\n".to_owned(), 2, "on an empty line"),
+            ("** Two\n".to_owned(), 1, "between a heading's stars"),
+            (format!("ab{d}\n"), 3, "after a delimiter"),
+            (format!("a{d}{d}b\n"), 2, "between a pair it did not make"),
+        ];
         for (org, at, what) in places {
+            let org = org.as_str();
             let mut cx = app();
             let (view, cx) = open(&mut cx, org);
             put_caret(&view, cx, at);
