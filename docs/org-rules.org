@@ -4,7 +4,7 @@ This page lists where the app reads or writes Org in a way that is not obvious. 
 
 * Differences from Org
 
-Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ or a known gap in the [[file:./roadmap.org][roadmap]].
+Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ or an [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aorg-parity][open issue]].
 
 - ~:a::b:~ is text. Org reads the tags ~a~ and ~b~.
 - A ~[#A]~ after the start of a title is text. Org reads a priority and drops the text before it.

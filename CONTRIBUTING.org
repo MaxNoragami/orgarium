@@ -27,4 +27,4 @@ Add a test for every behavior you add or fix. Prefer a check against a reference
 
 * Documentation
 
-Follow the [[file:./docs/writing.org][writing rules]]. Docs hold direction, principles, and decisions. The code shows how things work. Only the [[file:./docs/roadmap.org][roadmap]] says where the work stands, so remove an item from it when the work lands.
+Follow the [[file:./docs/writing.org][writing rules]]. Docs hold direction, principles, and decisions. The code shows how things work. The [[file:./docs/roadmap.org][roadmap]] gives the direction, and open work lives in GitHub issues, so a pull request that finishes one says "Fixes #N".

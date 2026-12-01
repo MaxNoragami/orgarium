@@ -8,5 +8,5 @@
 - [[file:./testing.org][About the tests]]: references, inputs, and private notes.
 - [[file:./development.org][Set up a development machine]]: build, run, and test.
 - [[file:./requirements/README.org][Requirements]]: what the app needs and does not have yet.
-- [[file:./roadmap.org][Roadmap]]: next steps and known gaps.
+- [[file:./roadmap.org][Roadmap]]: the direction, with links to the open issues.
 - [[file:./writing.org][Writing rules]]: how to write these docs.
