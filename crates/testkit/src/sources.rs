@@ -1,4 +1,4 @@
-//! Input sources: fixed examples, the repository's docs, random documents, and real notes.
+//! Input sources: fixed examples, frozen sources, the repository's docs, random documents, and real notes.
 use crate::{Rng, random, skipped};
 use std::path::{Path, PathBuf};
 
@@ -30,7 +30,12 @@ pub fn fixed() -> Vec<Input> {
     read_all(org_files(&root().join("crates/testkit/fixed"), false))
 }
 
-/// The repository's own Org files: `docs/` and the top-level ones, in path order.
+/// The frozen Org files in `crates/testkit/sources`, in path order: a snapshot of the docs that random documents are cut from, so editing the docs never changes `make check`'s inputs.
+pub fn sources() -> Vec<Input> {
+    read_all(org_files(&root().join("crates/testkit/sources"), false))
+}
+
+/// The repository's own Org files as they are now: `docs/` and the top-level ones, in path order.
 pub fn docs() -> Vec<Input> {
     let mut paths = org_files(&root().join("docs"), false);
     paths.extend(files_in(&root(), "org"));
@@ -79,7 +84,15 @@ pub fn corpus_roots() -> Vec<PathBuf> {
 
 /// `n` random documents for `seed`: Org-like lines, and cuts and splices of `seeds()`.
 pub fn random_documents(seed: u64, n: usize) -> impl Iterator<Item = Input> {
-    let seeds = seeds();
+    random_documents_from(seeds(), seed, n)
+}
+
+/// `n` random documents for `seed`: Org-like lines, and cuts and splices of `seeds`.
+pub fn random_documents_from(
+    seeds: Vec<String>,
+    seed: u64,
+    n: usize,
+) -> impl Iterator<Item = Input> {
     let mut rng = Rng::new(seed);
     let fuzz = crate::rng::fuzz_seed();
     (0..n).map(move |case| {
@@ -100,11 +113,20 @@ pub fn random_documents(seed: u64, n: usize) -> impl Iterator<Item = Input> {
     })
 }
 
-/// Text to cut and splice: fixed examples and short excerpts from repository Org files.
+/// Text to cut and splice: fixed examples and short excerpts from the frozen `sources()`.
 pub fn seeds() -> Vec<String> {
+    seeds_of(sources())
+}
+
+/// Text to cut and splice: fixed examples and short excerpts from the live `docs()`, for `make docs-fuzz`.
+pub fn docs_seeds() -> Vec<String> {
+    seeds_of(docs())
+}
+
+fn seeds_of(files: Vec<Input>) -> Vec<String> {
     let examples = fixed().into_iter().map(|i| i.text);
     examples
-        .chain(docs().into_iter().flat_map(|input| {
+        .chain(files.into_iter().flat_map(|input| {
             input
                 .text
                 .split_inclusive("\n\n")
