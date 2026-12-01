@@ -431,3 +431,43 @@ fn an_end_a_pick_cannot_take_shows_faded_under_its_one_mark() {
         "Enter on the end cannot take it"
     );
 }
+
+#[test]
+fn a_time_range_on_one_day_has_its_day_as_both_ends_to_drag() {
+    let meet = "Meet <2026-11-20 Fri 10:00-11:00> here\n";
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, meet);
+    assert_eq!(cursor_on(cx, "day-2026-11-20"), Some(CursorStyle::OpenHand));
+    press(cx, "day-2026-11-20");
+    over(cx, "day-2026-11-23");
+    assert_eq!(band(&view, cx), Some((day(11, 20), day(11, 23))));
+    let_go(cx, "day-2026-11-23");
+    assert_eq!(
+        now(&view, cx),
+        "<2026-11-20 Fri 10:00>--<2026-11-23 Mon 11:00>"
+    );
+    cx.simulate_keystrokes("right enter");
+    assert_eq!(
+        org(&view, cx),
+        "Meet <2026-11-20 Fri 10:00>--<2026-11-24 Tue 11:00> here\n",
+        "the keys go on with the end"
+    );
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, meet);
+    press(cx, "day-2026-11-20");
+    over(cx, "day-2026-11-18");
+    let_go(cx, "day-2026-11-18");
+    assert_eq!(
+        now(&view, cx),
+        "<2026-11-18 Wed 10:00>--<2026-11-20 Fri 11:00>",
+        "past the start: they swap"
+    );
+    let mut cx = app();
+    let (view, cx) = open_on(&mut cx, meet);
+    click(cx, "day-2026-11-23");
+    assert_eq!(
+        now(&view, cx),
+        "<2026-11-23 Mon 10:00-11:00>",
+        "a click moves the one day"
+    );
+}

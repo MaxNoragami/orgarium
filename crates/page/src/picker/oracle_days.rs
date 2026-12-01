@@ -90,8 +90,12 @@ fn range_days(s: &PickState, t: &Timestamp) -> Option<(NaiveDate, NaiveDate)> {
 }
 
 /// The end a press on `x` holds: an end day of the range, the end if both.
+/// A time range on one day has its day as both ends.
 fn held(s: &PickState, t: &Timestamp, x: NaiveDate) -> Option<bool> {
-    let (a, b) = range_days(s, t)?;
+    let (a, b) = match &t.when {
+        When::At(m) if s.kind == Kind::Text && m.until.is_some() => (m.date, m.date),
+        _ => range_days(s, t)?,
+    };
     match () {
         _ if x == b => Some(true),
         _ if x == a => Some(false),
@@ -122,8 +126,17 @@ pub(super) fn drop(
     end: bool,
     d: NaiveDate,
 ) -> Option<(Timestamp, bool)> {
-    let When::Range(a, b) = &t.when else {
-        return None;
+    let (a, b) = match &t.when {
+        When::Range(a, b) => (*a, *b),
+        When::At(m) if m.until.is_some() => (
+            Moment { until: None, ..*m },
+            Moment {
+                time: m.until,
+                until: None,
+                ..*m
+            },
+        ),
+        _ => return None,
     };
     let past = if end { d < a.date } else { d > b.date };
     if !past {
@@ -133,11 +146,11 @@ pub(super) fn drop(
     let w = When::Range(
         Moment {
             date: d.min(other),
-            ..*a
+            ..a
         },
         Moment {
             date: d.max(other),
-            ..*b
+            ..b
         },
     );
     Some((when(t, w), !end))

@@ -115,10 +115,11 @@ fn interrupt(r: &mut Rng) -> Action {
 /// drag moves over days between them.
 fn gesture(s: &PickState, r: &mut Rng) -> Vec<Action> {
     let c = |e| Action::Calendar(e);
-    if let (Kind::Text, Some(a), Some(b)) = (s.kind, start(&s.stamp).0, end(&s.stamp).0)
+    let (first, last) = (start(&s.stamp), end(&s.stamp));
+    if let (Kind::Text, Some(a), (b, Some(_)) | (b @ Some(_), _)) = (s.kind, first.0, last)
         && r.one_in(3)
     {
-        return grab(s, r, (a, b));
+        return grab(s, r, (a, b.unwrap_or(a)));
     }
     match r.below(11) {
         0..=2 => {

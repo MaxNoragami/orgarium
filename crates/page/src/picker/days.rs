@@ -22,10 +22,20 @@ pub struct Gesture {
 }
 
 impl PickState {
-    /// The ends of the range a press grabs: the start and the end day.
+    /// The start and end days of a range over days.
+    fn range(&self) -> Option<(NaiveDate, NaiveDate)> {
+        date_of(&self.stamp)
+            .zip(end_date(&self.stamp))
+            .filter(|_| self.can_range())
+    }
+
+    /// The ends a press grabs: the start and the end day of a range. A
+    /// time range on one day, such as 10:00-11:00, has its day as both.
     pub fn grips(&self) -> Vec<NaiveDate> {
-        match (date_of(&self.stamp), end_date(&self.stamp)) {
-            (Some(a), Some(b)) if self.can_range() => vec![a, b],
+        let one_day = end_time(&self.stamp).is_some() && self.can_range();
+        match (self.range(), date_of(&self.stamp)) {
+            (Some((a, b)), _) => vec![a, b],
+            (None, Some(a)) if one_day => vec![a, a],
             _ => Vec::new(),
         }
     }
@@ -84,12 +94,13 @@ impl PickState {
             .then(|| (limits::with_day(&self.stamp, end, d), end))
     }
 
-    /// The end a click on `d` moves: with a range, the nearer end, the
-    /// end when both are as near; else the edited end.
+    /// The end a click on `d` moves: with a range over days, the nearer
+    /// end, the end when both are as near; else the edited end, so a time
+    /// range on one day moves as one day.
     fn clicked_end(&self, d: NaiveDate) -> bool {
-        match self.grips()[..] {
-            [a, b] => (d - b).num_days().abs() <= (d - a).num_days().abs(),
-            _ => self.end,
+        match self.range() {
+            Some((a, b)) => (d - b).num_days().abs() <= (d - a).num_days().abs(),
+            None => self.end,
         }
     }
 
@@ -97,9 +108,9 @@ impl PickState {
     /// takes it if the nearer one cannot.
     fn click_end(&self, d: NaiveDate) -> Option<bool> {
         let first = self.clicked_end(d);
-        let ends = match self.grips().is_empty() {
-            true => vec![first],
-            false => vec![first, !first],
+        let ends = match self.range() {
+            None => vec![first],
+            Some(_) => vec![first, !first],
         };
         let takes = |end: &bool| allows_day(&self.stamp, &self.base, *end, d);
         ends.into_iter().find(takes)
