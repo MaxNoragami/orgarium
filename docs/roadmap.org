@@ -48,6 +48,7 @@ Each gap is a failing check or test until it is fixed. Mark it done here when it
 - [ ] A property drawer opens taller than its closed row, so the blocks below it move while the caret is in it. Every other reveal keeps its rows.
 - [ ] Headings have no chevron to fold them on hover.
 - [ ] A quote that starts with ~[!type]~ is not drawn as a callout. It shows on the same card as any quote.
+- [ ] Quotes nested three or more deep share one card shade, so only the text indent shows the deeper levels. Their closing fences stack at the bottom of the card as a tall band of padding.
 - [x] A bold word at the start of a list item hides the item's bullet when its marks show.
 - [x] A list item shows both its bullet and its raw marker while the caret is at its start.
 - [x] Numbered list items draw a bullet instead of their number.
