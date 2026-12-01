@@ -294,3 +294,20 @@ pub fn ringed<E: Styled + ParentElement>(
     };
     el.shadow(vec![ring(p)]).child(mark(name, m))
 }
+
+/// Set the pointer's shape over `hitbox`, or over the whole window, and
+/// record it under `name`: the record is made by the call that sets it.
+pub fn set_pointer(
+    window: &mut Window,
+    cx: &mut gpui::App,
+    name: &'static str,
+    style: gpui::CursorStyle,
+    hitbox: Option<&gpui::Hitbox>,
+) {
+    match hitbox {
+        Some(h) => window.set_cursor_style(style, h),
+        None => window.set_window_cursor_style(style),
+    }
+    let c = cx.default_global::<crate::Controls>();
+    c.cursors.insert(name.into(), style);
+}

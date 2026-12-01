@@ -147,40 +147,49 @@ fn a_drop_on_a_day_the_end_cannot_take_leaves_the_range() {
     );
 }
 
+/// The pointer's shape the calendar set with the pointer over `name`.
+fn hand(cx: &mut VisualTestContext, name: &'static str) -> Option<CursorStyle> {
+    let p = center(cx, name);
+    cx.simulate_mouse_move(p, None, Modifiers::none());
+    cursor_on(cx, "calendar-days")
+}
+
 #[test]
 fn the_pointer_is_an_open_hand_over_an_end_and_closed_while_holding_one() {
     let mut cx = app();
     let (view, cx) = open_on(&mut cx, TRIP);
-    let hand = |cx: &mut VisualTestContext, d| cursor_on(cx, d);
     assert_eq!(hand(cx, "day-2026-11-20"), Some(CursorStyle::OpenHand));
-    assert_eq!(hand(cx, "day-2026-11-25"), Some(CursorStyle::OpenHand));
     assert_eq!(hand(cx, "day-2026-11-22"), Some(CursorStyle::PointingHand));
-    assert_eq!(hand(cx, "calendar-days"), None);
-    let p = center(cx, "day-2026-11-25");
-    cx.simulate_mouse_move(p, None, Modifiers::none());
+    assert_eq!(hand(cx, "day-2026-11-25"), Some(CursorStyle::OpenHand));
     assert!(mark_problems(cx).is_empty(), "{:#?}", mark_problems(cx));
     press(cx, "day-2026-11-25");
-    for d in ["calendar-days", "day-2026-11-25", "day-2026-11-10"] {
-        assert_eq!(
-            hand(cx, d),
-            Some(CursorStyle::ClosedHand),
-            "{d} while holding"
-        );
-    }
+    over(cx, "day-2026-11-10");
+    assert_eq!(
+        cursor_on(cx, "calendar-days"),
+        Some(CursorStyle::ClosedHand),
+        "holding"
+    );
+    over(cx, "date-done");
+    assert_eq!(
+        cursor_on(cx, "calendar-days"),
+        Some(CursorStyle::ClosedHand),
+        "off the days"
+    );
     let_go(cx, "day-2026-11-25");
-    assert_eq!(hand(cx, "calendar-days"), None, "let go");
+    assert_eq!(
+        hand(cx, "day-2026-11-25"),
+        Some(CursorStyle::OpenHand),
+        "let go"
+    );
     assert_eq!(
         now(&view, cx),
         "<2026-11-20 Fri>--<2026-11-25 Wed>",
-        "a press and release in place"
+        "back in place"
     );
     // A lone day has no ends to grab.
     let mut cx = app();
     let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
-    assert_eq!(
-        cursor_on(cx, "day-2026-11-20"),
-        Some(CursorStyle::PointingHand)
-    );
+    assert_eq!(hand(cx, "day-2026-11-20"), Some(CursorStyle::PointingHand));
 }
 
 #[test]
@@ -285,7 +294,11 @@ fn hold(cx: &mut VisualTestContext) {
 /// The hold is over: the range as it was, no closed hand, and a release
 /// now changes nothing.
 fn let_go_of(view: &gpui::Entity<TextPage>, cx: &mut VisualTestContext, why: &str) {
-    assert_eq!(cursor_on(cx, "calendar-days"), None, "{why}: the hand");
+    assert_ne!(
+        cursor_on(cx, "calendar-days"),
+        Some(CursorStyle::ClosedHand),
+        "{why}: the hand"
+    );
     assert_eq!(
         band(view, cx),
         Some((day(11, 20), day(11, 25))),
@@ -437,7 +450,7 @@ fn a_time_range_on_one_day_has_its_day_as_both_ends_to_drag() {
     let meet = "Meet <2026-11-20 Fri 10:00-11:00> here\n";
     let mut cx = app();
     let (view, cx) = open_on(&mut cx, meet);
-    assert_eq!(cursor_on(cx, "day-2026-11-20"), Some(CursorStyle::OpenHand));
+    assert_eq!(hand(cx, "day-2026-11-20"), Some(CursorStyle::OpenHand));
     press(cx, "day-2026-11-20");
     over(cx, "day-2026-11-23");
     assert_eq!(band(&view, cx), Some((day(11, 20), day(11, 23))));

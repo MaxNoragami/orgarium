@@ -21,7 +21,7 @@ pub struct Controls {
     pub marks: Vec<(SharedString, Mark)>,
     /// The bars of a calendar's band, as painted.
     pub band: Vec<Bar>,
-    /// The pointer's shape over each item that sets one, by name.
+    /// The pointer's shape each item set, by name, from [`crate::look::set_pointer`].
     pub cursors: BTreeMap<SharedString, CursorStyle>,
 }
 
@@ -140,15 +140,4 @@ pub fn mark(name: impl Into<SharedString>, mark: Mark) -> impl IntoElement {
     .top_0()
     .left_0()
     .size_full()
-}
-
-/// A child that records `style` as the pointer's shape over the item `name` when the item is drawn.
-pub fn cursor(name: impl Into<SharedString>, style: CursorStyle) -> impl IntoElement {
-    let name = name.into();
-    canvas(
-        move |_, _, cx| {
-            cx.default_global::<Controls>().cursors.insert(name, style);
-        },
-        |_, _, _, _| {},
-    )
 }

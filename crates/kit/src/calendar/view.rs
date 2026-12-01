@@ -15,9 +15,9 @@ use crate::{Button, CONTEXT, Icon, Palette, look};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
     AccessibleAction, Action, App, Bounds, CursorStyle, Div, ElementId, FocusHandle, FontWeight,
-    Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ParentElement, Pixels, RenderOnce, Role, Stateful, StatefulInteractiveElement, Styled, Window,
-    canvas, div, prelude::FluentBuilder, px,
+    HitboxBehavior, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ParentElement, Pixels, RenderOnce, Role, Stateful, StatefulInteractiveElement,
+    Styled, Window, canvas, div, prelude::FluentBuilder, px,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -40,6 +40,9 @@ pub(super) const FULL_MONTHS: [&str; 12] = [
     "November",
     "December",
 ];
+/// The days' grid, by name, for the pointer's shape over it.
+const NAME: &str = "calendar-days";
+
 const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 
 type Handler = Rc<dyn Fn(&CalendarEvent, &mut Window, &mut App)>;
@@ -120,12 +123,22 @@ impl Calendar {
         self
     }
 
-    /// The pointer's shape over `day`, which is `allowed` or not.
-    fn pointer(&self, day: NaiveDate, allowed: bool) -> CursorStyle {
+    /// Can `day` be picked: by the keys while they are in use, else by
+    /// the pointer.
+    fn allowed(&self, day: NaiveDate, keyboard: bool) -> bool {
+        let disabled = match (&self.keys_disabled, keyboard) {
+            (Some(keys), true) => keys,
+            _ => &self.disabled,
+        };
+        !disabled.contains(&day)
+    }
+
+    /// The pointer's shape over `day`.
+    fn pointer(&self, day: NaiveDate, keyboard: bool) -> CursorStyle {
         match () {
             _ if self.grabbing => CursorStyle::ClosedHand,
             _ if self.grips.contains(&day) => CursorStyle::OpenHand,
-            _ if allowed => CursorStyle::PointingHand,
+            _ if self.allowed(day, keyboard) => CursorStyle::PointingHand,
             _ => CursorStyle::Arrow,
         }
     }
@@ -218,13 +231,18 @@ impl Calendar {
             .flex()
             .flex_col()
             .child(names)
-            .child(self.grid(weeks.clone()).children(rows))
+            .child(self.grid(weeks.clone(), keyboard).children(rows))
     }
 
     /// The weeks as one surface: the pointer is always on a day inside it,
     /// so moving between days never leaves the grid. The band is painted
     /// on it, under the days.
-    fn grid(&self, weeks: Vec<[NaiveDate; 7]>) -> Stateful<Div> {
+    fn grid(&self, weeks: Vec<[NaiveDate; 7]>, keyboard: bool) -> Stateful<Div> {
+        let shapes: Vec<_> = weeks
+            .iter()
+            .flatten()
+            .map(|d| (*d, self.pointer(*d, keyboard)))
+            .collect();
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let (band, fill) = (self.band, shades(&self.palette).band);
         let hovered = self.state.hovered();
@@ -249,18 +267,23 @@ impl Calendar {
             .relative()
             .flex()
             .flex_col()
-            .when(grabbing, |d| {
-                d.child(crate::probe::cursor(
-                    "calendar-days",
-                    CursorStyle::ClosedHand,
-                ))
-            })
             .child(
                 canvas(
-                    move |b, _, _| bounds.set(b),
-                    move |b, _, window, cx| {
-                        if grabbing {
-                            window.set_window_cursor_style(CursorStyle::ClosedHand);
+                    move |b, window, _| {
+                        bounds.set(b);
+                        window.insert_hitbox(b, HitboxBehavior::Normal)
+                    },
+                    move |b, hitbox, window, cx| {
+                        let under = day_at(b, &painted, window.mouse_position());
+                        let shape = shapes.iter().find(|(d, _)| Some(*d) == under);
+                        match (grabbing, shape) {
+                            (true, _) => {
+                                look::set_pointer(window, cx, NAME, CursorStyle::ClosedHand, None)
+                            }
+                            (false, Some((_, s))) => {
+                                look::set_pointer(window, cx, NAME, *s, Some(&hitbox))
+                            }
+                            _ => {}
                         }
                         for bar in band_bars(b, &painted, band) {
                             let r = |round| if round { px(DOT / 2.) } else { px(0.) };
@@ -316,12 +339,7 @@ impl Calendar {
         let p = self.palette;
         let shade = shades(&p);
         let picked = self.marks.contains(&day);
-        let disabled = match (&self.keys_disabled, keyboard) {
-            (Some(keys), true) => keys,
-            _ => &self.disabled,
-        };
-        let allowed = !disabled.contains(&day);
-        let pointer = self.pointer(day, allowed);
+        let allowed = self.allowed(day, keyboard);
         let banded = self
             .band
             .is_some_and(|(a, b)| a < b && a <= day && day <= b);
@@ -374,7 +392,6 @@ impl Calendar {
             .aria_selected(picked)
             .on_a11y_action(AccessibleAction::Click, move |_, w, cx| activate(w, cx))
             .when(day == s.cursor(), |d| d.aria_active_descendant())
-            .child(crate::probe::cursor(name.clone(), pointer))
             .child(crate::probe(name))
             .relative()
             .flex_1()
@@ -382,7 +399,6 @@ impl Calendar {
             .flex()
             .items_center()
             .justify_center()
-            .cursor(pointer)
             .child(face)
     }
 }
