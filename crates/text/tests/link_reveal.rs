@@ -191,7 +191,7 @@ fn backspace_after_an_escaped_bracket_keeps_the_link_whole() {
         "the bracket and its escape go together"
     );
     let e = TextEditor::new(&t);
-    assert_eq!(extents(&e), [2..t.len() - 3]);
+    assert_eq!(extents(&e), vec![2..t.len() - 3]);
 }
 
 /// The links of `before` as they should stand after `removed` is cut out of the text: those inside it gone whole, the others moved; none when a link would lose a start or an end.

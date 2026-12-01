@@ -8,6 +8,7 @@ mod indent;
 mod links;
 mod lists;
 mod look;
+mod objects;
 mod outline;
 mod reparse;
 mod select;
