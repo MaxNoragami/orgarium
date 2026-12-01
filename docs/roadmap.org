@@ -1,76 +1,75 @@
 #+title: Roadmap
 
-Only open work. [[file:./requirements/README.org][Requirements]] lists features not yet built.
+This page lists only open work. [[file:./requirements/README.org][Requirements]] lists the features not yet built.
 
 * Next steps
 
-1. Build the runtime in [[file:./architecture.org][About the architecture]], in its listed order.
-2. Make bug classes 1, 2, and 8 below impossible, then the rest.
+1. Build the runtime that [[file:./architecture.org][About the architecture]] describes, in the order it gives.
+2. Make bug classes 1, 2, and 8 below impossible, then the others.
 3. Close the known gaps.
-4. Notebooks, then the calendar, as the requirements describe.
-5. Later: queries, the dashboard, math, boards, and the app icon.
+4. Build notebooks, then the calendar, as the requirements describe.
+5. Later, build queries, the dashboard, math, boards, and the app icon.
 
 * Make bug classes impossible
 
-1. *Key layout reuse by its inputs.* Reuse a laid-out block only when its text, decorations, indent, role, and width are equal, instead of renewing ids by hand.
-2. *Separate offset types.* Source offsets and drawn-text offsets convert only through the layout.
+1. *Key layout reuse by its inputs.* Reuse a laid-out block only when its text, decorations, indent, role, and width are equal. Today each new input needs its own rule for renewing ids.
+2. *Separate offset types.* Give offsets in the source and offsets in the drawn text their own types, and convert them only through the layout.
 3. *Read Org once.* Give the parser an element model with affiliated keywords, and let the settings block, drawers, and tags read it.
-4. *Hover from the paint.* Work out the hovered row while painting, not from a stored copy.
-5. *Overlays own their drafts.* Enforce commit or discard where the page is swapped, not in each way of leaving.
-6. *A resolved path type.* A note's path can only be built resolved.
-7. *Tie every requirement to a test.* ~make check~ fails on a requirement with neither a test nor a roadmap line.
-8. *Every source line is a row.* So no kind of block can lose its row again.
+4. *Find the hovered row while painting.* Today the page keeps a copy that goes stale.
+5. *Let an overlay own its draft.* Commit or discard the draft where the app swaps the page, not in each way of leaving a note.
+6. *Give a note's path a type.* Only a resolved path can build it.
+7. *Tie every requirement to a test.* ~make check~ fails on a requirement that has neither a test nor a roadmap line.
+8. *Give every source line a row.* Then no kind of block can lose its row again.
 
 * Known gaps
 
 ** Editing
 
-- A heading with no title, such as ~* TODO~, has no row. Up skips it.
+- A heading with no title, such as ~* TODO~, has no row, and Up skips it.
 - After Enter in a list, deleting the new ~-~ and pressing Enter brings it back.
-- Enter in a quote behaves oddly. Quote text should be italic.
-- Typing at the outer edge of a mark is not kept inside it.
-- The keys cannot swap a range's ends in one step.
-- The calendar's month and year buttons are out of the keys' reach, and resting on its arrows while dragging does not turn the month.
+- Enter in a quote behaves oddly, and quote text is not italic.
+- Typing at the outer edge of a mark does not stay inside the mark.
+- The keys cannot swap the ends of a range in one step.
+- The keys cannot reach the calendar's month and year buttons.
 
 ** Drawing
 
-- A property drawer opens taller than its row, so blocks below it move.
+- An open property drawer is taller than its row, so the blocks below it move.
 - Quotes nested three deep share one shade, and their closing fences stack.
-- Date pills write repeats as ~↻~ and ranges as ~→~ in their text.
-- A wrapped row of a code line starts at the block's edge, not under its indent.
+- Date pills write a repeat as ~↻~ and a range as ~→~ in their text.
+- A wrapped row of a code line starts at the block's edge, not under the line's indent.
 - Right-to-left paragraphs have no paragraph direction.
 - Export syntax, macros, inline source, targets, rules, fixed-width lines, and verse and comment blocks have no look of their own.
 
 ** Org parity
 
-- A repeating task marked done becomes DONE instead of moving its dates and logging ~LAST_REPEAT~.
-- A cookie in a drawer or quote counts the whole section. ~:COOKIE_DATA:~ is not read. State changes do not recount TODO cookies.
-- ~#+STARTUP: odd~ is not read.
-- Commands keep tags in their written column, not Org's tags column.
-- Linking to a heading does not create an ~:ID:~.
-- Planning order is unchecked against ~org-add-planning-info~.
-- Angle links such as ~<https://x>~ are not read.
-- A plain URL inside emphasis in a link label has no link span.
-- A stray ~#+end_~ line is its own paragraph. Org keeps it in the paragraph around it.
-- Table alignment differs for bare rows, rule-only tables, malformed separators, and some invisible characters.
+- A repeating task marked done becomes DONE. Org moves its dates and logs ~LAST_REPEAT~.
+- A cookie in a drawer or a quote counts the whole section, ~:COOKIE_DATA:~ has no effect, and a state change does not update TODO cookies.
+- ~#+STARTUP: odd~ has no effect.
+- Commands keep tags in their written column, not in Org's tags column.
+- A link to a heading does not create an ~:ID:~.
+- No test compares the planning order with ~org-add-planning-info~.
+- The parser does not read angle links such as ~<https://x>~.
+- A plain URL inside emphasis in a link label is not a link.
+- A stray ~#+end_~ line is a paragraph of its own. Org keeps it in the paragraph around it.
+- Table alignment differs from Org for bare rows, tables of only rules, broken separators, and some invisible characters.
 - A comment between keyword lines ends the settings block.
 
 ** Speed
 
 - A key in the settings block lays out the whole block.
-- A key in a 20,000-byte paragraph or a 2,000-line code block re-measures the whole line or block.
-- Blocks below an edit move on every key. A piece table would make it scale with the edit.
-- The link bar resolves its name every frame, and each save copies the index into it.
+- A key in a 20,000-byte paragraph or a 2,000-line code block measures the whole line or block again.
+- The blocks below an edit move on every key. A piece table would make the cost follow the edit.
+- The link bar looks up its name on every frame, and each save copies the whole index into it.
 
 ** Platform and tests
 
 - On Windows, dragging the header does not move the window.
-- A link to an ID moved to another file is found only after a restart.
+- The app finds an ID that moved to another file only after a restart.
 - After a kill, the app does not reopen the same note.
-- Screen-reader activation has no test: GPUI's test window has no accessibility tree.
-- The pointer-shape test reads what the kit records, not the window's cursor.
+- No test covers screen-reader activation, because GPUI's test window has no accessibility tree.
+- The pointer-shape test reads the shape the kit records, not the window's cursor.
 
 ** Open decisions
 
-- Caret height: the letters' height or the full line.
-- Whether the link bar should also open on hover, after a delay.
+- Should the link bar also open on hover, after a delay?
