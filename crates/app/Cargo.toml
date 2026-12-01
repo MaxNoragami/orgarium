@@ -18,4 +18,5 @@ gpui_platform.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+org-text.workspace = true
 tempfile = "3"

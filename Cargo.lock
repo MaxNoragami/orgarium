@@ -180,6 +180,7 @@ dependencies = [
  "gpui-pre-platform",
  "note-page",
  "notebook",
+ "org-text",
  "tempfile",
  "ui-kit",
 ]

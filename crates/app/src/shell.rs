@@ -2,6 +2,8 @@
 #[cfg(test)]
 mod alias_tests;
 #[cfg(test)]
+mod guard_matrix_tests;
+#[cfg(test)]
 mod guard_tests;
 pub mod header;
 mod history;
