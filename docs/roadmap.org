@@ -10,12 +10,13 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 
 * Next steps
 
-1. Open links and date pills as editable Org text while the caret is in them, closing them into a chip or pill when it leaves. A plain click edits a link and Ctrl+click follows it. Today both are widgets the caret steps over.
-2. Close the known gaps below.
-3. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
-4. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-5. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
-6. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
+1. Close the known gaps below.
+2. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
+3. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
+4. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
+5. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
+
+Done: links and date pills open as editable Org text while the caret is in them, and close into a chip or pill when it leaves. A plain click edits a link, and Ctrl+click follows it. The link bar names where a link leads and its buttons work with the mouse and the keys.
 
 * Tests to carry over to TextPage
 
@@ -32,6 +33,8 @@ Give the parser explicit state at block boundaries and one list structure shared
 
 - Caret height. The caret is as tall as the font's letters. The other choice is the full line height.
 - Clicks and reveals. A plain click keeps an open reveal on the same Org line. Confirm that it feels right in use.
+- Edges of links. Backspace at a link's end takes a label character, never a bracket, and Backspace at a date's end takes the date whole. Confirm that it feels right in use.
+- The link bar on hover. It opens only while the caret is in a link. A bar on hover, after a short delay, would show where a closed link leads without a click.
 - Code face. IBM Plex Mono, chosen over JetBrains Mono, whose ligatures change how the source looks, and Fira Mono, which has no italics. ~make look~ renders ~crates/page/look/code.org~ to compare.
 
 * Known gaps
