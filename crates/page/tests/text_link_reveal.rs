@@ -1,0 +1,301 @@
+//! Links and date pills open as their Org text while the caret is in them, on the page: the arrows, clicks, typing, the rows they keep, and the link bar.
+mod common;
+use common::{app, open};
+use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, VisualTestContext, px};
+use note_page::{NoteRef, PageEvent, TextPage};
+use std::{cell::RefCell, rc::Rc};
+
+const LINK: &str = "[[https://example.org/a][the site]]";
+const DATE: &str = "<2026-11-28 Sat>";
+
+/// What the page shows of the block at `at`.
+fn shown(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize) -> String {
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| v.shown_at(at))
+}
+
+/// The caret's offset after each press of `key`, `n` times.
+fn walk(view: &Entity<TextPage>, cx: &mut VisualTestContext, key: &str, n: usize) -> Vec<usize> {
+    (0..n)
+        .map(|_| {
+            cx.simulate_keystrokes(key);
+            view.read_with(cx, |v, _| v.editor.sel.head)
+        })
+        .collect()
+}
+
+/// Whether the caret at `head` is in, or beside, the text `inner` at `start`.
+fn touches(head: usize, start: usize, inner: &str) -> bool {
+    start <= head && head <= start + inner.len()
+}
+
+#[test]
+fn the_arrows_open_a_link_and_a_pill_as_they_reach_them_and_close_them_as_they_leave() {
+    let org = format!("See {LINK} and {DATE} here.\n");
+    let (link, date) = (org.find(LINK).unwrap(), org.find(DATE).unwrap());
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    let end = org.len() - 1;
+    let right = walk(&view, cx, "right", end);
+    assert_eq!(
+        right,
+        (1..=end).collect::<Vec<_>>(),
+        "every offset, in order"
+    );
+    view.update(cx, |v, cx| v.set_caret(0, cx));
+    for key in ["right", "left"] {
+        if key == "left" {
+            view.update(cx, |v, cx| v.set_caret(end, cx));
+        }
+        for _ in 0..end {
+            cx.simulate_keystrokes(key);
+            let head = view.read_with(cx, |v, _| v.editor.sel.head);
+            let text = shown(&view, cx, head);
+            assert_eq!(
+                text.contains(LINK),
+                touches(head, link, LINK),
+                "{key} {head}"
+            );
+            assert_eq!(
+                text.contains(DATE),
+                touches(head, date, DATE),
+                "{key} {head}"
+            );
+            assert!(!view.read_with(cx, |v, _| v.is_picking()), "only the text");
+        }
+    }
+}
+
+#[test]
+fn the_arrows_stop_everywhere_in_links_and_pills_on_wrapped_rows_and_in_right_to_left_text() {
+    let wrapped = format!(
+        "{}{LINK} {DATE} {}\n",
+        "word ".repeat(28),
+        "more ".repeat(20)
+    );
+    let rtl = format!("שלום {LINK} עולם {DATE} סוף\n");
+    let bare = format!("{}[[https://example.org/a/b/c]] end\n", "x ".repeat(60));
+    for org in [wrapped, rtl, bare] {
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, &org);
+        let end = org.len() - 1;
+        let stops: Vec<usize> = (org[..end].char_indices())
+            .map(|(i, c)| i + c.len_utf8())
+            .collect();
+        let n = stops.len();
+        assert_eq!(walk(&view, cx, "right", n), stops, "Right in {org:?}");
+        let mut back: Vec<usize> = stops[..n - 1].iter().rev().copied().collect();
+        back.push(0);
+        assert_eq!(walk(&view, cx, "left", n), back, "Left in {org:?}");
+    }
+}
+
+#[test]
+fn a_click_opens_a_link_where_it_lands_and_ctrl_click_follows_it() {
+    let org = format!("See {LINK} and [[https://example.org/page]] here.\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    let opened = events(&view, cx);
+    let site = org.find("site").unwrap() + 2;
+    let p = view.read_with(cx, |v, _| v.point_of(site).unwrap());
+    cx.simulate_click(p, Modifiers::secondary_key());
+    assert_eq!(*opened.borrow(), ["https://example.org/a"]);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel.head),
+        0,
+        "Ctrl+click leaves the caret"
+    );
+    cx.simulate_click(p + gpui::point(px(1.), px(0.)), Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.editor.sel.head), site);
+    assert!(shown(&view, cx, site).contains(LINK), "the click opened it");
+    assert_eq!(opened.borrow().len(), 1, "a plain click follows nothing");
+    let page = org.find("page").unwrap() + 2;
+    view.update(cx, |v, cx| v.set_caret(org.len() - 1, cx));
+    cx.run_until_parked();
+    let p = view.read_with(cx, |v, _| v.point_of(page).unwrap());
+    cx.simulate_click(p + gpui::point(px(1.), px(0.)), Modifiers::none());
+    let head = view.read_with(cx, |v, _| v.editor.sel.head);
+    assert_eq!(
+        head, page,
+        "a closed link without a label opens at the letter clicked"
+    );
+}
+
+#[test]
+fn typing_in_an_open_links_label_or_target_keeps_it_open_with_the_caret() {
+    let org = format!("See {LINK} here.\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    for (needle, k, typed) in [("site", 2, "X"), ("example", 3, "Y")] {
+        let text = view.read_with(cx, |v, _| v.text().to_owned());
+        let at = text.find(needle).unwrap() + k;
+        view.update(cx, |v, cx| v.set_caret(at, cx));
+        cx.simulate_input(typed);
+        let (text, head) = view.read_with(cx, |v, _| (v.text().to_owned(), v.editor.sel.head));
+        assert_eq!(head, at + 1);
+        let link = view
+            .read_with(cx, |v, _| v.editor.link_at(head))
+            .expect("a link");
+        assert!(shown(&view, cx, head).contains(&text[link.range]), "open");
+    }
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert_eq!(text, "See [[https://exaYmple.org/a][the siXte]] here.\n");
+    cx.simulate_keystrokes("end");
+    assert!(!shown(&view, cx, 0).contains("[["), "leaving closes it");
+}
+
+/// Each block's top and height after the caret goes to `at`.
+fn blocks_at(
+    view: &Entity<TextPage>,
+    cx: &mut VisualTestContext,
+    at: usize,
+) -> Vec<(Pixels, Pixels)> {
+    view.update(cx, |v, cx| v.set_caret(at, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| v.block_boxes())
+}
+
+#[test]
+fn opening_a_link_or_a_pill_moves_nothing_unless_its_line_wraps_further() {
+    let org = format!("* Plan\nSCHEDULED: {DATE}\nA {LINK} and {DATE}.\n\nBelow.\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    let away = blocks_at(&view, cx, org.len());
+    for needle in ["SCHEDULED", "site", "2026-11-28 Sat>."] {
+        let at = org.find(needle).unwrap() + 1;
+        assert_eq!(blocks_at(&view, cx, at), away, "the caret at {needle}");
+    }
+    let mut cx2 = app();
+    let long = format!(
+        "{}{LINK} {}\n\nBelow.\n",
+        "word ".repeat(26),
+        "w ".repeat(3)
+    );
+    let (view, cx) = open(&mut cx2, &long);
+    let away = blocks_at(&view, cx, long.len());
+    let open = blocks_at(&view, cx, long.find("site").unwrap());
+    let grown = open[0].1 - away[0].1;
+    assert!(grown > px(0.), "this line wraps further when open");
+    assert_eq!(open[0].0, away[0].0);
+    for (o, a) in open[1..].iter().zip(&away[1..]) {
+        let moved = o.0 - a.0 - grown;
+        assert!(
+            moved.abs() < px(1. / 16.),
+            "below moves by the growth alone"
+        );
+        assert_eq!(o.1, a.1);
+    }
+}
+
+/// The targets the page asks to open.
+fn events(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Rc<RefCell<Vec<String>>> {
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let sink = opened.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(view, move |_, e: &PageEvent, _| {
+            if let PageEvent::Open(t) = e {
+                sink.borrow_mut().push(t.clone());
+            }
+        })
+        .detach()
+    });
+    opened
+}
+
+fn control(cx: &mut VisualTestContext, name: &str) -> Option<Point<Pixels>> {
+    cx.run_until_parked();
+    cx.update(|_, cx| ui_kit::Controls::get(cx, name))
+        .map(|b| b.center())
+}
+
+/// A click on control `name`.
+fn press(cx: &mut VisualTestContext, name: &str) {
+    let at = control(cx, name).unwrap_or_else(|| panic!("{name} is drawn"));
+    cx.simulate_click(at, Modifiers::none());
+}
+
+fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()))
+}
+
+fn note(title: &str, target: &str) -> NoteRef {
+    NoteRef {
+        title: title.to_owned().into(),
+        target: target.into(),
+        detail: "".into(),
+    }
+}
+
+#[test]
+fn the_link_bar_names_the_note_and_its_buttons_work_by_mouse_and_by_key() {
+    let org = "Read [[id:abc][the plan]] now, or [[https://www.example.org/a/]].\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    let notes = vec![note("Trip plans", "id:abc"), note("Packing", "id:pack")];
+    view.update(cx, |v, cx| v.set_notes(notes, cx));
+    let opened = events(&view, cx);
+    let plan = org.find("plan").unwrap();
+    view.update(cx, |v, cx| v.set_caret(plan, cx));
+    assert!(control(cx, "link-bar").is_some());
+    assert!(cx.update(|_, cx| ui_kit::Controls::shows(cx, "link-bar: Trip plans")));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.link_destination()).as_deref(),
+        Some("Trip plans")
+    );
+
+    let open = control(cx, "link-open").expect("an Open button");
+    cx.simulate_mouse_down(open, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(control(cx, "link-bar").is_some(), "a press keeps the bar");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editor.sel.head),
+        plan,
+        "and the caret"
+    );
+    cx.simulate_mouse_up(open, MouseButton::Left, Modifiers::none());
+    assert_eq!(*opened.borrow(), ["id:abc"]);
+    cx.simulate_keystrokes("ctrl-enter");
+    assert_eq!(opened.borrow().len(), 2, "Ctrl+Enter opens it too");
+
+    press(cx, "link-copy");
+    assert_eq!(clipboard(cx).as_deref(), Some("[[id:abc][the plan]]"));
+    let web = org.find("example").unwrap();
+    view.update(cx, |v, cx| v.set_caret(web, cx));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.link_destination()).as_deref(),
+        Some("example.org/a")
+    );
+    cx.simulate_keystrokes("ctrl-shift-c");
+    assert_eq!(clipboard(cx).as_deref(), Some("https://www.example.org/a/"));
+
+    view.update(cx, |v, cx| v.set_caret(plan, cx));
+    press(cx, "link-edit");
+    assert!(control(cx, "link-field").is_some());
+    cx.simulate_input("pack");
+    assert!(control(cx, "target-1").is_some(), "the note is offered");
+    cx.simulate_keystrokes("enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert!(text.starts_with("Read [[id:pack][the plan]] now"), "{text}");
+
+    let plan = text.find("plan").unwrap();
+    view.update(cx, |v, cx| v.set_caret(plan, cx));
+    press(cx, "link-remove");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert!(text.starts_with("Read the plan now"), "{text}");
+    assert!(control(cx, "link-bar").is_none(), "no link, no bar");
+}
+
+#[test]
+fn backspace_after_a_link_takes_its_label_a_letter_at_a_time() {
+    let org = "See [[id:x][ab]] now\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    view.update(cx, |v, cx| v.set_caret(org.find(" now").unwrap(), cx));
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        "See [[id:x][a]] now\n"
+    );
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), "See  now\n");
+}

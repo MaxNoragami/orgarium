@@ -141,7 +141,10 @@ impl TextPage {
             return;
         }
         let head = self.editor.sel.head;
-        let Some((date, stamp)) = self.editor.date_at(head).filter(|_| self.editor.sel.is_empty())
+        let Some((date, stamp)) = self
+            .editor
+            .date_at(head)
+            .filter(|_| self.editor.sel.is_empty())
         else {
             return self.insert_date_at(head, window, cx);
         };
