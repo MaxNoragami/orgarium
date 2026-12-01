@@ -27,18 +27,17 @@ pub struct Controls {
     pub surfaces: Vec<Surface>,
     /// The text color each control and note drew its text in, by name, as GPUI hands it down to the text inside.
     pub inks: BTreeMap<SharedString, Hsla>,
-    /// Each button's text, accessible label, tooltip, and whether it is disabled, by name.
+    /// Each button's text, accessible label, and whether it is disabled, by name.
     pub buttons: BTreeMap<SharedString, Labels>,
     /// The pointer's shape each item set, by name, from [`crate::look::set_pointer`].
     pub cursors: BTreeMap<SharedString, CursorStyle>,
 }
 
-/// What a button shows and says: its text, its accessible label, its tooltip, and whether it is disabled.
+/// What a button shows and says: its text, its accessible label, and whether it is disabled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Labels {
     pub text: SharedString,
     pub label: SharedString,
-    pub about: Option<SharedString>,
     pub disabled: bool,
 }
 
