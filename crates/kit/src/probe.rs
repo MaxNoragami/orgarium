@@ -129,11 +129,56 @@ impl Controls {
 /// Whether this build records what is painted: only with the `probes` feature, which tests turn on.
 pub const ON: bool = cfg!(feature = "probes");
 
+/// A record's name, made only when a record is made: a fixed name, an element's own id, or a closure that makes one.
+pub trait Name {
+    fn name(self) -> SharedString;
+}
+
+impl Name for &'static str {
+    fn name(self) -> SharedString {
+        self.into()
+    }
+}
+
+impl Name for SharedString {
+    fn name(self) -> SharedString {
+        self
+    }
+}
+
+impl<F: FnOnce() -> SharedString> Name for F {
+    fn name(self) -> SharedString {
+        self()
+    }
+}
+
 /// Children that record what is painted. Without the `probes` feature each returns the element as it was, so the app gets no extra element; what to record is made only when it is recorded.
 pub trait Probed: ParentElement + Sized {
     /// Record this element's bounds and the text color it hands down, under `name`.
-    fn probe(self, name: impl Into<SharedString>) -> Self {
-        if ON { self.child(probe(name)) } else { self }
+    fn probe(self, name: impl Name) -> Self {
+        if ON {
+            self.child(probe(name.name()))
+        } else {
+            self
+        }
+    }
+
+    /// Record the text color this element hands down to its text, under `name`.
+    fn inked(self, name: impl Name) -> Self {
+        if ON {
+            self.child(inked(name.name()))
+        } else {
+            self
+        }
+    }
+
+    /// Record, when this element is painted, the note `name` makes then: for text read from its layout as painted.
+    fn painted_note(self, name: impl FnOnce() -> Option<SharedString> + 'static) -> Self {
+        if ON {
+            self.child(painted_note(name))
+        } else {
+            self
+        }
     }
 
     /// Record `name` as shown, with this element's bounds, for a note that is not a control.
@@ -147,18 +192,18 @@ pub trait Probed: ParentElement + Sized {
     }
 
     /// Record the mark on the item `name` when it is painted.
-    fn marked(self, name: impl Into<SharedString>, mark: impl FnOnce() -> Mark) -> Self {
+    fn marked(self, name: impl Name, mark: impl FnOnce() -> Mark) -> Self {
         if ON {
-            self.child(marked(name.into(), mark()))
+            self.child(marked(name.name(), mark()))
         } else {
             self
         }
     }
 
     /// Record what the button `name` shows and says when it is drawn.
-    fn labeled(self, name: SharedString, labels: impl FnOnce() -> Labels) -> Self {
+    fn labeled(self, name: impl Name, labels: impl FnOnce() -> Labels) -> Self {
         if ON {
-            self.child(labeled(name, labels()))
+            self.child(labeled(name.name(), labels()))
         } else {
             self
         }
@@ -270,6 +315,31 @@ fn labeled(name: SharedString, labels: Labels) -> impl IntoElement {
             cx.default_global::<Controls>().buttons.insert(name, labels);
         },
         |_, _, _, _| {},
+    )
+    .absolute()
+}
+
+/// A child that records the text color its parent hands down, under `name`.
+fn inked(name: SharedString) -> impl IntoElement {
+    canvas(
+        move |_, window, cx| {
+            let ink = window.text_style().color;
+            cx.default_global::<Controls>().inks.insert(name, ink);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+}
+
+/// A child that records, when it is painted after its siblings, the note `name` makes then.
+fn painted_note(name: impl FnOnce() -> Option<SharedString> + 'static) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, _, _, cx| {
+            if let Some(name) = name() {
+                cx.default_global::<Controls>().shown.insert(name);
+            }
+        },
     )
     .absolute()
 }

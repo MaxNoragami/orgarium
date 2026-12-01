@@ -351,7 +351,7 @@ impl Calendar {
             hovered: hovered && !keyboard,
             disabled: !allowed,
         };
-        let name = format!("day-{day}");
+        let name = move || format!("day-{day}").into();
         // Days inside a band keep the ink, as on the paper. A disabled day
         // fades its number; the fade is in the color the look paints and records.
         let text = match () {
@@ -380,7 +380,7 @@ impl Calendar {
                 (true, (true, false)) => d.rounded_l(px(DOT / 2.)),
                 (true, _) => d.rounded_r(px(DOT / 2.)),
             })
-            .map(|d| look::item(d, name.clone(), state, fills, ground, false, &p))
+            .map(|d| look::item(d, name, state, fills, ground, false, &p))
             .when(picked, |d| d.font_weight(FontWeight::SEMIBOLD))
             .when(day == s.today(), |d| d.font_weight(FontWeight::BOLD))
             .child(day.day().to_string());

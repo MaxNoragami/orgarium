@@ -56,7 +56,7 @@ impl Render for Recorded {
             .note(|| "a note".into())
             .popup(|| vec!["row".into()])
             .marked("row", mark)
-            .labeled("row".into(), labels)
+            .labeled("row", labels)
             .surfaced()
             .child(div().w(px(20.)).h(px(20.)).probe("square"))
     }

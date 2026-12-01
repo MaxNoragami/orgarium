@@ -248,11 +248,25 @@ fn aria_state(b: gpui_base::Button, role: Role, on: bool) -> gpui_base::Button {
 
 type Mark = Option<(Icon, bool)>;
 
-/// The icon and text, the detail, and the end icon, in `fg` with the detail `muted`.
+/// Attach `label` as the button's accessible label, and record that same label as attached.
+fn say(
+    b: gpui_base::Button,
+    (id, text, disabled): (&SharedString, &SharedString, bool),
+    label: SharedString,
+) -> gpui_base::Button {
+    let labels = || crate::probe::Labels {
+        text: text.clone(),
+        label: label.clone(),
+        disabled,
+    };
+    b.labeled(|| id.clone(), labels).accessibility_label(label)
+}
+
+/// The icon and text, the detail, and the end icon of the button `id`, in `fg` with the detail `muted`, the detail's own color recorded.
 fn content(
-    text: SharedString,
+    id: &SharedString,
+    (text, detail): (SharedString, Option<SharedString>),
     (icon, end): (Option<Icon>, Mark),
-    detail: Option<SharedString>,
     (fg, muted): (Hsla, Hsla),
     size: f32,
 ) -> (gpui::Div, Option<gpui::Div>, Option<gpui::Svg>) {
@@ -262,7 +276,14 @@ fn content(
         .gap(px(6.))
         .when_some(icon, |d, i| d.child(i.draw(size, fg)))
         .when(!text.is_empty(), |d| d.child(text));
-    let detail = detail.map(|d| div().text_size(px(12.)).text_color(muted).child(d));
+    let detail = detail.map(|d| {
+        let named = || format!("{id} detail").into();
+        div()
+            .text_size(px(12.))
+            .text_color(muted)
+            .inked(named)
+            .child(d)
+    });
     let end = end.map(|(i, shown)| i.draw(size, if shown { fg } else { transparent_black() }));
     (main, detail, end)
 }
@@ -290,31 +311,22 @@ impl RenderOnce for Button {
         let strong = self.on || self.tone == Tone::Primary;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
         if !self.text.is_empty() {
-            let (id, text) = (self.id.clone(), self.text.clone());
             crate::probe::record(cx, |c| {
-                c.texts.insert(id, text);
+                c.texts.insert(self.id.clone(), self.text.clone());
             });
         }
         let icon_only = self.text.is_empty() && self.detail.is_none();
         // An icon alone shows its label as its tooltip when it has no other.
         let tip_text = (self.about.clone()).or_else(|| icon_only.then(|| label.clone()));
-        let (shown, said, disabled) = (self.text.clone(), label.clone(), self.disabled);
-        let labels = move || crate::probe::Labels {
-            text: shown,
-            label: said,
-            disabled,
-        };
         let size = if self.grow { 13. } else { 14. };
         let icons = (self.icon, self.end_icon);
-        let mut b = gpui_base::Button::new(self.id.clone())
-            .role(self.role)
-            .accessibility_label(label)
+        let b = gpui_base::Button::new(self.id.clone()).role(self.role);
+        let mut b = say(b, (&self.id, &self.text, self.disabled), label)
             .disabled(self.disabled)
             .tab_stop(self.tab_stop)
             .focusable(self.focusable)
             .when(self.focusable, |b| b.key_context(BUTTON))
-            .probe(self.id.clone())
-            .labeled(self.id.clone(), labels)
+            .probe(|| self.id.clone())
             .min_h(px(24.))
             .min_w(px(24.))
             .px(px(match (self.grow, icon_only) {
@@ -357,12 +369,13 @@ impl RenderOnce for Button {
         b.style().refine(&self.style);
         let quiet = self.tone == Tone::Quiet && !self.disabled;
         if quiet {
-            b = look::item(b, self.id.clone(), state, fills, ground, true, &p);
+            b = look::item(b, || self.id.clone(), state, fills, ground, true, &p);
         }
         if ring {
-            b = look::ringed(b.bg(solid(bg, ground)), self.id.clone(), ground, &p);
+            b = look::ringed(b.bg(solid(bg, ground)), || self.id.clone(), ground, &p);
         }
-        let (text, detail, end) = content(self.text, icons, self.detail, (fg, p.muted), size);
+        let shown = (self.text, self.detail);
+        let (text, detail, end) = content(&self.id, shown, icons, (fg, p.muted), size);
         b.when(detail.is_some() || end.is_some(), |b| b.justify_between())
             .child(text)
             .children(detail)

@@ -31,7 +31,8 @@ fn faint_text(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<String
             return;
         };
         for (name, ink) in c.inks.iter().filter(|(_, ink)| **ink == faint) {
-            if !c.buttons.get(name).is_some_and(|b| b.disabled) {
+            let button = name.strip_suffix(" detail").unwrap_or(name);
+            if !c.buttons.get(button).is_some_and(|b| b.disabled) {
                 out.push(format!("control {name} in {ink:?}"));
             }
         }
@@ -104,4 +105,22 @@ fn no_control_sets_its_text_in_the_faint_color() {
     cx.simulate_keystrokes("escape");
     cx.simulate_mouse_down(p, gpui::MouseButton::Right, Modifiers::none());
     check(&view, cx, "the edit menu");
+    cx.simulate_keystrokes("escape");
+    let other = note_page::NoteRef {
+        title: "Other".into(),
+        target: "id:o".into(),
+        detail: "notes/other".into(),
+    };
+    view.update(cx, |v, cx| v.set_notes(vec![other], cx));
+    put_caret(&view, cx, NOTE.find("Read").unwrap());
+    cx.simulate_input("[[Oth");
+    check(&view, cx, "the link list");
+    let detail = cx.update(|_, cx| {
+        let c = cx.try_global::<ui_kit::Controls>().unwrap();
+        c.inks.keys().any(|k| k.ends_with(" detail"))
+    });
+    assert!(
+        detail,
+        "a row's detail text was painted and its color recorded"
+    );
 }

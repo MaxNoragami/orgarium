@@ -15,8 +15,7 @@
 use crate::Palette;
 use crate::probe::{Mark, Probed, Why};
 use gpui::{
-    AbsoluteLength, BoxShadow, Hsla, InteractiveElement, ParentElement, SharedString, Styled,
-    Window, point, px,
+    AbsoluteLength, BoxShadow, Hsla, InteractiveElement, ParentElement, Styled, Window, point, px,
 };
 
 /// The soft small shadow that lifts a chosen item off what it sits on.
@@ -234,7 +233,7 @@ pub fn shown(state: State, fills: Fills, ground: Hsla, p: &Palette) -> Option<(W
 /// takes the hover fill under the pointer; a marked one never does.
 pub fn item<E: Styled + ParentElement + InteractiveElement>(
     mut el: E,
-    name: impl Into<SharedString>,
+    name: impl crate::probe::Name,
     state: State,
     fills: Fills,
     ground: Hsla,
@@ -301,7 +300,7 @@ pub fn paint_bar(quad: gpui::PaintQuad, window: &mut Window, cx: &mut gpui::App)
 /// Give the plain button `el`, named `name`, the keyboard's focus ring on `ground`, and record it.
 pub fn ringed<E: Styled + ParentElement>(
     mut el: E,
-    name: impl Into<SharedString>,
+    name: impl crate::probe::Name,
     ground: Hsla,
     p: &Palette,
 ) -> E {
