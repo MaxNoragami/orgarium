@@ -14,11 +14,12 @@ pub struct Link {
     pub plain: bool,
 }
 
-/// What Ctrl+K changes, and the text it covered when it was taken.
+/// What Ctrl+K changes, and the note's revision when it was taken: any edit since, even one that leaves the same bytes where it was, makes it stale.
 #[derive(Clone)]
 pub struct LinkDraft {
     pub edit: LinkEdit,
     pub was: String,
+    revision: u64,
 }
 
 /// What Ctrl+K changes.
@@ -117,17 +118,22 @@ impl TextEditor {
             LinkEdit::Wrap(sel) => sel.clone(),
         };
         let was = self.text()[range].to_owned();
-        Some(LinkDraft { edit, was })
+        let revision = self.note.revision();
+        Some(LinkDraft {
+            edit,
+            was,
+            revision,
+        })
     }
 
-    /// Give `draft` the target `target`. A plain address stays plain when `target` reads back as one and no note's `title` came with it; otherwise it becomes a bracket link labelled with `title` or its old text. Nothing, and false, when the text under the draft changed since it was taken.
+    /// Give `draft` the target `target`. A plain address stays plain when `target` reads back as one and no note's `title` came with it; otherwise it becomes a bracket link labelled with `title` or its old text. Nothing, and false, when the note changed since the draft was taken.
     pub fn apply_link(&mut self, draft: &LinkDraft, target: &str, title: Option<&str>) -> bool {
         let target = target.trim();
         let range = match &draft.edit {
             LinkEdit::Retarget(link) => link.range.clone(),
             LinkEdit::Wrap(sel) => sel.clone(),
         };
-        if self.text().get(range.clone()) != Some(draft.was.as_str()) || !valid_target(target) {
+        if self.note.revision() != draft.revision || !valid_target(target) {
             return false;
         }
         match &draft.edit {
