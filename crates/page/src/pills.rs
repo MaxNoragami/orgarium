@@ -1,4 +1,4 @@
-//! Date pills open the picker, and the picked date goes back into their Org source.
+//! A click on a date pill puts the caret at the date, which opens its text, and opens the picker; the picked date goes back into its Org source.
 use super::element::pill_rects;
 use super::view::TextPage;
 use crate::picker::PickTarget;
@@ -44,16 +44,15 @@ impl TextPage {
                 let r = pill_rects(b, shown.clone())
                     .into_iter()
                     .find(|r| r.contains(&p))?;
-                Some((target, stamp.clone(), point(r.left(), r.bottom() + px(4.))))
+                let under = point(r.left(), r.bottom() + px(4.));
+                Some((target, stamp.clone(), under, source.start))
             })
         });
-        let Some((target, stamp, at)) = hit else {
+        let Some((target, stamp, at, start)) = hit else {
             return false;
         };
-        if let PickTarget::Source { start, .. } = target {
-            self.editor.set_selection(org_text::Selection::caret(start));
-            self.changed(false, cx);
-        }
+        self.editor.set_selection(org_text::Selection::caret(start));
+        self.changed(false, cx);
         self.picker_anchor = at;
         self.open_picker(target, stamp, window, cx);
         true

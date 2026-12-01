@@ -23,7 +23,7 @@ pub enum DecoKind {
         element: Range<usize>,
         label: Option<String>,
     },
-    /// Drawn as one thing; the caret steps over it, a click opens it. With `reveal`, it shows as its text while the caret is in that range (a heading's prefix, its tags), where the caret can edit it.
+    /// Drawn as one thing; the caret steps over it, a click opens it. With `reveal`, it shows as its text while the caret is in that range (a heading's prefix, its tags, a date, a link), where the caret can edit it.
     Widget {
         widget: Widget,
         reveal: Option<Range<usize>>,
@@ -324,21 +324,33 @@ fn tag_chips(start: usize, tags: &[String], out: &mut Vec<Deco>) {
     }
 }
 
-/// `SCHEDULED: <…> DEADLINE: <…>`: each item a pill.
+/// `SCHEDULED: <…> DEADLINE: <…>`: each item a pill that opens as its text while the caret is in it.
 fn planning(at: usize, items: &[org_model::PlanningItem], out: &mut Vec<Deco>) {
     for item in items {
-        out.push(widget(
-            at + item.range.start..at + item.range.end,
-            Widget::Planning(item.kind, item.stamp.clone()),
-        ));
+        let range = at + item.range.start..at + item.range.end;
+        let w = Widget::Planning(item.kind, item.stamp.clone());
+        out.push(revealed(range.clone(), w, range));
     }
 }
 
-/// An inline object: dates and the like as widgets; emphasis and links as styled text whose delimiters (or target) hide away from the caret.
+/// An inline object: emphasis and links as styled text whose delimiters (or target) hide away from the caret; a date or a link without a label as a pill that opens as its text while the caret is in it; math and the like as widgets.
 pub(crate) fn span(sp: Span, at: usize, out: &mut Vec<Deco>) {
     let range = at + sp.range.start..at + sp.range.end;
     match sp.kind {
-        SpanKind::Atom(AtomKind::Timestamp(t)) => out.push(widget(range, Widget::Date(t))),
+        SpanKind::Atom(AtomKind::Timestamp(t)) => {
+            out.push(revealed(range.clone(), Widget::Date(t), range));
+        }
+        SpanKind::Atom(AtomKind::Link(target)) if range.len() >= 4 => {
+            let inner = range.start + 2..range.end - 2;
+            out.push(revealed(
+                range.clone(),
+                Widget::Object(AtomKind::Link(target.clone())),
+                range.clone(),
+            ));
+            out.push(style(range.start..inner.start, Face::Muted));
+            out.push(style(inner.clone(), Face::Mark(MarkKind::Link(target))));
+            out.push(style(inner.end..range.end, Face::Muted));
+        }
         SpanKind::Atom(kind) => out.push(widget(range, Widget::Object(kind))),
         SpanKind::Mark {
             kind,
@@ -346,12 +358,19 @@ pub(crate) fn span(sp: Span, at: usize, out: &mut Vec<Deco>) {
             children,
         } => {
             let inner = at + inner.start..at + inner.end;
+            let link = matches!(kind, MarkKind::Link(_));
             out.push(conceal(range.start..inner.start, range.clone(), None));
+            if link {
+                out.push(style(range.start..inner.start, Face::Muted));
+            }
             out.push(style(inner.clone(), Face::Mark(kind)));
             for c in children {
                 span(c, at, out);
             }
-            out.push(conceal(inner.end..range.end, range, None));
+            out.push(conceal(inner.end..range.end, range.clone(), None));
+            if link {
+                out.push(style(inner.end..range.end, Face::Muted));
+            }
         }
     }
 }

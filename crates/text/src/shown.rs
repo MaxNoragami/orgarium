@@ -1,5 +1,6 @@
 //! What a block shows: its text with concealed parts hidden (or labelled) and widgets as their labels, and the mapping between text offsets and shown offsets. Independent of any UI toolkit.
 use crate::{DecoKind, Face, Note, Reveal, Widget};
+use org_model::AtomKind;
 use std::ops::Range;
 
 /// A run of what is shown, and the text it stands for.
@@ -31,6 +32,22 @@ impl Piece {
             | Piece::Widget { source, .. } => source.clone(),
         }
     }
+    /// Where a widget's label is written in its source, when it shows a part of it as written: a link without a label shows its target, maybe without `id:` or `file:`.
+    fn label_source(&self) -> Option<Range<usize>> {
+        let Piece::Widget {
+            source,
+            shown,
+            widget: Widget::Object(AtomKind::Link(target)),
+        } = self
+        else {
+            return None;
+        };
+        let end = source.end.checked_sub(2)?;
+        let start = end.checked_sub(shown.len())?;
+        let written = end.checked_sub(target.len()) == Some(source.start + 2);
+        (written && start >= source.start + 2).then_some(start..end)
+    }
+
     pub fn shown(&self) -> Range<usize> {
         match self {
             Piece::Text { shown, .. }
@@ -61,6 +78,9 @@ impl Shown {
         if at < s.start {
             return d.start;
         }
+        if let Some(label) = p.label_source().filter(|l| l.start <= at && at <= l.end) {
+            return d.start + (at - label.start);
+        }
         match p {
             Piece::Text { .. } => d.start + (at - s.start),
             Piece::Widget { .. } if at == s.end => d.end,
@@ -74,6 +94,9 @@ impl Shown {
         for p in &self.pieces[first..] {
             let (s, d) = (p.source(), p.shown());
             if at < d.end || (at == d.end && matches!(p, Piece::Text { .. })) {
+                if let Some(label) = p.label_source().filter(|_| at > d.start) {
+                    return label.start + (at - d.start).min(label.len());
+                }
                 return match p {
                     Piece::Text { .. } => s.start + (at - d.start).min(s.len()),
                     Piece::Widget { .. } if at > d.start => s.end,

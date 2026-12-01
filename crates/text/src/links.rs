@@ -1,6 +1,6 @@
 //! Org links and unfinished link queries, located in the note's source.
-use crate::TextEditor;
 use crate::undo::Group;
+use crate::{Dir, Selection, TextEditor, Unit};
 use org_model::{AtomKind, MarkKind};
 use org_syntax::spans::{Span, SpanKind, spans};
 use std::ops::Range;
@@ -123,6 +123,52 @@ impl TextEditor {
             format!("[[{target}][{}]]", description(label))
         };
         self.replace_text(range, &source, Group::Other);
+    }
+
+    /// Backspace at a link's end or Delete at its start: the label's last or first `unit`, the link whole when that empties it, never a bracket alone. At a date's or a planning item's edge: the date whole. The caret stays at the link's edge, so the next press takes the next character.
+    pub(crate) fn delete_at_edge(&mut self, at: usize, dir: Dir, unit: Unit) -> bool {
+        let back = dir == Dir::Back;
+        let edge = |r: &Range<usize>| if back { r.end == at } else { r.start == at };
+        if let Some(date) = self.date_at_edge(at, back) {
+            self.replace_text(date, "", Group::Other);
+            return true;
+        }
+        let Some(link) = (self.links_near(at).into_iter())
+            .filter(|l| !l.plain && edge(&l.range))
+            .min_by_key(|l| l.range.len())
+        else {
+            return false;
+        };
+        let label = link
+            .label
+            .clone()
+            .unwrap_or(link.range.start + 2..link.range.end - 2);
+        let (from, to) = if back {
+            (self.step(label.end, dir, unit).max(label.start), label.end)
+        } else {
+            (
+                label.start,
+                self.step(label.start, dir, unit).min(label.end),
+            )
+        };
+        let group = if back {
+            Group::Backspace
+        } else {
+            Group::Forward
+        };
+        if from == label.start && to == label.end {
+            self.replace_text(link.range, "", group);
+        } else {
+            self.replace_text(from..to, "", group);
+            self.sel = Selection::caret(if back { at - (to - from) } else { at });
+        }
+        true
+    }
+
+    /// The date or planning item that ends (`back`) or starts at `at`.
+    fn date_at_edge(&self, at: usize, back: bool) -> Option<Range<usize>> {
+        let dates = self.dates(if back { at.saturating_sub(1) } else { at });
+        (dates.into_iter().map(|(r, _)| r)).find(|r| if back { r.end == at } else { r.start == at })
     }
 
     /// Drop the link syntax, leaving its description or target as text.

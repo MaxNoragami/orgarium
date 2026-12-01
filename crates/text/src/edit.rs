@@ -213,6 +213,9 @@ impl TextEditor {
         {
             return;
         }
+        if matches!(unit, Unit::Grapheme | Unit::Word) && self.delete_at_edge(at, dir, unit) {
+            return;
+        }
         let to = self.step(at, dir, unit);
         let range = at.min(to)..at.max(to);
         let group = match dir {
@@ -369,7 +372,7 @@ mod tests {
 
     #[test]
     fn arrows_step_over_widgets_and_through_everything() {
-        let mut e = TextEditor::new("* TODO Plan :a:\nDEADLINE: <2026-11-28 Sat>\nText\n");
+        let mut e = TextEditor::new("* TODO Plan [1/2] :a:\nDEADLINE: <2026-11-28 Sat>\nText\n");
         let mut stops = vec![0];
         e.set_selection(Selection::caret(0));
         while e.sel.head < e.text().len() {
@@ -382,8 +385,13 @@ mod tests {
             (todo..=todo + 4).all(|o| stops.contains(&o)),
             "a heading's prefix is text where the caret is"
         );
+        let cookie = at(&e, "[1/2]");
+        assert!(stops.contains(&cookie) && !stops.contains(&(cookie + 2)));
         let dl = at(&e, "DEADLINE");
-        assert!(stops.contains(&dl) && !stops.contains(&(dl + 3)));
+        assert!(
+            (dl..dl + 26).all(|o| stops.contains(&o)),
+            "a planning item opens as its text"
+        );
     }
 
     #[test]

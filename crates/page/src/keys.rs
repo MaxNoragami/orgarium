@@ -135,11 +135,24 @@ impl TextPage {
         self.open_picker(target, existing.unwrap_or_else(new_stamp), window, cx);
     }
 
-    /// Insert a date at the caret through the picker: Done writes it, Escape writes nothing.
+    /// Insert a date at the caret through the picker: Done writes it, Escape writes nothing. In a date, open that date in the picker.
     fn insert_date(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.popover_open() {
-            self.insert_date_at(self.editor.sel.head, window, cx);
+        if self.popover_open() {
+            return;
         }
+        let head = self.editor.sel.head;
+        let Some((date, stamp)) = self.editor.date_at(head).filter(|_| self.editor.sel.is_empty())
+        else {
+            return self.insert_date_at(head, window, cx);
+        };
+        if let Some((p, h)) = self.layout.caret_at(self.head()) {
+            self.picker_anchor = point(p.x, p.y + h + px(4.));
+        }
+        let target = PickTarget::Source {
+            start: date.start,
+            end: date.end,
+        };
+        self.open_picker(target, stamp, window, cx);
     }
 
     /// Page Up and Page Down: the caret a page up or down at its column, and the page scrolled with it.

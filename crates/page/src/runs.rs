@@ -94,15 +94,16 @@ pub fn runs(shown: &Shown, base: &BlockStyle) -> Vec<TextRun> {
 
 fn run(base: &BlockStyle, len: usize, faces: &[&Face], piece: Option<&Piece>) -> TextRun {
     let has = |k: &MarkKind| faces.iter().any(|f| matches!(f, Face::Mark(m) if m == k));
-    let link = faces
-        .iter()
-        .any(|f| matches!(f, Face::Mark(MarkKind::Link(_) | MarkKind::Url)));
-    let code =
-        has(&MarkKind::Code) || has(&MarkKind::Verbatim) || faces.iter().any(|f| **f == Face::Code);
     let widget = match piece {
         Some(Piece::Widget { widget, .. }) => Some(widget),
         _ => None,
     };
+    let link = widget.is_none()
+        && faces
+            .iter()
+            .any(|f| matches!(f, Face::Mark(MarkKind::Link(_) | MarkKind::Url)));
+    let code =
+        has(&MarkKind::Code) || has(&MarkKind::Verbatim) || faces.iter().any(|f| **f == Face::Code);
     let hidden_label = matches!(piece, Some(Piece::Hidden { .. }));
     let weight = if has(&MarkKind::Bold) {
         FontWeight::BOLD
