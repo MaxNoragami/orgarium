@@ -1,0 +1,207 @@
+//! Picking days in the calendar: a click, a drag that sets both ends, a
+//! drag that holds one end of a range, and Shift with the arrows. The
+//! rules are in docs/editing.org, "Date picker".
+use super::limits::{self, allows_day};
+use super::stamp::*;
+use super::{Outcome, PickState};
+use chrono::NaiveDate;
+use org_model::Timestamp;
+use ui_kit::calendar::{CalendarEvent, CalendarView, Nav};
+
+impl PickState {
+    /// The ends of the range a press grabs: the start and the end day.
+    pub fn grips(&self) -> Vec<NaiveDate> {
+        match (date_of(&self.stamp), end_date(&self.stamp)) {
+            (Some(a), Some(b)) if self.can_range() => vec![a, b],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The end the drag holds, if it began on an end of the range: the
+    /// end if both are on one day.
+    pub fn grabbed(&self) -> Option<bool> {
+        let (at, _) = self.drag?;
+        match self.grips()[..] {
+            [_, b] if at == b => Some(true),
+            [a, _] if at == a => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The date with the held end dropped on `d`, and whether the dropped
+    /// day is now the end. Past the other end the ends swap, so the date
+    /// stays in order, each end keeping its time.
+    pub fn dropped(&self, end: bool, d: NaiveDate) -> Option<(Timestamp, bool)> {
+        let [a, b] = self.grips()[..] else {
+            return None;
+        };
+        let other = if end { a } else { b };
+        if (end && d < other) || (!end && d > other) {
+            let (from, to) = (d.min(other), d.max(other));
+            let t = with_end_date(&with_date(&self.stamp, from), Some(to));
+            return Some((t, !end));
+        }
+        allows_day(&self.stamp, &self.base, end, d)
+            .then(|| (limits::with_day(&self.stamp, end, d), end))
+    }
+
+    /// The end a click on `d` moves: with a range, the nearer end, the
+    /// end when both are as near; else the edited end.
+    fn clicked_end(&self, d: NaiveDate) -> bool {
+        match self.grips()[..] {
+            [a, b] => (d - b).num_days().abs() <= (d - a).num_days().abs(),
+            _ => self.end,
+        }
+    }
+
+    /// The end a click on `d` moves, if one can take it: the other end
+    /// takes it if the nearer one cannot.
+    fn click_end(&self, d: NaiveDate) -> Option<bool> {
+        let first = self.clicked_end(d);
+        let ends = match self.grips().is_empty() {
+            true => vec![first],
+            false => vec![first, !first],
+        };
+        let takes = |end: &bool| allows_day(&self.stamp, &self.base, *end, d);
+        ends.into_iter().find(takes)
+    }
+
+    /// Can the next pick take `d`: a drop while an end is held, else a
+    /// click, or with the keyboard in use, Enter on the edited end.
+    pub fn takes(&self, d: NaiveDate, keyboard: bool) -> bool {
+        match self.grabbed() {
+            Some(end) => self.dropped(end, d).is_some(),
+            None if keyboard => self.allows_day(d),
+            None => self.click_end(d).is_some(),
+        }
+    }
+
+    /// The days drawn as one band: a drag, or while the end is added (or
+    /// edited with the keys), from the start to the day under the pointer
+    /// (or the cursor) if the end can take it; otherwise the range.
+    pub fn band(&self) -> Option<(NaiveDate, NaiveDate)> {
+        if let Some((a, b)) = self.drag.filter(|(a, b)| a != b) {
+            match self.grabbed() {
+                None => return Some((a.min(b), a.max(b))),
+                Some(end) => {
+                    if let Some((t, _)) = self.dropped(end, b) {
+                        return date_of(&t).zip(end_date(&t));
+                    }
+                }
+            }
+        }
+        let start = date_of(&self.stamp)?;
+        let last = end_date(&self.stamp);
+        let to = match self.calendar.hovered() {
+            Some(h) if last.is_none() => Some(h),
+            Some(_) => None,
+            None => Some(self.calendar.cursor()),
+        };
+        if self.end
+            && let Some(to) = to.filter(|to| *to >= start && self.allows_day(*to))
+        {
+            return Some((start, to));
+        }
+        last.map(|e| (start, e))
+    }
+
+    /// The days drawn as picked: the ends of the band, or the edited day.
+    pub fn marks(&self) -> Vec<NaiveDate> {
+        match self.band() {
+            Some((a, b)) => vec![a, b],
+            None => self.day().into_iter().collect(),
+        }
+    }
+
+    pub(super) fn calendar_event(&mut self, e: &CalendarEvent) -> Outcome {
+        let days = self.calendar.view() == CalendarView::Day;
+        let picked = self.calendar.apply(e);
+        match *e {
+            CalendarEvent::Press(d) => self.drag = Some((d, d)),
+            CalendarEvent::Drag(d) => {
+                if let Some(drag) = &mut self.drag {
+                    drag.1 = d;
+                }
+            }
+            CalendarEvent::Release(at) => {
+                let held = self.grabbed();
+                if let Some((a, b)) = self.drag.take() {
+                    let b = at.unwrap_or(b);
+                    match held {
+                        Some(end) if a != b => self.drop_end(end, b),
+                        _ if a != b && self.can_range() => self.pick_range(a.min(b), a.max(b)),
+                        _ => self.click(b),
+                    }
+                }
+            }
+            CalendarEvent::Key(Nav::Pick, _) => {
+                if let Some(d) = picked
+                    && self.pick_day(d)
+                {
+                    return self.done();
+                }
+            }
+            CalendarEvent::Activate(d) => self.click(d),
+            CalendarEvent::Key(nav, true) if days && self.can_range() => self.extend(nav),
+            _ => {}
+        }
+        Outcome::Open
+    }
+
+    /// Enter on a day: the edited end takes it.
+    fn pick_day(&mut self, d: NaiveDate) -> bool {
+        if !self.allows_day(d) {
+            return false;
+        }
+        self.stamp = limits::with_day(&self.stamp, self.end, d);
+        true
+    }
+
+    /// A click on `d`: the end it moves takes the day. The keys go on with
+    /// that end, and the keyboard cursor goes to it.
+    fn click(&mut self, d: NaiveDate) {
+        if let Some(end) = self.click_end(d) {
+            self.stamp = limits::with_day(&self.stamp, end, d);
+            self.end = end;
+            self.calendar.show(d);
+        }
+    }
+
+    /// A held end let go on `d`: the keys go on with the end on that day.
+    fn drop_end(&mut self, end: bool, d: NaiveDate) {
+        if let Some((t, now_end)) = self.dropped(end, d) {
+            self.stamp = t;
+            self.end = now_end;
+            self.calendar.show(d);
+        }
+    }
+
+    /// A drag from `a` to the later day `b`: the date runs from one to the
+    /// other, each end keeping its time. The keys go on with the start.
+    fn pick_range(&mut self, a: NaiveDate, b: NaiveDate) {
+        self.stamp = with_end_date(&with_date(&self.stamp, a), Some(b));
+        self.end = false;
+        self.calendar.show(a);
+    }
+
+    /// Shift with an arrow: the end moves by the arrow's step, from the
+    /// start if there is no end. Back on the start's day the date is one
+    /// day again; it never goes before the start.
+    fn extend(&mut self, nav: Nav) {
+        let Some(start) = date_of(&self.stamp) else {
+            return;
+        };
+        let last = end_date(&self.stamp);
+        let to = self.calendar.step(last.unwrap_or(start), nav);
+        match to {
+            Some(to) if to > start => self.stamp = with_end_date(&self.stamp, Some(to)),
+            Some(to) if to == start && last.is_some() => {
+                self.stamp = with_end_date(&self.stamp, None)
+            }
+            _ => {}
+        }
+        // The keys edit the end while there is one, else the start again.
+        self.end = end_date(&self.stamp).is_some();
+        self.calendar.show(end_date(&self.stamp).unwrap_or(start));
+    }
+}

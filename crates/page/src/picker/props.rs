@@ -78,10 +78,30 @@ const EVERY: [Option<(u32, Unit)>; 4] = [
     Some((3, Unit::Month)),
 ];
 
+/// A press on an end of the range, a drag over days, now and then
+/// turning the month, and a release, mostly on a day.
+fn grab(s: &PickState, r: &mut Rng, ends: (NaiveDate, NaiveDate)) -> Vec<Action> {
+    let c = |e| Action::Calendar(e);
+    let mut out = vec![c(Cal::Press(if r.one_in(2) { ends.0 } else { ends.1 }))];
+    for _ in 0..1 + r.below(3) {
+        if r.one_in(5) {
+            out.push(c(Cal::Key([Nav::PageUp, Nav::PageDown][r.below(2)], false)));
+        }
+        out.push(c(Cal::Drag(shown_day(s, r))));
+    }
+    out.push(c(Cal::Release((!r.one_in(5)).then(|| shown_day(s, r)))));
+    out
+}
+
 /// A calendar gesture: a click is a press and a release on one day; a
 /// drag moves over days between them.
 fn gesture(s: &PickState, r: &mut Rng) -> Vec<Action> {
     let c = |e| Action::Calendar(e);
+    if let (Kind::Text, Some(a), Some(b)) = (s.kind, start(&s.stamp).0, end(&s.stamp).0)
+        && r.one_in(4)
+    {
+        return grab(s, r, (a, b));
+    }
     match r.below(11) {
         0..=2 => {
             let d = shown_day(s, r);
@@ -232,6 +252,7 @@ fn text_after(written: &str, out: &Outcome) -> String {
 fn check(was: &PickState, a: &Action, now: &PickState, out: &Outcome, written: &str) {
     expect(was, a, now, out);
     super::oracle::always(was, a, now);
+    super::oracle::disabled(now);
     let text = text_after(written, out);
     match out {
         Outcome::Close => assert_eq!(text, format!("Meet {written} here\n"), "byte for byte"),
@@ -244,12 +265,15 @@ fn check(was: &PickState, a: &Action, now: &PickState, out: &Outcome, written: &
 }
 
 /// How much a run did: actions, hidden controls tried, drags that set a
-/// range, Shift steps that moved an end, and shown controls by family.
+/// range, held ends dropped and those that swapped, Shift steps that moved
+/// an end, and shown controls by family.
 #[derive(Default)]
 struct Tally {
     steps: usize,
     hidden: usize,
     drags: usize,
+    grabs: usize,
+    swaps: usize,
     extends: usize,
     families: std::collections::BTreeMap<&'static str, usize>,
 }
@@ -330,6 +354,13 @@ fn run(seed: u64, n: &mut Tally) {
             let ends = |t| (start(t), end(t));
             let moved = ends(&was.stamp) != ends(&s.stamp);
             match a {
+                Action::Calendar(Cal::Release(_)) if moved && was.grabbed().is_some() => {
+                    n.grabs += 1;
+                    n.swaps += usize::from(
+                        start(&s.stamp).0 != start(&was.stamp).0
+                            && end(&s.stamp).0 != end(&was.stamp).0,
+                    );
+                }
                 Action::Calendar(Cal::Release(_)) if moved && end(&s.stamp).0.is_some() => {
                     n.drags += usize::from(was.drag.is_some_and(|(x, y)| x != y))
                 }
@@ -372,6 +403,8 @@ fn random_actions_do_what_each_control_says() {
         steps,
         hidden,
         drags,
+        grabs,
+        swaps,
         extends,
         ..
     } = n;
@@ -379,6 +412,10 @@ fn random_actions_do_what_each_control_says() {
     assert!(
         hidden > cases / 10 && drags > cases / 100 && extends > cases / 100,
         "{hidden} hidden controls, {drags} drags, {extends} Shift steps"
+    );
+    assert!(
+        grabs > cases / 20 && swaps > cases / 100,
+        "{grabs} held ends dropped, {swaps} of them past the other end"
     );
 }
 

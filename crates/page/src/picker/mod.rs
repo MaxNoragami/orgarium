@@ -2,6 +2,7 @@
 //! face) and repeat and reminder options. [`PickState`] holds what it
 //! shows and every rule; this file opens it, sends it actions, and writes
 //! what it returns. Typed dates belong in the text itself.
+mod days;
 mod limits;
 #[cfg(test)]
 mod oracle;
