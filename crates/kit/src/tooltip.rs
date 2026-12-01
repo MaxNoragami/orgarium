@@ -23,6 +23,7 @@ impl Render for Tip {
             .text_color(p.ink)
             .font_family(p.font)
             .text_size(px(12.))
+            .surfaced()
             .note(|| "tooltip".into())
             .note(|| format!("tooltip: {}", self.text).into())
             .child(self.text.clone())

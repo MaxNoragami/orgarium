@@ -3,7 +3,7 @@ mod common;
 use common::pick::{bounds, click, open_on, org, picking};
 use common::{app, open};
 use gpui::{Bounds, Modifiers, MouseButton, Pixels, VisualTestContext, point, px};
-use note_page::{NoteRef, style};
+use note_page::NoteRef;
 use ui_kit::probe::Surface;
 
 fn surfaces(cx: &mut VisualTestContext) -> Vec<Surface> {
@@ -23,19 +23,35 @@ fn holds(outer: Bounds<Pixels>, inner: Bounds<Pixels>) -> bool {
         && inner.bottom() <= outer.bottom() + near
 }
 
-/// Check every surface painted in the last frame: the paper, a 1 px edge in the quiet color all round, the shared shadow, and a 6 px radius. The date picker's card is set to 8 px after `ui_kit::raised` records it, so its radius is not checked here.
+/// The paper, the quiet edge, and the ink the shadow is made of, as the rule in `docs/rendering.org` gives them.
+const PAPER: u32 = 0xfdfcfa;
+const EDGE: u32 = 0xe3dfd7;
+const INK: u32 = 0x1d1c1a;
+
+/// The one soft shadow under a raised surface, as the rule gives it: the ink at 5% one pixel down, blurred 2 px, and at 7% four pixels down, blurred 10 px and drawn in 2 px.
+fn soft_shadow() -> Vec<gpui::BoxShadow> {
+    let shade = |a: f32, y: f32, blur: f32, spread: f32| gpui::BoxShadow {
+        color: gpui::Hsla::from(gpui::rgb(INK)).opacity(a),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    vec![shade(0.05, 1., 2., 0.), shade(0.07, 4., 10., -2.)]
+}
+
+/// Check every surface painted in the last frame: the paper, a 1 px edge in the quiet color all round, the one soft shadow, and a 6 px radius, or 8 px for the date picker's card.
 fn check_all(cx: &mut VisualTestContext, what: &str) -> Vec<Surface> {
     let all = surfaces(cx);
-    let p = style::palette();
     let card = bounds(cx, "picker");
     for s in &all {
         assert_eq!(s.widths, [1.; 4], "{what}: a 1 px edge all round");
-        assert_eq!(s.edge, Some(p.edge), "{what}: the edge in the quiet color");
-        assert_eq!(s.fill, Some(p.paper), "{what}: on the paper");
-        assert_eq!(s.shadow, ui_kit::lift(&p), "{what}: the one soft shadow");
-        if card != Some(s.bounds) {
-            assert_eq!(s.corners, [6.; 4], "{what}: the shared radius");
-        }
+        let (edge, paper) = (gpui::rgb(EDGE).into(), gpui::rgb(PAPER).into());
+        assert_eq!(s.edge, Some(edge), "{what}: the edge in the quiet color");
+        assert_eq!(s.fill, Some(paper), "{what}: on the paper");
+        assert_eq!(s.shadow, soft_shadow(), "{what}: the one soft shadow");
+        let radius = if card == Some(s.bounds) { 8. } else { 6. };
+        assert_eq!(s.corners, [radius; 4], "{what}: the radius");
     }
     all
 }

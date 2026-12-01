@@ -27,7 +27,7 @@ pub fn popover(
         anchored()
             .position(at)
             .snap_to_window_with_margin(px(8.))
-            .child(list.probe("menu").occlude()),
+            .child(list.probe("menu").surfaced().occlude()),
     )
     .into_any_element()
 }

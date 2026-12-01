@@ -263,11 +263,13 @@ pub fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
     }
 }
 
-/// The card a popover sits on.
+/// The card a popover sits on, recorded as a raised surface: its users set no fill, edge, corners, or shadow of their own.
 pub(crate) fn card() -> gpui::Div {
     use gpui::Styled;
+    use ui_kit::Probed;
     ui_kit::raised(gpui::div(), &palette())
         .font_family(SANS)
         .text_size(gpui::px(13.))
         .text_color(ink())
+        .surfaced()
 }
