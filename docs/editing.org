@@ -22,7 +22,7 @@ The note is its Org text, held by ~org-text~ (~crates/text~). The caret and the 
 - A list item's marker, with its indent and checkbox, shows as text while the caret is on it. A click on a checkbox drawn in the margin ticks it. While the marker shows as text, edit the mark like any text.
 - A mouse selection shows the Org syntax inside the selected range. Dragging back hides the elements that leave the range.
 - A plain click keeps an open reveal when it stays on the same Org line, unless it opens another element.
-- A layout change never moves a selection endpoint under a pointer that has not moved. While a drag opens or closes syntax, such as a link's target, the page finds the pointer again in the new layout, so the end of the selection stays at the letter drawn under it. When opening and closing would go round, the drag keeps all of it open.
+- A layout change never moves a selection endpoint under a pointer that has not moved. While a drag opens or closes syntax, such as a link's target, the page finds the pointer again in the new layout, with the column and the scroll of that frame, so the end of the selection stays at the letter drawn under it, also through a resize. A frame works out what the selection reveals once, lays that out, and when the pointer then lands elsewhere, the next frame goes on. When opening and closing would go round, the drag keeps all of it open, and reveals nothing new until the button is released.
 
 * Mouse
 

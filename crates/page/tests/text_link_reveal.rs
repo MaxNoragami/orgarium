@@ -440,3 +440,43 @@ fn a_line_break_in_an_open_links_target_is_lit_as_its_space() {
         "lit as the space it shows: {boxes:?}"
     );
 }
+
+#[test]
+fn a_drag_reads_what_it_reveals_at_most_once_a_frame_and_keeps_its_end_under_the_pointer_through_a_resize()
+ {
+    let org = format!(
+        "Go {} then on to the end of the line.\n\nMore {LINK} text.\n",
+        "[[https://example.org/a/very/long/path/that/goes/on][here]]"
+    );
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    let from = view.read_with(cx, |v, _| v.point_of(1).unwrap());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for needle in ["then", "end of", "More", "text"] {
+        let p = view.read_with(cx, |v, _| {
+            v.point_of(org.find(needle).unwrap() + 1).unwrap()
+        });
+        let (scans, frames) = (org_text::reveal_scans(), note_page::prepaints());
+        cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        let scans = org_text::reveal_scans() - scans;
+        let frames = note_page::prepaints() - frames;
+        assert!(
+            scans <= frames,
+            "to {needle}: {scans} reads in {frames} frames"
+        );
+    }
+    let p = view.read_with(cx, |v, _| {
+        v.point_of(org.find("More").unwrap() + 2).unwrap()
+    });
+    cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_resize(gpui::size(px(860.), px(800.)));
+    cx.run_until_parked();
+    let at = view.read_with(cx, |v, _| v.point_of(v.editor.sel.head).unwrap());
+    assert!(
+        (at.x - p.x).abs() < px(12.) && (at.y - p.y).abs() < px(14.),
+        "after the resize the end is drawn at {at:?}, the pointer is at {p:?}"
+    );
+    cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+}

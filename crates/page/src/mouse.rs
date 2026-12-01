@@ -17,6 +17,11 @@ pub(crate) struct MouseSelection {
     pub origin: Range<usize>,
     /// The pointer moved since the press: a drag, not a click.
     pub dragged: bool,
+    /// The selection changed since what it reveals was worked out.
+    pub stale: bool,
+    /// What the drag revealed at this place of the pointer, and whether that went round, after which the drag keeps all of it open until the button is released.
+    pub seen: Vec<Reveal>,
+    pub frozen: bool,
 }
 
 impl TextPage {
@@ -85,6 +90,9 @@ impl TextPage {
             unit,
             origin,
             dragged: false,
+            stale: false,
+            seen: Vec::new(),
+            frozen: false,
         });
         self.goal_x = None;
         self.follow = false;
@@ -108,13 +116,11 @@ impl TextPage {
         AutoScroll::follow(self, p, bounds, cx);
     }
 
-    /// Extend the selection to the pointer at window point `p`.
-    fn select_to(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
+    /// The selection a drag makes with the pointer at window point `p`, by the layout as it is, and whether its head stands at the end of its row.
+    fn pointed(&self, p: Point<Pixels>) -> Option<(Selection, bool)> {
         let page = self.to_page(p);
         let spot = self.layout.hit_spot(page);
-        let Some(mouse) = self.mouse_selection.as_ref() else {
-            return;
-        };
+        let mouse = self.mouse_selection.as_ref()?;
         let sel = match mouse.unit {
             Granularity::Grapheme => Selection {
                 anchor: self.editor.sel.anchor,
@@ -122,55 +128,84 @@ impl TextPage {
             },
             g => spanning(mouse.origin.clone(), self.unit_at_point(page, spot, g)),
         };
+        Some((sel, spot.end && sel.head == spot.at))
+    }
+
+    /// Put the selection's end under the pointer by the layout as it is; whether it moved.
+    fn follow_pointer(&mut self, p: Point<Pixels>) -> bool {
+        let Some((sel, end)) = self.pointed(p) else {
+            return false;
+        };
         let old = self.editor.sel;
         self.editor.set_selection(sel);
-        self.affinity = spot.end && self.editor.sel.head == spot.at;
+        self.affinity = end && self.editor.sel.head == sel.head;
+        let moved = self.editor.sel != old;
+        if let Some(mouse) = self.mouse_selection.as_mut().filter(|_| moved) {
+            mouse.stale = true;
+        }
+        moved
+    }
+
+    /// Extend the selection to the pointer at window point `p`; the next frame works out what it reveals.
+    fn select_to(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
+        let moved = self.follow_pointer(p);
         self.update_links();
         Blink::pause(self, cx);
-        if self.editor.sel != old
-            && let Some(mouse) = self.mouse_selection.as_mut()
-        {
-            mouse.reveal = self.editor.note.reveal_in(self.editor.sel.range());
+        if let Some(mouse) = self.mouse_selection.as_mut() {
+            mouse.seen.clear();
+        }
+        if moved {
             cx.notify();
         }
     }
 
-    /// While a drag holds the button, put the selection's end back under the pointer after a layout that moved the text, as the reveal the drag made did. Returns whether what it opens changed, so the page is laid out again. When the reveals go round, the drag keeps all of them open.
-    pub(crate) fn settle_drag(&mut self, seen: &mut Vec<Reveal>) -> bool {
-        let drag = self.mouse_selection.as_ref().filter(|m| m.dragged);
-        let Some(p) = drag.and_then(|m| m.last) else {
+    /// The window point a drag holds the button at, if a drag holds it.
+    fn dragging(&self) -> Option<Point<Pixels>> {
+        let mouse = self.mouse_selection.as_ref().filter(|m| m.dragged)?;
+        mouse.last
+    }
+
+    /// While a drag holds the button, put the selection's end under the pointer by the layout just made, and work out once what the selection reveals. Returns whether that changed, so the page is laid out again. When the reveals go round, the drag keeps all of them open and reveals nothing new until the button is released.
+    pub(crate) fn settle_drag(&mut self) -> bool {
+        let Some(p) = self.dragging() else {
             return false;
         };
-        let page = self.to_page(p);
-        let spot = self.layout.hit_spot(page);
-        let Some(mouse) = self.mouse_selection.as_ref() else {
+        self.follow_pointer(p);
+        let range = self.editor.sel.range();
+        let Some(mouse) = self
+            .mouse_selection
+            .as_mut()
+            .filter(|m| m.stale && !m.frozen)
+        else {
             return false;
         };
-        let sel = match mouse.unit {
-            Granularity::Grapheme => Selection {
-                anchor: self.editor.sel.anchor,
-                head: spot.at,
-            },
-            g => spanning(mouse.origin.clone(), self.unit_at_point(page, spot, g)),
-        };
-        if sel == self.editor.sel {
-            return false;
-        }
-        self.editor.set_selection(sel);
-        self.affinity = spot.end && self.editor.sel.head == spot.at;
-        let reveal = self.editor.note.reveal_in(self.editor.sel.range());
-        let round = seen.contains(&reveal);
-        seen.push(reveal.clone());
+        mouse.stale = false;
+        let reveal = self.editor.note.reveal_in(range);
         let Some(mouse) = self.mouse_selection.as_mut() else {
             return false;
         };
-        let next: Reveal = match round {
-            true => seen.iter().flatten().copied().collect(),
+        if reveal == mouse.reveal {
+            return false;
+        }
+        let next = match mouse.seen.contains(&reveal) {
+            true => {
+                mouse.frozen = true;
+                (mouse.seen.iter().flatten())
+                    .chain(&reveal)
+                    .chain(&mouse.reveal)
+                    .copied()
+                    .collect()
+            }
             false => reveal,
         };
-        let changed = next != mouse.reveal;
+        mouse.seen.push(next.clone());
         mouse.reveal = next;
-        changed
+        true
+    }
+
+    /// After laying out what [`Self::settle_drag`] revealed: whether the pointer now lands elsewhere, so another frame settles again.
+    pub(crate) fn drag_unsettled(&mut self) -> bool {
+        self.dragging().is_some_and(|p| self.follow_pointer(p))
     }
 
     pub(crate) fn mouse_up(&mut self) {

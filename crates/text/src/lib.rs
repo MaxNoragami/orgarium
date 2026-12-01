@@ -16,7 +16,7 @@ mod select;
 mod settings;
 mod shown;
 mod undo;
-pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
+pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget, reveal_scans};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 pub use indent::Indent;
 pub use keep::link_scans;
