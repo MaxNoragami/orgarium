@@ -7,12 +7,12 @@ pub(crate) fn link(rest: &str, links: bool) -> Option<Found> {
     if !links {
         return None;
     }
-    let close = path_end(&rest[2..])? + 2;
-    let target = &rest[2..close];
-    if target.is_empty() {
-        return None;
-    }
-    let target = &one_line(&unescape(target));
+    first_link(rest)
+}
+
+/// The bracket link in `rest` whose path ends at `close`, if what follows makes one.
+fn bracket(rest: &str, close: usize) -> Option<Found> {
+    let target = &one_line(&unescape(&rest[2..close]));
     let after = &rest[close..];
     if after.starts_with("]]") {
         return Some(Found::Atom(AtomKind::Link(target.to_owned()), close + 2));
@@ -30,21 +30,52 @@ pub(crate) fn link(rest: &str, links: bool) -> Option<Found> {
     })
 }
 
-/// Where a bracket link's path ends in `s`, the text after `[[`, as `org-link-bracket-re` reads it: at the first `]` that no odd run of backslashes escapes. An unescaped `[` means no link.
-fn path_end(s: &str) -> Option<usize> {
+/// The steps one element of a bracket link's path, at `i` of `s`, can take, in the order `org-link-bracket-re` tries them: any character but a bracket or a backslash; an odd run of backslashes and a bracket; or backslashes, as many as can go first, and one character that is not a bracket, which may be a backslash.
+fn steps(s: &str, i: usize) -> Vec<usize> {
     let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'[' => return None,
-            b']' => return Some(i),
-            b'\\' => {
-                let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
-                let escaped = run % 2 == 1 && matches!(b.get(i + run), Some(b'[' | b']'));
-                i += run + usize::from(escaped);
+    match b[i] {
+        b'[' | b']' => Vec::new(),
+        b'\\' => {
+            let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
+            let mut out = Vec::new();
+            if run % 2 == 1 && matches!(b.get(i + run), Some(b'[' | b']')) {
+                out.push(i + run + 1);
             }
-            _ => i += 1,
+            for m in (1..=run).rev() {
+                if let Some(c) = s[i + m..]
+                    .chars()
+                    .next()
+                    .filter(|c| !matches!(c, '[' | ']'))
+                {
+                    out.push(i + m + c.len_utf8());
+                }
+            }
+            out
         }
+        _ => vec![i + s[i..].chars().next().map_or(1, char::len_utf8)],
+    }
+}
+
+/// The first bracket link in `rest` that `org-link-bracket-re` finds, trying paths as it does: depth first, each element in its order, a longer path before a shorter one. Whether a path can be finished from a place does not depend on how it got there, so a place that failed is not tried again.
+fn first_link(rest: &str) -> Option<Found> {
+    let s = &rest[2..];
+    let mut failed = vec![false; s.len() + 1];
+    let mut todo = vec![(0usize, 0usize)];
+    while let Some((i, next)) = todo.pop() {
+        let options = if i < s.len() { steps(s, i) } else { Vec::new() };
+        if let Some(&j) = options.get(next) {
+            todo.push((i, next + 1));
+            if !failed[j] {
+                todo.push((j, 0));
+            }
+            continue;
+        }
+        if i > 0 && s.as_bytes().get(i) == Some(&b']') {
+            if let Some(found) = bracket(rest, i + 2) {
+                return Some(found);
+            }
+        }
+        failed[i] = true;
     }
     None
 }

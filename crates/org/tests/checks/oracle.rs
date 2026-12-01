@@ -109,6 +109,16 @@ const CASES: &[(&str, &str, &str)] = &[
         "link\t[[file:a\\[1\\].org][one]]\nlink\t[[x\\\\]]\nlink\t[[a\\b]]\n",
     ),
     (
+        "a run of backslashes before a bracket in a path splits so the bracket is escaped",
+        "[[x\\\\\\\\[y]] and [[a\\\\\\\\]]] and [[b\\\\]]\n",
+        "link\t[[x\\\\\\\\[y]]\nlink\t[[a\\\\\\\\]]\nlink\t[[b\\\\]]\n",
+    ),
+    (
+        "an unescaped bracket in a bracket link's path leaves a plain link inside the brackets",
+        "[[file:a[1].org]] and [[https://x.org/a[b]]\n",
+        "link\tfile:a[1].org\nlink\thttps://x.org/a[b]\n",
+    ),
+    (
         "a bracket link's path can go over lines",
         "See [[https://a\n  b][x]] and [[k \nl]] here\n",
         "link\t[[https://a b][x]]\nlink\t[[k l]]\n",
