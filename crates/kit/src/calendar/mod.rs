@@ -2,6 +2,7 @@
 //! [`CalendarState`] and decides what each [`CalendarEvent`] picks.
 mod day;
 mod grid;
+mod periods;
 mod state;
 mod view;
 

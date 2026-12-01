@@ -1,7 +1,9 @@
 //! The calendar element: header with month and year toggles, then days,
 //! months or years. It draws the state, the picked days, the band and the
 //! disabled days its owner gives it, and sends every press, move, release
-//! and key to the owner as one [`CalendarEvent`].
+//! and key to the owner as one [`CalendarEvent`]. Over a day the owner
+//! calls a grip, the pointer is an open hand; while the owner says an end
+//! is held, it is a closed hand everywhere.
 //!
 //! Derived from GPUI Kit's `gpui-base` calendar and the `gpui-component`
 //! styled facade (Apache-2.0); see NOTICE.
@@ -11,9 +13,9 @@ use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
 use crate::{Button, CONTEXT, Icon, Palette, look};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
-    AccessibleAction, Action, App, Bounds, Div, ElementId, FocusHandle, FontWeight, Hsla,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement,
+    AccessibleAction, Action, App, Bounds, CursorStyle, Div, ElementId, FocusHandle, FontWeight,
+    Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, RenderOnce, Role, Stateful, StatefulInteractiveElement,
     Styled, Window, canvas, div, prelude::FluentBuilder, px,
 };
 use std::{cell::Cell, rc::Rc};
@@ -23,10 +25,7 @@ pub fn other_month(p: &Palette) -> Hsla {
     p.muted
 }
 
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-const FULL_MONTHS: [&str; 12] = [
+pub(super) const FULL_MONTHS: [&str; 12] = [
     "January",
     "February",
     "March",
@@ -47,12 +46,15 @@ type Handler = Rc<dyn Fn(&CalendarEvent, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct Calendar {
     id: ElementId,
-    state: CalendarState,
+    pub(super) state: CalendarState,
     focus: FocusHandle,
-    palette: Palette,
+    pub(super) palette: Palette,
     marks: Vec<NaiveDate>,
     band: Option<(NaiveDate, NaiveDate)>,
     disabled: Vec<NaiveDate>,
+    keys_disabled: Option<Vec<NaiveDate>>,
+    grips: Vec<NaiveDate>,
+    grabbing: bool,
     on_event: Handler,
 }
 
@@ -71,6 +73,9 @@ impl Calendar {
             marks: Vec::new(),
             band: None,
             disabled: Vec::new(),
+            keys_disabled: None,
+            grips: Vec::new(),
+            grabbing: false,
             on_event: Rc::new(|_, _, _| {}),
         }
     }
@@ -93,52 +98,45 @@ impl Calendar {
         self
     }
 
+    /// Days drawn as not pickable while the keyboard is in use, where they
+    /// differ from the pointer's.
+    pub fn keys_disabled(mut self, days: impl IntoIterator<Item = NaiveDate>) -> Self {
+        self.keys_disabled = Some(days.into_iter().collect());
+        self
+    }
+
+    /// Days a press grabs to drag, such as the ends of a range.
+    pub fn grips(mut self, days: impl IntoIterator<Item = NaiveDate>) -> Self {
+        self.grips = days.into_iter().collect();
+        self
+    }
+
+    /// Whether a drag holds a grip now.
+    pub fn grabbing(mut self, on: bool) -> Self {
+        self.grabbing = on;
+        self
+    }
+
+    /// The pointer's shape over `day`, which is `allowed` or not.
+    fn pointer(&self, day: NaiveDate, allowed: bool) -> CursorStyle {
+        match () {
+            _ if self.grabbing => CursorStyle::ClosedHand,
+            _ if self.grips.contains(&day) => CursorStyle::OpenHand,
+            _ if allowed => CursorStyle::PointingHand,
+            _ => CursorStyle::Arrow,
+        }
+    }
+
     /// What the owner does with each event.
     pub fn on_event(mut self, f: impl Fn(&CalendarEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_event = Rc::new(f);
         self
     }
 
-    fn send(&self, e: CalendarEvent) -> impl Fn(&mut Window, &mut App) + 'static {
+    pub(super) fn send(&self, e: CalendarEvent) -> impl Fn(&mut Window, &mut App) + 'static {
         let f = self.on_event.clone();
         move |w, cx| f(&e, w, cx)
     }
-}
-
-/// A pressable item with an accessible name.
-fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    div()
-        .id(id.into())
-        .role(Role::Button)
-        .aria_label(label.into())
-        .h(px(32.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
-        .cursor_pointer()
-}
-
-/// Fill the chosen month or year, named `name`, as a picked day; with the keyboard in use, the cursor is on it.
-fn mark(
-    d: Stateful<Div>,
-    name: String,
-    (chosen, keyboard): (bool, bool),
-    text: Hsla,
-    p: &Palette,
-) -> Stateful<Div> {
-    let state = look::State {
-        chosen,
-        cursor: chosen && keyboard,
-        hovered: false,
-    };
-    let fills = look::Fills {
-        text,
-        chosen: (p.on_accent, shades(p).picked),
-        cursor: shades(p).cursor,
-    };
-    look::item(d, name, state, fills, p.paper, true, p)
-        .when(chosen, |d| d.font_weight(FontWeight::SEMIBOLD))
 }
 
 fn on<A: Action>(el: Stateful<Div>, f: &Handler, nav: Nav, shift: bool) -> Stateful<Div> {
@@ -227,6 +225,7 @@ impl Calendar {
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let (band, fill) = (self.band, shades(&self.palette).band);
         let hovered = self.state.hovered();
+        let grabbing = self.grabbing;
         let weeks = Rc::new(weeks);
         let painted = weeks.clone();
         let at = {
@@ -246,10 +245,19 @@ impl Calendar {
             .relative()
             .flex()
             .flex_col()
+            .when(grabbing, |d| {
+                d.child(crate::probe::cursor(
+                    "calendar-days",
+                    CursorStyle::ClosedHand,
+                ))
+            })
             .child(
                 canvas(
                     move |b, _, _| bounds.set(b),
                     move |b, _, window, cx| {
+                        if grabbing {
+                            window.set_window_cursor_style(CursorStyle::ClosedHand);
+                        }
                         for bar in band_bars(b, &painted, band) {
                             let r = |round| if round { px(DOT / 2.) } else { px(0.) };
                             let (left, right) = (r(bar.round_left), r(bar.round_right));
@@ -300,7 +308,12 @@ impl Calendar {
         let p = self.palette;
         let shade = shades(&p);
         let picked = self.marks.contains(&day);
-        let allowed = !self.disabled.contains(&day);
+        let disabled = match (&self.keys_disabled, keyboard) {
+            (Some(keys), true) => keys,
+            _ => &self.disabled,
+        };
+        let allowed = !disabled.contains(&day);
+        let pointer = self.pointer(day, allowed);
         let banded = self
             .band
             .is_some_and(|(a, b)| a < b && a <= day && day <= b);
@@ -352,6 +365,7 @@ impl Calendar {
             .aria_selected(picked)
             .on_a11y_action(AccessibleAction::Click, move |_, w, cx| activate(w, cx))
             .when(day == s.cursor(), |d| d.aria_active_descendant())
+            .child(crate::probe::cursor(name.clone(), pointer))
             .child(crate::probe(name))
             .relative()
             .flex_1()
@@ -359,53 +373,8 @@ impl Calendar {
             .flex()
             .items_center()
             .justify_center()
-            .when(allowed, |d| d.cursor_pointer())
+            .cursor(pointer)
             .child(face)
-    }
-
-    fn months(&self, keyboard: bool) -> Div {
-        let p = self.palette;
-        let current = self.state.month();
-        div()
-            .grid()
-            .grid_cols(3)
-            .gap(px(4.))
-            .children((1..=12u32).map(|m| {
-                let send = self.send(CalendarEvent::Month(m));
-                let d = item(
-                    ("calendar-pick-month", m as usize),
-                    FULL_MONTHS[m as usize - 1],
-                )
-                .h(px(40.))
-                .child(crate::probe(format!("month-{m}")))
-                .child(MONTHS[m as usize - 1])
-                .on_click(move |_, w, cx| send(w, cx));
-                mark(d, format!("month-{m}"), (m == current, keyboard), p.ink, &p)
-            }))
-    }
-
-    fn years(&self, keyboard: bool) -> Div {
-        let s = &self.state;
-        let p = self.palette;
-        let current = s.year();
-        div()
-            .grid()
-            .grid_cols(5)
-            .gap(px(4.))
-            .children(s.years_on_page().map(|y| {
-                let send = self.send(CalendarEvent::Year(y));
-                let d = item(("calendar-pick-year", y as usize), y.to_string())
-                    .h(px(36.))
-                    .child(crate::probe(format!("year-{y}")))
-                    .child(y.to_string())
-                    .on_click(move |_, w, cx| send(w, cx));
-                let text = if y == s.today().year() {
-                    p.accent
-                } else {
-                    p.ink
-                };
-                mark(d, format!("year-{y}"), (y == current, keyboard), text, &p)
-            }))
     }
 }
 

@@ -2,7 +2,8 @@
 //! a person finds a button by its name; so can a script, and a check can
 //! tell whether it is inside the window and big enough to hit.
 use gpui::{
-    App, Bounds, BoxShadow, Global, Hsla, IntoElement, Pixels, SharedString, Styled, canvas,
+    App, Bounds, BoxShadow, CursorStyle, Global, Hsla, IntoElement, Pixels, SharedString, Styled,
+    canvas,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,6 +21,8 @@ pub struct Controls {
     pub marks: Vec<(SharedString, Mark)>,
     /// The bars of a calendar's band, as painted.
     pub band: Vec<Bar>,
+    /// The pointer's shape over each item that sets one, by name.
+    pub cursors: BTreeMap<SharedString, CursorStyle>,
 }
 
 /// Why an item shows a mark.
@@ -71,6 +74,7 @@ impl Controls {
         c.texts.clear();
         c.marks.clear();
         c.band.clear();
+        c.cursors.clear();
     }
 
     pub fn get(cx: &App, name: &str) -> Option<Bounds<Pixels>> {
@@ -134,4 +138,15 @@ pub fn mark(name: impl Into<SharedString>, mark: Mark) -> impl IntoElement {
     .top_0()
     .left_0()
     .size_full()
+}
+
+/// A child that records `style` as the pointer's shape over the item `name` when the item is drawn.
+pub fn cursor(name: impl Into<SharedString>, style: CursorStyle) -> impl IntoElement {
+    let name = name.into();
+    canvas(
+        move |_, _, cx| {
+            cx.default_global::<Controls>().cursors.insert(name, style);
+        },
+        |_, _, _, _| {},
+    )
 }
