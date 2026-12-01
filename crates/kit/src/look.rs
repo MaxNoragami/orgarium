@@ -13,7 +13,7 @@
 //! in use. Text on any fill is made dark or light enough to read. Each mark
 //! is recorded as painted, for the tests.
 use crate::Palette;
-use crate::probe::{Mark, Why, mark};
+use crate::probe::{Mark, Probed, Why};
 use gpui::{
     AbsoluteLength, BoxShadow, Hsla, InteractiveElement, ParentElement, SharedString, Styled,
     Window, point, px,
@@ -254,27 +254,30 @@ pub fn item<E: Styled + ParentElement + InteractiveElement>(
         Why::Chosen | Why::ChosenCursor => raise(p),
         _ => Vec::new(),
     };
-    let border = has_border(&mut el);
-    let corners = corners(&mut el);
-    let m = Mark {
+    let drawn = crate::probe::ON.then(|| (has_border(&mut el), corners(&mut el)));
+    let mark = |(border, corners): (bool, [f32; 4]), shadow: Vec<_>| Mark {
         why,
         ring: false,
         color: fill,
         ground,
         text: Some(text),
-        shadow: shadow.clone(),
+        shadow,
         border,
         hover: None,
         corners,
         disabled: state.disabled,
     };
+    let recorded = drawn.map(|d| mark(d, shadow.clone()));
     let el = el.bg(fill).text_color(text).shadow(shadow);
     let el = if state.disabled {
         el.opacity(FADED)
     } else {
         el
     };
-    el.child(mark(name, m))
+    match recorded {
+        Some(m) => el.marked(name, || m),
+        None => el,
+    }
 }
 
 /// How much of a disabled item's mark shows.
@@ -291,7 +294,7 @@ pub fn paint_bar(quad: gpui::PaintQuad, window: &mut Window, cx: &mut gpui::App)
             .as_solid()
             .unwrap_or(gpui::transparent_black()),
     };
-    cx.default_global::<crate::Controls>().band.push(bar);
+    crate::probe::record(cx, |c| c.band.push(bar));
     window.paint_quad(quad);
 }
 
@@ -302,19 +305,23 @@ pub fn ringed<E: Styled + ParentElement>(
     ground: Hsla,
     p: &Palette,
 ) -> E {
-    let m = Mark {
-        why: Why::Keyboard,
-        ring: true,
-        color: p.ring,
-        ground,
-        text: None,
-        shadow: vec![ring(p)],
-        border: false,
-        hover: None,
-        corners: corners(&mut el),
-        disabled: false,
-    };
-    el.shadow(vec![ring(p)]).child(mark(name, m))
+    let corners = crate::probe::ON.then(|| corners(&mut el));
+    let el = el.shadow(vec![ring(p)]);
+    match corners {
+        Some(corners) => el.marked(name, || Mark {
+            why: Why::Keyboard,
+            ring: true,
+            color: p.ring,
+            ground,
+            text: None,
+            shadow: vec![ring(p)],
+            border: false,
+            hover: None,
+            corners,
+            disabled: false,
+        }),
+        None => el,
+    }
 }
 
 /// Set the pointer's shape over `hitbox`, or over the whole window, and
@@ -330,6 +337,7 @@ pub fn set_pointer(
         Some(h) => window.set_cursor_style(style, h),
         None => window.set_window_cursor_style(style),
     }
-    let c = cx.default_global::<crate::Controls>();
-    c.cursors.insert(name.into(), style);
+    crate::probe::record(cx, |c| {
+        c.cursors.insert(name.into(), style);
+    });
 }

@@ -3,7 +3,7 @@
 use super::day::shades;
 use super::state::CalendarEvent;
 use super::view::{Calendar, FULL_MONTHS};
-use crate::{Palette, look};
+use crate::{Palette, Probed, look};
 use chrono::Datelike;
 use gpui::{
     Div, ElementId, FontWeight, Hsla, InteractiveElement, ParentElement, Role, SharedString,
@@ -65,7 +65,7 @@ impl Calendar {
                     FULL_MONTHS[m as usize - 1],
                 )
                 .h(px(40.))
-                .child(crate::probe(format!("month-{m}")))
+                .probe(format!("month-{m}"))
                 .child(MONTHS[m as usize - 1])
                 .on_click(move |_, w, cx| send(w, cx));
                 mark(d, format!("month-{m}"), (m == current, keyboard), p.ink, &p)
@@ -84,7 +84,7 @@ impl Calendar {
                 let send = self.send(CalendarEvent::Year(y));
                 let d = item(("calendar-pick-year", y as usize), y.to_string())
                     .h(px(36.))
-                    .child(crate::probe(format!("year-{y}")))
+                    .probe(format!("year-{y}"))
                     .child(y.to_string())
                     .on_click(move |_, w, cx| send(w, cx));
                 let text = if y == s.today().year() {

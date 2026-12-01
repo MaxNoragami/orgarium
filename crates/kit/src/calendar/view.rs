@@ -11,7 +11,7 @@ use super::day::{SQUIRCLE, band_bars, cap, shades};
 use super::grid::{DOT, ROW, WIDTH, day_at};
 use super::pointer::{Held, Press, follow};
 use super::state::{CalendarEvent, CalendarState, CalendarView, Nav};
-use crate::{Button, CONTEXT, Icon, Palette, look};
+use crate::{Button, CONTEXT, Icon, Palette, Probed, look};
 use chrono::{Datelike, NaiveDate};
 use gpui::{
     AccessibleAction, Action, App, Bounds, CursorStyle, Div, ElementId, FocusHandle, FontWeight,
@@ -392,7 +392,7 @@ impl Calendar {
             .aria_selected(picked)
             .on_a11y_action(AccessibleAction::Click, move |_, w, cx| activate(w, cx))
             .when(day == s.cursor(), |d| d.aria_active_descendant())
-            .child(crate::probe(name))
+            .probe(name)
             .relative()
             .flex_1()
             .h(px(ROW))

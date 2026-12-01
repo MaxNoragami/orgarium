@@ -3591,6 +3591,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "libc",
+ "note-page",
  "org-model",
  "org-syntax",
  "org-text",
@@ -6176,6 +6177,7 @@ dependencies = [
  "chrono",
  "gpui-base",
  "gpui-pre",
+ "ui-kit",
 ]
 
 [[package]]

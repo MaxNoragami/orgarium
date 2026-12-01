@@ -3,7 +3,7 @@
 //! times its owner gives it, and sends every press, move, release, key and
 //! digit to the owner as one [`ClockEvent`].
 use super::state::*;
-use crate::{CONTEXT, Palette};
+use crate::{CONTEXT, Palette, Probed};
 use gpui::{
     AccessibleAction, Animation, AnimationExt, App, Bounds, Div, ElementId, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -108,7 +108,7 @@ impl Clock {
         };
         let d = div()
             .id(name)
-            .child(crate::probe(name))
+            .probe(name)
             .role(Role::SpinButton)
             .aria_label(format!("{name} {text}"))
             .px(px(10.))
@@ -259,7 +259,7 @@ impl Clock {
         let v2 = value.clone();
         div()
             .id("dial")
-            .child(crate::probe("dial"))
+            .probe("dial")
             .role(Role::Slider)
             .aria_label(if mode == Mode::Hour {
                 "Hour dial"

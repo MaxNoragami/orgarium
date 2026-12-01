@@ -16,7 +16,12 @@ unicode-bidi.workspace = true
 unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true
 
+[features]
+# Record what is painted, for tests; off in the app.
+probes = ["ui-kit/probes"]
+
 [dev-dependencies]
+note-page = { path = ".", features = ["probes"] }
 testkit.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true

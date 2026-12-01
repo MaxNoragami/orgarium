@@ -1,7 +1,7 @@
 //! A button: an action, or one choice among others shown in a pastel tint.
 //! Built on GPUI Kit's headless button, which brings focus, Enter and
 //! Space, and the accessible role.
-use crate::{Controls, Icon, Palette, look, probe, solid, tooltip::tip};
+use crate::{Icon, Palette, Probed, look, solid, tooltip::tip};
 use gpui::{
     App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
     Refineable, RenderOnce, Role, SharedString, StatefulInteractiveElement, StyleRefinement,
@@ -276,17 +276,21 @@ impl RenderOnce for Button {
         let strong = self.on || self.tone == Tone::Primary;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
         if !self.text.is_empty() {
-            let shown = cx.default_global::<Controls>();
-            shown.texts.insert(self.id.clone(), self.text.clone());
+            let (id, text) = (self.id.clone(), self.text.clone());
+            crate::probe::record(cx, |c| {
+                c.texts.insert(id, text);
+            });
         }
         let icon_only = self.text.is_empty() && self.detail.is_none();
         // An icon alone shows its label as its tooltip when it has no other.
         let tip_text = (self.about.clone()).or_else(|| icon_only.then(|| label.clone()));
-        let labels = crate::probe::Labels {
-            text: self.text.clone(),
-            label: label.clone(),
-            about: tip_text.clone(),
-            disabled: self.disabled,
+        let (shown, said, about) = (self.text.clone(), label.clone(), tip_text.clone());
+        let disabled = self.disabled;
+        let labels = move || crate::probe::Labels {
+            text: shown,
+            label: said,
+            about,
+            disabled,
         };
         let size = if self.grow { 13. } else { 14. };
         let icons = (self.icon, self.end_icon);
@@ -297,8 +301,8 @@ impl RenderOnce for Button {
             .tab_stop(self.tab_stop)
             .focusable(self.focusable)
             .when(self.focusable, |b| b.key_context(BUTTON))
-            .child(probe(self.id.clone()))
-            .child(crate::probe::labels(self.id.clone(), labels))
+            .probe(self.id.clone())
+            .labeled(self.id.clone(), labels)
             .min_h(px(24.))
             .min_w(px(24.))
             .px(px(match (self.grow, icon_only) {

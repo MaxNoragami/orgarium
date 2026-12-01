@@ -1,9 +1,11 @@
-//! Named controls and where they were drawn, for tests and checks:
-//! a person finds a button by its name; so can a script, and a check can
-//! tell whether it is inside the window and big enough to hit.
+//! Named controls and what was painted, for tests and checks: a person
+//! finds a button by its name; so can a script, and a check can tell
+//! whether it is inside the window and big enough to hit. Only a build
+//! with the `probes` feature records anything; tests turn it on through
+//! their dev-dependencies, and the app adds no element for it.
 use gpui::{
-    App, Bounds, BoxShadow, CursorStyle, Global, Hsla, IntoElement, Pixels, SharedString, Styled,
-    canvas,
+    App, Bounds, BoxShadow, CursorStyle, Global, Hsla, IntoElement, ParentElement, Pixels,
+    SharedString, Styled, canvas,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,6 +97,9 @@ impl Global for Controls {}
 impl Controls {
     /// Forget the last frame's controls; call before drawing a new one.
     pub fn clear(cx: &mut App) {
+        if !ON {
+            return;
+        }
         let c = cx.default_global::<Controls>();
         c.drawn.clear();
         c.over.clear();
@@ -119,9 +124,69 @@ impl Controls {
     }
 }
 
+/// Whether this build records what is painted: only with the `probes` feature, which tests turn on.
+pub const ON: bool = cfg!(feature = "probes");
+
+/// Children that record what is painted. Without the `probes` feature each returns the element as it was, so the app gets no extra element; what to record is made only when it is recorded.
+pub trait Probed: ParentElement + Sized {
+    /// Record this element's bounds and the text color it hands down, under `name`.
+    fn probe(self, name: impl Into<SharedString>) -> Self {
+        if ON { self.child(probe(name)) } else { self }
+    }
+
+    /// Record `name` as shown, for a note that is not a control.
+    fn note(self, name: impl FnOnce() -> SharedString) -> Self {
+        if ON { self.child(note(name())) } else { self }
+    }
+
+    /// Record the controls `names` in this popover as drawn over the others.
+    fn popup(self, names: impl FnOnce() -> Vec<SharedString>) -> Self {
+        if ON { self.child(popup(names())) } else { self }
+    }
+
+    /// Record the mark on the item `name` when it is painted.
+    fn marked(self, name: impl Into<SharedString>, mark: impl FnOnce() -> Mark) -> Self {
+        if ON {
+            self.child(marked(name.into(), mark()))
+        } else {
+            self
+        }
+    }
+
+    /// Record what the button `name` shows and says when it is drawn.
+    fn labeled(self, name: SharedString, labels: impl FnOnce() -> Labels) -> Self {
+        if ON {
+            self.child(labeled(name, labels()))
+        } else {
+            self
+        }
+    }
+
+    /// Record this element as a raised surface, from its style as it is now: call it after the last style is set.
+    fn surfaced(mut self) -> Self
+    where
+        Self: Styled,
+    {
+        if !ON {
+            return self;
+        }
+        let surface = crate::look::surface(&mut self);
+        self.child(surfaced(surface))
+    }
+}
+
+impl<E: ParentElement + Sized> Probed for E {}
+
+/// Run `record` on the controls drawn, in a build that records.
+pub fn record(cx: &mut App, record: impl FnOnce(&mut Controls)) {
+    if ON {
+        record(cx.default_global::<Controls>());
+    }
+}
+
 /// A child of a popover that records the controls `names` in it as
 /// drawn over the others.
-pub fn popup(names: Vec<SharedString>) -> impl IntoElement {
+fn popup(names: Vec<SharedString>) -> impl IntoElement {
     canvas(
         move |_, _, cx| cx.default_global::<Controls>().over.extend(names),
         |_, _, _, _| {},
@@ -132,11 +197,14 @@ pub fn popup(names: Vec<SharedString>) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records its parent's bounds under `name` when drawn.
+/// A child that records its parent's bounds under `name` when drawn; prefer [`Probed::probe`], which adds no element to the app.
 pub fn probe(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
         move |b, window, cx| {
+            if !ON {
+                return;
+            }
             let ink = window.text_style().color;
             let c = cx.default_global::<Controls>();
             c.drawn.insert(name.clone(), b);
@@ -150,11 +218,14 @@ pub fn probe(name: impl Into<SharedString>) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records `name` as shown, for a note that is not a control.
+/// A child that records `name` as shown, for a note that is not a control; prefer [`Probed::note`], which adds no element to the app.
 pub fn note(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
         move |_, window, cx| {
+            if !ON {
+                return;
+            }
             let ink = window.text_style().color;
             let c = cx.default_global::<Controls>();
             c.shown.insert(name.clone());
@@ -165,8 +236,7 @@ pub fn note(name: impl Into<SharedString>) -> impl IntoElement {
 }
 
 /// A child that records `mark` on the item `name` when the item is painted: an item laid out but not painted records nothing.
-pub fn mark(name: impl Into<SharedString>, mark: Mark) -> impl IntoElement {
-    let name = name.into();
+fn marked(name: SharedString, mark: Mark) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |_, _, _, cx| cx.default_global::<Controls>().marks.push((name, mark)),
@@ -178,7 +248,7 @@ pub fn mark(name: impl Into<SharedString>, mark: Mark) -> impl IntoElement {
 }
 
 /// A child that records `surface`, its parent's look, with the parent's bounds when it is painted.
-pub fn surface(surface: Surface) -> impl IntoElement {
+fn surfaced(surface: Surface) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, _, cx| {
@@ -193,7 +263,7 @@ pub fn surface(surface: Surface) -> impl IntoElement {
 }
 
 /// A child that records what the button `name` shows and says when it is drawn.
-pub fn labels(name: SharedString, labels: Labels) -> impl IntoElement {
+fn labeled(name: SharedString, labels: Labels) -> impl IntoElement {
     canvas(
         move |_, _, cx| {
             cx.default_global::<Controls>().buttons.insert(name, labels);

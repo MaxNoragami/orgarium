@@ -18,7 +18,7 @@ pub use dropdown::{Dropdown, Item};
 pub use icon::Icon;
 pub use segmented::Segmented;
 
-pub use probe::{Controls, probe};
+pub use probe::{Controls, Probed, probe};
 
 use gpui::{
     App, BoxShadow, Div, Hsla, InteractiveElement, KeyBinding, ParentElement, Role, SharedString,
@@ -27,11 +27,7 @@ use gpui::{
 
 /// A popover card, named `id` and read out as a dialog called `label`.
 pub fn dialog(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .child(probe(id))
-        .role(Role::Dialog)
-        .aria_label(label)
+    div().id(id).probe(id).role(Role::Dialog).aria_label(label)
 }
 
 /// Colors and face the pickers draw with, given by the app.
@@ -85,15 +81,13 @@ pub fn lift(p: &Palette) -> Vec<BoxShadow> {
 /// Paper, a quiet 1 px edge, a 6 px radius and a small soft shadow: what a
 /// popover sits on. While it shows, the wheel counts as the pointer.
 pub fn raised<E: Styled + ParentElement>(el: E, p: &Palette) -> E {
-    let mut el = el
-        .child(look::track_wheel())
+    el.child(look::track_wheel())
         .bg(p.paper)
         .border_1()
         .border_color(p.edge)
         .rounded(px(6.))
-        .shadow(lift(p));
-    let surface = look::surface(&mut el);
-    el.child(probe::surface(surface))
+        .shadow(lift(p))
+        .surfaced()
 }
 
 /// Transitions between a picker's views. Off by default: a view

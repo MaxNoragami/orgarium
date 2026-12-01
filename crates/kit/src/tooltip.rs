@@ -1,5 +1,5 @@
 //! Tooltips: a short note shown on hover, where explanations go.
-use crate::Palette;
+use crate::{Palette, Probed};
 use gpui::{
     AnyView, App, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render,
     Role, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
@@ -23,8 +23,8 @@ impl Render for Tip {
             .text_color(p.ink)
             .font_family(p.font)
             .text_size(px(12.))
-            .child(crate::probe::note("tooltip"))
-            .child(crate::probe::note(format!("tooltip: {}", self.text)))
+            .note(|| "tooltip".into())
+            .note(|| format!("tooltip: {}", self.text).into())
             .child(self.text.clone())
     }
 }
