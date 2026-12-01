@@ -107,26 +107,38 @@ pub(crate) fn url(s: &str, i: usize) -> Option<Found> {
     })
 }
 
-/// Whether a link type after `c` is inside a word, so not at the `word-start` that `org-link-plain-re` needs.
-///
-/// Emacs sees a word start between word characters of different scripts, so only a Latin word character joins a type that follows: an ASCII letter or digit, `$`, `%` or `'`, which Org's syntax table makes word characters, a Latin letter, `²`, `³`, `¹` or `µ`, and any combining mark.
+/// Whether `c` keeps a link type, `src_` or `call_` after it from the word start that `\\<` needs, as Emacs sees one before a Latin letter: `c` is a word character of Org's syntax table, in a Latin block of Emacs's `char-script-table` or a combining mark, which `word-combining-categories` joins to any word. Emacs sees no word start after a C1 control character either.
 pub(crate) fn joins_latin_word(c: char) -> bool {
-    let latin = |c: char| match c as u32 {
-        0xB2 | 0xB3 | 0xB5 | 0xB9 => true,
-        0xC0..=0x24F => c != '×' && c != '÷',
-        0x2B0..=0x2FF | 0x1E00..=0x1EFF | 0x2C60..=0x2C7F | 0xA720..=0xA7FF | 0xAB30..=0xAB6F => {
-            c.is_alphabetic()
+    (word(c) && (latin(c) || combining(c))) || ('\u{80}'..='\u{9f}').contains(&c)
+}
+
+/// The blocks Emacs's `char-script-table` gives the script `latin`.
+fn latin(c: char) -> bool {
+    matches!(c as u32,
+        0x0..=0x7F | 0xA0..=0x24F | 0x2B0..=0x2E9 | 0x2EC..=0x36F | 0x1AB0..=0x1AFF
+        | 0x1DC0..=0x1EFF | 0x2C60..=0x2C7F | 0xA700..=0xA7FF | 0xAB30..=0xAB64
+        | 0xAB66..=0xAB6F | 0xFB00..=0xFB06 | 0xFE20..=0xFE2F | 0x10780..=0x107BF
+        | 0x1DF00..=0x1DFFF)
+}
+
+/// A character in Emacs's category `^`: a nonspacing mark, or a combining mark for symbols.
+fn combining(c: char) -> bool {
+    use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
+    c.general_category() == GeneralCategory::NonspacingMark || ('\u{20D0}'..='\u{20FF}').contains(&c)
+}
+
+/// Whether Org's syntax table makes `c`, a Latin character or a combining mark, a word character: in ASCII, letters, digits, `$`, `%` and `'`; in Latin-1, letters but `ª` and `º`, and `¥`, `²`, `³`, `·` and `¹`; above, all but eight spacing modifiers and three Tibetan marks, which are punctuation.
+fn word(c: char) -> bool {
+    match c {
+        '\0'..='\x7f' => c.is_ascii_alphanumeric() || matches!(c, '$' | '%' | '\''),
+        '\u{80}'..='\u{ff}' => {
+            (c.is_alphabetic() && !matches!(c, 'ª' | 'º')) || matches!(c, '¥' | '²' | '³' | '·' | '¹')
         }
-        0xFB00..=0xFB06 => true,
-        _ => false,
-    };
-    let combining = |c: char| {
-        matches!(c as u32,
-            0x300..=0x36F | 0x483..=0x489 | 0x591..=0x5BD | 0x610..=0x61A | 0x64B..=0x65F
-            | 0x670 | 0x6D6..=0x6DC | 0x900..=0x903 | 0x93A..=0x94F | 0x1AB0..=0x1AFF
-            | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
-    };
-    c.is_ascii_alphanumeric() || matches!(c, '$' | '%' | '\'') || latin(c) || combining(c)
+        _ => !matches!(
+            c,
+            'ˇ' | 'ˉ' | 'ː' | '˘' | '˙' | '˚' | '˛' | '˝' | '\u{F18}' | '\u{F39}' | '\u{FC6}'
+        ),
+    }
 }
 
 /// A character of a link path that is no space or bracket.
