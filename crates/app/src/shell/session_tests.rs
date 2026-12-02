@@ -2,9 +2,8 @@
 use super::Shell;
 use super::registry::set_session_writer_for_test;
 use super::tests::{app, cmd, notes, open, real};
-use gpui::AppContext;
 use runtime::test_support::IoPause;
-use runtime::{AUTOSAVE_DELAY, CanonicalPath, SessionWriter, load_session};
+use runtime::{AUTOSAVE_DELAY, CanonicalPath, load_session};
 use std::fs;
 
 #[test]
@@ -18,10 +17,7 @@ fn autosave_updates_session_caret_for_crash_recovery() {
     let mut app = app();
     let clock = app.executor();
     let (_, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| {
-        let writer = cx.new(|_| SessionWriter::new(session_file.clone()));
-        set_session_writer_for_test(writer, cx);
-    });
+    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
 
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input(" world");
@@ -46,8 +42,7 @@ fn closing_window_removes_it_from_session_snapshot() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        let writer = cx.new(|_| SessionWriter::new(session_file.clone()));
-        set_session_writer_for_test(writer, cx);
+        set_session_writer_for_test(session_file.clone(), cx);
         crate::open_or_focus(ca.clone(), cx);
         crate::open_or_focus(cb.clone(), cx);
     });
@@ -91,10 +86,7 @@ fn quit_captures_final_session_after_flush() {
 
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| {
-        let writer = cx.new(|_| SessionWriter::new(session_file.clone()));
-        set_session_writer_for_test(writer, cx);
-    });
+    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
 
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("!");

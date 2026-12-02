@@ -15,7 +15,7 @@ impl Global for Store {}
 struct Notebooks {
     by_root: BTreeMap<PathBuf, WeakEntity<Notebook>>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
-    session: Option<Entity<SessionWriter>>,
+    session: Option<SessionWriter>,
     quit_task: Option<Task<()>>,
     use_os_watcher: bool,
 }
@@ -26,15 +26,14 @@ pub fn store(cx: &App) -> Entity<DocumentStore> {
 }
 
 pub fn init_store(cx: &mut App) {
-    let session = runtime::default_session_path().map(|f| cx.new(|_| SessionWriter::new(f)));
-    init_runtime(cx, true, session);
+    init_runtime(
+        cx,
+        true,
+        runtime::default_session_path().map(SessionWriter::new),
+    );
 }
 
-pub(super) fn init_runtime(
-    cx: &mut App,
-    use_os_watcher: bool,
-    session: Option<Entity<SessionWriter>>,
-) {
+pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, session: Option<SessionWriter>) {
     if cx.try_global::<Store>().is_none() {
         let store = cx.new(|_| DocumentStore::new());
         cx.set_global(Store(store));
@@ -49,11 +48,11 @@ pub(super) fn init_runtime(
 }
 
 #[cfg(test)]
-pub(super) fn set_session_writer_for_test(writer: Entity<SessionWriter>, cx: &mut App) {
+pub(super) fn set_session_writer_for_test(file: PathBuf, cx: &mut App) {
     if !cx.has_global::<Notebooks>() {
         cx.set_global(Notebooks::default());
     }
-    cx.global_mut::<Notebooks>().session = Some(writer);
+    cx.global_mut::<Notebooks>().session = Some(SessionWriter::new(file));
 }
 
 pub(super) fn acquire_notebook(root: PathBuf, cx: &mut App) -> Entity<Notebook> {
@@ -162,8 +161,11 @@ pub fn persist_session(cx: &mut App) {
 }
 
 pub(super) fn enqueue_session(entries: Vec<SessionEntry>, cx: &mut App) {
-    if let Some(writer) = cx.try_global::<Notebooks>().and_then(|n| n.session.clone()) {
-        writer.update(cx, |w, cx| w.enqueue(entries, cx));
+    let bg = cx.background_executor().clone();
+    if cx.has_global::<Notebooks>()
+        && let Some(w) = cx.global_mut::<Notebooks>().session.as_mut()
+    {
+        w.enqueue(entries, &bg);
     }
 }
 
@@ -184,11 +186,15 @@ fn surface_on(path: &CanonicalPath, msg: String, cx: &mut App) {
 }
 
 fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
-    let writer = cx
-        .try_global::<Notebooks>()
-        .and_then(|n| n.session.clone())?;
+    if !cx.has_global::<Notebooks>() {
+        return None;
+    }
     let entries = collect_session(None, None, cx);
-    Some(writer.update(cx, |w, cx| w.flush(entries, QUIT_FLUSH_DEADLINE, cx)))
+    let bg = cx.background_executor().clone();
+    cx.global_mut::<Notebooks>()
+        .session
+        .as_mut()
+        .map(|w| w.flush(entries, &bg))
 }
 
 /// Flush `paths` with lease enforcement and optional `deadline`, then verify target shells stayed clean.

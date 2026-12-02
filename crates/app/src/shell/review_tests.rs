@@ -2,9 +2,8 @@
 use super::Shell;
 use super::registry::set_session_writer_for_test;
 use super::tests::{app, cmd, follow, notes, open, real, text};
-use gpui::AppContext;
 use runtime::test_support::IoPause;
-use runtime::{AUTOSAVE_DELAY, CanonicalPath, SessionWriter, WatchEvent, load_session};
+use runtime::{AUTOSAVE_DELAY, CanonicalPath, WatchEvent, load_session};
 use std::fs;
 
 #[test]
@@ -211,10 +210,7 @@ fn clean_quit_awaits_final_session_write() {
 
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| {
-        let writer = cx.new(|_| SessionWriter::new(session_file.clone()));
-        set_session_writer_for_test(writer, cx);
-    });
+    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
 
     let pause = IoPause::before();
     shell.update(cx, |s, cx| s.request_quit(cx));

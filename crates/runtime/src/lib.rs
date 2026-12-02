@@ -19,8 +19,7 @@ pub use note_state::{
     DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
 };
 pub use notebook::{
-    INDEX_BATCH_SIZE, LiveIndex, Notebook, WATCH_DEBOUNCE, WatchEvent, WatchSource,
-    start_os_watcher,
+    LiveIndex, Notebook, WATCH_DEBOUNCE, WatchEvent, WatchSource, start_os_watcher,
 };
 pub use path::{CanonicalPath, decode_path, encode_path};
 pub use session::{SessionEntry, SessionWriter, default_session_path, load_session, save_session};

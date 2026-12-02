@@ -1,10 +1,11 @@
 //! Lossless plain-text session persistence storing open note paths and carets across restarts.
 use crate::io::{atomic_write, unblock};
 use crate::path::{CanonicalPath, decode_path, encode_path};
-use gpui::{Context, Task};
+use gpui::{BackgroundExecutor, Task};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::{fs, io, time::Duration};
+use std::sync::{Arc, Mutex};
+use std::{fs, io};
 
 /// One open note and its caret offset saved in the session file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,69 +14,56 @@ pub struct SessionEntry {
     pub caret: usize,
 }
 
+type WriterState = Arc<Mutex<(bool, Option<Vec<SessionEntry>>)>>;
+
+struct ClearInFlight(WriterState);
+impl Drop for ClearInFlight {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().0 = false;
+    }
+}
+
 /// Latest-wins background writer for the session file.
 pub struct SessionWriter {
     file: PathBuf,
-    in_flight: bool,
-    pending: Option<Vec<SessionEntry>>,
-    _task: Option<Task<()>>,
-    done: Option<async_channel::Sender<()>>,
+    state: WriterState,
+    task: Option<Task<()>>,
 }
 
 impl SessionWriter {
     pub fn new(file: PathBuf) -> Self {
         Self {
             file,
-            in_flight: false,
-            pending: None,
-            _task: None,
-            done: None,
+            state: Arc::new(Mutex::new((false, None))),
+            task: None,
         }
     }
 
     /// Queue `entries` to write; replaces any unstarted snapshot while a write is in flight.
-    pub fn enqueue(&mut self, entries: Vec<SessionEntry>, cx: &mut Context<Self>) {
-        if self.in_flight {
-            self.pending = Some(entries);
-        } else {
-            self.launch(entries, cx);
+    pub fn enqueue(&mut self, entries: Vec<SessionEntry>, bg: &BackgroundExecutor) {
+        let mut st = self.state.lock().unwrap();
+        st.1 = Some(entries);
+        if st.0 {
+            return;
         }
-    }
-
-    /// Queue `entries` and wait for the write to finish or `deadline` to elapse.
-    pub fn flush(
-        &mut self,
-        entries: Vec<SessionEntry>,
-        deadline: Duration,
-        cx: &mut Context<Self>,
-    ) -> Task<()> {
-        self.enqueue(entries, cx);
-        let (tx, rx) = async_channel::bounded(1);
-        self.done = Some(tx.clone());
-        cx.spawn(async move |_, cx| {
-            let _timer = cx.spawn(async move |cx| {
-                cx.background_executor().timer(deadline).await;
-                let _ = tx.try_send(());
-            });
-            let _ = rx.recv().await;
-        })
-    }
-
-    fn launch(&mut self, entries: Vec<SessionEntry>, cx: &mut Context<Self>) {
-        let file = self.file.clone();
-        self.in_flight = true;
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let bg = cx.background_executor().clone();
-            let _ = unblock(&bg, move || save_session(&file, &entries)).await;
-            let _ = this.update(cx, |w, cx| {
-                w.in_flight = false;
-                if let Some(next) = w.pending.take() {
-                    w.launch(next, cx);
-                } else if let Some(tx) = w.done.take() {
-                    let _ = tx.try_send(());
-                }
-            });
+        st.0 = true;
+        drop(st);
+        let (file, state, bg_loop) = (self.file.clone(), Arc::clone(&self.state), bg.clone());
+        self.task = Some(bg.spawn(async move {
+            let _guard = ClearInFlight(Arc::clone(&state));
+            loop {
+                let next = state.lock().unwrap().1.take();
+                let Some(batch) = next else { break };
+                let f = file.clone();
+                let _ = unblock(&bg_loop, move || save_session(&f, &batch)).await;
+            }
         }));
+    }
+
+    /// Queue `entries` and return a task that completes once the latest snapshot is on disk.
+    pub fn flush(&mut self, entries: Vec<SessionEntry>, bg: &BackgroundExecutor) -> Task<()> {
+        self.enqueue(entries, bg);
+        self.task.take().unwrap_or_else(|| Task::ready(()))
     }
 }
 

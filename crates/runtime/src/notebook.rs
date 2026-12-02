@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Default number of `.org` files read and parsed per background batch.
-pub const INDEX_BATCH_SIZE: usize = 32;
+const INDEX_BATCH_SIZE: usize = 32;
 /// Coalescing window for bursts of filesystem events (such as `git checkout`).
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
 
@@ -46,7 +46,6 @@ pub struct LiveIndex {
     files: BTreeMap<PathBuf, (u64, Option<Vec<Note>>)>,
     gen_seq: u64,
     ready: bool,
-    revision: u64,
 }
 
 impl LiveIndex {
@@ -56,7 +55,6 @@ impl LiveIndex {
             files: BTreeMap::new(),
             gen_seq: 0,
             ready: false,
-            revision: 0,
         }
     }
 
@@ -100,9 +98,6 @@ impl LiveIndex {
             changed |= self.files.get(&path).and_then(|(_, v)| v.as_ref()) != next.as_ref();
             self.files.insert(path, (op_gen, next));
         }
-        if changed {
-            self.revision += 1;
-        }
         changed
     }
 
@@ -123,9 +118,6 @@ impl LiveIndex {
             self.ready = true;
             changed = true;
         }
-        if changed {
-            self.revision += 1;
-        }
         changed
     }
 
@@ -137,12 +129,7 @@ impl LiveIndex {
             .flatten()
             .cloned()
             .collect();
-        Arc::new(Index::from_notes(
-            self.root.clone(),
-            notes,
-            self.ready,
-            self.revision,
-        ))
+        Arc::new(Index::from_notes(self.root.clone(), notes, self.ready))
     }
 }
 

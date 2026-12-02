@@ -1,6 +1,6 @@
 //! Notes in a folder tree: titles, Org IDs, in-memory link resolution, and incremental index state.
 use org_model::{BlockKind, Document, DrawerBody};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 /// A link destination: a whole note or a heading with an ID.
@@ -19,9 +19,7 @@ pub struct Index {
     root: PathBuf,
     notes: Vec<Note>,
     by_id: HashMap<String, usize>,
-    paths: HashSet<PathBuf>,
     ready: bool,
-    revision: u64,
 }
 
 /// Parsed link target before consulting the index or disk.
@@ -29,13 +27,6 @@ pub struct Index {
 pub enum LinkTarget {
     Id(String),
     File(PathBuf),
-    External(String),
-}
-
-/// Where a link leads: a note (with optional ID to locate) or an external URL.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Destination {
-    Note { path: PathBuf, id: Option<String> },
     External(String),
 }
 
@@ -205,13 +196,11 @@ fn heading_title(doc: &Document, i: usize) -> String {
 }
 
 impl Index {
-    /// Build an indexed snapshot from `notes`, constructing O(1) ID and path lookup tables.
-    pub fn from_notes(root: PathBuf, mut notes: Vec<Note>, ready: bool, revision: u64) -> Self {
+    /// Build an indexed snapshot from `notes`, constructing an O(1) ID lookup table.
+    pub fn from_notes(root: PathBuf, mut notes: Vec<Note>, ready: bool) -> Self {
         notes.sort_by(|a, b| a.path.cmp(&b.path));
         let mut by_id = HashMap::new();
-        let mut paths = HashSet::new();
         for (i, n) in notes.iter().enumerate() {
-            paths.insert(n.path.clone());
             if let Some(id) = &n.id {
                 by_id.entry(id.to_ascii_lowercase()).or_insert(i);
             }
@@ -220,9 +209,7 @@ impl Index {
             root,
             notes,
             by_id,
-            paths,
             ready,
-            revision,
         }
     }
 
@@ -234,7 +221,7 @@ impl Index {
                 notes.extend(notes_in(&org_syntax::parse(&src), &path));
             }
         }
-        Self::from_notes(root.to_path_buf(), notes, true, 1)
+        Self::from_notes(root.to_path_buf(), notes, true)
     }
 
     pub fn root(&self) -> &Path {
@@ -249,29 +236,10 @@ impl Index {
         self.ready
     }
 
-    pub fn revision(&self) -> u64 {
-        self.revision
-    }
-
     /// Look up the note path holding `id` (case-insensitive) in O(1).
     pub fn lookup_id(&self, id: &str) -> Option<&Path> {
         let &i = self.by_id.get(&id.to_ascii_lowercase())?;
         Some(self.notes[i].path.as_path())
-    }
-
-    /// Resolve `target` strictly in memory with zero disk I/O.
-    pub fn resolve(&self, target: &str, from: &Path) -> Option<Destination> {
-        match parse_link(target, from)? {
-            LinkTarget::Id(id) => self.lookup_id(&id).map(|p| Destination::Note {
-                path: p.to_path_buf(),
-                id: Some(id),
-            }),
-            LinkTarget::File(path) => self
-                .paths
-                .contains(&path)
-                .then_some(Destination::Note { path, id: None }),
-            LinkTarget::External(url) => Some(Destination::External(url)),
-        }
     }
 
     /// Title of the note or heading `target` leads to, strictly in memory (zero disk I/O).
@@ -369,29 +337,21 @@ mod tests {
                 ("Part", Some("PPP"))
             ]
         );
-        assert_eq!(
-            index.resolve("id:PPP", &b),
-            Some(Destination::Note {
-                path: a.clone(),
-                id: Some("PPP".into())
-            })
-        );
+        assert_eq!(parse_link("id:PPP", &b), Some(LinkTarget::Id("PPP".into())));
+        assert_eq!(index.lookup_id("PPP"), Some(a.as_path()));
         let doc = org_syntax::parse(&std::fs::read_to_string(&a).unwrap());
         assert_eq!(locate(&doc, "ppp"), Some(Place::Heading(2)));
         assert_eq!(locate(&doc, "AAA"), Some(Place::Note));
         assert_eq!(locate(&doc, "BBB"), None);
         assert_eq!(
-            index.resolve("file:../b.org", &a),
-            Some(Destination::Note {
-                path: b.clone(),
-                id: None
-            })
+            parse_link("file:../b.org", &a),
+            Some(LinkTarget::File(b.clone()))
         );
         assert_eq!(Index::target(&index.notes()[0], &a), "file:../b.org");
-        assert!(matches!(
-            index.resolve("https://x.org", &a),
-            Some(Destination::External(_))
-        ));
+        assert_eq!(
+            parse_link("https://x.org", &a),
+            Some(LinkTarget::External("https://x.org".into()))
+        );
         for (target, from, title) in [
             ("id:aaa", &a, Some("Alpha")),
             ("id:AAA", &a, Some("Alpha")),

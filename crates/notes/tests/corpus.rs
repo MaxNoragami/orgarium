@@ -10,7 +10,7 @@ fn corpus_id_links_resolve() {
         .collect();
     notes.sort_by(|a, b| (&a.path, a.heading, &a.id).cmp(&(&b.path, b.heading, &b.id)));
     notes.dedup();
-    let index = notebook::Index::from_notes(Default::default(), notes, true, 0);
+    let index = notebook::Index::from_notes(Default::default(), notes, true);
     let (mut total, mut missing) = (0, 0);
     for note in index.notes().iter().filter(|n| !n.heading) {
         let doc = org_syntax::parse(&std::fs::read_to_string(&note.path).unwrap());
@@ -31,7 +31,10 @@ fn corpus_id_links_resolve() {
             });
             for target in marks.chain(atoms).filter(|t| t.starts_with("id:")) {
                 total += 1;
-                if index.resolve(&target, &note.path).is_none() {
+                if !matches!(
+                    notebook::parse_link(&target, &note.path),
+                    Some(notebook::LinkTarget::Id(id)) if index.lookup_id(&id).is_some()
+                ) {
                     missing += 1;
                 }
             }

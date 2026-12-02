@@ -1,8 +1,7 @@
-use gpui::{AppContext, TestAppContext};
+use gpui::TestAppContext;
 use runtime::test_support::IoPause;
 use runtime::{CanonicalPath, SessionEntry, SessionWriter, load_session, save_session};
 use std::fs;
-use std::time::Duration;
 
 #[test]
 fn session_round_trips_open_notes_and_carets() {
@@ -64,20 +63,21 @@ async fn session_writer_serializes_and_coalesces_writes(cx: &mut TestAppContext)
     fs::write(a.as_path(), "alpha").unwrap();
 
     let pause = IoPause::before();
-    let writer = cx.new(|_| SessionWriter::new(file.clone()));
+    let mut writer = SessionWriter::new(file.clone());
+    let bg = cx.background_executor.clone();
     let mk = |caret| {
         vec![SessionEntry {
             path: a.clone(),
             caret,
         }]
     };
-    writer.update(cx, |w, cx| w.enqueue(mk(1), cx));
+    writer.enqueue(mk(1), &bg);
     cx.run_until_parked();
     assert!(pause.try_take_started());
     assert_eq!(pause.count(), 1);
 
-    writer.update(cx, |w, cx| w.enqueue(mk(2), cx));
-    let flushed = writer.update(cx, |w, cx| w.flush(mk(3), Duration::from_secs(2), cx));
+    writer.enqueue(mk(2), &bg);
+    let flushed = writer.flush(mk(3), &bg);
     cx.run_until_parked();
     assert_eq!(pause.count(), 1, "writes are strictly serialized");
 
