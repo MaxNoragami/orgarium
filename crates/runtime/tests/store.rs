@@ -74,10 +74,9 @@ async fn writer_coalesces_edits_while_write_is_in_flight(cx: &mut TestAppContext
     let buf = Arc::new(Mutex::new((0, "v0".to_owned())));
 
     let pause = IoPause::before();
-    let store = cx.new(|cx| {
+    let store = cx.new(|_| {
         let mut s = DocumentStore::new();
-        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
-            .unwrap();
+        s.register(path.clone(), base, 0, buf_reader(&buf));
         s
     });
 
@@ -121,10 +120,9 @@ async fn edit_between_disk_commit_and_result_delivery_is_flushed(cx: &mut TestAp
     let buf = Arc::new(Mutex::new((1u64, "v1".to_owned())));
 
     let pause = IoPause::after_commit();
-    let store = cx.new(|cx| {
+    let store = cx.new(|_| {
         let mut s = DocumentStore::new();
-        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
-            .unwrap();
+        s.register(path.clone(), base, 0, buf_reader(&buf));
         s
     });
 
@@ -157,10 +155,9 @@ async fn force_save_queues_behind_in_flight_write_without_racing(cx: &mut TestAp
     let buf = Arc::new(Mutex::new((1, "first".to_owned())));
 
     let pause = IoPause::before();
-    let store = cx.new(|cx| {
+    let store = cx.new(|_| {
         let mut s = DocumentStore::new();
-        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
-            .unwrap();
+        s.register(path.clone(), base, 0, buf_reader(&buf));
         s
     });
 
@@ -206,10 +203,9 @@ async fn lease_blocks_prepare_leave_until_dropped(cx: &mut TestAppContext) {
     let base = read_note(&path).unwrap();
     let buf = Arc::new(Mutex::new((1, "draft".to_owned())));
 
-    let store = cx.new(|cx| {
+    let store = cx.new(|_| {
         let mut s = DocumentStore::new();
-        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
-            .unwrap();
+        s.register(path.clone(), base, 0, buf_reader(&buf));
         s
     });
 
@@ -248,9 +244,9 @@ async fn autosave_debounces_and_snapshots_text_only_once(cx: &mut TestAppContext
             },
         )
     };
-    let store = cx.new(|cx| {
+    let store = cx.new(|_| {
         let mut s = DocumentStore::new();
-        s.register(path.clone(), None, base, 0, reader, cx).unwrap();
+        s.register(path.clone(), base, 0, reader);
         s
     });
 
@@ -278,10 +274,9 @@ async fn external_edit_causes_conflict_status_and_event(cx: &mut TestAppContext)
     let buf = Arc::new(Mutex::new((1, "from app".to_owned())));
 
     let events = Arc::new(Mutex::new(Vec::new()));
-    let store = cx.new(|cx| {
+    let store = cx.new(|_| {
         let mut s = DocumentStore::new();
-        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
-            .unwrap();
+        s.register(path.clone(), base, 0, buf_reader(&buf));
         s
     });
     let log = Arc::clone(&events);
@@ -334,12 +329,10 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
     let bb = Arc::new(Mutex::new((1u64, "b1".to_owned())));
 
     let pause = IoPause::before();
-    let store = cx.new(|cx| {
+    let store = cx.new(|_| {
         let mut s = DocumentStore::new();
-        s.register(a.clone(), None, da, 0, buf_reader(&ba), cx)
-            .unwrap();
-        s.register(b.clone(), None, db, 0, buf_reader(&bb), cx)
-            .unwrap();
+        s.register(a.clone(), da, 0, buf_reader(&ba));
+        s.register(b.clone(), db, 0, buf_reader(&bb));
         s
     });
 

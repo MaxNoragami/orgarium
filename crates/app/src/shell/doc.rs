@@ -1,6 +1,7 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::registry::{
-    acquire_notebook, collect_session, enqueue_session, register_shell, store as global_store,
+    acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, register_shell,
+    store as global_store,
 };
 use super::reload::remap_caret;
 use super::{Arrival, Miss, Shell, header::Control};
@@ -52,14 +53,8 @@ impl Shell {
             DiskState::Missing => String::new(),
         };
         let page = Self::new_page(text, cx);
-        let (owner, rev, reader) = (
-            cx.entity_id(),
-            page.read(cx).editor.note.revision(),
-            page_reader(&page),
-        );
-        let _ = store.update(cx, |s, cx| {
-            s.register(path.clone(), Some(owner), base, rev, reader, cx)
-        });
+        let (rev, reader) = (page.read(cx).editor.note.revision(), page_reader(&page));
+        store.update(cx, |s, _| s.register(path.clone(), base, rev, reader));
         finish_page(&notebook, &path, &page, caret, window, cx);
         register_shell(window.window_handle(), cx.entity().downgrade(), cx);
         Self {
@@ -155,9 +150,8 @@ impl Shell {
             remap_caret(p.text(), p.editor.sel.head, text)
         };
         let page = Self::new_page(text.to_owned(), cx);
-        let (owner, path, reader) = (cx.entity_id(), self.path.clone(), page_reader(&page));
-        self.store
-            .update(cx, |s, _| s.rebind_reader(&path, owner, reader));
+        let (path, reader) = (self.path.clone(), page_reader(&page));
+        self.store.update(cx, |s, _| s.rebind_reader(&path, reader));
         finish_page(&self.notebook, &path, &page, Some(caret), window, cx);
         self._events = cx.subscribe_in(&page, window, Self::on_page);
         (self.page, self.error) = (page, None);
@@ -209,16 +203,10 @@ impl Shell {
             root: notebook_root,
             base,
         } = note;
-        let owner = cx.entity_id();
         if self.store.read(cx).is_leased(&self.path) {
             return Err(Miss::Leased);
         }
-        if self
-            .store
-            .read(cx)
-            .owner_of(&path, cx)
-            .is_some_and(|other| other != owner)
-        {
+        if is_open_elsewhere(&path, Some(cx.entity_id()), cx) {
             return Err(Miss::AlreadyOpen);
         }
         let text = match &base {
@@ -239,15 +227,11 @@ impl Shell {
         }
         let (rev, reader) = (page.read(cx).editor.note.revision(), page_reader(&page));
         self.store
-            .update(cx, |s, cx| {
-                s.register(path.clone(), Some(owner), base, rev, reader, cx)
-            })
-            .map_err(|_| Miss::AlreadyOpen)?;
+            .update(cx, |s, _| s.register(path.clone(), base, rev, reader));
         finish_page(&self.notebook, &path, &page, at, window, cx);
         if self.path != path {
             let old = self.path.clone();
-            self.store
-                .update(cx, |s, cx| s.release_owner(&old, owner, cx));
+            self.store.update(cx, |s, cx| s.unregister(&old, cx));
         }
         self._events = cx.subscribe_in(&page, window, Self::on_page);
         (self.page, self.path, self.error) = (page, path, None);
@@ -289,8 +273,7 @@ impl Shell {
         owner: gpui::EntityId,
         cx: &mut Context<Self>,
     ) {
-        self.store
-            .update(cx, |st, cx| st.release_owner(path, owner, cx));
+        self.store.update(cx, |st, cx| st.unregister(path, cx));
         enqueue_session(collect_session(None, Some(owner), cx), cx);
     }
 

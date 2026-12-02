@@ -5,7 +5,7 @@ use crate::note_state::{
 };
 use crate::notebook::WatchEvent;
 use crate::path::CanonicalPath;
-use gpui::{App, Context, EntityId, EventEmitter, Task};
+use gpui::{App, Context, EventEmitter, Task};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -66,7 +66,6 @@ pub enum StoreEvent {
 type Waiter = (u64, bool, async_channel::Sender<Result<(), SaveError>>);
 
 struct OpenDoc {
-    owner: Option<EntityId>,
     reader: Option<NoteReader>,
     state: NoteState,
     debounce: Option<Task<()>>,
@@ -129,35 +128,14 @@ impl DocumentStore {
         self.flush(path.clone(), true, cx)
     }
 
-    pub fn owner_of(&self, path: &CanonicalPath, cx: &App) -> Option<EntityId> {
-        self.docs
-            .get(path)
-            .filter(|d| d.live_rev(cx).is_some())
-            .and_then(|d| d.owner)
-    }
-
-    pub fn register(
-        &mut self,
-        path: CanonicalPath,
-        owner: Option<EntityId>,
-        base: DiskState,
-        rev: u64,
-        reader: NoteReader,
-        cx: &App,
-    ) -> Result<(), EntityId> {
+    pub fn register(&mut self, path: CanonicalPath, base: DiskState, rev: u64, reader: NoteReader) {
         if let Some(doc) = self.docs.get_mut(&path) {
-            if let Some(existing) = doc.owner.filter(|&e| Some(e) != owner)
-                && doc.live_rev(cx).is_some()
-            {
-                return Err(existing);
-            }
-            (doc.owner, doc.reader, doc.debounce, doc.io_task) = (owner, Some(reader), None, None);
+            (doc.reader, doc.debounce, doc.io_task) = (Some(reader), None, None);
             doc.state.reset(base, rev);
         } else {
             self.docs.insert(
                 path,
                 OpenDoc {
-                    owner,
                     reader: Some(reader),
                     state: NoteState::new(base, rev),
                     debounce: None,
@@ -166,23 +144,17 @@ impl DocumentStore {
                 },
             );
         }
-        Ok(())
     }
 
-    pub fn rebind_reader(&mut self, path: &CanonicalPath, owner: EntityId, reader: NoteReader) {
-        if let Some(doc) = self.docs.get_mut(path)
-            && doc.owner == Some(owner)
-        {
+    pub fn rebind_reader(&mut self, path: &CanonicalPath, reader: NoteReader) {
+        if let Some(doc) = self.docs.get_mut(path) {
             doc.reader = Some(reader);
         }
     }
 
-    pub fn release_owner(&mut self, path: &CanonicalPath, owner: EntityId, cx: &App) {
+    pub fn unregister(&mut self, path: &CanonicalPath, cx: &App) {
         let remove = self.docs.get_mut(path).is_some_and(|d| {
-            if d.owner != Some(owner) {
-                return false;
-            }
-            (d.owner, d.reader, d.debounce) = (None, None, None);
+            (d.reader, d.debounce) = (None, None);
             d.is_clean(cx) && !d.state.leased
         });
         if remove {

@@ -268,14 +268,14 @@ async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAp
     fs::write(&file, "v1").unwrap();
     let path = CanonicalPath::resolve(&file).unwrap();
 
-    let store = cx.new(|cx| {
+    let store = cx.new(|_| {
         let mut s = DocumentStore::new();
         let reader = NoteReader::new(|_| Some(0), |_| Some((0, "v1".into())));
         let base = DiskState::Present {
             text: Arc::from("v1"),
             hash: hash_bytes(b"v1"),
         };
-        s.register(path.clone(), None, base, 0, reader, cx).unwrap();
+        s.register(path.clone(), base, 0, reader);
         s
     });
     let reloads = Arc::new(Mutex::new(Vec::new()));

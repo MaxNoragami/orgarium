@@ -105,22 +105,21 @@ pub fn focus_existing(path: &CanonicalPath, cx: &mut App) -> bool {
     focus_open_note(path, None, Arrival::Id(None), cx)
 }
 
+pub(super) fn is_open_elsewhere(path: &CanonicalPath, skip: Option<EntityId>, cx: &App) -> bool {
+    live_shells(skip, cx)
+        .into_iter()
+        .any(|(_, s)| s.read(cx).path == *path)
+}
+
 pub(super) fn focus_open_note(
     path: &CanonicalPath,
     skip: Option<EntityId>,
     arrival: Arrival,
     cx: &mut App,
 ) -> bool {
-    let Some(owner) = cx
-        .try_global::<Store>()
-        .and_then(|s| s.0.read(cx).owner_of(path, cx))
-        .filter(|&o| Some(o) != skip)
-    else {
-        return false;
-    };
-    let Some(win) = live_shells(None, cx)
+    let Some(win) = live_shells(skip, cx)
         .into_iter()
-        .find(|(_, e)| e.entity_id() == owner)
+        .find(|(_, s)| s.read(cx).path == *path)
         .and_then(|(h, _)| h.downcast::<Shell>())
     else {
         return false;
