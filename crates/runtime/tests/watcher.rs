@@ -1,7 +1,10 @@
 use gpui::{AppContext, TestAppContext};
+use notebook::Index;
 use notify::event::{CreateKind, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
+use runtime::test_support::IoPause;
 use runtime::{DocumentStore, Notebook, WATCH_DEBOUNCE, WatchEvent, WatchSource, start_os_watcher};
 use std::fs;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[gpui::test]
@@ -52,6 +55,16 @@ async fn watcher_coalesces_events_filters_hidden_and_rescans_on_errors(cx: &mut 
     cx.run_until_parked();
     assert!(nb.read_with(cx, |n, _| n.snapshot().notes().is_empty()));
 
+    let published = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&published);
+    let _sub = cx.update(|cx| {
+        cx.subscribe(&nb, move |_, snap: &Arc<Index>, _| {
+            let paths: Vec<_> = snap.notes().iter().map(|n| n.path.clone()).collect();
+            log.lock().unwrap().push(paths);
+        })
+    });
+
+    let pause = IoPause::before();
     fs::write(&a, "#+title: A\n").unwrap();
     fs::write(&b, "#+title: B\n").unwrap();
     let modify = |p| Ok(Event::new(EventKind::Modify(ModifyKind::Any)).add_path(p));
@@ -61,8 +74,22 @@ async fn watcher_coalesces_events_filters_hidden_and_rescans_on_errors(cx: &mut 
     tx.try_send(modify(b.clone())).unwrap();
     tx.try_send(modify(a.clone())).unwrap();
 
+    cx.run_until_parked();
+    assert_eq!(pause.count(), 0, "events wait for debounce window");
+
     cx.executor().advance_clock(WATCH_DEBOUNCE);
     cx.run_until_parked();
+    assert!(pause.try_take_started(), "one coalesced refresh started");
+    pause.disarm();
+    pause.release();
+    cx.run_until_parked();
+
+    assert_eq!(pause.count(), 1, "burst must coalesce into one batch");
+    assert_eq!(
+        *published.lock().unwrap(),
+        vec![vec![a.clone(), b.clone()]],
+        "must publish one coalesced Changed([a, b]) update"
+    );
     let snap = nb.read_with(cx, |n, _| n.snapshot());
     assert_eq!(snap.notes().len(), 2);
     assert_eq!(snap.title_of("file:a.org", &a).as_deref(), Some("A"));
@@ -106,10 +133,15 @@ async fn directory_create_rename_and_remove_trigger_rescan(cx: &mut TestAppConte
         .unwrap();
     cx.executor().advance_clock(WATCH_DEBOUNCE);
     cx.run_until_parked();
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
     assert_eq!(
-        nb.read_with(cx, |n, _| n
-            .snapshot()
-            .title_of("file:sub2/in.org", &root.join("p.org"))),
+        snap.notes().len(),
+        1,
+        "old path must be pruned after rename"
+    );
+    assert_eq!(snap.title_of("file:sub/in.org", &root.join("p.org")), None);
+    assert_eq!(
+        snap.title_of("file:sub2/in.org", &root.join("p.org")),
         Some("Inside".into())
     );
 

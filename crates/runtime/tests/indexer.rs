@@ -136,6 +136,50 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
 }
 
 #[gpui::test]
+async fn update_from_doc_skips_republish_on_body_only_edit(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let path = CanonicalPath::resolve(&root.join("a.org")).unwrap();
+
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root, store, WatchSource::Channel(rx), cx));
+    cx.run_until_parked();
+
+    let publishes = Arc::new(Mutex::new(0usize));
+    let count = Arc::clone(&publishes);
+    let _sub = cx.update(|cx| {
+        cx.subscribe(&nb, move |_, _: &Arc<Index>, _| {
+            *count.lock().unwrap() += 1;
+        })
+    });
+
+    let doc1 = org_syntax::parse("#+title: Alpha\n\nFirst body.\n");
+    assert!(nb.update(cx, |n, cx| n.update_from_doc(&path, &doc1, cx)));
+    let snap1 = nb.read_with(cx, |n, _| n.snapshot());
+    assert_eq!(*publishes.lock().unwrap(), 1);
+
+    let doc2 = org_syntax::parse("#+title: Alpha\n\nSecond body with more prose.\n");
+    assert!(!nb.update(cx, |n, cx| n.update_from_doc(&path, &doc2, cx)));
+    let snap2 = nb.read_with(cx, |n, _| n.snapshot());
+    assert_eq!(
+        *publishes.lock().unwrap(),
+        1,
+        "body-only edit must not republish"
+    );
+    assert!(Arc::ptr_eq(&snap1, &snap2));
+
+    let doc3 = org_syntax::parse("#+title: Alpha Renamed\n\nSecond body.\n");
+    assert!(nb.update(cx, |n, cx| n.update_from_doc(&path, &doc3, cx)));
+    let snap3 = nb.read_with(cx, |n, _| n.snapshot());
+    assert_eq!(*publishes.lock().unwrap(), 2);
+    assert_eq!(
+        snap3.title_of("file:a.org", path.as_path()).as_deref(),
+        Some("Alpha Renamed")
+    );
+}
+
+#[gpui::test]
 async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -212,6 +256,14 @@ async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
         n.dispatch_watch_event(&WatchEvent::Changed(vec![new_note.clone()]), cx)
     });
     cx.run_until_parked();
+    assert_eq!(
+        nb.read_with(cx, |n, _| n
+            .snapshot()
+            .lookup_id("new-id")
+            .map(ToOwned::to_owned)),
+        Some(new_note.clone()),
+        "watcher-added note must be visible before scan finishes"
+    );
 
     pause.release();
     cx.run_until_parked();
