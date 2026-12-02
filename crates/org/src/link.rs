@@ -31,15 +31,11 @@ fn bracket(src: &mut Source, i: usize, close: usize) -> Option<Found> {
     })
 }
 
-/// Ends of one path element, in `org-link-bracket-re`'s order. Shorter splits of a backslash run reach no new end.
-fn steps(s: &str, i: usize) -> Vec<usize> {
+/// Ends of the backslash run at `i` as one path element, in `org-link-bracket-re`'s order. Shorter splits of the run reach no new end.
+fn escapes(s: &str, i: usize) -> Vec<usize> {
     let b = s.as_bytes();
-    if b[i] != b'\\' {
-        work::add(1);
-        return match b[i] {
-            b'[' | b']' => Vec::new(),
-            _ => vec![i + s[i..].chars().next().map_or(1, char::len_utf8)],
-        };
+    if b.get(i) != Some(&b'\\') {
+        return Vec::new();
     }
     let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
     work::add(run);
@@ -61,30 +57,43 @@ fn steps(s: &str, i: usize) -> Vec<usize> {
     out
 }
 
-/// Depth first, as `org-link-bracket-re` backtracks. Whether a place can finish a path is path-independent, so failures are kept.
-fn first_link(src: &mut Source, at: usize) -> Option<Found> {
-    let whole = src.s;
-    let s = &whole[at + 2..];
+/// The first `]` closing a path of `s` that `close` accepts, depth first, as `org-link-bracket-re` backtracks. Whether a place can finish a path is path-independent, so failures are kept.
+fn first_close<T>(s: &str, mut close: impl FnMut(usize) -> Option<T>) -> Option<T> {
+    let plain = |i: usize| {
+        let n = (s.as_bytes()[i..].iter())
+            .take_while(|c| !matches!(c, b'[' | b']' | b'\\'))
+            .count();
+        work::add(n);
+        i + n
+    };
     let mut failed = std::collections::HashSet::new();
-    let mut todo = vec![(0usize, 0usize)];
-    while let Some((i, next)) = todo.pop() {
-        let options = if i < s.len() { steps(s, i) } else { Vec::new() };
-        if let Some(&j) = options.get(next) {
-            todo.push((i, next + 1));
+    let start = plain(0);
+    let mut todo = vec![(start, escapes(s, start), 0)];
+    while let Some((i, options, next)) = todo.last_mut() {
+        let i = *i;
+        if let Some(&j) = options.get(*next) {
+            *next += 1;
+            let j = plain(j);
             if !failed.contains(&j) {
-                todo.push((j, 0));
+                todo.push((j, escapes(s, j), 0));
             }
             continue;
         }
+        todo.pop();
         if i > 0
             && s.as_bytes().get(i) == Some(&b']')
-            && let Some(found) = bracket(src, at, i + 2)
+            && let Some(found) = close(i)
         {
             return Some(found);
         }
         failed.insert(i);
     }
     None
+}
+
+fn first_link(src: &mut Source, at: usize) -> Option<Found> {
+    let whole = src.s;
+    first_close(&whole[at + 2..], |i| bracket(src, at, i + 2))
 }
 
 /// A link path with its escapes undone, as `org-link-unescape` does: each run of backslashes before a bracket or at the end halved.
