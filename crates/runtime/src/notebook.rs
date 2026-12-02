@@ -45,6 +45,7 @@ pub struct LiveIndex {
     root: PathBuf,
     files: BTreeMap<PathBuf, (u64, Option<Vec<Note>>)>,
     gen_seq: u64,
+    scan_floor: u64,
     ready: bool,
 }
 
@@ -54,6 +55,7 @@ impl LiveIndex {
             root,
             files: BTreeMap::new(),
             gen_seq: 0,
+            scan_floor: 0,
             ready: false,
         }
     }
@@ -92,7 +94,11 @@ impl LiveIndex {
             .map(|(p, v)| (p, Some(v)))
             .chain(removed.into_iter().map(|p| (p, None)));
         for (path, next) in updates {
-            if self.files.get(&path).is_some_and(|(g, _)| *g > op_gen) {
+            let floor = self
+                .files
+                .get(&path)
+                .map_or(self.scan_floor, |(g, _)| (*g).max(self.scan_floor));
+            if floor > op_gen {
                 continue;
             }
             changed |= self.files.get(&path).and_then(|(_, v)| v.as_ref()) != next.as_ref();
@@ -104,6 +110,7 @@ impl LiveIndex {
     /// Prune entries absent from `seen` at or before `scan_gen` and mark the index ready.
     pub fn finish_scan(&mut self, scan_gen: u64, seen: &HashSet<PathBuf>) -> bool {
         let mut changed = false;
+        self.scan_floor = self.scan_floor.max(scan_gen);
         self.files.retain(|p, (g, v)| {
             if *g > scan_gen {
                 return true;

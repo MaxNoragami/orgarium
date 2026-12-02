@@ -53,6 +53,31 @@ fn live_index_pure_generation_ordering_and_pruning() {
     assert_eq!(idx.snapshot().notes().len(), 1);
 }
 
+#[test]
+fn deleted_note_stays_gone_when_older_refresh_arrives_after_scan() {
+    let root = std::path::PathBuf::from("/nb");
+    let a = root.join("a.org");
+    let b = root.join("b.org");
+    let mut idx = LiveIndex::new(root);
+
+    let notes_a = notes_in(&org_syntax::parse("#+title: A\n"), &a);
+    let notes_b = notes_in(&org_syntax::parse("#+title: B\n"), &b);
+    assert!(idx.upsert(a.clone(), notes_a.clone()));
+    assert!(idx.upsert(b.clone(), notes_b));
+
+    let old_refresh_gen = idx.next_gen();
+    let scan_gen = idx.next_gen();
+
+    assert!(idx.apply_changes(scan_gen, vec![], vec![a.clone()]));
+    let seen: HashSet<_> = [b.clone()].into_iter().collect();
+    assert!(idx.finish_scan(scan_gen, &seen));
+    assert_eq!(idx.snapshot().title_of("file:a.org", &b), None);
+
+    assert!(!idx.apply_changes(old_refresh_gen, vec![(a.clone(), notes_a)], vec![]));
+    assert_eq!(idx.snapshot().title_of("file:a.org", &b), None);
+    assert_eq!(idx.snapshot().notes().len(), 1);
+}
+
 #[gpui::test]
 async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
