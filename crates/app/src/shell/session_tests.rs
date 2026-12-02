@@ -305,7 +305,7 @@ fn edit_between_flush_and_close_keeps_window_open_and_edit_intact() {
                     // Spawn a second turn so flush_for_leave runs its can_leave_with check first,
                     // placing this edit right before request_close's update_in closes the window.
                     cx.spawn(async move |cx| {
-                        let _ = cx.update(|cx| {
+                        cx.update(|cx| {
                             shell.update(cx, |s, cx| {
                                 s.page.update(cx, |p, cx| {
                                     p.editor.type_text("B");

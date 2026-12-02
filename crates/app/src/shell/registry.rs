@@ -218,6 +218,8 @@ fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
     }))
 }
 
+type LeaveResult = Result<HashMap<CanonicalPath, u64>, (CanonicalPath, SaveError, String)>;
+
 /// Flush `paths` with lease enforcement and optional `deadline`, then verify target shells stayed clean.
 pub(super) fn flush_for_leave(
     paths: Vec<CanonicalPath>,
@@ -225,7 +227,7 @@ pub(super) fn flush_for_leave(
     verb: &'static str,
     deadline: Option<Duration>,
     cx: &mut App,
-) -> Task<Result<HashMap<CanonicalPath, u64>, (CanonicalPath, SaveError, String)>> {
+) -> Task<LeaveResult> {
     let flush = store(cx).update(cx, |s, cx| s.flush(paths, false, true, deadline, cx));
     cx.spawn(async move |cx| {
         let by_path: HashMap<_, _> = match flush.await {
