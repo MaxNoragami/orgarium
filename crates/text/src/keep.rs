@@ -1,4 +1,4 @@
-//! Backspace and Delete that never change where a link starts or ends: each cut is checked against the links of the prose around it, read once a key, and a cut that would break one gives way to the nearest one that does not.
+//! Backspace and Delete that never change where a link starts or ends.
 use crate::links::{Link, collect};
 use crate::{Dir, TextEditor, Unit};
 use std::cell::Cell;
@@ -13,7 +13,6 @@ pub fn link_scans() -> usize {
     SCANS.with(Cell::get)
 }
 
-/// What a key replaces, with what, and where it leaves the caret when that is not where the cut puts it.
 pub(crate) struct Cut {
     pub range: Range<usize>,
     pub with: String,
@@ -30,17 +29,15 @@ impl Cut {
     }
 }
 
-/// How many characters past a cut that breaks a link the search for one that does not looks.
 const REACH: usize = 8;
 
-/// The prose around a cut: the blocks it touches and one on either side, with what Org reads no links in blanked out, and the bracket links in it, read once.
+/// The blocks a cut touches and one on either side, with what Org reads no links in blanked out.
 pub(crate) struct Around {
     start: usize,
     text: String,
     links: Vec<Link>,
 }
 
-/// The bracket links in `text`, at `base`, read a paragraph at a time: a blank line or a heading ends one.
 fn links_in(text: &str, base: usize) -> Vec<Link> {
     SCANS.with(|s| s.set(s.get() + 1));
     let mut out = Vec::new();
@@ -70,7 +67,7 @@ fn links_in(text: &str, base: usize) -> Vec<Link> {
     out
 }
 
-/// Whether `cut` takes part of `link`'s brackets, `[[`, `][`, or `]]`, and not the whole link: that changes what it reads as, whether or not it still ends where it did.
+/// Cutting into `[[`, `][`, or `]]` changes what a link reads as, even when it still ends where it did.
 fn cuts_syntax(link: &Link, cut: &Range<usize>) -> bool {
     let r = &link.range;
     if cut.start <= r.start && r.end <= cut.end {
@@ -85,7 +82,6 @@ fn cuts_syntax(link: &Link, cut: &Range<usize>) -> bool {
         .any(|s| cut.start < s.end && s.start < cut.end)
 }
 
-/// `links` as they stand once `cut` is replaced with `added` bytes: those inside it gone, the others moved; none when one would lose its start or its end.
 fn moved(links: &[Range<usize>], cut: &Range<usize>, added: usize) -> Option<Vec<Range<usize>>> {
     let n = cut.len();
     let at = |x: usize| match x {
@@ -100,7 +96,6 @@ fn moved(links: &[Range<usize>], cut: &Range<usize>, added: usize) -> Option<Vec
 }
 
 impl Around {
-    /// Whether replacing `cut` with `with` leaves every link where it was, moved, or gone whole.
     fn keeps(&self, cut: &Range<usize>, with: &str) -> bool {
         if self.links.iter().any(|l| cuts_syntax(l, cut)) {
             return false;
@@ -114,7 +109,7 @@ impl Around {
         moved(&before, &local, with.len()) == Some(got)
     }
 
-    /// `cut` made inside a link's label as Org reads the label: the label without it, written again with the zero-width spaces it needs, in place of the label. None outside a label, or when that leaves the label empty.
+    /// Some label cuts no plain cut can make, such as `y` from `x]]y`: write the label again as `org-link-make-string` would.
     fn relabel(&self, cut: &Range<usize>) -> Option<Cut> {
         let label = (self.links.iter())
             .filter_map(|l| l.label.clone())
@@ -140,7 +135,6 @@ impl Around {
         })
     }
 
-    /// The edit nearest to cutting `cut` that keeps every link, toward `dir` from the caret: `cut` itself; one or two characters wider at its far end, so an escape such as `\]` or a `]` with its zero-width space goes whole; inside a label, the label written again without it; shorter at its far end; or past up to [`REACH`] characters of link syntax beside the caret, shorter or as long. None when none of these does: then every character within reach, toward `dir`, is link syntax.
     fn nearest(&self, cut: Range<usize>, dir: Dir) -> Option<Cut> {
         let window = self.start..self.start + self.text.len();
         if !(window.start <= cut.start && cut.end <= window.end) || self.links.is_empty() {
@@ -211,7 +205,6 @@ impl Around {
 }
 
 impl TextEditor {
-    /// The prose around `cut`, or none when it holds no bracket link.
     pub(crate) fn around(&self, cut: &Range<usize>) -> Option<Around> {
         let note = &self.note;
         let first = note.block_at(cut.start)?.saturating_sub(1);
@@ -250,7 +243,7 @@ impl TextEditor {
         Some(Around { start, text, links })
     }
 
-    /// What Backspace or Delete at `at` takes: the date or the label's character at an edge, else one `unit`; then the nearest cut to that which keeps every link. None when no cut within reach does, and the caret moves on instead.
+    /// None when no cut within reach keeps every link; the caret then moves on.
     pub(crate) fn cut_for(&self, at: usize, dir: Dir, unit: Unit) -> Option<Cut> {
         let to = self.step(at, dir, unit);
         let plain = at.min(to)..at.max(to);
@@ -273,7 +266,6 @@ impl TextEditor {
         Some(cut)
     }
 
-    /// What Backspace or Delete at a link's or a date's edge takes: at a link's end or start, the label's last or first `unit`, the link whole when that empties it; at a date's edge, the date whole.
     fn edge_delete(
         &self,
         at: usize,
@@ -304,7 +296,6 @@ impl TextEditor {
         Some(part)
     }
 
-    /// The date or planning item that ends (`back`) or starts at `at`.
     fn date_at_edge(&self, at: usize, back: bool) -> Option<Range<usize>> {
         let dates = self.dates(if back { at.saturating_sub(1) } else { at });
         (dates.into_iter().map(|(r, _)| r)).find(|r| if back { r.end == at } else { r.start == at })

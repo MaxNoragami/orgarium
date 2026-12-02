@@ -17,9 +17,8 @@ pub(crate) struct MouseSelection {
     pub origin: Range<usize>,
     /// The pointer moved since the press: a drag, not a click.
     pub dragged: bool,
-    /// The selection changed since what it reveals was worked out.
     pub stale: bool,
-    /// What the drag revealed at this place of the pointer, and whether that went round, after which the drag keeps all of it open until the button is released.
+    /// Reveals seen while the pointer holds still; once they go round, the drag freezes them all open until release.
     pub seen: Vec<Reveal>,
     pub frozen: bool,
 }
@@ -116,7 +115,7 @@ impl TextPage {
         AutoScroll::follow(self, p, bounds, cx);
     }
 
-    /// The selection a drag makes with the pointer at window point `p`, by the layout as it is, and whether its head stands at the end of its row.
+    /// The selection a drag makes to window point `p`, and whether its head ends its row.
     fn pointed(&self, p: Point<Pixels>) -> Option<(Selection, bool)> {
         let page = self.to_page(p);
         let spot = self.layout.hit_spot(page);
@@ -131,7 +130,6 @@ impl TextPage {
         Some((sel, spot.end && sel.head == spot.at))
     }
 
-    /// Put the selection's end under the pointer by the layout as it is; whether it moved.
     fn follow_pointer(&mut self, p: Point<Pixels>) -> bool {
         let Some((sel, end)) = self.pointed(p) else {
             return false;
@@ -146,7 +144,7 @@ impl TextPage {
         moved
     }
 
-    /// Extend the selection to the pointer at window point `p`; the next frame works out what it reveals.
+    /// The next frame works out what the selection reveals.
     fn select_to(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
         let moved = self.follow_pointer(p);
         self.update_links();
@@ -159,13 +157,12 @@ impl TextPage {
         }
     }
 
-    /// The window point a drag holds the button at, if a drag holds it.
     fn dragging(&self) -> Option<Point<Pixels>> {
         let mouse = self.mouse_selection.as_ref().filter(|m| m.dragged)?;
         mouse.last
     }
 
-    /// While a drag holds the button, put the selection's end under the pointer by the layout just made, and work out once what the selection reveals. Returns whether that changed, so the page is laid out again. When the reveals go round, the drag keeps all of them open and reveals nothing new until the button is released.
+    /// Once a frame: put the drag's end under the pointer and work out what it reveals. True when the page must lay out again.
     pub(crate) fn settle_drag(&mut self) -> bool {
         let Some(p) = self.dragging() else {
             return false;
@@ -203,7 +200,7 @@ impl TextPage {
         true
     }
 
-    /// After laying out what [`Self::settle_drag`] revealed: whether the pointer now lands elsewhere, so another frame settles again.
+    /// Whether the pointer lands elsewhere after that layout, so the next frame settles again.
     pub(crate) fn drag_unsettled(&mut self) -> bool {
         self.dragging().is_some_and(|p| self.follow_pointer(p))
     }

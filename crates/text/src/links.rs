@@ -14,7 +14,7 @@ pub struct Link {
     pub plain: bool,
 }
 
-/// What Ctrl+K changes, and the note's revision when it was taken: any edit since, even one that leaves the same bytes where it was, makes it stale.
+/// Any edit since the draft was taken makes it stale, even one that leaves the same bytes in place.
 #[derive(Clone)]
 pub struct LinkDraft {
     pub edit: LinkEdit,
@@ -126,7 +126,7 @@ impl TextEditor {
         })
     }
 
-    /// Give `draft` the target `target`. A plain address stays plain when `target` reads back as one and no note's `title` came with it; otherwise it becomes a bracket link labelled with `title` or its old text. Nothing, and false, when the note changed since the draft was taken.
+    /// Give `draft` the target `target`. A plain address stays plain when `target` reads back as one and no note's `title` came with it; otherwise it becomes a bracket link labelled with `title` or its old text. False when the draft is stale.
     pub fn apply_link(&mut self, draft: &LinkDraft, target: &str, title: Option<&str>) -> bool {
         let target = target.trim();
         let range = match &draft.edit {

@@ -212,7 +212,6 @@ fn moved(
         .collect()
 }
 
-/// Whether `after` is `text` with one range replaced such that the links `before` stand as `got`: moved, or gone whole, none cut.
 fn replaced_keeping(
     text: &str,
     after: &str,
@@ -327,7 +326,6 @@ fn an_escaped_bracket_in_a_target_goes_with_its_backslash() {
     assert_eq!(pressing(&text, 2, ">"), "[[ile:a\\]]]\n");
 }
 
-/// One to three paragraphs or headings of links, apart by a blank line or none.
 fn linked_note(rng: &mut testkit::Rng) -> String {
     let mut text = String::new();
     for n in 0..1 + rng.below(3) {

@@ -11,7 +11,6 @@ pub(crate) fn link(src: &mut Source, i: usize, links: bool) -> Option<Found> {
     first_link(src, i)
 }
 
-/// The bracket link at `i` whose path ends at `close`, if what follows makes one.
 fn bracket(src: &mut Source, i: usize, close: usize) -> Option<Found> {
     let rest = &src.s[i..];
     let target = &one_line(&unescape(&rest[2..close]));
@@ -32,7 +31,7 @@ fn bracket(src: &mut Source, i: usize, close: usize) -> Option<Found> {
     })
 }
 
-/// Where one element of a bracket link's path at `i` can end, in the order `org-link-bracket-re` tries them. Inside a run of backslashes, the shorter splits reach no end the longer ones miss, so they are left out.
+/// Ends of one path element, in `org-link-bracket-re`'s order. Shorter splits of a backslash run reach no new end.
 fn steps(s: &str, i: usize) -> Vec<usize> {
     let b = s.as_bytes();
     if b[i] != b'\\' {
@@ -62,7 +61,7 @@ fn steps(s: &str, i: usize) -> Vec<usize> {
     out
 }
 
-/// Depth first, as `org-link-bracket-re` backtracks. Whether a place can finish a path does not depend on how it was reached, so a failed place is not tried again.
+/// Depth first, as `org-link-bracket-re` backtracks. Whether a place can finish a path is path-independent, so failures are kept.
 fn first_link(src: &mut Source, at: usize) -> Option<Found> {
     let whole = src.s;
     let s = &whole[at + 2..];

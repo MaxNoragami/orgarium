@@ -107,7 +107,7 @@ impl TextEditor {
         dates.into_iter().find(|r| r.start <= at && at < r.end)
     }
 
-    /// The date or planning item that the caret at `at` is at: the one it starts, else the one it is inside, else the one it ends; and the widget it is drawn as.
+    /// Between two dates, the one that starts at `at` wins.
     pub fn date_at(&self, at: usize) -> Option<(Range<usize>, Widget)> {
         let mut dates = self.dates(at);
         if at > 0 {
