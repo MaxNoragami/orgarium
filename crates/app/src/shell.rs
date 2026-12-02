@@ -11,6 +11,8 @@ mod nav_tests;
 mod registry;
 mod reload;
 #[cfg(test)]
+mod reload_tests;
+#[cfg(test)]
 mod review_tests;
 #[cfg(test)]
 mod session_tests;
