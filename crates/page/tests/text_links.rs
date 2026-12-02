@@ -80,6 +80,7 @@ fn edit_follow_and_remove_a_link_through_the_window() {
         cx.subscribe(&view, move |_, event: &PageEvent, _| match event {
             PageEvent::Open(target) => sink.borrow_mut().push(target.clone()),
             PageEvent::Changed(_) => sink.borrow_mut().push("changed".into()),
+            PageEvent::OverlayChanged(_) => {}
         })
         .detach();
     });

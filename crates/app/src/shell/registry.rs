@@ -202,14 +202,13 @@ pub fn request_quit(cx: &mut App) {
         };
         cx.spawn(async move |cx| {
             sess.await;
-            let _ = cx.update(|cx| cx.quit());
+            cx.update(|cx| cx.quit());
         })
     } else {
         let flush = st.update(cx, |s, cx| s.flush_all(paths, QUIT_FLUSH_DEADLINE, cx));
         cx.spawn(async move |cx| match flush.await {
             Err((failed, err)) => {
-                let _ = cx
-                    .update(|cx| surface_on(&failed, format!("{}: {err}", failed.file_stem()), cx));
+                cx.update(|cx| surface_on(&failed, format!("{}: {err}", failed.file_stem()), cx));
             }
             Ok(flushed) => {
                 let by_path: HashMap<_, _> = flushed.into_iter().collect();
@@ -231,7 +230,7 @@ pub fn request_quit(cx: &mut App) {
                     if let Some(task) = sess {
                         task.await;
                     }
-                    let _ = cx.update(|cx| cx.quit());
+                    cx.update(|cx| cx.quit());
                 }
             }
         })

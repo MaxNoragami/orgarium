@@ -35,6 +35,14 @@ fn disk_base(text: &str, hash: Option<ContentHash>) -> DiskState {
     })
 }
 
+/// Off-thread read result passed into `Shell::commit_open`.
+pub(super) struct LoadedNote {
+    pub path: CanonicalPath,
+    pub root: PathBuf,
+    pub text: String,
+    pub hash: ContentHash,
+}
+
 impl Shell {
     /// Construct a shell for an already-read note and precomputed notebook root, optionally restoring `caret`.
     pub fn new(
@@ -198,14 +206,17 @@ impl Shell {
     /// Single gate for swapping the active page; enforces leases, single ownership, and index updates.
     pub(super) fn commit_open(
         &mut self,
-        path: CanonicalPath,
-        notebook_root: PathBuf,
-        text: String,
-        hash: ContentHash,
+        note: LoadedNote,
         arrival: Arrival,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), Miss> {
+        let LoadedNote {
+            path,
+            root: notebook_root,
+            text,
+            hash,
+        } = note;
         let owner = cx.entity_id();
         if self.store.read(cx).is_leased(&self.path) {
             return Err(Miss::Leased);

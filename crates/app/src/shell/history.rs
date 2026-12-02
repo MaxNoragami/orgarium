@@ -1,4 +1,5 @@
 //! Back and forward through the notes followed links led to, as in a browser.
+use super::doc::LoadedNote;
 use super::registry::focus_open_note;
 use super::{Arrival, Shell};
 use gpui::{Context, Window};
@@ -187,9 +188,19 @@ impl Shell {
                     return;
                 }
                 match read {
-                    Ok((body, hash, root)) => {
-                        if s.commit_open(path, root, body, hash, arrival, window, cx)
-                            .is_ok()
+                    Ok((text, hash, root)) => {
+                        if s.commit_open(
+                            LoadedNote {
+                                path,
+                                root,
+                                text,
+                                hash,
+                            },
+                            arrival,
+                            window,
+                            cx,
+                        )
+                        .is_ok()
                         {
                             match step_dir {
                                 Some(step) => s.history.stepped(step, here),

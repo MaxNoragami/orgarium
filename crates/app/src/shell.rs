@@ -19,7 +19,9 @@ mod session_tests;
 #[cfg(test)]
 mod tests;
 
-pub use registry::{focus_existing, init_store, persist_session, request_quit, store};
+#[cfg(test)]
+pub(super) use registry::store;
+pub use registry::{focus_existing, init_store, persist_session, request_quit};
 
 use gpui::{
     Context, CursorStyle, Decorations, Div, Entity, FocusHandle, FontWeight, HitboxBehavior,

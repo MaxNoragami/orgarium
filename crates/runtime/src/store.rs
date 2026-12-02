@@ -15,10 +15,15 @@ use std::time::Duration;
 /// Pause after the last edit before autosave writes the note.
 pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(500);
 
+type RevReader = Box<dyn Fn(&App) -> Option<u64>>;
+type SnapshotReader = Box<dyn Fn(&App) -> Option<(u64, String)>>;
+/// Result of flushing multiple open notes concurrently.
+pub type FlushAllResult = Result<Vec<(CanonicalPath, u64)>, (CanonicalPath, SaveError)>;
+
 /// Live buffer callbacks owned by [`DocumentStore`]; return `None` once the view is dropped.
 pub struct NoteReader {
-    rev: Box<dyn Fn(&App) -> Option<u64>>,
-    snapshot: Box<dyn Fn(&App) -> Option<(u64, String)>>,
+    rev: RevReader,
+    snapshot: SnapshotReader,
 }
 
 impl NoteReader {
@@ -217,7 +222,7 @@ impl DocumentStore {
         paths: Vec<CanonicalPath>,
         deadline: Duration,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Vec<(CanonicalPath, u64)>, (CanonicalPath, SaveError)>> {
+    ) -> Task<FlushAllResult> {
         let tasks: Vec<_> = paths
             .into_iter()
             .map(|p| (p.clone(), self.flush(p, false, cx)))
