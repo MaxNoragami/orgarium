@@ -318,7 +318,7 @@ impl TextPage {
 }
 
 impl TextPage {
-    /// Which overlay is open: the menu, the picker, the edit menu, or the link field, the one that holds the keys outside the text (for tests and tools).
+    /// Which overlay holds the keys (for tests and tools).
     pub fn overlay(&self) -> Option<&'static str> {
         if self.menu.is_some() {
             Some("menu")

@@ -1,8 +1,5 @@
-//! Named controls and what was painted, for tests and checks: a person
-//! finds a button by its name; so can a script, and a check can tell
-//! whether it is inside the window and big enough to hit. Only a build
-//! with the `probes` feature records anything; tests turn it on through
-//! their dev-dependencies, and the app adds no element for it.
+//! Named controls and what was painted, for tests. Only a build with the
+//! `probes` feature records; the app adds no element for it.
 use gpui::{
     App, Bounds, BoxShadow, CursorStyle, Global, Hsla, IntoElement, ParentElement, Pixels,
     SharedString, Styled, canvas,
@@ -82,7 +79,7 @@ pub struct Bar {
     pub color: Hsla,
 }
 
-/// A raised surface as painted, such as a popover, a menu, a list, or a tooltip: where, its fill, the width of its edge on each side (top, right, bottom, left), its edge's color, its corners as in [`Mark`], and its shadow.
+/// A raised surface as painted. Edge widths are top, right, bottom, left; corners as in [`Mark`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Surface {
     pub bounds: Bounds<Pixels>,
@@ -152,7 +149,7 @@ impl<F: FnOnce() -> SharedString> Name for F {
     }
 }
 
-/// Children that record what is painted. Without the `probes` feature each returns the element as it was, so the app gets no extra element; what to record is made only when it is recorded.
+/// Without the `probes` feature each returns the element unchanged.
 pub trait Probed: ParentElement + Sized {
     /// Record this element's bounds and the text color it hands down, under `name`.
     fn probe(self, name: impl Name) -> Self {
@@ -172,7 +169,7 @@ pub trait Probed: ParentElement + Sized {
         }
     }
 
-    /// Record, when this element is painted, the note `name` makes then: for text read from its layout as painted.
+    /// Record the note `name` makes when this element is painted.
     fn painted_note(self, name: impl FnOnce() -> Option<SharedString> + 'static) -> Self {
         if ON {
             self.child(painted_note(name))
@@ -209,7 +206,7 @@ pub trait Probed: ParentElement + Sized {
         }
     }
 
-    /// Record this element as a raised surface, from its style as it is now: call it after the last style is set.
+    /// Call after the last style is set: the surface is read from the style as it is now.
     fn surfaced(mut self) -> Self
     where
         Self: Styled,

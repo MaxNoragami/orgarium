@@ -99,10 +99,7 @@ impl TextEditor {
     }
 
     /// Emphasis on the selection: delimiters around it, or taken away if
-    /// it is already exactly that. With no selection, a pair to type in;
-    /// the same key again, before anything else changes the text or moves
-    /// the caret, takes that pair away. Stars at a line's start before a
-    /// space are a heading's, so bold there does nothing.
+    /// it is already exactly that. With no selection, a pair to type in.
     pub fn toggle_mark(&mut self, delimiter: char) {
         let r = self.sel.range();
         let d = delimiter.len_utf8();
@@ -290,7 +287,7 @@ fn keyword(kind: PlanningKind) -> &'static str {
     }
 }
 
-/// Whether `at` is in or at the end of a run of stars that starts a line and a space follows: a heading's stars, now or once more stars are typed there.
+/// A heading's stars, now or once more stars are typed there.
 fn heading_stars(text: &str, at: usize) -> bool {
     let start = text[..at].rfind('\n').map_or(0, |n| n + 1);
     let end = text[at..].find('\n').map_or(text.len(), |n| at + n);

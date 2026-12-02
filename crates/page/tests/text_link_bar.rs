@@ -246,7 +246,7 @@ fn the_link_bar_is_laid_out_by_its_own_spacing_alone() {
     });
     let buttons = ["link-open", "link-copy", "link-edit", "link-remove"]
         .map(|n| cx.update(|_, cx| ui_kit::Controls::get(cx, n)).expect(n));
-    // The bar as recorded is inside its 1 px edge; then 8 px in at the left and 4 px elsewhere, 4 px between children, 24 px buttons.
+    // The bar is recorded inside its 1 px edge.
     assert_eq!(
         label.left() - bar.left(),
         px(8.),

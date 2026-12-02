@@ -13,7 +13,6 @@ use std::rc::Rc;
 pub const BUTTON: &str = "KitButton";
 
 pub(crate) type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
-/// Told where a button was drawn.
 pub(crate) type Drawn = Rc<dyn Fn(gpui::Bounds<gpui::Pixels>, &mut App)>;
 
 /// How loud a button is: the one main action, or everything else.
@@ -50,7 +49,6 @@ pub struct Button {
     palette: Palette,
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
-    /// Told where the button was drawn, each frame.
     pub(crate) drawn: Option<Drawn>,
     style: StyleRefinement,
 }
@@ -248,7 +246,7 @@ fn aria_state(b: gpui_base::Button, role: Role, on: bool) -> gpui_base::Button {
 
 type Mark = Option<(Icon, bool)>;
 
-/// Attach `label` as the button's accessible label, and record that same label as attached.
+/// GPUI's test window builds no accessibility tree, so the label is recorded as attached.
 fn say(
     b: gpui_base::Button,
     (id, text, disabled): (&SharedString, &SharedString, bool),
@@ -262,7 +260,6 @@ fn say(
     b.labeled(|| id.clone(), labels).accessibility_label(label)
 }
 
-/// The icon and text, the detail, and the end icon of the button `id`, in `fg` with the detail `muted`, the detail's own color recorded.
 fn content(
     id: &SharedString,
     (text, detail): (SharedString, Option<SharedString>),
@@ -316,7 +313,6 @@ impl RenderOnce for Button {
             });
         }
         let icon_only = self.text.is_empty() && self.detail.is_none();
-        // An icon alone shows its label as its tooltip when it has no other.
         let tip_text = (self.about.clone()).or_else(|| icon_only.then(|| label.clone()));
         let size = if self.grow { 13. } else { 14. };
         let icons = (self.icon, self.end_icon);

@@ -41,7 +41,7 @@ struct State {
     at: usize,
     list: FocusHandle,
     button: FocusHandle,
-    /// Where its button itself was drawn, so a press there toggles the list rather than closing it as a press outside.
+    /// A press on the button toggles the list instead of closing it as a press outside.
     area: Bounds<Pixels>,
 }
 

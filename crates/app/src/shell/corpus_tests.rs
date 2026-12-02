@@ -1,4 +1,4 @@
-//! Real notes saved through the app come back byte for byte after an edit and its undo, saved by Ctrl+S and by the pause in typing. Each save is seen to write: an edit saved changes the file at that moment, and saving its undo writes the note's own bytes back. Each note is written to a temporary folder first, so the corpus itself is never written; reports name notes by number only.
+//! Real notes saved through the app, by Ctrl+S and by the pause, come back byte for byte after an edit and its undo. Each note is copied to a temporary folder first, so the corpus is never written.
 use super::tests::{app, cmd, open, real, text};
 use std::{fs, time::Duration};
 

@@ -27,7 +27,6 @@ fn rest(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
     cx.run_until_parked();
 }
 
-/// The tooltip shown in the last frame, by its text.
 fn tooltip(cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| {
         let c = cx.try_global::<ui_kit::Controls>()?;
@@ -36,7 +35,7 @@ fn tooltip(cx: &mut VisualTestContext) -> Option<String> {
     })
 }
 
-/// Every button drawn in the last frame, added to `seen`; the pointer rests on each icon alone not tried yet, and the tooltip GPUI shows for it is kept.
+/// Rests the pointer on each icon alone not tried yet and keeps the tooltip GPUI shows.
 fn collect(cx: &mut VisualTestContext, seen: &mut Seen) {
     cx.run_until_parked();
     let drawn: Vec<(String, Labels, gpui::Bounds<gpui::Pixels>)> = cx.update(|_, cx| {
@@ -73,7 +72,6 @@ fn caret_at(shell: &Entity<Shell>, cx: &mut VisualTestContext, at: usize) {
     cx.run_until_parked();
 }
 
-/// Where the page draws text offset `at`, in the window.
 fn point(
     shell: &Entity<Shell>,
     cx: &mut VisualTestContext,
@@ -89,7 +87,7 @@ fn words(text: &str) -> usize {
     split.filter(|w| !w.is_empty()).count()
 }
 
-/// What breaks the rule for labels: an icon alone without an accessible label or a tooltip shown, or a visible label longer than a few words. A note's title in the link list is the note's own text, not a label.
+/// A note's title in the link list is the note's own text, not a label.
 fn problems(seen: &Seen) -> Vec<String> {
     let mut out = Vec::new();
     for (name, l) in &seen.labels {

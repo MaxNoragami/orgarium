@@ -1,4 +1,4 @@
-//! With each overlay open (the date picker, the state menu, the edit menu, the link field), Back and Forward by key and by side button, and following a link by Ctrl+Enter, leave the note, the history, the overlay, and the focus as they were; a Ctrl+click on the link is a press outside, which closes the overlay and follows nothing.
+//! With each overlay open, Back, Forward, and Ctrl+Enter change nothing. A Ctrl+click is a press outside: it closes the overlay and follows nothing.
 use super::Shell;
 use super::history::Step;
 use super::nav_tests::{path, stacks};
@@ -33,7 +33,6 @@ fn page_state(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Held {
     })
 }
 
-/// Assert `now` is `before`: the same overlay open, and the focus on the same element.
 fn same(now: &Held, before: &Held, what: &str) {
     assert_eq!(now.0, before.0, "{what}: the same overlay is open");
     assert!(
@@ -109,7 +108,7 @@ fn at_b(dir: &std::path::Path) -> [PathBuf; 3] {
     paths
 }
 
-/// A session at b, with a behind it and c ahead, `overlay` open, and the history it has; with where the link to c is drawn.
+/// A session at b with `overlay` open, and where the link to c is drawn.
 fn opened<'a>(
     app: &'a mut gpui::TestAppContext,
     dir: &std::path::Path,
@@ -141,7 +140,6 @@ fn opened<'a>(
 
 type History = (Vec<PathBuf>, Vec<PathBuf>);
 
-/// A way to go back, forward, or follow a link.
 type Try = Box<dyn Fn(&mut VisualTestContext)>;
 
 #[test]

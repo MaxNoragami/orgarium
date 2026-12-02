@@ -23,12 +23,10 @@ fn holds(outer: Bounds<Pixels>, inner: Bounds<Pixels>) -> bool {
         && inner.bottom() <= outer.bottom() + near
 }
 
-/// The paper, the quiet edge, and the ink the shadow is made of, as the rule in `docs/rendering.org` gives them.
 const PAPER: u32 = 0xfdfcfa;
 const EDGE: u32 = 0xe3dfd7;
 const INK: u32 = 0x1d1c1a;
 
-/// The one soft shadow under a raised surface, as the rule gives it: the ink at 5% one pixel down, blurred 2 px, and at 7% four pixels down, blurred 10 px and drawn in 2 px.
 fn soft_shadow() -> Vec<gpui::BoxShadow> {
     let shade = |a: f32, y: f32, blur: f32, spread: f32| gpui::BoxShadow {
         color: gpui::Hsla::from(gpui::rgb(INK)).opacity(a),
