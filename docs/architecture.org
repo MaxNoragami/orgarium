@@ -97,9 +97,9 @@ GPUI's ~Task~ ownership gives structured cancellation without a custom context t
 
 ** Unified notebook watcher and index
 
-~Notebook~ in ~crates/runtime/src/notebook.rs~ owns one ~FolderWatcher~ and one ~NotebookIndex~ per notebook root. It starts the OS watcher before launching the initial scan so no change between scan start and watch start is missed. Watch events route directly from ~Notebook~ to both ~NotebookIndex~ and ~DocumentStore~. The window shell never touches the watcher.
+~Notebook~ in ~crates/runtime/src/notebook.rs~ is one entity per notebook root that directly owns its watch source (a notify watcher feeding a channel, or a test channel), its pure ~LiveIndex~, and its debounce, scan, and refresh tasks. It starts the watch source before launching the initial scan so no change between scan start and watch start is missed. Watch events route directly from ~Notebook~ to both ~LiveIndex~ and ~DocumentStore~. The window shell never touches the watcher.
 
-Directory creates, renames, and deletes emit ~WatchEvent::Rescan~. ~NotebookIndex~ orders live updates, batched scans, and incremental disk refreshes with monotonic per-path generation numbers so stale background reads cannot overwrite newer live edits. Refresh classifies missing files, invalid UTF-8 files, and unreadable files separately from transient errors so the incremental index matches a fresh ~Index::scan~. Finished batches publish immutable ~Arc<Index>~ snapshots with ~Low~ priority parsing.
+Directory creates, renames, and deletes emit ~WatchEvent::Rescan~. ~LiveIndex~ orders live updates, batched scans, and incremental disk refreshes with monotonic per-path generation numbers so stale background reads cannot overwrite newer live edits. Refresh classifies missing files, invalid UTF-8 files, and unreadable files separately from transient errors so the incremental index matches a fresh ~Index::scan~. Finished batches publish immutable ~Arc<Index>~ snapshots with ~Low~ priority parsing.
 
 ** Changes on disk
 

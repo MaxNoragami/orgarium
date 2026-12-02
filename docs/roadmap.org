@@ -11,7 +11,7 @@ The editor follows the architecture in [[file:./architecture.org][About the arch
 * Next steps
 
 1. Runtime follow-ups (deferred from the initial runtime): three-way merge on external conflicts (base text is already kept in ~NoteState~), shared ~Entity<NoteBuffer>~ across views when split panes arrive, and a SQLite cache on a dedicated thread when backlinks, search, and the agenda arrive.
-   Done: pure ~NoteState~ machine and thin ~DocumentStore~, unified ~Notebook~ owning ~FolderWatcher~ and generation-ordered ~NotebookIndex~, single overlay lease from ~PageEvent::OverlayChanged~, crash-atomic ~compare_and_write~ with permissions and directory sync, lossless session and multi-path IPC hand-off with macOS ~on_open_urls~, Unix ~SIGTERM~, ~SIGINT~, and ~SIGHUP~ quit flush, off-thread launch and root lookup, visible failure reporting, and diff-anchored caret reload.
+   Done: pure ~NoteState~ machine and thin ~DocumentStore~, unified ~Notebook~ owning its watch source and generation-ordered ~LiveIndex~, single overlay lease from ~PageEvent::OverlayChanged~, crash-atomic ~compare_and_write~ with permissions and directory sync, lossless session and multi-path IPC hand-off with macOS ~on_open_urls~, Unix ~SIGTERM~, ~SIGINT~, and ~SIGHUP~ quit flush, off-thread launch and root lookup, visible failure reporting, and diff-anchored caret reload.
 2. Make bug classes 1, 2, and 8 below impossible, then 3 to 7.
 3. Close the known gaps below.
 4. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
