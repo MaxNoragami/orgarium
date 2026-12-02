@@ -178,13 +178,17 @@ impl Shell {
             StoreEvent::Reload {
                 path, text, epoch, ..
             } if *path == self.path => {
-                if self
+                let apply = self
                     .store
                     .read(cx)
                     .state(&self.path)
-                    .is_some_and(|s| s.epoch == *epoch && !s.leased)
-                {
+                    .filter(|s| s.epoch == *epoch)
+                    .map(|s| s.leased);
+                if let Some(was_leased) = apply {
                     self.apply_reload(text, window, cx);
+                    if was_leased {
+                        self.send_store(Input::LeaseChanged { leased: false }, cx);
+                    }
                 }
             }
             StoreEvent::PhaseChanged { path, phase } if *path == self.path => {

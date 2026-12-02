@@ -158,10 +158,10 @@ impl NoteState {
         }
     }
 
-    /// Re-initialize on reopen while keeping `op_seq` and `leased` so stale completions stay rejected.
+    /// Re-initialize on reopen while keeping `op_seq` so stale completions stay rejected.
     pub fn reset(&mut self, base: DiskState, rev: u64) {
         self.epoch += 1;
-        (self.base, self.live_rev, self.saved_rev) = (base, rev, rev);
+        (self.base, self.live_rev, self.saved_rev, self.leased) = (base, rev, rev, false);
         (self.phase, self.io, self.pending_save, self.disk_recheck) =
             (Phase::Synced, IoSlot::Idle, None, false);
     }

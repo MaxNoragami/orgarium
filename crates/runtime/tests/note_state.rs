@@ -256,3 +256,12 @@ fn reverting_disk_to_base_clears_conflict_and_rearms_autosave() {
     assert!(fx.contains(&Effect::ArmDebounce));
     assert!(fx.contains(&Effect::NotifyPhase));
 }
+
+#[test]
+fn reset_clears_leased_flag() {
+    let mut state = NoteState::new(disk("v0"), 0);
+    state.apply(Input::LeaseChanged { leased: true });
+    assert!(state.leased);
+    state.reset(disk("v1"), 0);
+    assert!(!state.leased, "reset must clear leased for the new page");
+}
