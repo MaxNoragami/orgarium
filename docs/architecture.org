@@ -21,7 +21,8 @@ Fix such a bug by removing one of the two mechanisms. Making them agree in one m
 - ~org-text~ (~crates/text~) holds the note as text. ~Note~ keeps the parsed blocks with their line ranges. ~TextEditor~ keeps the selection as byte offsets and turns every command into a text replacement, links included. ~deco.rs~ computes decorations from the parsed blocks.
 - ~note-page~ (~crates/page~) is ~TextPage~. It lays out what each block shows, draws it, maps clicks and arrow keys back to byte offsets, and opens the menus, the date picker, and the link controls.
 - ~notebook~ (~crates/notes~) indexes the notes in a folder by title and ~:ID:~, and resolves link targets.
-- ~app~ (~crates/app~) is the window: it opens one note in a ~TextPage~, saves it, and follows links to other notes and back.
+- ~runtime~ (~crates/runtime~) owns off-thread file I/O, the per-note sync state machine, the document store, the unified notebook watcher and index, session persistence, Unix termination signals, and single-instance hand-off.
+- ~app~ (~crates/app~) is the window: it opens one note in a ~TextPage~, saves it through ~runtime~, and follows links to other notes and back.
 
 * Saving and following links
 
@@ -33,7 +34,7 @@ A link to a note names a file or an ~:ID:~. The index says which file holds an I
 
 The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A visit is a note's path and the caret in it. It works as a browser's history does.
 
-- The app leaves a note only when the page has nothing open that holds a draft or a choice: a menu, the date picker, the edit menu, or the link field. ~TextPage::has_overlay~ says so, and following a link, Back, and Forward all ask it through one check before they save. A side button's press leaves the focus where it is.
+- The app leaves a note only when the page has nothing open that holds a draft or a choice: a menu, the date picker, the edit menu, or the link field. ~TextPage~ emits ~PageEvent::OverlayChanged~ whenever any overlay opens or closes, and the document store holds a lease on that note while an overlay is open. Navigation, window close, quit, and external reloads all check that single store lease. A side button's press leaves the focus where it is.
 - Following a link to a note pushes the note left onto the back stack and empties the forward stack. A link that opens outside the app, fails, or lands on the same note at the same caret changes neither. A link to another place in the same note is a visit.
 - Back pops the back stack and pushes the note left onto the forward stack. Forward does the opposite.
 - A step reads the note again from its file and puts the caret where it was, moved back to the end if the note got shorter. The page then scrolls the caret into view. The history keeps no scroll position, because the page scrolls to the caret whenever it moves.
@@ -42,79 +43,78 @@ The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A vis
 
 * The runtime
 
-This is the design the app works toward. The [[file:./roadmap.org][roadmap]] says which parts are built. It has two aims besides correctness. It must leave the code smaller, by replacing several mechanisms with one, and it must make whole kinds of bug impossible rather than fix their cases.
+~crates/runtime~ holds the runtime primitives, and ~crates/app~ drives them from the UI thread. The [[file:./roadmap.org][roadmap]] lists follow-ups still ahead. The design keeps one mechanism per job and puts every sync rule in a pure state machine.
 
 ** What stays on the UI thread
 
-The UI thread handles keys, the editors of the open notes, reading the text again after an edit, layout, and paint. This work stays synchronous and incremental, with no file calls on the UI thread. Every frame must draw the current structure of the text, and the speed gates keep a key's work small. A parse in the background would leave the page drawing a structure older than the text.
+The UI thread handles keys, open editors, incremental reparsing after edits, layout, and paint. This work stays synchronous and incremental, with no disk calls on the UI thread at launch, resume, open, navigation, or notebook root discovery. Every frame draws the current structure of the text, and the speed gates keep a key's work small. A parse in the background would leave the page drawing a structure older than the text.
 
 ** One process, many windows
 
-The app runs as one process for each user, with as many windows as needed, so all open windows share one document store, one index, and one watcher. The primary process holds a kernel file lock beside a local socket (a Unix socket or Windows named pipe through ~interprocess~) for its lifetime. Because the operating system releases that lock if the process dies, a stale socket never needs a timeout guess. A second launch sees the lock held, hands the canonical path over the socket, and exits. Opening a note that is already open (from launch hand-off, session resume, or following a link) focuses its existing window so each canonical path has one live owner; sharing a single buffer across split panes or multiple windows is deferred until split views arrive. Opening another note opens another window in the same process. On macOS, the system's open-file events feed the same handler.
+The app runs as one process for each user, with as many windows as needed. All open windows share one document store, one index per notebook root, and one folder watcher per notebook root. The primary process holds a kernel file lock beside a local socket (a Unix domain socket or Windows named pipe through ~interprocess~) for its lifetime. Because the operating system releases that lock if the process dies, a stale socket never needs a timeout guess.
 
-When the hand-off fails, for example in a sandbox, the second process runs on its own. The hash check before each save still prevents a silent overwrite.
+A second launch sees the lock held, encodes all requested canonical paths losslessly into one request, and hands them over the socket within a 500 ms deadline. On exit, ~InstanceGuard~ signals shutdown, joins the listener thread, unlinks the socket file, and only then releases the kernel lock. The listener disables socket reclamation on drop so an exiting process can never unlink a new primary's socket.
 
-** Shutting down
+Opening a note that is already open (from launch hand-off, session resume, macOS ~on_open_urls~, or following a link) focuses its existing window so each canonical path has one live owner. Opening another note opens another window in the same process. When hand-off fails, for example in a sandbox or against a stalled socket, the second process runs standalone and hash checks still prevent silent overwrites.
 
-On window close or quit, the app runs a two-phase shutdown. First it cancels background work, such as indexing, watching, and pending navigation. Then it flushes dirty notes through their writers within a deadline, saves the open notes and carets to a small session file, and releases the watcher and socket. Saving half a second after the last key keeps crash loss small without a separate recovery folder. Graceful Unix signal handling (~SIGTERM~/~SIGINT~) is deferred; atomic temp-file renames, 500 ms autosave, and the OS-released kernel lock keep abrupt exit safe.
+** Shutting down and signals
+
+On window close, quit, or Unix ~SIGTERM~, ~SIGINT~, or ~SIGHUP~, the app runs the same quit flush through ~shell::request_quit~. A signal listener built on ~signal-hook-registry~ writes one byte to a nonblocking self-pipe and wakes the UI loop without running unsafe work in a signal handler.
+
+Shutdown flushes dirty notes within a 2-second deadline, verifies no note changed or held an overlay during the flush, writes the final session snapshot after the flush completes, and exits. If any note conflicts, fails to save, holds an overlay, or misses the deadline, the app focuses that window and shows the note name and reason in the header. Autosave also writes the session file (notes and carets with lossless path encoding) on every save, so carets survive a crash.
 
 ** Where work runs
 
 | Work | Where | How |
 |---+---+---|
 | Keys, editors, reading after an edit, layout, paint | The UI thread | GPUI's foreground executor, ~cx.spawn~ |
-| Opening notes, indexing, search, the agenda, export | GPUI's background pool | ~spawn_with_priority~: ~High~ for what the user waits on, ~Low~ for the index |
-| Reading, writing, renaming, and flushing files | A pool for blocking calls | The ~blocking~ crate's ~unblock~ |
-| The folder watcher and the socket listener | One thread each | ~notify~ and ~interprocess~ |
+| Opening notes, notebook root lookup, reading, writing, renaming, and flushing files | A pool for blocking calls | The ~blocking~ crate's ~unblock~ |
+| Background index parsing | GPUI's background pool | ~spawn_with_priority~ at ~Priority::Low~ |
+| Folder watcher, IPC socket listener, Unix signal pipe | One thread each | ~notify~, ~interprocess~, and ~signal-hook-registry~ |
 | SQLite (when queries and the agenda arrive) | One dedicated thread | GPUI's ~DedicatedExecutor~ |
 
-GPUI's background pool differs by platform. On Linux it is GPUI's own pool with one thread per core. On macOS it is Grand Central Dispatch, and on Windows the system thread pool. A file call that blocks on a slow or network disk would hold one of its threads, and on Linux the pool cannot grow. File calls therefore go to the ~blocking~ crate's pool, which starts threads as calls block and stops them when idle, the same way on every platform.
-
-The app does not use Tokio. It would add a second runtime beside GPUI's and a bridge between them, and none of this work needs it. If sync or live collaboration comes, its network code gets its own crate behind such a bridge.
+GPUI's background pool differs by platform. On Linux it is a fixed pool with one thread per core. A file call that blocks on a slow or network disk would hold one of its threads. File calls therefore go to ~blocking::unblock~, which grows threads as calls block and stops them when idle on every platform. The app does not use Tokio.
 
 ** Cancellation
 
-GPUI's ~Task~ ownership gives structured cancellation without a custom context tree. Entities such as ~Shell~ and open documents hold their own ~Task~ handles. Dropping a window or replacing a pending navigation drops its tasks and cancels them at the next ~.await~. Inner synchronous loops, such as parsing a batch of files during indexing, check a small ~CancelFlag~ (~Arc<AtomicBool>~) flipped by a drop guard. A blocking file call already running cannot be stopped mid-call, so each ~unblock~ step is one small file operation.
+GPUI's ~Task~ ownership gives structured cancellation without a custom context tree. Entities hold their own ~Task~ handles, so dropping a window or replacing a pending navigation cancels old work at the next ~.await~. Background index loops check a shared ~AtomicBool~ flipped by a drop guard. Every I/O operation carries a monotonic operation id, so late completions from replaced work are rejected immediately.
 
-** Ownership instead of locks
+** Per-note state machine and document store
 
-The UI thread owns the document store and every open ~TextPage~. No mutable state is shared across threads behind a lock the UI waits on. Typing marks the document dirty and resets the autosave timer with no text copy. When a save runs, the UI copies the text once and hands that owned copy to the writer. Background results carry a revision or generation number, and the UI drops any result older than what it holds.
+~NoteState~ in ~crates/runtime/src/note_state.rs~ is a pure, synchronous per-note state machine with no GPUI types. ~NoteState::apply~ takes an ~Input~ and returns a list of ~Effect~ values. Each open note has one serialized I/O slot, so at most one disk read or write runs at a time.
 
-** The document store
+~NoteState~ owns the note's base disk state (both base hash and base text as ~Arc<str>~, kept for a future three-way merge), ~DiskState::Missing~ for deleted or uncreated notes, live and saved revisions, phase (~Synced~, ~Dirty~, ~Conflict~, or ~Error~), a pending save mode without storing a text copy, and a recheck flag for disk events that arrive while writing or leased.
 
-The store holds each open note once, keyed by a ~CanonicalPath~ type that can only be built with symbolic links resolved. It tracks each note's base content hash, live revision, saved revision, save status, and active leases.
-
-A ~Lease~ is an RAII guard held while an overlay (a menu, the date picker, or the link field) owns a draft. The store refuses to leave or replace a leased note, so a draft cannot be lost by any navigation path or external reload.
+~DocumentStore~ in ~crates/runtime/src/store.rs~ is a thin UI-thread driver keyed by ~CanonicalPath~. It executes effects from ~NoteState~, arms the 500 ms debounce timer, snapshots text only when a write actually starts, runs I/O through ~unblock~, and emits ~StoreEvent~ values to windows. ~TextPage~ emits ~PageEvent::OverlayChanged~ whenever any overlay opens or closes, updating the store's lease through ~Input::LeaseChanged~. That single lease gates reloads, navigation, window close, and quit.
 
 ** Saving
 
-Each open note has one serialized writer task that dispatches ~blocking::unblock~ calls one at a time. New edits while a write is in flight overwrite a single latest-wins slot instead of queuing extra writes. Before replacing the file, the writer checks that the file on disk still matches the note's base content hash. If it matches, the writer writes a unique temporary file beside the note, calls ~sync_all~, and renames it atomically. If it differs, the writer does not overwrite and reports a conflict.
+~compare_and_write~ in ~crates/runtime/src/io.rs~ gives crash-atomic writes and best-effort external conflict detection across a small check-to-rename window, as in Emacs, Vim, VS Code, and Zed.
+
+- When the base state is ~DiskState::Missing~, the writer stages an exclusive temporary file, syncs it, and links it into place with no-replace semantics (~hard_link~, with an ~OpenOptions::create_new~ fallback on filesystems without hard links). If the target already exists, it returns a conflict without replacing the file.
+- When the base state is present, the writer hashes the file once before staging, records its metadata stamp (length, modification time, and Unix device and inode), creates an exclusive temporary file with ~create_new~ and collision retry, copies the file's permissions, writes and calls ~sync_all~, checks the metadata stamp right before rename (re-hashing on any change or doubt), renames into place (with brief retries on Windows sharing errors), and calls ~sync_all~ on the parent directory on Unix.
+- If the file on disk changed, the writer removes the temporary file and reports a conflict without overwriting. New edits while a write is in flight coalesce into one pending save.
+
+** Unified notebook watcher and index
+
+~Notebook~ in ~crates/runtime/src/notebook.rs~ owns one ~FolderWatcher~ and one ~NotebookIndex~ per notebook root. It starts the OS watcher before launching the initial scan so no change between scan start and watch start is missed. Watch events route directly from ~Notebook~ to both ~NotebookIndex~ and ~DocumentStore~. The window shell never touches the watcher.
+
+Directory creates, renames, and deletes emit ~WatchEvent::Rescan~. ~NotebookIndex~ orders live updates, batched scans, and incremental disk refreshes with monotonic per-path generation numbers so stale background reads cannot overwrite newer live edits. Refresh classifies missing files, invalid UTF-8 files, and unreadable files separately from transient errors so the incremental index matches a fresh ~Index::scan~. Finished batches publish immutable ~Arc<Index>~ snapshots with ~Low~ priority parsing.
 
 ** Changes on disk
 
-One debounced ~notify~ watcher on the notebook folder feeds both the open notes and the index. Comparing the file's hash on disk against the note's base hash suppresses the app's own saves without fragile timers.
+Comparing the file's SHA-256 hash on disk against the note's base hash suppresses the app's own saves without timers.
 
-When an open note changes on disk:
-
-- If the note has no unsaved edits, the app reloads it and keeps the caret near its text. If an overlay holds a lease, reload waits until the lease drops.
-- If the note has unsaved edits, autosave pauses and the header shows a conflict banner so the user chooses to reload from disk or keep their text. Automatic three-way merge is deferred until real use calls for it.
-
-** The index
-
-The window opens with its note at once, and the index builds in the background, a batch of files at a time. Walking the folder and reading files run on ~blocking::unblock~. Parsing runs on GPUI's pool at ~Low~ priority so it never delays user work. Finished batches publish a new read-only ~Arc<Index>~ that the UI swaps in. Link resolution checks ~id:~ and ~file:~ targets in memory with no disk calls on paint, and saving updates the open file's entry without cloning the whole index.
-
-When backlinks, full-text search, and the calendar agenda arrive, a SQLite cache in the app's cache folder (never in the notebook) will persist parsed rows on a dedicated thread. The cache holds only what the notes can rebuild, so deleting it is always safe.
-
-** What it replaces
-
-- In ~crates/app~: synchronous ~save~, ~go~, ~real~, and ~read~, the ad-hoc save timer, ~may_leave~ checks on every navigation path, and blocking startup on a full notebook scan.
-- Every hand-written rule for when derived state goes stale. Layout reuse and the caches of list indents, open fences, and settings membership become values keyed by what they read, as "Make bug classes impossible" in the roadmap describes.
-- The settings block's own reading of Org, once the parser has an element model.
-- Fixes for single kinds of empty line, once every source line is a row.
+- If an open note has no unsaved edits, the app reloads it and remaps the caret through a line and text diff (~crates/app/src/shell/reload.rs~) so the caret stays anchored to the text around it. If an overlay holds the note's lease, reload waits until the overlay closes and then rechecks disk.
+- If an open note has unsaved edits or was deleted on disk, autosave pauses and the header shows Reload and Keep mine actions. If disk later reverts to the base hash, conflict clears and autosave resumes.
 
 ** How the runtime is tested
 
-Tests run under GPUI's ~TestAppContext~ against real temporary folders (~tempfile::TempDir~) so symbolic links, atomic renames, permissions, and watcher events exercise real file-system semantics. A small test-only barrier on the writer pauses a write mid-flight to test coalescing, out-of-order protection, conflicts, leases, and cancelled navigation deterministically.
+Production structs contain no test seams or fake executors. Tests run against real temporary folders (~tempfile::TempDir~) under GPUI's ~TestAppContext~, with a ~test-support~ hook (~IoPause~) that pauses ~unblock~ calls at pre-I/O or post-commit boundaries.
+
+- ~crates/runtime/tests/note_state.rs~ checks concrete race sequences, and ~crates/runtime/tests/note_state_props.rs~ runs thousands of random interleavings of edits, timers, saves, reloads, leases, and out-of-order I/O completions against an independent reference model.
+- ~crates/runtime/tests/notebook_oracle.rs~ runs seeded random filesystem mutations (creates, edits, invalid UTF-8, ID moves, file and directory renames, and deletes) and checks that the incremental ~Notebook~ index matches a fresh ~Index::scan~ after every step.
+- ~crates/runtime/tests/io.rs~, ~session.rs~, ~instance.rs~, and ~signals.rs~ check NIST SHA-256 vectors, Unix permissions, no-replace creation, lossless path encoding, bounded IPC hand-off, and Unix signals.
 
 * Decorations
 
