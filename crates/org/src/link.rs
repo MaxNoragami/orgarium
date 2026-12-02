@@ -32,50 +32,47 @@ fn bracket(src: &mut Source, i: usize, close: usize) -> Option<Found> {
     })
 }
 
-/// The steps one element of a bracket link's path, at `i` of `s`, can take, in the order `org-link-bracket-re` tries them: any character but a bracket or a backslash; an odd run of backslashes and a bracket; or backslashes, as many as can go first, and one character that is not a bracket, which may be a backslash.
+/// Where one element of a bracket link's path at `i` can end, in the order `org-link-bracket-re` tries them. Inside a run of backslashes, the shorter splits reach no end the longer ones miss, so they are left out.
 fn steps(s: &str, i: usize) -> Vec<usize> {
     let b = s.as_bytes();
-    match b[i] {
-        b'[' | b']' => {
-            work::add(1);
-            Vec::new()
-        }
-        b'\\' => {
-            let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
-            work::add(run);
-            let mut out = Vec::new();
-            if run % 2 == 1 && matches!(b.get(i + run), Some(b'[' | b']')) {
-                out.push(i + run + 1);
-            }
-            for m in (1..=run).rev() {
-                if let Some(c) = s[i + m..]
-                    .chars()
-                    .next()
-                    .filter(|c| !matches!(c, '[' | ']'))
-                {
-                    out.push(i + m + c.len_utf8());
-                }
-            }
-            out
-        }
-        _ => {
-            work::add(1);
-            vec![i + s[i..].chars().next().map_or(1, char::len_utf8)]
-        }
+    if b[i] != b'\\' {
+        work::add(1);
+        return match b[i] {
+            b'[' | b']' => Vec::new(),
+            _ => vec![i + s[i..].chars().next().map_or(1, char::len_utf8)],
+        };
     }
+    let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
+    work::add(run);
+    let end = i + run;
+    let bracket = matches!(b.get(end), Some(b'[' | b']'));
+    let mut out = Vec::new();
+    if bracket && run % 2 == 1 {
+        out.push(end + 1);
+    }
+    if let Some(c) = s[end..].chars().next().filter(|_| !bracket) {
+        out.push(end + c.len_utf8());
+    }
+    if run >= 2 {
+        out.push(end);
+    }
+    if bracket && run % 2 == 0 && run >= 3 {
+        out.push(end + 1);
+    }
+    out
 }
 
-/// The first bracket link in `rest` that `org-link-bracket-re` finds, trying paths as it does: depth first, each element in its order, a longer path before a shorter one. Whether a path can be finished from a place does not depend on how it got there, so a place that failed is not tried again.
+/// Depth first, as `org-link-bracket-re` backtracks. Whether a place can finish a path does not depend on how it was reached, so a failed place is not tried again.
 fn first_link(src: &mut Source, at: usize) -> Option<Found> {
     let whole = src.s;
     let s = &whole[at + 2..];
-    let mut failed = vec![false; s.len() + 1];
+    let mut failed = std::collections::HashSet::new();
     let mut todo = vec![(0usize, 0usize)];
     while let Some((i, next)) = todo.pop() {
         let options = if i < s.len() { steps(s, i) } else { Vec::new() };
         if let Some(&j) = options.get(next) {
             todo.push((i, next + 1));
-            if !failed[j] {
+            if !failed.contains(&j) {
                 todo.push((j, 0));
             }
             continue;
@@ -86,7 +83,7 @@ fn first_link(src: &mut Source, at: usize) -> Option<Found> {
         {
             return Some(found);
         }
-        failed[i] = true;
+        failed.insert(i);
     }
     None
 }
