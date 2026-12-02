@@ -1,8 +1,7 @@
 //! Notes in a folder tree: titles, Org IDs, in-memory link resolution, and incremental index state.
 use org_model::{BlockKind, Document, DrawerBody};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 
 /// A link destination: a whole note or a heading with an ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,91 +304,6 @@ impl Index {
                 format!("file:{}", relative(&note.path, base).display())
             }
         }
-    }
-}
-
-/// Mutable builder producing immutable `Arc<Index>` snapshots only when indexed entries change.
-#[derive(Clone, Debug)]
-pub struct IndexState {
-    root: PathBuf,
-    by_file: BTreeMap<PathBuf, Vec<Note>>,
-    ready: bool,
-    revision: u64,
-}
-
-impl IndexState {
-    pub fn new(root: PathBuf) -> Self {
-        Self {
-            root,
-            by_file: BTreeMap::new(),
-            ready: false,
-            revision: 0,
-        }
-    }
-
-    /// Update one file's entries; returns `true` only if titles or IDs actually changed.
-    pub fn upsert_file(&mut self, path: PathBuf, entries: Vec<Note>) -> bool {
-        if self.by_file.get(&path) == Some(&entries) {
-            return false;
-        }
-        self.by_file.insert(path, entries);
-        self.revision += 1;
-        true
-    }
-
-    /// Apply a batch of parsed files; returns `true` if any file's entries changed.
-    pub fn upsert_batch(&mut self, batch: Vec<(PathBuf, Vec<Note>)>) -> bool {
-        let mut changed = false;
-        for (path, entries) in batch {
-            if self.by_file.get(&path) != Some(&entries) {
-                self.by_file.insert(path, entries);
-                changed = true;
-            }
-        }
-        if changed {
-            self.revision += 1;
-        }
-        changed
-    }
-
-    /// Remove a deleted file's entries; returns `true` if it was present.
-    pub fn remove_file(&mut self, path: &Path) -> bool {
-        let removed = self.by_file.remove(path).is_some();
-        if removed {
-            self.revision += 1;
-        }
-        removed
-    }
-
-    /// Drop indexed files not matching `keep`; returns `true` if any were removed.
-    pub fn retain_paths(&mut self, mut keep: impl FnMut(&Path) -> bool) -> bool {
-        let before = self.by_file.len();
-        self.by_file.retain(|p, _| keep(p));
-        let changed = self.by_file.len() != before;
-        if changed {
-            self.revision += 1;
-        }
-        changed
-    }
-
-    /// Mark whether the initial scan has completed; returns `true` if the flag changed.
-    pub fn set_ready(&mut self, ready: bool) -> bool {
-        if self.ready == ready {
-            return false;
-        }
-        self.ready = ready;
-        self.revision += 1;
-        true
-    }
-
-    pub fn snapshot(&self) -> Arc<Index> {
-        let notes = self.by_file.values().flatten().cloned().collect();
-        Arc::new(Index::from_notes(
-            self.root.clone(),
-            notes,
-            self.ready,
-            self.revision,
-        ))
     }
 }
 

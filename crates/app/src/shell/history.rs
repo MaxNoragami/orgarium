@@ -84,7 +84,7 @@ impl Shell {
         target: &str,
         cx: &mut Context<Self>,
     ) -> Option<(PathBuf, Option<String>)> {
-        let snap = self.notebook.read(cx).snapshot(cx);
+        let snap = self.notebook.read(cx).snapshot();
         match parse_link(target, self.path.as_path()) {
             Some(LinkTarget::Id(id)) => match snap.lookup_id(&id) {
                 Some(path) => Some((path.to_path_buf(), Some(id))),

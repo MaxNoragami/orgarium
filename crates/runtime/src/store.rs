@@ -3,8 +3,8 @@ use crate::io::{ContentHash, read_outcome, unblock, write_outcome};
 use crate::note_state::{
     DiskState, Effect, Input, IoOutcome, NoteState, Phase, SaveError, SaveMode,
 };
+use crate::notebook::WatchEvent;
 use crate::path::CanonicalPath;
-use crate::watcher::WatchEvent;
 use gpui::{App, Context, EntityId, EventEmitter, Task};
 use std::collections::BTreeMap;
 use std::sync::Arc;

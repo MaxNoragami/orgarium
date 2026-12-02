@@ -8,8 +8,8 @@ use gpui::{App, AppContext, Context, Entity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place};
 use runtime::{
-    CanonicalPath, DiskState, DocumentStore, IndexEvent, Input, LeaveError, NoteReader, Notebook,
-    Phase, SaveError, SessionEntry, StoreEvent,
+    CanonicalPath, DiskState, DocumentStore, Input, LeaveError, NoteReader, Notebook, Phase,
+    SaveError, SessionEntry, StoreEvent,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -144,8 +144,7 @@ impl Shell {
         }
     }
 
-    fn on_index(&mut self, _: Entity<Notebook>, event: &IndexEvent, cx: &mut Context<Self>) {
-        let IndexEvent::Updated(snap) = event;
+    fn on_index(&mut self, _: Entity<Notebook>, snap: &Arc<Index>, cx: &mut Context<Self>) {
         let path = self.path.as_path();
         self.page.update(cx, |page, cx| offer(page, snap, path, cx));
     }
@@ -234,7 +233,7 @@ impl Shell {
                 Miss::NoId
             })?,
         };
-        if self.notebook.read(cx).root(cx) != notebook_root.as_path() {
+        if self.notebook.read(cx).root() != notebook_root.as_path() {
             self.notebook = acquire_notebook(notebook_root, cx);
             self._notebook_events = cx.subscribe(&self.notebook, Self::on_index);
         }
@@ -353,7 +352,7 @@ fn finish_page(
 ) {
     let doc = page.read(cx).editor.note.doc().clone();
     notebook.update(cx, |nb, cx| nb.update_from_doc(path, &doc, cx));
-    let snap = notebook.read(cx).snapshot(cx);
+    let snap = notebook.read(cx).snapshot();
     page.update(cx, |p, cx| {
         offer(p, &snap, path.as_path(), cx);
         if let Some(at) = caret {

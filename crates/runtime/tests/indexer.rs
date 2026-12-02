@@ -1,9 +1,57 @@
 use gpui::{AppContext, TestAppContext};
-use notebook::Index;
+use notebook::{Index, notes_in};
 use runtime::test_support::IoPause;
-use runtime::{CanonicalPath, IndexEvent, NotebookIndex};
+use runtime::{CanonicalPath, DocumentStore, LiveIndex, Notebook, WatchEvent, WatchSource};
+use std::collections::HashSet;
 use std::fs;
 use std::sync::{Arc, Mutex};
+
+#[test]
+fn live_index_pure_generation_ordering_and_pruning() {
+    let root = std::path::PathBuf::from("/nb");
+    let a = root.join("a.org");
+    let b = root.join("b.org");
+    let mut idx = LiveIndex::new(root);
+
+    let scan_gen = idx.next_gen();
+    assert!(idx.upsert(
+        a.clone(),
+        notes_in(&org_syntax::parse("#+title: Live A\n"), &a)
+    ));
+    // Identical live edit returns false (no rebuild).
+    assert!(!idx.upsert(
+        a.clone(),
+        notes_in(&org_syntax::parse("#+title: Live A\n"), &a)
+    ));
+
+    // Older scan_gen batch cannot overwrite newer live edit on `a`, but adds `b`.
+    assert!(idx.apply_changes(
+        scan_gen,
+        vec![
+            (
+                a.clone(),
+                notes_in(&org_syntax::parse("#+title: Stale A\n"), &a)
+            ),
+            (b.clone(), notes_in(&org_syntax::parse("#+title: B\n"), &b)),
+        ],
+        vec![],
+    ));
+    let snap = idx.snapshot();
+    assert_eq!(snap.title_of("file:a.org", &a).as_deref(), Some("Live A"));
+    assert_eq!(snap.title_of("file:b.org", &a).as_deref(), Some("B"));
+
+    // Finish scan with only `b` in seen: `a` has newer gen > scan_gen so it is preserved.
+    let seen: HashSet<_> = [b.clone()].into_iter().collect();
+    assert!(idx.finish_scan(scan_gen, &seen));
+    let snap = idx.snapshot();
+    assert!(snap.is_ready());
+    assert_eq!(snap.notes().len(), 2);
+
+    // Removing `b` at a fresh gen clears it.
+    assert!(idx.remove(b.clone()));
+    assert!(!idx.remove(b));
+    assert_eq!(idx.snapshot().notes().len(), 1);
+}
 
 #[gpui::test]
 async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAppContext) {
@@ -19,36 +67,37 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
     }
 
     let pause = IoPause::before();
-    let index = cx.new(|_| NotebookIndex::new(root.clone()).with_batch_size(2));
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    nb.update(cx, |n, _| n.set_batch_size(2));
     let updates = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&updates);
     let _sub = cx.update(|cx| {
-        cx.subscribe(&index, move |_, IndexEvent::Updated(snap), _| {
+        cx.subscribe(&nb, move |_, snap: &Arc<Index>, _| {
             log.lock()
                 .unwrap()
                 .push((snap.notes().len(), snap.is_ready()));
         })
     });
 
-    index.update(cx, |idx, cx| idx.start_scan(cx));
     cx.run_until_parked();
     assert!(pause.try_take_started(), "directory walk paused");
     pause.release();
     cx.run_until_parked();
     assert!(pause.try_take_started(), "batch 1 paused");
-    assert!(!index.read_with(cx, |i, _| i.snapshot().is_ready()));
+    assert!(!nb.read_with(cx, |n, _| n.snapshot().is_ready()));
 
-    // Release 3 batches (2 + 2 + 1 = 5 notes).
     for expected in [2, 4, 5] {
         pause.release();
         cx.run_until_parked();
         assert_eq!(
-            index.read_with(cx, |i, _| i.snapshot().notes().len()),
+            nb.read_with(cx, |n, _| n.snapshot().notes().len()),
             expected
         );
     }
 
-    let snap = index.read_with(cx, |i, _| i.snapshot());
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
     assert!(snap.is_ready());
     let reference = Index::scan(&root);
     assert_eq!(snap.notes(), reference.notes());
@@ -62,36 +111,6 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
 }
 
 #[gpui::test]
-async fn update_from_doc_skips_rebuild_when_titles_and_ids_are_unchanged(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    let path = CanonicalPath::resolve(&root.join("a.org")).unwrap();
-
-    let index = cx.new(|_| NotebookIndex::new(root));
-    let doc1 = org_syntax::parse("#+title: Alpha\n\nFirst body.\n");
-    let changed1 = index.update(cx, |idx, cx| idx.update_from_doc(&path, &doc1, cx));
-    assert!(changed1);
-    let rev1 = index.read_with(cx, |i, _| i.snapshot().revision());
-
-    // Editing paragraph body leaves title and IDs unchanged -> no snapshot rebuild.
-    let doc2 = org_syntax::parse("#+title: Alpha\n\nSecond body with more prose.\n");
-    let changed2 = index.update(cx, |idx, cx| idx.update_from_doc(&path, &doc2, cx));
-    assert!(!changed2);
-    assert_eq!(index.read_with(cx, |i, _| i.snapshot().revision()), rev1);
-
-    // Changing the title publishes a new snapshot.
-    let doc3 = org_syntax::parse("#+title: Alpha Renamed\n\nSecond body.\n");
-    let changed3 = index.update(cx, |idx, cx| idx.update_from_doc(&path, &doc3, cx));
-    assert!(changed3);
-    let snap = index.read_with(cx, |i, _| i.snapshot());
-    assert!(snap.revision() > rev1);
-    assert_eq!(
-        snap.title_of("file:a.org", path.as_path()).as_deref(),
-        Some("Alpha Renamed")
-    );
-}
-
-#[gpui::test]
 async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -100,22 +119,23 @@ async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
     let path = CanonicalPath::resolve(&file).unwrap();
 
     let pause = IoPause::before();
-    let index = cx.new(|_| NotebookIndex::new(root).with_batch_size(1));
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root, store, WatchSource::Channel(rx), cx));
+    nb.update(cx, |n, _| n.set_batch_size(1));
 
-    index.update(cx, |idx, cx| idx.start_scan(cx));
     cx.run_until_parked();
     assert!(pause.try_take_started());
     pause.release();
     cx.run_until_parked();
     assert!(pause.try_take_started());
 
-    // User edits title live while scan batch is paused.
     let live_doc = org_syntax::parse("#+title: Live New\n");
-    index.update(cx, |idx, cx| idx.update_from_doc(&path, &live_doc, cx));
+    nb.update(cx, |n, cx| n.update_from_doc(&path, &live_doc, cx));
 
     pause.release();
     cx.run_until_parked();
-    let snap = index.read_with(cx, |i, _| i.snapshot());
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
     assert!(snap.is_ready());
     assert_eq!(
         snap.title_of("file:a.org", path.as_path()).as_deref(),
@@ -124,7 +144,9 @@ async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn rescan_removes_deleted_notes_and_clears_their_ids(cx: &mut TestAppContext) {
+async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
+    cx: &mut TestAppContext,
+) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let a = root.join("a.org");
@@ -132,11 +154,13 @@ async fn rescan_removes_deleted_notes_and_clears_their_ids(cx: &mut TestAppConte
     fs::write(&a, ":PROPERTIES:\n:ID: gone-id\n:END:\n#+title: A\n").unwrap();
     fs::write(&b, ":PROPERTIES:\n:ID: keep-id\n:END:\n#+title: B\n").unwrap();
 
-    let index = cx.new(|_| NotebookIndex::new(root.clone()));
-    index.update(cx, |idx, cx| idx.start_scan(cx));
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    nb.update(cx, |n, _| n.set_batch_size(1));
     cx.run_until_parked();
     assert_eq!(
-        index.read_with(cx, |i, _| i
+        nb.read_with(cx, |n, _| n
             .snapshot()
             .lookup_id("gone-id")
             .map(ToOwned::to_owned)),
@@ -144,30 +168,8 @@ async fn rescan_removes_deleted_notes_and_clears_their_ids(cx: &mut TestAppConte
     );
 
     fs::remove_file(&a).unwrap();
-    index.update(cx, |idx, cx| idx.start_scan(cx));
-    cx.run_until_parked();
-
-    let snap = index.read_with(cx, |i, _| i.snapshot());
-    assert_eq!(snap.lookup_id("gone-id"), None);
-    assert_eq!(snap.lookup_id("keep-id"), Some(b.as_path()));
-    assert_eq!(snap.notes().len(), 1);
-}
-
-#[gpui::test]
-async fn rescan_preserves_notes_newly_indexed_by_watcher_mid_scan(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    let a = root.join("a.org");
-    fs::write(
-        &a,
-        ":PROPERTIES:\n:ID: existing-id\n:END:\n#+title: Existing\n",
-    )
-    .unwrap();
-
     let pause = IoPause::before();
-    let index = cx.new(|_| NotebookIndex::new(root.clone()).with_batch_size(1));
-
-    index.update(cx, |idx, cx| idx.start_scan(cx));
+    nb.update(cx, |n, cx| n.dispatch_watch_event(&WatchEvent::Rescan, cx));
     cx.run_until_parked();
     assert!(pause.try_take_started(), "walk paused");
     pause.release();
@@ -175,31 +177,23 @@ async fn rescan_preserves_notes_newly_indexed_by_watcher_mid_scan(cx: &mut TestA
     assert!(pause.try_take_started(), "scan batch paused after walk");
     pause.disarm();
 
-    // A new note is created after enumeration and indexed by the watcher before the scan finishes.
     let new_note = root.join("new.org");
     fs::write(
         &new_note,
-        ":PROPERTIES:\n:ID: new-id\n:END:\n#+title: New Note\n",
+        ":PROPERTIES:\n:ID: new-id\n:END:\n#+title: New\n",
     )
     .unwrap();
-    index.update(cx, |idx, cx| {
-        idx.apply_disk_changes(vec![new_note.clone()], cx)
+    nb.update(cx, |n, cx| {
+        n.dispatch_watch_event(&WatchEvent::Changed(vec![new_note.clone()]), cx)
     });
     cx.run_until_parked();
-    assert_eq!(
-        index.read_with(cx, |i, _| i
-            .snapshot()
-            .lookup_id("new-id")
-            .map(ToOwned::to_owned)),
-        Some(new_note.clone())
-    );
 
-    // Finishing the scan must NOT prune the newly watcher-indexed note.
     pause.release();
     cx.run_until_parked();
-    let snap = index.read_with(cx, |i, _| i.snapshot());
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
     assert!(snap.is_ready());
-    assert_eq!(snap.lookup_id("existing-id"), Some(a.as_path()));
+    assert_eq!(snap.lookup_id("gone-id"), None);
+    assert_eq!(snap.lookup_id("keep-id"), Some(b.as_path()));
     assert_eq!(snap.lookup_id("new-id"), Some(new_note.as_path()));
 }
 
@@ -210,23 +204,25 @@ async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContex
     let a = root.join("a.org");
     fs::write(&a, ":PROPERTIES:\n:ID: bad-utf8\n:END:\n#+title: Valid\n").unwrap();
 
-    let index = cx.new(|_| NotebookIndex::new(root.clone()));
-    index.update(cx, |idx, cx| idx.start_scan(cx));
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
     cx.run_until_parked();
     assert_eq!(
-        index.read_with(cx, |i, _| i
+        nb.read_with(cx, |n, _| n
             .snapshot()
             .lookup_id("bad-utf8")
             .map(ToOwned::to_owned)),
         Some(a.clone())
     );
 
-    // Replace with invalid UTF-8: Index::scan omits it, so incremental refresh must too.
     fs::write(&a, [0xff, 0xfe, 0x00]).unwrap();
-    index.update(cx, |idx, cx| idx.apply_disk_changes(vec![a.clone()], cx));
+    nb.update(cx, |n, cx| {
+        n.dispatch_watch_event(&WatchEvent::Changed(vec![a.clone()]), cx)
+    });
     cx.run_until_parked();
 
-    let snap = index.read_with(cx, |i, _| i.snapshot());
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
     let reference = Index::scan(&root);
     assert_eq!(snap.notes(), reference.notes());
     assert_eq!(snap.lookup_id("bad-utf8"), None);

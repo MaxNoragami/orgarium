@@ -3,8 +3,8 @@ use gpui::{AppContext, TestAppContext};
 use notebook::Index;
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
 use runtime::{
-    CanonicalPath, DiskState, DocumentStore, NoteReader, Notebook, NotebookIndex, RawWatchEvent,
-    StoreEvent, WATCH_DEBOUNCE, hash_bytes,
+    CanonicalPath, DiskState, DocumentStore, NoteReader, Notebook, StoreEvent, WATCH_DEBOUNCE,
+    WatchEvent, WatchSource, hash_bytes,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -59,13 +59,11 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
         let root = dir.path().canonicalize().unwrap();
         let store = cx.new(|_| DocumentStore::new());
         let (tx, rx) = async_channel::unbounded();
-        let nb = cx.update(|cx| Notebook::from_watch_channel(root.clone(), store.clone(), rx, cx));
+        let nb = cx
+            .update(|cx| Notebook::open(root.clone(), store.clone(), WatchSource::Channel(rx), cx));
         cx.run_until_parked();
 
-        let mut files: Vec<PathBuf> = Vec::new();
-        let mut dirs: Vec<PathBuf> = Vec::new();
-        let mut seq = 0u64;
-
+        let (mut files, mut dirs, mut seq) = (Vec::<PathBuf>::new(), Vec::<PathBuf>::new(), 0u64);
         let pick_parent = |r: &mut Rng, dirs: &[PathBuf]| -> PathBuf {
             if !dirs.is_empty() && r.one_in(2) {
                 dirs[r.below(dirs.len())].clone()
@@ -78,7 +76,6 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
             seq += 1;
             match rng.below(9) {
                 0..=1 => {
-                    // Create or overwrite a file.
                     let parent = pick_parent(&mut rng, &dirs);
                     let path = parent.join(rng.pick(&NAMES));
                     let id = rng.pick(&IDS);
@@ -95,14 +92,13 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
                         let canon = CanonicalPath::resolve(&path).unwrap();
                         nb.update(cx, |n, cx| n.update_from_text(&canon, &body, cx));
                     } else {
-                        tx.try_send(RawWatchEvent::Event(
-                            Event::new(EventKind::Create(CreateKind::File)).add_path(path),
+                        tx.try_send(Ok(
+                            Event::new(EventKind::Create(CreateKind::File)).add_path(path)
                         ))
                         .unwrap();
                     }
                 }
                 2 => {
-                    // Edit an existing file (or write invalid UTF-8).
                     if files.is_empty() {
                         continue;
                     }
@@ -116,14 +112,13 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
                         let body = make_note(&format!("Edit {seq}"), &[rng.pick(&IDS)]);
                         fs::write(&path, &body).unwrap();
                     }
-                    tx.try_send(RawWatchEvent::Event(
-                        Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content)))
-                            .add_path(path),
-                    ))
-                    .unwrap();
+                    tx.try_send(Ok(Event::new(EventKind::Modify(ModifyKind::Data(
+                        DataChange::Content,
+                    )))
+                    .add_path(path)))
+                        .unwrap();
                 }
                 3 => {
-                    // Move an ID from one file to another.
                     if files.len() < 2 {
                         continue;
                     }
@@ -135,15 +130,14 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
                     let moved_id = rng.pick(&IDS);
                     fs::write(&a, make_note(&format!("From {seq}"), &[])).unwrap();
                     fs::write(&b, make_note(&format!("To {seq}"), &[moved_id])).unwrap();
-                    tx.try_send(RawWatchEvent::Event(
-                        Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Any)))
-                            .add_path(a)
-                            .add_path(b),
-                    ))
-                    .unwrap();
+                    tx.try_send(Ok(Event::new(EventKind::Modify(ModifyKind::Data(
+                        DataChange::Any,
+                    )))
+                    .add_path(a)
+                    .add_path(b)))
+                        .unwrap();
                 }
                 4 => {
-                    // Rename a file.
                     if files.is_empty() {
                         continue;
                     }
@@ -158,28 +152,26 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
                     }
                     if fs::rename(&old, &new).is_ok() {
                         files[idx] = new.clone();
-                        tx.try_send(RawWatchEvent::Event(
-                            Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
-                                .add_path(old)
-                                .add_path(new),
-                        ))
-                        .unwrap();
+                        tx.try_send(Ok(Event::new(EventKind::Modify(ModifyKind::Name(
+                            RenameMode::Both,
+                        )))
+                        .add_path(old)
+                        .add_path(new)))
+                            .unwrap();
                     }
                 }
                 5 => {
-                    // Delete a file.
                     if files.is_empty() {
                         continue;
                     }
                     let old = files.swap_remove(rng.below(files.len()));
                     let _ = fs::remove_file(&old);
-                    tx.try_send(RawWatchEvent::Event(
-                        Event::new(EventKind::Remove(RemoveKind::File)).add_path(old),
+                    tx.try_send(Ok(
+                        Event::new(EventKind::Remove(RemoveKind::File)).add_path(old)
                     ))
                     .unwrap();
                 }
                 6 => {
-                    // Create a populated subdirectory and notify ONLY the directory create.
                     let sub = root.join(rng.pick(&DIRS));
                     if sub.exists() {
                         continue;
@@ -189,13 +181,12 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
                     fs::write(&child, make_note(&format!("Sub {seq}"), &[rng.pick(&IDS)])).unwrap();
                     dirs.push(sub.clone());
                     files.push(child);
-                    tx.try_send(RawWatchEvent::Event(
-                        Event::new(EventKind::Create(CreateKind::Folder)).add_path(sub),
+                    tx.try_send(Ok(
+                        Event::new(EventKind::Create(CreateKind::Folder)).add_path(sub)
                     ))
                     .unwrap();
                 }
                 7 => {
-                    // Rename a populated subdirectory and notify ONLY the directory rename.
                     if dirs.is_empty() {
                         continue;
                     }
@@ -212,23 +203,22 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
                             *f = new.join(rel);
                         }
                     }
-                    tx.try_send(RawWatchEvent::Event(
-                        Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
-                            .add_path(old)
-                            .add_path(new),
-                    ))
-                    .unwrap();
+                    tx.try_send(Ok(Event::new(EventKind::Modify(ModifyKind::Name(
+                        RenameMode::Both,
+                    )))
+                    .add_path(old)
+                    .add_path(new)))
+                        .unwrap();
                 }
                 _ => {
-                    // Remove a populated subdirectory and notify ONLY the directory removal.
                     if dirs.is_empty() {
                         continue;
                     }
                     let old = dirs.swap_remove(rng.below(dirs.len()));
                     let _ = fs::remove_dir_all(&old);
                     files.retain(|f| !f.starts_with(&old));
-                    tx.try_send(RawWatchEvent::Event(
-                        Event::new(EventKind::Remove(RemoveKind::Folder)).add_path(old),
+                    tx.try_send(Ok(
+                        Event::new(EventKind::Remove(RemoveKind::Folder)).add_path(old)
                     ))
                     .unwrap();
                 }
@@ -236,7 +226,7 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
 
             cx.executor().advance_clock(WATCH_DEBOUNCE);
             cx.run_until_parked();
-            let snap = nb.read_with(cx, |n, cx| n.snapshot(cx));
+            let snap = nb.read_with(cx, |n, _| n.snapshot());
             assert_matches_scan(&root, &snap, &format!("seed={seed} step={step}"));
         }
     }
@@ -250,16 +240,20 @@ async fn stale_disk_refresh_cannot_overwrite_newer_live_update(cx: &mut TestAppC
     fs::write(&file, "#+title: Disk Old\n").unwrap();
     let path = CanonicalPath::resolve(&file).unwrap();
 
-    let index = cx.new(|_| NotebookIndex::new(root));
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root, store, WatchSource::Channel(rx), cx));
+    cx.run_until_parked();
 
-    // Queue a disk refresh (gen 1), then apply a live update (gen 2) before the refresh runs.
-    index.update(cx, |idx, cx| idx.apply_disk_changes(vec![file.clone()], cx));
-    index.update(cx, |idx, cx| {
-        idx.update_from_text(&path, "#+title: Live New\n", cx)
+    nb.update(cx, |n, cx| {
+        n.dispatch_watch_event(&WatchEvent::Changed(vec![file.clone()]), cx)
+    });
+    nb.update(cx, |n, cx| {
+        n.update_from_text(&path, "#+title: Live New\n", cx)
     });
 
     cx.run_until_parked();
-    let snap = index.read_with(cx, |i, _| i.snapshot());
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
     assert_eq!(
         snap.title_of("file:a.org", path.as_path()).as_deref(),
         Some("Live New")
@@ -295,14 +289,15 @@ async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAp
     });
 
     let (tx, rx) = async_channel::unbounded();
-    let _nb = cx.update(|cx| Notebook::from_watch_channel(root, store.clone(), rx, cx));
+    let _nb = cx.update(|cx| Notebook::open(root, store.clone(), WatchSource::Channel(rx), cx));
     cx.run_until_parked();
 
     fs::write(&file, "v2").unwrap();
-    tx.try_send(RawWatchEvent::Event(
-        Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content))).add_path(file),
-    ))
-    .unwrap();
+    tx.try_send(Ok(Event::new(EventKind::Modify(ModifyKind::Data(
+        DataChange::Content,
+    )))
+    .add_path(file)))
+        .unwrap();
     cx.executor().advance_clock(WATCH_DEBOUNCE);
     cx.run_until_parked();
 

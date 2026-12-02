@@ -29,7 +29,7 @@ pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
 pub(super) fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
     let app = TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text);
-    app.update(super::init_store);
+    app.update(|cx| super::registry::init_runtime(cx, false, None));
     app
 }
 

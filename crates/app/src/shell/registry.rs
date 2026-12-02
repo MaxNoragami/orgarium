@@ -17,6 +17,7 @@ struct Notebooks {
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     session: Option<Entity<SessionWriter>>,
     quit_task: Option<Task<()>>,
+    use_os_watcher: bool,
 }
 impl Global for Notebooks {}
 
@@ -25,17 +26,23 @@ pub fn store(cx: &App) -> Entity<DocumentStore> {
 }
 
 pub fn init_store(cx: &mut App) {
+    let session = runtime::default_session_path().map(|f| cx.new(|_| SessionWriter::new(f)));
+    init_runtime(cx, true, session);
+}
+
+pub(super) fn init_runtime(
+    cx: &mut App,
+    use_os_watcher: bool,
+    session: Option<Entity<SessionWriter>>,
+) {
     if cx.try_global::<Store>().is_none() {
         let store = cx.new(|_| DocumentStore::new());
         cx.set_global(Store(store));
     }
     if cx.try_global::<Notebooks>().is_none() {
-        #[cfg(not(test))]
-        let session = runtime::default_session_path().map(|f| cx.new(|_| SessionWriter::new(f)));
-        #[cfg(test)]
-        let session = None;
         cx.set_global(Notebooks {
             session,
+            use_os_watcher,
             ..Default::default()
         });
     }
@@ -57,7 +64,15 @@ pub(super) fn acquire_notebook(root: PathBuf, cx: &mut App) -> Entity<Notebook> 
     {
         return existing;
     }
-    let notebook = Notebook::open(root.clone(), store(cx), cx);
+    let source = if cx
+        .try_global::<Notebooks>()
+        .is_some_and(|n| n.use_os_watcher)
+    {
+        runtime::WatchSource::Os
+    } else {
+        runtime::WatchSource::Channel(async_channel::unbounded().1)
+    };
+    let notebook = Notebook::open(root.clone(), store(cx), source, cx);
     if cx.has_global::<Notebooks>() {
         let n = cx.global_mut::<Notebooks>();
         n.by_root.retain(|_, v| v.upgrade().is_some());
