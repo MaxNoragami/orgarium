@@ -2,9 +2,15 @@
 #[cfg(test)]
 mod alias_tests;
 #[cfg(test)]
+mod corpus_tests;
+#[cfg(test)]
+mod guard_matrix_tests;
+#[cfg(test)]
 mod guard_tests;
 pub mod header;
 mod history;
+#[cfg(test)]
+mod labels_tests;
 #[cfg(test)]
 mod nav_tests;
 #[cfg(test)]

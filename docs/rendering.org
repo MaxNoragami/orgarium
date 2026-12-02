@@ -13,7 +13,11 @@ These rules define how the page looks.
 | A marker shows once, in the margin or as text. | ~crates/page/tests/text_markers.rs~ |
 | Opening a popover moves no block. Moving the caret changes only the blocks it leaves and enters. | ~crates/page/tests/text_shift.rs~ |
 | Text has 4.5:1 contrast with what it sits on. A focus ring has 3:1. Disabled items are exempt. | ~crates/page/tests/contrast.rs~, ~mark_problems~ |
-| Icons are SVG, never text characters. A button with only an icon has a label. | ~crates/page/tests/glyphs.rs~, ~control_problems~, ~crates/kit/tests/icons.rs~ |
+| Icons are SVG, never text characters. A button with only an icon has a label and shows it as its tooltip. | ~crates/page/tests/glyphs.rs~, ~control_problems~, ~crates/kit/tests/icons.rs~, ~crates/app/src/shell/labels_tests.rs~ |
+| Labels are a few words. Explanations go in the tooltip, which is also the accessible description. | ~crates/app/src/shell/labels_tests.rs~ |
+| No text, chip, or enabled control is painted in ~faint~. | ~crates/page/tests/inks.rs~ |
+| Every raised surface has the kit's paper, edge, radius, and shadow. | ~crates/page/tests/popovers.rs~ |
+| The type list closes on a press outside it. A press on its button toggles it. | ~crates/page/tests/popovers.rs~ |
 | Keyboard marks show only after a key, and go when the mouse moves, presses, or scrolls. | ~crates/page/tests/focus.rs~, ~crates/app/src/shell/nav_tests.rs~ |
 | An item shows one mark at most. A chosen item is one darker fill with a soft shadow, with no border and no check. | ~crates/page/tests/chosen.rs~, ~crates/page/tests/picker_ends.rs~ |
 | The calendar's band is one bar a week with round caps. Every point of the grid is on a day, and a day you can drag shows a grab cursor. | ~crates/page/tests/chosen.rs~, ~picker_drag.rs~, ~picker_ends.rs~, ~crates/kit/tests/kit.rs~ |
@@ -22,10 +26,7 @@ These rules define how the page looks.
 | Page and app code build no clickable element of their own. | ~crates/page/tests/controls.rs~ |
 | ~orgarium --licenses~ prints every bundled license. | ~crates/app/src/licenses.rs~ |
 
-~mark_problems~ in ~crates/page/tests/common/mod.rs~ checks every mark as it was painted. Two rules have no test yet:
-
-- Menus and dropdowns are popovers anchored to the control that opened them.
-- Labels are a few words. Explanations go in the tooltip, which is also the accessible description.
+~mark_problems~ in ~crates/page/tests/common/mod.rs~ checks every mark as it was painted. One rule has no test yet: menus and dropdowns are popovers anchored to the control that opened them.
 
 * Layout holds still
 
@@ -64,6 +65,7 @@ These rules define how the page looks.
 * Controls come from the kit
 
 - Every control takes the look of its state from ~ui_kit::look::item~, so the look exists once.
+- Popovers, menus, lists, and tooltips sit on ~ui_kit::raised~, and a dialog on ~ui_kit::card~. Nothing sets a surface's fill, edge, corners, or shadow after the kit.
 - The keyboard shows as a fill. Only a plain button shows a ring.
 
 Only the text surface (~crates/page/src/element.rs~) and the window frame (~crates/app/src/shell.rs~) handle the mouse directly, because no kit component fits there.

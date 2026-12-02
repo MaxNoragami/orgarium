@@ -14,6 +14,8 @@ A hand-written expectation covers one case. A reference covers every input, so u
 | Laying out again after an edit | A page opened fresh on the same text |
 | Org syntax and commands | Emacs, at the pinned Org release |
 | Table alignment | ~org-table-align~ |
+| Copy and paste | The note itself, and a page opened fresh on it |
+| Saving | The note's bytes |
 | Contrast | The colors as painted |
 | Date picker rules | An oracle that reads dates through ~org_model~ |
 
@@ -23,7 +25,13 @@ A reference never reads the code under test. It takes no step count, selection, 
 
 The parser checks run over fixed examples in ~crates/testkit/fixed~, a frozen copy of the docs in ~crates/testkit/sources~, and random documents built from both. Editing the docs therefore never changes what ~make check~ tests. Change the frozen copy on purpose, in a commit of its own.
 
-~make docs-fuzz~ runs the same checks over the docs as they are now. ~make corpus~ runs them over real notes.
+~make docs-fuzz~ runs the same checks over the docs as they are now. ~make corpus~ runs them over real notes, and saves each note through the app after an edit and after its undo.
+
+* Tests read what was painted
+
+GPUI gives a test no picture of a frame, so the page and the kit record what they paint, in the frame that paints it. A check reads these records, never values computed again in the test.
+
+Only a build with the ~probes~ feature of ~ui-kit~ and ~note-page~ records. The tests turn it on, and the app never does. A record takes no room.
 
 * Real notes stay private
 

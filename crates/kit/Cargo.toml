@@ -10,5 +10,10 @@ chrono.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
 
+[features]
+# Record what is painted, for tests; off in the app.
+probes = []
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+ui-kit = { path = ".", features = ["probes"] }

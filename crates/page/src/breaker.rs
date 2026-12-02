@@ -197,7 +197,8 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
             every: tab.every,
         };
         let size = wrap.size_of(runs.first());
-        wrap.caches
+        let shaped = wrap
+            .caches
             .shapes
             .get(row_key(text, &runs, size, tabs), || {
                 let mut s = shape_text(text, &runs, size, window);
@@ -205,7 +206,8 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
                     expand_tabs(&mut s, tabs);
                 }
                 s
-            })
+            });
+        (shaped, super::line::inks_of(&runs))
     };
     let sizes = sizes(line.runs, wrap);
     let levels = levels(drawn);

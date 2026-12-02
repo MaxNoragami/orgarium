@@ -11,7 +11,7 @@ use gpui::{
     SharedString, Styled, Window, anchored, deferred, div, prelude::FluentBuilder, px,
 };
 use org_model::{RepeatKind, Repeater, Timestamp, Unit, Warning};
-use ui_kit::{Button, Segmented, calendar::Calendar, clock::Clock};
+use ui_kit::{Button, Probed, Segmented, calendar::Calendar, clock::Clock};
 
 /// A labelled row holding a segmented control.
 fn row(name: &'static str, choices: Segmented) -> Div {
@@ -311,7 +311,7 @@ impl TextPage {
                 .text_color(style::warn())
                 .child(text)
         });
-        let card = ui_kit::raised(ui_kit::dialog("picker", label), &style::palette())
+        let card = ui_kit::card(ui_kit::dialog("picker", label), &style::palette())
             .key_context("DatePicker")
             .on_action(cx.listener(|v, _: &Cancel, window, cx| v.pick(Action::Escape, window, cx)))
             .track_focus(&p.focus)
@@ -331,7 +331,6 @@ impl TextPage {
             .flex()
             .flex_col()
             .gap_2()
-            .rounded(px(8.))
             .font_family(style::SANS)
             .text_size(px(13.))
             .text_color(style::ink())
@@ -345,7 +344,7 @@ impl TextPage {
                 anchored()
                     .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(card.occlude()),
+                    .child(card.surfaced().occlude()),
             )
             .into_any_element(),
         )

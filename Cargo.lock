@@ -180,7 +180,9 @@ dependencies = [
  "gpui-pre-platform",
  "note-page",
  "notebook",
+ "org-text",
  "tempfile",
+ "testkit",
  "ui-kit",
 ]
 
@@ -3589,6 +3591,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "libc",
+ "note-page",
  "org-model",
  "org-syntax",
  "org-text",
@@ -6175,6 +6178,7 @@ dependencies = [
  "chrono",
  "gpui-base",
  "gpui-pre",
+ "ui-kit",
 ]
 
 [[package]]

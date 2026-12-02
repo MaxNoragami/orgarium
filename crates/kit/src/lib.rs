@@ -18,7 +18,7 @@ pub use dropdown::{Dropdown, Item};
 pub use icon::Icon;
 pub use segmented::Segmented;
 
-pub use probe::{Controls, probe};
+pub use probe::{Controls, Probed};
 
 use gpui::{
     App, BoxShadow, Div, Hsla, InteractiveElement, KeyBinding, ParentElement, Role, SharedString,
@@ -27,11 +27,7 @@ use gpui::{
 
 /// A popover card, named `id` and read out as a dialog called `label`.
 pub fn dialog(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .child(probe(id))
-        .role(Role::Dialog)
-        .aria_label(label)
+    div().id(id).probe(id).role(Role::Dialog).aria_label(label)
 }
 
 /// Colors and face the pickers draw with, given by the app.
@@ -82,14 +78,28 @@ pub fn lift(p: &Palette) -> Vec<BoxShadow> {
     vec![shade(0.05, 1., 2., 0.), shade(0.07, 4., 10., -2.)]
 }
 
+/// The radius of a popover, a menu, a list, or a tooltip.
+pub const RADIUS: f32 = 6.;
+/// The radius of a dialog's card, such as the date picker's.
+pub const CARD_RADIUS: f32 = 8.;
+
 /// Paper, a quiet 1 px edge, a 6 px radius and a small soft shadow: what a
 /// popover sits on. While it shows, the wheel counts as the pointer.
 pub fn raised<E: Styled + ParentElement>(el: E, p: &Palette) -> E {
+    raised_at(el, p, RADIUS)
+}
+
+/// A dialog's card: [`raised`], with the card's radius.
+pub fn card<E: Styled + ParentElement>(el: E, p: &Palette) -> E {
+    raised_at(el, p, CARD_RADIUS)
+}
+
+fn raised_at<E: Styled + ParentElement>(el: E, p: &Palette, radius: f32) -> E {
     el.child(look::track_wheel())
         .bg(p.paper)
         .border_1()
         .border_color(p.edge)
-        .rounded(px(6.))
+        .rounded(px(radius))
         .shadow(lift(p))
 }
 

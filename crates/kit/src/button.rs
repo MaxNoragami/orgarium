@@ -1,7 +1,7 @@
 //! A button: an action, or one choice among others shown in a pastel tint.
 //! Built on GPUI Kit's headless button, which brings focus, Enter and
 //! Space, and the accessible role.
-use crate::{Controls, Icon, Palette, look, probe, solid, tooltip::tip};
+use crate::{Icon, Palette, Probed, look, solid, tooltip::tip};
 use gpui::{
     App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
     Refineable, RenderOnce, Role, SharedString, StatefulInteractiveElement, StyleRefinement,
@@ -13,6 +13,7 @@ use std::rc::Rc;
 pub const BUTTON: &str = "KitButton";
 
 pub(crate) type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+pub(crate) type Drawn = Rc<dyn Fn(gpui::Bounds<gpui::Pixels>, &mut App)>;
 
 /// How loud a button is: the one main action, or everything else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub struct Button {
     palette: Palette,
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
+    pub(crate) drawn: Option<Drawn>,
     style: StyleRefinement,
 }
 
@@ -87,6 +89,7 @@ impl Button {
             palette,
             focus: None,
             handler: None,
+            drawn: None,
             style: StyleRefinement::default(),
         }
     }
@@ -186,6 +189,15 @@ impl Button {
     }
 
     /// What a click, Enter or Space does.
+    /// Tell `f` where the button is drawn, each frame.
+    pub(crate) fn on_drawn(
+        mut self,
+        f: impl Fn(gpui::Bounds<gpui::Pixels>, &mut App) + 'static,
+    ) -> Self {
+        self.drawn = Some(Rc::new(f));
+        self
+    }
+
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.handler = Some(Rc::new(f));
         self
@@ -234,11 +246,24 @@ fn aria_state(b: gpui_base::Button, role: Role, on: bool) -> gpui_base::Button {
 
 type Mark = Option<(Icon, bool)>;
 
-/// The icon and text, the detail, and the end icon, in `fg` with the detail `muted`.
+/// GPUI's test window builds no accessibility tree, so the label is recorded as attached.
+fn say(
+    b: gpui_base::Button,
+    (id, text, disabled): (&SharedString, &SharedString, bool),
+    label: SharedString,
+) -> gpui_base::Button {
+    let labels = || crate::probe::Labels {
+        text: text.clone(),
+        label: label.clone(),
+        disabled,
+    };
+    b.labeled(|| id.clone(), labels).accessibility_label(label)
+}
+
 fn content(
-    text: SharedString,
+    id: &SharedString,
+    (text, detail): (SharedString, Option<SharedString>),
     (icon, end): (Option<Icon>, Mark),
-    detail: Option<SharedString>,
     (fg, muted): (Hsla, Hsla),
     size: f32,
 ) -> (gpui::Div, Option<gpui::Div>, Option<gpui::Svg>) {
@@ -248,7 +273,14 @@ fn content(
         .gap(px(6.))
         .when_some(icon, |d, i| d.child(i.draw(size, fg)))
         .when(!text.is_empty(), |d| d.child(text));
-    let detail = detail.map(|d| div().text_size(px(12.)).text_color(muted).child(d));
+    let detail = detail.map(|d| {
+        let named = || format!("{id} detail").into();
+        div()
+            .text_size(px(12.))
+            .text_color(muted)
+            .inked(named)
+            .child(d)
+    });
     let end = end.map(|(i, shown)| i.draw(size, if shown { fg } else { transparent_black() }));
     (main, detail, end)
 }
@@ -276,20 +308,21 @@ impl RenderOnce for Button {
         let strong = self.on || self.tone == Tone::Primary;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
         if !self.text.is_empty() {
-            let shown = cx.default_global::<Controls>();
-            shown.texts.insert(self.id.clone(), self.text.clone());
+            crate::probe::record(cx, |c| {
+                c.texts.insert(self.id.clone(), self.text.clone());
+            });
         }
+        let icon_only = self.text.is_empty() && self.detail.is_none();
+        let tip_text = (self.about.clone()).or_else(|| icon_only.then(|| label.clone()));
         let size = if self.grow { 13. } else { 14. };
         let icons = (self.icon, self.end_icon);
-        let icon_only = self.text.is_empty() && self.detail.is_none();
-        let mut b = gpui_base::Button::new(self.id.clone())
-            .role(self.role)
-            .accessibility_label(label)
+        let b = gpui_base::Button::new(self.id.clone()).role(self.role);
+        let mut b = say(b, (&self.id, &self.text, self.disabled), label)
             .disabled(self.disabled)
             .tab_stop(self.tab_stop)
             .focusable(self.focusable)
             .when(self.focusable, |b| b.key_context(BUTTON))
-            .child(probe(self.id.clone()))
+            .probe(|| self.id.clone())
             .min_h(px(24.))
             .min_w(px(24.))
             .px(px(match (self.grow, icon_only) {
@@ -318,22 +351,27 @@ impl RenderOnce for Button {
             })
             .when(self.focusable, |b| b.track_focus(&focus))
             .when_some(self.expanded, |b, open| b.aria_expanded(open))
-            .when_some(self.about.clone(), |b, about| {
+            .when_some(self.about.clone(), |b, about| b.aria_description(about))
+            .when_some(tip_text, |b, about| {
                 let open = self.expanded == Some(true);
-                b.aria_description(about.clone())
-                    .when(!open, |b| b.tooltip(tip(about, p)))
+                b.when(!open, |b| b.tooltip(tip(about, p)))
             })
-            .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)));
+            .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)))
+            .when_some(self.drawn, |b, f| {
+                let at = gpui::canvas(move |bounds, _, cx| f(bounds, cx), |_, _, _, _| {});
+                b.child(at.absolute().top_0().left_0().size_full())
+            });
         b = aria_state(b, self.role, self.on);
         b.style().refine(&self.style);
         let quiet = self.tone == Tone::Quiet && !self.disabled;
         if quiet {
-            b = look::item(b, self.id.clone(), state, fills, ground, true, &p);
+            b = look::item(b, || self.id.clone(), state, fills, ground, true, &p);
         }
         if ring {
-            b = look::ringed(b.bg(solid(bg, ground)), self.id.clone(), ground, &p);
+            b = look::ringed(b.bg(solid(bg, ground)), || self.id.clone(), ground, &p);
         }
-        let (text, detail, end) = content(self.text, icons, self.detail, (fg, p.muted), size);
+        let shown = (self.text, self.detail);
+        let (text, detail, end) = content(&self.id, shown, icons, (fg, p.muted), size);
         b.when(detail.is_some() || end.is_some(), |b| b.justify_between())
             .child(text)
             .children(detail)

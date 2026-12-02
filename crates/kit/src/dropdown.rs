@@ -1,11 +1,11 @@
 //! A dropdown: a button showing the current choice, which opens the
 //! choices as a popover anchored under it. Up and Down move, Enter or
 //! Space picks, Escape or a press outside closes it.
-use crate::{Close, Controls, Down, Icon, Palette, Pick, Up, button::Button, raised};
+use crate::{Close, Down, Icon, Palette, Pick, Probed, Up, button::Button, raised};
 use gpui::{
-    App, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, MouseDownEvent, ParentElement,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window, anchored, deferred,
-    div, prelude::FluentBuilder, px,
+    App, Bounds, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, MouseDownEvent,
+    ParentElement, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
+    Window, anchored, deferred, div, prelude::FluentBuilder, px,
 };
 use std::rc::Rc;
 
@@ -41,6 +41,8 @@ struct State {
     at: usize,
     list: FocusHandle,
     button: FocusHandle,
+    /// A press on the button toggles the list instead of closing it as a press outside.
+    area: Bounds<Pixels>,
 }
 
 impl Dropdown {
@@ -132,8 +134,7 @@ impl Dropdown {
         let (s1, s2, s3, s4) = (state.clone(), state.clone(), state.clone(), state.clone());
         let f = self.on_pick.clone();
         let off = self.off.clone();
-        let button = self.id.clone();
-        let names = self.items.iter().map(|i| i.id.clone()).collect();
+        let names = || self.items.iter().map(|i| i.id.clone()).collect();
         let list = raised(div(), &p)
             .id(SharedString::from(format!("{}-list", self.id)))
             .key_context(LIST)
@@ -152,9 +153,7 @@ impl Dropdown {
             .on_mouse_down_out({
                 let st = state.clone();
                 move |e: &MouseDownEvent, w: &mut Window, cx: &mut App| {
-                    let on_button =
-                        Controls::get(cx, &button).is_some_and(|b| b.contains(&e.position));
-                    if !on_button {
+                    if !st.read(cx).area.contains(&e.position) {
                         open(&st, false, at, w, cx);
                     }
                 }
@@ -164,8 +163,9 @@ impl Dropdown {
             .flex()
             .flex_col()
             .gap(px(1.))
-            .child(crate::probe::popup(names))
+            .popup(names)
             .children(rows)
+            .surfaced()
             .occlude();
         div().absolute().top_full().left_0().pt(px(4.)).child(
             deferred(anchored().snap_to_window_with_margin(px(8.)).child(list)).with_priority(2),
@@ -180,6 +180,7 @@ impl RenderOnce for Dropdown {
             at: 0,
             list: cx.focus_handle(),
             button: cx.focus_handle().tab_stop(true),
+            area: Bounds::default(),
         });
         let (is_open, focus) = {
             let s = state.read(cx);
@@ -189,6 +190,7 @@ impl RenderOnce for Dropdown {
         let shown = current.map(|i| i.label.clone()).unwrap_or_default();
         let st = state.clone();
         let at = self.current;
+        let drawn = state.clone();
         let button = Button::new(self.id.clone(), shown.clone(), self.palette)
             .end_icon(Icon::ChevronDown)
             .role(Role::ComboBox)
@@ -198,6 +200,7 @@ impl RenderOnce for Dropdown {
             .track_focus(&focus)
             .when_some(current.and_then(|i| i.tint), |b, t| b.tint(t))
             .when_some(current.and_then(|i| i.about.clone()), |b, a| b.about(a))
+            .on_drawn(move |b, cx| drawn.update(cx, |s, _| s.area = b))
             .on_click(move |_, w, cx| {
                 let now = st.read(cx).open;
                 open(&st, !now, at, w, cx)

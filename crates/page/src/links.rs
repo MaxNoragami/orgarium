@@ -8,7 +8,7 @@ use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Styled,
     Window, anchored, deferred, div, point, prelude::FluentBuilder, px,
 };
-use ui_kit::Button;
+use ui_kit::{Button, Probed};
 
 #[derive(Default)]
 pub(crate) struct Links {
@@ -252,7 +252,7 @@ fn overlay_at(
             .anchor(corner)
             .position(at)
             .snap_to_window_with_margin(px(8.))
-            .child(content.child(ui_kit::probe(probe)).occlude()),
+            .child(content.probe(probe).occlude()),
     )
     .into_any_element()
 }
