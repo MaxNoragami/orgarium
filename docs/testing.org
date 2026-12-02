@@ -1,83 +1,42 @@
 #+title: About the tests
 
-The tests aim to prove properties of every note, not to list cases one by one. This page explains how they are built. [[file:./development.org][Set up a development machine]] says how to run them.
-
-* Parser checks share their inputs
-
-The same parser checks run on examples, generated documents, and real notes. The tests that use Emacs compare the syntax Orgarium supports, with the named differences in [[file:./org-rules.org][Org rules]].
-
-The checks:
-
-- Reading a note never panics.
-- Writing what was read gives back the same bytes.
-- The parser finds the same elements and inline objects as Emacs's ~org-element~, each object starting and ending at the same place, without the blanks Org counts after it.
-- Aligning a table keeps its cell text and agrees with ~org-table-align~ within the documented padding rules.
-
-The input sources:
-
-- Fixed examples in ~crates/testkit/fixed~.
-- Frozen sources in ~crates/testkit/sources~: a copy of the Org files in ~docs/~ and the top-level ones, taken on 2026-12-01.
-- Random Org-like documents, and random cuts and splices of the files above.
-- Real notes in the folders that ~NOTES_CORPUS~ names.
-- The Org files in ~docs/~ as they are now, and random documents cut from them.
-
-~make check~ runs the parser checks over the first three sources. The Emacs comparisons sample fewer generated documents. The random documents depend only on the seed, the generators, and the files in ~crates/testkit~, so editing the docs never changes them and cannot turn ~make check~ red. Change the frozen sources or the fixed examples on purpose, in a commit of their own, and run the Emacs checks with it. ~make corpus~ adds the real notes and checks their ID links and exact text after an edit, undo, and copy on the page. ~make docs-fuzz~ runs the parser checks over the docs as they are now and over random documents cut from them, so the docs still get checked. ~make all~ runs all three.
+The tests check properties that hold for every note, not a list of cases.
 
 * Compare with a reference
 
-A check compares against a reference wherever one exists. A hand-written expectation covers one case, and a reference covers every input.
-
-A reference never reads the code under test. It does not take a step count, a selection, a return value, or a probe from the system it checks, because a check that copies its answer passes whatever that answer is. Record what a test inspects at the moment it is painted or written, from the same data, not from an earlier pass.
+A hand-written expectation covers one case. A reference covers every input, so use one wherever it exists.
 
 | Property | Reference |
 |---+---|
-| Writing is lossless | The input itself |
-| Reading again after an edit | A full parse of the same text |
+| Writing loses nothing | The input itself |
+| Parsing again after an edit | A full parse of the same text |
 | Undo and redo | A history of whole-text snapshots |
-| Laying the page out again after an edit | A page opened fresh on the same text |
-| Org syntax | Emacs |
-| Table alignment | Emacs's ~org-table-align~ |
+| Laying out again after an edit | A page opened fresh on the same text |
+| Org syntax and commands | Emacs, at the pinned Org release |
+| Table alignment | ~org-table-align~ |
 | Contrast | The colors as painted |
+| Date picker rules | An oracle that reads dates through ~org_model~ |
 
-~crates/text/tests/undo.rs~ types, deletes, pastes, marks, indents, moves the caret, and undoes and redoes at random. A reference keeps whole-text snapshots and groups steps by the rule in [[file:./editing.org][Editing]] on its own. After each action, what undo and redo return, the text, and the selection must be the reference's, and the blocks those of a fresh read.
+A reference never reads the code under test. It takes no step count, selection, return value, or probe from the system it checks, because a check that copies its answer passes whatever the answer is. Record what a test inspects at the moment the code paints or writes it.
 
-~crates/page/tests/text_relayout.rs~ types, deletes, undoes, and moves the caret on a page and on the editor alone. Its notes hold a settings block, links and date pills, lists with blank lines in them, nested quotes, long code blocks thousands of pixels down, and headings with tags and property drawers. It adds blank lines, list markers, fence lines, keyword lines, tags, and drawer fences that move blocks into and out of lists, quotes, and the settings block. Its fixed cases move the caret into links and pills, which opens them, and type and delete there. Because the fresh page shares the reveal rules with the page it checks, a check of its own, ~crates/page/tests/relayout/reveals.rs~, reads the links from the parser: with the caret at a link, the page shows its Org text as written, and away from it, it does not, and shows the label. After each action, the page must hold the editor's text and selection, and draw the rows, where each row starts across the column, the blocks, quote cards, pastels, chips, selection, and caret that a page opened fresh on them draws.
+* Inputs
 
-* Random actions for controls with rules
+The parser checks run over fixed examples in ~crates/testkit/fixed~, a frozen copy of the docs in ~crates/testkit/sources~, and random documents built from both. Editing the docs therefore never changes what ~make check~ tests. Change the frozen copy on purpose, in a commit of its own.
 
-A control with rules, such as the date picker, keeps one state and one function that applies an action to it. A property test runs random sequences of clicks, keys, and drags and checks every rule after every step. One such test finds the cases that many hand-written tests miss.
+~make docs-fuzz~ runs the same checks over the docs as they are now. ~make corpus~ runs them over real notes.
 
-~crates/page/src/picker/props.rs~ opens the picker on dates of every kind: none yet, a date, a time, a time range, a date range, repeaters, warnings, reversed ranges and times, odd spacing, and a diary sexp, as a heading's planning item or a date in text. It sends 3,000 random sequences of up to 60 actions, drawn from the controls the card shows in the state it is in: clicks, drags, and screen-reader activations on any shown day, disabled days included, drags that hold an end of a range or the day of a time range, with Page Up and Page Down, keys, Escape, cancels, moves with the button up, and tab switches in between, hovers, arrow keys with and without Shift, Enter, month and year moves, dial presses and drags, digits and steps on the clock, tabs, ends added and removed, the types the list offers, repeat and reminder changes, All day, and Done, Escape, a press outside, and Remove. Some actions come on purpose from controls the card hides or disables, such as the clock on the date tab or a type another item has. Each tab gets its own control half the time and any control on the card otherwise, and the test fails if a family of controls, such as the clock, All day, or the repeat options, gets few actions. ~FUZZ_CASES~ and ~FUZZ_SEED~ change the count and the inputs.
+* Real notes stay private
 
-~crates/page/src/picker/oracle.rs~ says what each action should do, reading and changing dates straight from ~org_model~ rather than through the picker's own helpers. After every step it checks:
-
-- No action panics, and one from a hidden or disabled control changes nothing.
-- Enter on a day sets exactly the edited end to that day if the date stays in order or is as opened, and changes nothing otherwise. A click or an activation does the same to the nearer end of a range, or the other end if the nearer cannot take it. A drag sets the start and the end to the days it ran between, in order, each keeping its time.
-- The reference follows each press from the events alone: the end under it when the button went down, whether a drag or a turn of the month came, and the day of the release. The press the picker holds, and the end it holds, must be the reference's after every step.
-- A press that never moved is a click on its day. A drag from an end moves only that end. Past the other end the two swap, each keeping its time. A drag let go off the days, or on its own day, changes nothing. While the end is held, the band runs between the days the drop would leave. The keys go on with the end a click or a drop moved.
-- While a press is held, a key other than Page Up or Page Down changes nothing, and Escape or a cancel lets go and keeps the card open.
-- The days drawn disabled are exactly the days the next pick cannot take: the drop while an end is held, else a click, or Enter after a key.
-- Shift with an arrow moves exactly the end, and the keys edit the end while there is one.
-- A time from the clock that keeps the date in order is taken exactly. Any other time becomes the nearest one that does: the end's own time as opened within the same hour, else the other end's time on the same day, else nothing changes.
-- Done and Enter close without writing when the date and its type are as opened, and write otherwise; a new date is always written. Escape and a press outside close without writing. Remove takes an existing date out and writes nothing for a new one.
-- A type, a repeat, or a reminder from the card is set as chosen. All day drops every time and waits for Done.
-- An end before its start is only the date's own, as it was opened. An action other than a drag or All day edits at most one end.
-- The date as shown reads back the same when written. Closing leaves the text byte for byte as written, and a write reads back as the date written.
+Never commit real notes. The corpus tests read them at run time from the folders that ~NOTES_CORPUS~ names, and report a failure by note number, without file names or text.
 
 * Random tests are reproducible
 
-A random test reports the seed and case when it fails. The same seed and fixtures give the same inputs. Tests can shrink an example by removing pieces that leave a failure. Emacs shrinking is opt-in because it starts a new process each round.
+A random test reports its seed, and the same seed gives the same inputs. A control with rules gets random sequences of actions, and the test checks every rule after every action.
 
 * A test that cannot run says so
 
-Some checks need Emacs or the real notes. When they are missing, the test reports SKIPPED and the reason. ~make corpus~ fails when ~NOTES_CORPUS~ is not set. Corpus mismatch reports use note numbers and omit filenames and source text.
-
-* Speed tests compare, benchmarks budget
-
-A time measured on a shared machine changes with the load on it. ~make check~ therefore does not hold typing to a fixed time close to what it costs. It types into a long and a short case of the same shape, side by side and in turns, and holds the ratio of their costs, with a generous ceiling on the long one. A cost that grows with the note fails the ratio on any machine.
-
-~make bench~ holds every case to its budget in a frame, in a release build, and prints a table. Run it on a quiet machine before and after a change that touches typing, and compare the tables. "Speed" in [[file:./architecture.org][About the architecture]] gives the cases, the bounds, and the reasons.
+A test that needs Emacs or the corpus reports SKIPPED and the reason. It never passes silently.
 
 * People check the looks
 
-The tests check positions, sizes, contrast, and layout shift. They do not check how the page looks. After a visual change, run ~make look~ and look at the notes it renders, or open the changed notes in the app. Put screenshots in the review. [[file:./development.org][Set up a development machine]] explains ~make look~.
+The tests do not check how the page looks. After a visual change, run ~make look~ and put screenshots in the review.
