@@ -1,8 +1,8 @@
 use gpui::{AppContext, TestAppContext};
 use runtime::test_support::IoPause;
 use runtime::{
-    AUTOSAVE_DELAY, CanonicalPath, DiskState, DocumentStore, Input, LeaveError, NoteReader, Phase,
-    SaveError, StoreEvent, compare_and_write, hash_bytes, read_note,
+    AUTOSAVE_DELAY, CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Phase, SaveError,
+    StoreEvent, compare_and_write, hash_bytes, read_note,
 };
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -81,15 +81,15 @@ async fn writer_coalesces_edits_while_write_is_in_flight(cx: &mut TestAppContext
     });
 
     *buf.lock().unwrap() = (1, "v1".into());
-    let t1 = store.update(cx, |s, cx| s.save_now(&path, cx));
+    let t1 = store.update(cx, |s, cx| s.flush_one(&path, false, false, cx));
     cx.run_until_parked();
     assert!(pause.try_take_started(), "write #1 paused");
     assert_eq!(pause.count(), 1);
 
     *buf.lock().unwrap() = (2, "v2".into());
-    let t2 = store.update(cx, |s, cx| s.save_now(&path, cx));
+    let t2 = store.update(cx, |s, cx| s.flush_one(&path, false, false, cx));
     *buf.lock().unwrap() = (3, "v3".into());
-    let t3 = store.update(cx, |s, cx| s.save_now(&path, cx));
+    let t3 = store.update(cx, |s, cx| s.flush_one(&path, false, false, cx));
     cx.run_until_parked();
     assert_eq!(pause.count(), 1, "only one write in flight at a time");
 
@@ -126,7 +126,7 @@ async fn edit_between_disk_commit_and_result_delivery_is_flushed(cx: &mut TestAp
         s
     });
 
-    let save = store.update(cx, |s, cx| s.save_now(&path, cx));
+    let save = store.update(cx, |s, cx| s.flush_one(&path, false, false, cx));
     cx.run_until_parked();
     assert!(pause.try_take_started(), "paused after disk commit");
     assert_eq!(
@@ -161,14 +161,14 @@ async fn force_save_queues_behind_in_flight_write_without_racing(cx: &mut TestAp
         s
     });
 
-    let normal = store.update(cx, |s, cx| s.save_now(&path, cx));
+    let normal = store.update(cx, |s, cx| s.flush_one(&path, false, false, cx));
     cx.run_until_parked();
     assert!(pause.try_take_started());
     assert_eq!(pause.count(), 1);
 
     fs::write(path.as_path(), "external").unwrap();
     *buf.lock().unwrap() = (2, "mine".into());
-    let forced = store.update(cx, |s, cx| s.force_save(&path, cx));
+    let forced = store.update(cx, |s, cx| s.flush_one(&path, true, false, cx));
     cx.run_until_parked();
     assert_eq!(
         pause.count(),
@@ -212,14 +212,14 @@ async fn lease_blocks_prepare_leave_until_dropped(cx: &mut TestAppContext) {
     store.update(cx, |s, cx| {
         s.send(&path, Input::LeaseChanged { leased: true }, cx)
     });
-    let blocked = store.update(cx, |s, cx| s.prepare_leave(&path, cx));
-    assert_eq!(blocked.await, Err(LeaveError::Leased));
+    let blocked = store.update(cx, |s, cx| s.flush_one(&path, false, true, cx));
+    assert_eq!(blocked.await, Err(SaveError::Leased));
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "orig");
 
     store.update(cx, |s, cx| {
         s.send(&path, Input::LeaseChanged { leased: false }, cx)
     });
-    let allowed = store.update(cx, |s, cx| s.prepare_leave(&path, cx));
+    let allowed = store.update(cx, |s, cx| s.flush_one(&path, false, true, cx));
     cx.run_until_parked();
     assert_eq!(allowed.await, Ok(1));
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "draft");
@@ -287,7 +287,7 @@ async fn external_edit_causes_conflict_status_and_event(cx: &mut TestAppContext)
     });
 
     fs::write(path.as_path(), "from emacs").unwrap();
-    let save = store.update(cx, |s, cx| s.save_now(&path, cx));
+    let save = store.update(cx, |s, cx| s.flush_one(&path, false, false, cx));
     cx.run_until_parked();
     assert_eq!(save.await, Err(SaveError::Conflict));
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "from emacs");
@@ -337,7 +337,13 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
     });
 
     let timed = store.update(cx, |s, cx| {
-        s.flush_all(vec![a.clone(), b.clone()], Duration::from_millis(500), cx)
+        s.flush(
+            vec![a.clone(), b.clone()],
+            false,
+            false,
+            Some(Duration::from_millis(500)),
+            cx,
+        )
     });
     cx.run_until_parked();
     cx.executor().advance_clock(Duration::from_millis(500));
@@ -353,7 +359,13 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
     *ba.lock().unwrap() = (2, "a2".into());
     *bb.lock().unwrap() = (2, "b2".into());
     let ok = store.update(cx, |s, cx| {
-        s.flush_all(vec![a.clone(), b.clone()], Duration::from_secs(2), cx)
+        s.flush(
+            vec![a.clone(), b.clone()],
+            false,
+            false,
+            Some(Duration::from_secs(2)),
+            cx,
+        )
     });
     cx.run_until_parked();
     pause.release();

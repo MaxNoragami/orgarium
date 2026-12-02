@@ -197,20 +197,15 @@ pub fn request_quit(cx: &mut App) {
     if shells.is_empty() {
         return cx.quit();
     }
+    let paths: Vec<_> = shells
+        .iter()
+        .map(|(_, s)| s.read(cx).path.clone())
+        .collect();
     let st = store(cx);
-    let mut paths = Vec::with_capacity(shells.len());
-    for (_, shell) in &shells {
-        let path = shell.read(cx).path.clone();
-        if st.read(cx).is_leased(&path) {
-            return surface_on(
-                &path,
-                format!("{}: close open overlay before quitting", path.file_stem()),
-                cx,
-            );
-        }
-        paths.push(path);
-    }
-    let task = if paths.iter().all(|p| st.read(cx).is_clean(p, cx)) {
+    let task = if paths
+        .iter()
+        .all(|p| !st.read(cx).is_leased(p) && st.read(cx).is_clean(p, cx))
+    {
         let Some(sess) = flush_final_session(cx) else {
             return cx.quit();
         };
@@ -219,7 +214,9 @@ pub fn request_quit(cx: &mut App) {
             cx.update(|cx| cx.quit());
         })
     } else {
-        let flush = st.update(cx, |s, cx| s.flush_all(paths, QUIT_FLUSH_DEADLINE, cx));
+        let flush = st.update(cx, |s, cx| {
+            s.flush(paths, false, true, Some(QUIT_FLUSH_DEADLINE), cx)
+        });
         cx.spawn(async move |cx| match flush.await {
             Err((failed, err)) => {
                 cx.update(|cx| surface_on(&failed, format!("{}: {err}", failed.file_stem()), cx));

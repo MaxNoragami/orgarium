@@ -4,7 +4,7 @@ use super::registry::focus_open_note;
 use super::{Arrival, Shell};
 use gpui::{Context, Window};
 use notebook::{LinkTarget, parse_link};
-use runtime::{CanonicalPath, LeaveError};
+use runtime::{CanonicalPath, SaveError};
 use std::path::PathBuf;
 
 /// A note left, and the caret to put back.
@@ -128,12 +128,12 @@ impl Shell {
         let (self_id, here, from_path) = (cx.entity_id(), self.here(cx), self.path.clone());
         let leave = self
             .store
-            .update(cx, |s, cx| s.prepare_leave(&from_path, cx));
+            .update(cx, |s, cx| s.flush_one(&from_path, false, true, cx));
         self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
             let flushed_rev = match leave.await {
                 Ok(rev) => rev,
-                Err(LeaveError::Leased) => return,
-                Err(LeaveError::Save(e)) => {
+                Err(SaveError::Leased) => return,
+                Err(e) => {
                     let _ = this.update(cx, |s, cx| {
                         s.fail(format!("{}: {e}", from_path.file_stem()), cx)
                     });

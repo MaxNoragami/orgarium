@@ -35,9 +35,10 @@ pub enum Phase {
     Error(String),
 }
 
-/// Why a save failed.
+/// Why a save or leave operation failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {
+    Leased,
     Conflict,
     Io(String),
 }
@@ -45,6 +46,7 @@ pub enum SaveError {
 impl fmt::Display for SaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Leased => write!(f, "close open overlay first"),
             Self::Conflict => write!(f, "Not saved: file changed on disk"),
             Self::Io(e) => write!(f, "Not saved: {e}"),
         }
@@ -243,14 +245,13 @@ impl NoteState {
 
     fn start_write(&mut self, mode: SaveMode, out: &mut Vec<Effect>) {
         self.op_seq += 1;
-        let op_id = self.op_seq;
         self.io = IoSlot::Writing {
-            op_id,
+            op_id: self.op_seq,
             rev: self.live_rev,
             mode,
         };
         out.push(Effect::StartWrite {
-            op_id,
+            op_id: self.op_seq,
             expected_base: self.base.hash(),
             mode,
         });
@@ -258,9 +259,11 @@ impl NoteState {
 
     fn start_read(&mut self, user_reload: bool, out: &mut Vec<Effect>) {
         self.op_seq += 1;
-        let op_id = self.op_seq;
-        self.io = IoSlot::Reading { op_id, user_reload };
-        out.push(Effect::StartRead { op_id });
+        self.io = IoSlot::Reading {
+            op_id: self.op_seq,
+            user_reload,
+        };
+        out.push(Effect::StartRead { op_id: self.op_seq });
     }
 
     fn drain(&mut self, out: &mut Vec<Effect>) {
@@ -342,10 +345,7 @@ impl NoteState {
     }
 
     fn on_io_done(&mut self, op_id: u64, outcome: IoOutcome, out: &mut Vec<Effect>) {
-        let active = match self.io {
-            IoSlot::Writing { op_id: id, .. } | IoSlot::Reading { op_id: id, .. } => id == op_id,
-            IoSlot::Idle => false,
-        };
+        let active = matches!(self.io, IoSlot::Writing { op_id: id, .. } | IoSlot::Reading { op_id: id, .. } if id == op_id);
         if !active {
             return;
         }
@@ -356,10 +356,12 @@ impl NoteState {
                     hash,
                 };
                 (self.saved_rev, self.live_rev) = (self.saved_rev.max(rev), self.live_rev.max(rev));
-                out.push(Effect::UpdateIndex { rev, text });
-                out.push(Effect::ResolveWaiters {
-                    up_to_rev: self.saved_rev,
-                });
+                out.extend([
+                    Effect::UpdateIndex { rev, text },
+                    Effect::ResolveWaiters {
+                        up_to_rev: self.saved_rev,
+                    },
+                ]);
                 self.sync_clean_phase(out);
                 self.drain(out);
             }
@@ -439,7 +441,7 @@ impl NoteState {
             return if !user_reload && forcing {
                 self.drain(out)
             } else {
-                self.fail_conflict(DiskState::Missing, out)
+                self.enter_conflict(DiskState::Missing, out)
             };
         };
         if user_reload || (self.live_rev == self.saved_rev && !forcing) {
@@ -468,11 +470,11 @@ impl NoteState {
         } else if forcing {
             self.drain(out);
         } else {
-            self.fail_conflict(DiskState::Present { text, hash }, out);
+            self.enter_conflict(DiskState::Present { text, hash }, out);
         }
     }
 
-    fn fail_conflict(&mut self, disk: DiskState, out: &mut Vec<Effect>) {
+    fn enter_conflict(&mut self, disk: DiskState, out: &mut Vec<Effect>) {
         self.pending_save = None;
         out.push(Effect::CancelDebounce);
         self.set_phase(Phase::Conflict(disk), out);

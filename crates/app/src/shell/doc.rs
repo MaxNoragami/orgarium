@@ -9,8 +9,8 @@ use gpui::{App, AppContext, Context, Entity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place};
 use runtime::{
-    CanonicalPath, DiskState, DocumentStore, Input, LeaveError, NoteReader, Notebook, Phase,
-    SaveError, SessionEntry, StoreEvent,
+    CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Notebook, Phase, SaveError,
+    SessionEntry, StoreEvent,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -166,7 +166,7 @@ impl Shell {
     pub(super) fn keep_mine(&mut self, cx: &mut Context<Self>) {
         let path = self.path.clone();
         self.store
-            .update(cx, |s, cx| s.force_save(&path, cx))
+            .update(cx, |s, cx| s.flush_one(&path, true, false, cx))
             .detach();
     }
 
@@ -263,7 +263,7 @@ impl Shell {
     pub fn save_now(&mut self, cx: &mut Context<Self>) {
         let path = self.path.clone();
         self.store
-            .update(cx, |s, cx| s.save_now(&path, cx))
+            .update(cx, |s, cx| s.flush_one(&path, false, false, cx))
             .detach();
     }
 
@@ -287,12 +287,14 @@ impl Shell {
             self.finish_close(&path, owner, cx);
             return true;
         }
-        let leave = self.store.update(cx, |s, cx| s.prepare_leave(&path, cx));
+        let leave = self
+            .store
+            .update(cx, |s, cx| s.flush_one(&path, false, true, cx));
         self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
             let rev = match leave.await {
                 Ok(rev) => rev,
-                Err(LeaveError::Leased) => return,
-                Err(LeaveError::Save(e)) => {
+                Err(SaveError::Leased) => return,
+                Err(e) => {
                     let _ =
                         this.update(cx, |s, cx| s.fail(format!("{}: {e}", path.file_stem()), cx));
                     return;
