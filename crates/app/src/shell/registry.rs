@@ -225,7 +225,7 @@ pub(super) fn flush_for_leave(
     verb: &'static str,
     deadline: Option<Duration>,
     cx: &mut App,
-) -> Task<Result<(), (CanonicalPath, SaveError, String)>> {
+) -> Task<Result<HashMap<CanonicalPath, u64>, (CanonicalPath, SaveError, String)>> {
     let flush = store(cx).update(cx, |s, cx| s.flush(paths, false, true, deadline, cx));
     cx.spawn(async move |cx| {
         let by_path: HashMap<_, _> = match flush.await {
@@ -246,7 +246,7 @@ pub(super) fn flush_for_leave(
                     return Err((p, SaveError::Conflict, msg));
                 }
             }
-            Ok(())
+            Ok(by_path)
         })
     })
 }
@@ -283,7 +283,7 @@ pub fn request_quit(cx: &mut App) {
     let leave = flush_for_leave(paths, None, "quitting", Some(QUIT_FLUSH_DEADLINE), cx);
     let task = cx.spawn(async move |cx| match leave.await {
         Err((failed, _, msg)) => cx.update(|cx| surface_on(&failed, msg, cx)),
-        Ok(()) => {
+        Ok(_) => {
             if let Some(sess) = cx.update(flush_final_session) {
                 sess.await;
             }

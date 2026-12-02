@@ -270,3 +270,78 @@ fn stalled_session_write_does_not_block_quit_past_deadline() {
     pause.release();
     cx.run_until_parked();
 }
+
+#[test]
+fn edit_between_flush_and_close_keeps_window_open_and_edit_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let path = root.join("note.org");
+    fs::write(&path, "start").unwrap();
+
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+    let store = shell.read_with(cx, |s, _| s.store.clone());
+
+    let pause = IoPause::before();
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("A");
+    assert!(!shell.update_in(cx, |s, w, cx| s.request_close(w, cx)));
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "flush write paused");
+
+    // Inject an edit after flush_for_leave resolves Ok but before request_close's update_in runs.
+    let shell_edit = shell.clone();
+    let target = CanonicalPath::resolve(&path).unwrap();
+    let injected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let injected_flag = std::sync::Arc::clone(&injected);
+    let _sub = cx.update(|_, cx| {
+        cx.subscribe(&store, move |_, ev: &runtime::StoreEvent, cx| {
+            if let runtime::StoreEvent::Saved { path, .. } = ev
+                && *path == target
+                && !injected_flag.swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
+                let shell = shell_edit.clone();
+                cx.spawn(async move |cx| {
+                    // Spawn a second turn so flush_for_leave runs its can_leave_with check first,
+                    // placing this edit right before request_close's update_in closes the window.
+                    cx.spawn(async move |cx| {
+                        let _ = cx.update(|cx| {
+                            shell.update(cx, |s, cx| {
+                                s.page.update(cx, |p, cx| {
+                                    p.editor.type_text("B");
+                                    cx.emit(note_page::PageEvent::Changed(
+                                        p.editor.note.revision(),
+                                    ));
+                                });
+                            });
+                        });
+                    })
+                    .detach();
+                })
+                .detach();
+            }
+        })
+    });
+
+    pause.disarm();
+    pause.release();
+    cx.run_until_parked();
+
+    assert!(injected.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(
+        cx.windows().len(),
+        1,
+        "window must stay open when edited between flush and close"
+    );
+    assert_eq!(
+        super::tests::text(&shell, cx),
+        "startAB",
+        "edit made between flush and close must be kept"
+    );
+    let err = shell.read_with(cx, |s, _| s.error.clone());
+    assert!(
+        err.as_deref()
+            .is_some_and(|e| e.contains("changed while closing; try again")),
+        "expected close-race message, got: {err:?}"
+    );
+}

@@ -332,10 +332,17 @@ impl Shell {
         let leave = flush_for_leave(vec![path.clone()], Some(owner), "closing", None, cx);
         self.pending_close = Some(
             cx.spawn_in(window, async move |this, cx| match leave.await {
-                Ok(()) => {
+                Ok(flushed) => {
                     let _ = this.update_in(cx, |s, window, cx| {
-                        s.finish_close(&path, owner, cx);
-                        window.remove_window();
+                        if s.can_leave_with(&flushed, cx) {
+                            s.finish_close(&path, owner, cx);
+                            window.remove_window();
+                        } else {
+                            s.fail(
+                                format!("{}: changed while closing; try again", path.file_stem()),
+                                cx,
+                            );
+                        }
                     });
                 }
                 Err((_, SaveError::Leased, _)) => {}
