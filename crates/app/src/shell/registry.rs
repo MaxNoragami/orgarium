@@ -18,6 +18,8 @@ struct Notebooks {
     session: Option<SessionWriter>,
     quit_task: Option<Task<()>>,
     use_os_watcher: bool,
+    #[cfg(test)]
+    quit_count: usize,
 }
 impl Global for Notebooks {}
 
@@ -53,6 +55,11 @@ pub(super) fn set_session_writer_for_test(file: PathBuf, cx: &mut App) {
         cx.set_global(Notebooks::default());
     }
     cx.global_mut::<Notebooks>().session = Some(SessionWriter::new(file));
+}
+
+#[cfg(test)]
+pub(super) fn quit_count_for_test(cx: &App) -> usize {
+    cx.try_global::<Notebooks>().map_or(0, |n| n.quit_count)
 }
 
 pub(super) fn acquire_notebook(root: PathBuf, cx: &mut App) -> Entity<Notebook> {
@@ -191,10 +198,24 @@ fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
     }
     let entries = collect_session(None, None, cx);
     let bg = cx.background_executor().clone();
-    cx.global_mut::<Notebooks>()
+    let flush = cx
+        .global_mut::<Notebooks>()
         .session
-        .as_mut()
-        .map(|w| w.flush(entries, &bg))
+        .as_mut()?
+        .flush(entries, &bg);
+    Some(cx.spawn(async move |cx| {
+        let (tx, rx) = async_channel::bounded(1);
+        let done = tx.clone();
+        let _wait = cx.spawn(async move |_| {
+            flush.await;
+            let _ = done.try_send(());
+        });
+        let _timer = cx.spawn(async move |cx| {
+            cx.background_executor().timer(QUIT_FLUSH_DEADLINE).await;
+            let _ = tx.try_send(());
+        });
+        let _ = rx.recv().await;
+    }))
 }
 
 /// Flush `paths` with lease enforcement and optional `deadline`, then verify target shells stayed clean.
@@ -230,11 +251,19 @@ pub(super) fn flush_for_leave(
     })
 }
 
+fn finish_quit(cx: &mut App) {
+    #[cfg(test)]
+    if cx.has_global::<Notebooks>() {
+        cx.global_mut::<Notebooks>().quit_count += 1;
+    }
+    cx.quit();
+}
+
 /// Flush all dirty open windows within a deadline, surface any blocker, then flush the final session and quit.
 pub fn request_quit(cx: &mut App) {
     let shells = live_shells(None, cx);
     if shells.is_empty() {
-        return cx.quit();
+        return finish_quit(cx);
     }
     let paths: Vec<_> = shells
         .iter()
@@ -249,7 +278,7 @@ pub fn request_quit(cx: &mut App) {
             .iter()
             .all(|p| !st.read(cx).is_leased(p) && st.read(cx).is_clean(p, cx))
     {
-        return cx.quit();
+        return finish_quit(cx);
     }
     let leave = flush_for_leave(paths, None, "quitting", Some(QUIT_FLUSH_DEADLINE), cx);
     let task = cx.spawn(async move |cx| match leave.await {
@@ -258,7 +287,7 @@ pub fn request_quit(cx: &mut App) {
             if let Some(sess) = cx.update(flush_final_session) {
                 sess.await;
             }
-            cx.update(|cx| cx.quit());
+            cx.update(finish_quit);
         }
     });
     if cx.has_global::<Notebooks>() {

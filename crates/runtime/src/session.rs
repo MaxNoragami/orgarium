@@ -14,56 +14,97 @@ pub struct SessionEntry {
     pub caret: usize,
 }
 
-type WriterState = Arc<Mutex<(bool, Option<Vec<SessionEntry>>)>>;
+#[derive(Default)]
+struct WriterInner {
+    in_flight: bool,
+    pending: Option<Vec<SessionEntry>>,
+    waiters: Vec<async_channel::Sender<()>>,
+}
 
-struct ClearInFlight(WriterState);
+struct ClearInFlight(Option<Arc<Mutex<WriterInner>>>);
 impl Drop for ClearInFlight {
     fn drop(&mut self) {
-        self.0.lock().unwrap().0 = false;
+        if let Some(state) = self.0.take()
+            && let Ok(mut st) = state.lock()
+        {
+            st.in_flight = false;
+            for tx in st.waiters.drain(..) {
+                let _ = tx.try_send(());
+            }
+        }
     }
 }
 
 /// Latest-wins background writer for the session file.
 pub struct SessionWriter {
     file: PathBuf,
-    state: WriterState,
-    task: Option<Task<()>>,
+    state: Arc<Mutex<WriterInner>>,
+    _task: Option<Task<()>>,
 }
 
 impl SessionWriter {
     pub fn new(file: PathBuf) -> Self {
         Self {
             file,
-            state: Arc::new(Mutex::new((false, None))),
-            task: None,
+            state: Arc::new(Mutex::new(WriterInner::default())),
+            _task: None,
         }
+    }
+
+    fn enqueue_inner(
+        &mut self,
+        entries: Vec<SessionEntry>,
+        waiter: Option<async_channel::Sender<()>>,
+        bg: &BackgroundExecutor,
+    ) {
+        let mut st = self.state.lock().unwrap();
+        st.pending = Some(entries);
+        if let Some(tx) = waiter {
+            st.waiters.push(tx);
+        }
+        if st.in_flight {
+            return;
+        }
+        st.in_flight = true;
+        drop(st);
+        let (file, state, bg_loop) = (self.file.clone(), Arc::clone(&self.state), bg.clone());
+        self._task = Some(bg.spawn(async move {
+            let mut guard = ClearInFlight(Some(Arc::clone(&state)));
+            loop {
+                let batch = {
+                    let mut st = state.lock().unwrap();
+                    match st.pending.take() {
+                        Some(batch) => batch,
+                        None => {
+                            st.in_flight = false;
+                            for tx in st.waiters.drain(..) {
+                                let _ = tx.try_send(());
+                            }
+                            guard.0 = None;
+                            break;
+                        }
+                    }
+                };
+                let f = file.clone();
+                let _ = unblock(&bg_loop, move || save_session(&f, &batch)).await;
+            }
+            #[cfg(test)]
+            tests::pause_before_exit().await;
+        }));
     }
 
     /// Queue `entries` to write; replaces any unstarted snapshot while a write is in flight.
     pub fn enqueue(&mut self, entries: Vec<SessionEntry>, bg: &BackgroundExecutor) {
-        let mut st = self.state.lock().unwrap();
-        st.1 = Some(entries);
-        if st.0 {
-            return;
-        }
-        st.0 = true;
-        drop(st);
-        let (file, state, bg_loop) = (self.file.clone(), Arc::clone(&self.state), bg.clone());
-        self.task = Some(bg.spawn(async move {
-            let _guard = ClearInFlight(Arc::clone(&state));
-            loop {
-                let next = state.lock().unwrap().1.take();
-                let Some(batch) = next else { break };
-                let f = file.clone();
-                let _ = unblock(&bg_loop, move || save_session(&f, &batch)).await;
-            }
-        }));
+        self.enqueue_inner(entries, None, bg);
     }
 
     /// Queue `entries` and return a task that completes once the latest snapshot is on disk.
     pub fn flush(&mut self, entries: Vec<SessionEntry>, bg: &BackgroundExecutor) -> Task<()> {
-        self.enqueue(entries, bg);
-        self.task.take().unwrap_or_else(|| Task::ready(()))
+        let (tx, rx) = async_channel::bounded(1);
+        self.enqueue_inner(entries, Some(tx), bg);
+        bg.spawn(async move {
+            let _ = rx.recv().await;
+        })
     }
 }
 
@@ -123,3 +164,7 @@ pub fn load_session(file: &Path) -> io::Result<Vec<SessionEntry>> {
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;
