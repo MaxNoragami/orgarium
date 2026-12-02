@@ -4,22 +4,14 @@
 
 Orgarium is a native notes app that edits plain Org files. It draws Org as a page with chips, pickers, and toggles, and saves exactly the text you would get from Emacs.
 
-The name is a new Latin word built like /herbarium/, a cabinet of pressed plants: /orgarium/, a place where Org notes are kept and tended.
-
-The app is in development. The note's Org text is the only document: the page draws it and every edit replaces a range of it. The [[file:./docs/roadmap.org][roadmap]] says where the work stands.
+The app is in development. The [[file:./docs/roadmap.org][roadmap]] says where the work stands.
 
 * Run it
 
-You need Rust and a few system libraries. [[file:./docs/development.org][Set up a development machine]] lists them.
+You need Rust and the system libraries that GPUI uses. ~shell.nix~ provides them. [[file:./docs/development.org][Set up a development machine]] covers the checks.
 
 #+begin_src sh
 cargo run --bin orgarium -- path/to/note.org
-#+end_src
-
-To open the page on its own, without the window frame or links to other notes:
-
-#+begin_src sh
-cargo run -p note-page --example text_page -- path/to/note.org
 #+end_src
 
 * Read more

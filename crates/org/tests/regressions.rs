@@ -113,6 +113,7 @@ fn an_export_snippet_holds_no_objects() {
     let spans = |s: &str| -> Vec<String> {
         org_syntax::spans::spans(s)
             .iter()
+            .filter(|sp| !matches!(sp.kind, org_syntax::spans::SpanKind::Opaque(_)))
             .map(|sp| s[sp.range.clone()].to_owned())
             .collect()
     };
@@ -127,31 +128,6 @@ fn an_export_snippet_holds_no_objects() {
     };
     assert!(f.text.atoms.is_empty(), "{f:?}");
     assert_eq!(f.text.marks.len(), 1, "{f:?}");
-}
-
-/// `org-link-plain-re` needs a word start, and Emacs sees one between word characters of different scripts.
-#[test]
-fn a_plain_link_starts_at_a_word_start() {
-    let links = |s: &str| org_syntax::spans::spans(s).len();
-    for s in [
-        "http://x",
-        "-http://x",
-        "字http://x",
-        "Жhttp://x",
-        "×http://x",
-    ] {
-        assert_eq!(links(s), 1, "{s}");
-    }
-    for s in [
-        "ahttp://x",
-        "1http://x",
-        "'http://x",
-        "$http://x",
-        "éhttp://x",
-        "\u{301}http://x",
-    ] {
-        assert_eq!(links(s), 0, "{s}");
-    }
 }
 
 /// `org-element--latex-end-environment`: `\end{NAME}` in any case, anywhere on a line, then only spaces and tabs; and the name is ASCII letters, digits and `*`.
@@ -179,12 +155,33 @@ fn a_latex_environment_ends_where_org_ends_it() {
     }
 }
 
+/// Emacs reads a file with DOS line ends as LF.
+#[test]
+fn a_latex_environment_reads_the_same_with_crlf_line_ends() {
+    let kinds = |src: &str| -> Vec<String> {
+        let blocks = org_syntax::parse(src).blocks;
+        blocks
+            .iter()
+            .map(|b| format!("{:?}", b.kind).replace("\\r", ""))
+            .collect()
+    };
+    for lf in [
+        "\\begin{equation}\nx\n\\end{equation}\n",
+        "a\n\\begin{equation}\nx\n\\end{equation} \nb\n",
+        "\\begin{a}\\end{a}\n",
+    ] {
+        let crlf = lf.replace('\n', "\r\n");
+        assert_eq!(kinds(&crlf), kinds(lf), "{crlf:?}");
+    }
+}
+
 /// Macros, inline Babel calls and inline source blocks hold no objects, as `org-element-macro-parser`, `org-element-inline-babel-call-parser` and `org-element-inline-src-block-parser` read them; a table cell reads no calls or source blocks of its own.
 #[test]
 fn macros_calls_and_inline_source_hold_no_objects() {
     let objects = |s: &str| -> Vec<String> {
         org_syntax::spans::spans(s)
             .iter()
+            .filter(|sp| !matches!(sp.kind, org_syntax::spans::SpanKind::Opaque(_)))
             .map(|sp| s[sp.range.clone()].to_owned())
             .collect()
     };

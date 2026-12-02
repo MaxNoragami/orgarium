@@ -4228,6 +4228,7 @@ dependencies = [
  "chrono",
  "org-model",
  "testkit",
+ "unicode-properties",
  "unicode-width",
 ]
 
