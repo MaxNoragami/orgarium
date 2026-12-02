@@ -77,7 +77,7 @@ fn latex_name(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'*')
 }
 
-/// The environment `\begin{NAME}` at the start of `rest` opens, in any case, as `org-element--latex-begin-environment` reads it.
+/// Any case, as `org-element--latex-begin-environment` reads it.
 fn latex_begin(rest: &str) -> Option<&str> {
     let after = rest
         .get(..7)
@@ -87,7 +87,7 @@ fn latex_begin(rest: &str) -> Option<&str> {
     latex_name(name).then_some(name)
 }
 
-/// Whether `line` ends a LaTeX environment named `name`, as `org-element--latex-end-environment` reads it: `\end{NAME}` in any case, anywhere on the line, then only spaces and tabs, before a CRLF line end as before an LF one.
+/// Whether `line` ends a LaTeX environment named `name`, as `org-element--latex-end-environment` reads it: `\end{NAME}` in any case, anywhere on the line, then only spaces and tabs.
 pub fn latex_end(line: &str, name: &str) -> bool {
     let line = line.strip_suffix('\r').unwrap_or(line);
     let line = line.trim_end_matches([' ', '\t']).as_bytes();
@@ -199,7 +199,7 @@ pub fn list_marker(indent: &str, rest: &str) -> Option<Marker> {
     Some(Marker { len: n, checkbox })
 }
 
-/// The label of the footnote definition `line` starts, `[fn:LABEL]`, as `org-footnote-definition-re` reads it: letters, digits, `-` and `_`. An inline footnote at a line's start, `[fn::text]` or `[fn:a:text]`, starts none.
+/// As `org-footnote-definition-re`: an inline `[fn::x]` or `[fn:a:x]` starts no definition.
 pub fn footnote_label(line: &str) -> Option<&str> {
     let label = line.strip_prefix("[fn:")?;
     let label = &label[..label.find(']')?];

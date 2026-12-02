@@ -13,7 +13,7 @@ pub struct Span {
     pub kind: SpanKind,
 }
 
-/// An object Org reads as one piece of text with no objects inside, which the page draws as text.
+/// An object Org reads with no objects inside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opaque {
     ExportSnippet,
@@ -24,7 +24,6 @@ pub enum Opaque {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpanKind {
-    /// Read as one piece of text: an export snippet, a macro, an inline Babel call or source block.
     Opaque(Opaque),
     /// Drawn as one thing: a date, a plain link, math, an entity.
     Atom(AtomKind),
@@ -51,7 +50,7 @@ pub fn cell_spans(s: &str) -> Vec<Span> {
     out
 }
 
-/// Objects in `part`, which starts at `at` of the text the spans point into, read as Org reads an object's contents: as text of its own, with edges where it starts and ends.
+/// Org reads an object's contents as text of its own, with edges where it starts and ends.
 fn scan(part: &mut Source, at: usize, scope: Scope, out: &mut Vec<Span>) {
     let mut i = at;
     let end = at + part.s.len();

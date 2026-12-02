@@ -164,7 +164,7 @@ pub(crate) fn url(src: &mut Source, i: usize) -> Option<Found> {
     })
 }
 
-/// Whether `c` keeps a link type, `src_` or `call_` after it from the word start that `\\<` needs, as Emacs sees one before a Latin letter: `c` is a word character of Org's syntax table, in a Latin block of Emacs's `char-script-table` or a combining mark, which `word-combining-categories` joins to any word. Emacs sees no word start after a C1 control character either.
+/// No `\\<` word start after `c`: a Latin word character or combining mark (`word-combining-categories`), or a C1 control.
 pub(crate) fn joins_latin_word(c: char) -> bool {
     (word(c) && (latin(c) || combining(c))) || ('\u{80}'..='\u{9f}').contains(&c)
 }
@@ -185,7 +185,7 @@ fn combining(c: char) -> bool {
         || ('\u{20D0}'..='\u{20FF}').contains(&c)
 }
 
-/// Whether Org's syntax table makes `c`, a Latin character or a combining mark, a word character: in ASCII, letters, digits, `$`, `%` and `'`; in Latin-1, letters but `ª` and `º`, and `¥`, `²`, `³`, `·` and `¹`; above, all but eight spacing modifiers and three Tibetan marks, which are punctuation.
+/// Word characters of Org's syntax table, among Latin characters and combining marks.
 fn word(c: char) -> bool {
     match c {
         '\0'..='\x7f' => c.is_ascii_alphanumeric() || matches!(c, '$' | '%' | '\''),
@@ -205,10 +205,9 @@ fn plain_path_char(c: char) -> bool {
     !" \t\n[]()<>".contains(c)
 }
 
-/// Bytes that end a run of plain path characters.
 const PATH_STOP: &[u8] = b" \t\n[]()<>";
 
-/// Where a plain link's path from `p` of `src.s` ends: after the last of its pieces, but the first, that may end a path, as `org-link-plain-re` reads it. A run of plain characters, and the pieces after it, are read once for all the paths that reach them.
+/// As `org-link-plain-re`: after the last piece but the first that may end a path. Runs are read once for all paths.
 fn plain_path_end(src: &mut Source, p: usize) -> Option<usize> {
     let s = src.s;
     let run = src.find_any(p, PATH_STOP).unwrap_or(s.len());
@@ -234,7 +233,6 @@ fn plain_path_end(src: &mut Source, p: usize) -> Option<usize> {
     after.or(in_run)
 }
 
-/// Where the last piece that may end a path ends, among the pieces from `at` on, each read once.
 fn tail(src: &mut Source, at: usize) -> Option<usize> {
     let s = src.s;
     let mut chain = Vec::new();
@@ -262,7 +260,6 @@ fn tail(src: &mut Source, at: usize) -> Option<usize> {
     best
 }
 
-/// Whether a single character may end a path.
 fn ends_path_char(c: char) -> bool {
     let mut b = [0; 4];
     ends_path(c.encode_utf8(&mut b))

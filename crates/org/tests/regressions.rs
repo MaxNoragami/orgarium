@@ -155,7 +155,7 @@ fn a_latex_environment_ends_where_org_ends_it() {
     }
 }
 
-/// A LaTeX environment in a file with CRLF line ends reads as in the same file with LF ones, as Emacs reads the file with DOS line ends.
+/// Emacs reads a file with DOS line ends as LF.
 #[test]
 fn a_latex_environment_reads_the_same_with_crlf_line_ends() {
     let kinds = |src: &str| -> Vec<String> {

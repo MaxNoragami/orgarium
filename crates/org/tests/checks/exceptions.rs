@@ -238,7 +238,7 @@ fn link_bracket(_: &Block, _: Option<&Block>, source: &str) -> Option<String> {
         .then(|| source.replace("][]", "] []"))
 }
 
-/// Org reads `d_x\a{}` as a subscript `_x\a` that runs over letters, digits, `.`, `,` and backslashes, holding a fragment, with `{}` after it; `d_http:/x` or `-_http:/x` as a subscript `_http` and text, with no link; and `d_{{{m}}}`, `d_src_x{}` or `d_call_f()` as subscripts with no macro, source or call. We read no subscripts, so `\a{}` is one fragment, `http:/x` a link, and the rest a macro, source or call. A space after the `_` or `^` makes the run plain text for both.
+/// Org reads `d_x\a{}`, `d_http:/x` and `d_{{{m}}}` as subscripts, which we don't read; a space after `_` or `^` makes both read text.
 fn script_commands(doc: &str) -> String {
     let mut out = String::with_capacity(doc.len());
     let mut last = None;

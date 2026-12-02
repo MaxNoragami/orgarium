@@ -2,7 +2,6 @@
 use org_model::MarkKind;
 use org_syntax::spans::{Opaque, Span, SpanKind, spans};
 
-/// Whether `spans`, or the spans inside them, hold one at `at` that `kind` accepts.
 fn starts(spans: &[Span], at: usize, kind: &dyn Fn(&SpanKind) -> bool) -> bool {
     spans.iter().any(|sp| {
         (sp.range.start == at && kind(&sp.kind))

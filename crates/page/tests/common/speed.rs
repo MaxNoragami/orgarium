@@ -107,7 +107,7 @@ pub fn in_paragraph(len: usize) -> Case {
     }
 }
 
-/// Typing at the end of a paragraph of about `len` bytes of words and openers that never close: macros, inline source, inline footnotes, brackets, math and emphasis.
+/// Typing at the end of a paragraph of openers that never close.
 pub fn in_openers(len: usize) -> Case {
     let words = [
         "the", "{{{m(", "river", "src_sh{", "runs", "[fn::", "past", "call_f(", "[a", "\\(",
@@ -133,7 +133,7 @@ pub fn in_openers(len: usize) -> Case {
     }
 }
 
-/// Typing in a paragraph of about `len` bytes of one shape: `nested` for inline footnotes nested to the paragraph's end, typing in the innermost; `[x` for openers that a `]` at the end closes; `src_` for one run of inline source openers; typing at the end in the last two.
+/// Typing in the innermost of nested footnotes, or at the end of `[x` or `src_` repeated.
 pub fn in_shape(shape: &str, len: usize) -> Case {
     let n = len / 6;
     let para = match shape {

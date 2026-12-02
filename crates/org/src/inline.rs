@@ -88,7 +88,7 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
-    /// The scope of the contents of an object `kind` here. A footnote's contents take the objects a paragraph does, as `org-element-object-restrictions` gives them, wherever it is.
+    /// A footnote's contents take a paragraph's objects anywhere, per `org-element-object-restrictions`.
     pub(crate) fn inside(self, kind: &MarkKind) -> Self {
         match (self, kind) {
             (_, MarkKind::Link(_)) => Self::LinkLabel,
@@ -107,7 +107,6 @@ impl Scope {
 
 pub(crate) enum Found {
     Plain(usize),
-    /// An object read as one piece of text.
     Opaque(crate::spans::Opaque, usize),
     Atom(AtomKind, usize),
     Span {
@@ -176,7 +175,7 @@ fn target(rest: &str) -> Option<Found> {
         .then_some(Found::Plain(end + 4))
 }
 
-/// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them: to the `]` that pairs with the first `[`, across lines. An inline footnote's text holds objects, as a paragraph's does.
+/// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them: to the `]` that pairs with the first `[`, across lines.
 fn footnote(src: &mut Source, i: usize) -> Option<Found> {
     let rest = &src.s[i..];
     let after = rest.strip_prefix("[fn:")?;
@@ -201,7 +200,6 @@ fn footnote(src: &mut Source, i: usize) -> Option<Found> {
     })
 }
 
-/// A timestamp at `i`, as `crate::time::parse` reads it; a diary sexp's `<%%(` looks for its `>` once for all.
 fn timestamp(src: &mut Source, i: usize) -> Option<(org_model::Timestamp, usize)> {
     let rest = &src.s[i..];
     if rest.starts_with("<%%") {
@@ -215,7 +213,6 @@ fn timestamp(src: &mut Source, i: usize) -> Option<(org_model::Timestamp, usize)
     crate::time::parse(rest)
 }
 
-/// A statistics cookie, `[n/m]` or `[n%]`, read from `[` up to the first byte that cannot be in one.
 fn cookie(src: &mut Source, i: usize) -> Option<Found> {
     let rest = &src.s[i..];
     let n = rest[1..]

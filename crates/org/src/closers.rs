@@ -1,20 +1,18 @@
-//! A text read for objects, with where its closers are. An opener looks for its closer through here, and the answer serves every later opener of that kind until the closer it found, in the text and in every object nested in it, so a paragraph full of unclosed or nested openers reads in time in step with its length.
+//! Each closer is looked for once and shared by every opener and nested object before it, so look-ahead stays linear.
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// How deep objects nest; the contents of one deeper are read as text. Org 9.8.13 reads no object at all in a paragraph with about 200 nested footnotes, as Emacs stops at `max-lisp-eval-depth`.
+/// Deeper contents read as text. Emacs stops at `max-lisp-eval-depth` near 200 nested footnotes.
 pub(crate) const MAX_DEPTH: usize = 100;
 
-/// The whole text an inline run is read from, and the closers already looked for in it, at offsets into it.
 pub(crate) struct Text<'a> {
     root: &'a str,
-    /// The last answer for each closer: looked for from this offset, and found here or nowhere after it.
+    /// Each closer's last search: from this offset, found here or nowhere after it.
     found: Vec<(Closer, usize, Option<usize>)>,
-    /// For each kind of opening bracket, the offset of the close that pairs with the open at an offset.
+    /// Per opening bracket kind, open offset to its paired close.
     pairs: Vec<(u8, HashMap<usize, usize>)>,
 }
 
-/// What an opener looks for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Closer {
     Text(&'static str),
@@ -31,7 +29,6 @@ impl<'a> Text<'a> {
         }
     }
 
-    /// The whole text, read as one object's contents.
     pub(crate) fn source(&mut self) -> Source<'_, 'a> {
         let s = self.root;
         Source {
@@ -44,7 +41,7 @@ impl<'a> Text<'a> {
         }
     }
 
-    /// The first offset `search` finds, or the one it found last when no closer can lie between.
+    /// Reuses the last answer when no closer can lie between.
     fn first(
         &mut self,
         key: Closer,
@@ -77,22 +74,19 @@ impl<'a> Text<'a> {
     }
 }
 
-/// One object's contents, or the whole text: `s` is its text, read as text of its own, and the closers come from the whole text it lies in.
+/// One object's contents; its closers come from the whole text it lies in.
 pub(crate) struct Source<'t, 'a> {
     pub(crate) s: &'a str,
-    /// Where `s` starts in the whole text.
     base: usize,
-    /// How many objects this one lies in.
     pub(crate) depth: usize,
     text: &'t mut Text<'a>,
-    /// For each place a plain link's path goes on from after a run of plain characters, where the last piece that may end a path ends, as `link::path_end` reads it.
+    /// Where a path continuing from each offset may last end, as `link::plain_path_end` reads it.
     pub(crate) tails: HashMap<usize, Option<usize>>,
-    /// The end of the last run of plain path characters looked at, and where the last character in it that may end a path starts.
+    /// The last plain path run's end, and its last character that may end a path.
     pub(crate) run_ok: Option<(usize, Option<usize>)>,
 }
 
 impl<'a> Source<'_, 'a> {
-    /// The contents at `range` of `s`, an object nested in this one.
     pub(crate) fn inside(&mut self, range: Range<usize>) -> Source<'_, 'a> {
         Source {
             s: &self.s[range.clone()],
@@ -104,13 +98,11 @@ impl<'a> Source<'_, 'a> {
         }
     }
 
-    /// An offset in the whole text, if it lies in `s`, as an offset into `s`.
     fn local(&self, at: Option<usize>, len: usize) -> Option<usize> {
         at.filter(|&a| a + len <= self.base + self.s.len())
             .map(|a| a - self.base)
     }
 
-    /// Where `needle` next starts at or after `from`.
     pub(crate) fn find(&mut self, from: usize, needle: &'static str) -> Option<usize> {
         let from = self.base + from;
         let at = self.text.first(Closer::Text(needle), from, |s| {
@@ -122,7 +114,6 @@ impl<'a> Source<'_, 'a> {
         self.local(at, needle.len())
     }
 
-    /// Where the next byte of `set` is at or after `from`.
     pub(crate) fn find_any(&mut self, from: usize, set: &'static [u8]) -> Option<usize> {
         let from = self.base + from;
         let at = self.text.first(Closer::Any(set), from, |s| {
@@ -132,7 +123,7 @@ impl<'a> Source<'_, 'a> {
         self.local(at, 1)
     }
 
-    /// Where an emphasis `mark` that can close next is, at or after `from`: after a character that is no space, and before a space, the end, or Org's closing punctuation.
+    /// Org's closing rule: after a non-space, before a space, the end, or closing punctuation.
     pub(crate) fn emphasis_close(&mut self, from: usize, mark: u8) -> Option<usize> {
         let ok_before =
             |s: &str, k: usize| !s[..k].chars().next_back().is_some_and(crate::inline::is_ws);
@@ -155,7 +146,7 @@ impl<'a> Source<'_, 'a> {
         self.local(found, 1).or(last)
     }
 
-    /// The offset of the close that pairs with the bracket `open` at `at`, counting only that kind of bracket, as `org-element--parse-paired-brackets` does.
+    /// Counts only this kind of bracket, as `org-element--parse-paired-brackets` does.
     pub(crate) fn pair(&mut self, at: usize, open: u8) -> Option<usize> {
         if self.s.as_bytes().get(at) != Some(&open) {
             return None;
@@ -165,7 +156,6 @@ impl<'a> Source<'_, 'a> {
     }
 }
 
-/// Every pair of `open` and its close in `b`, by a stack: the close an open pairs with is the first after it that leaves no more opens than closes between.
 fn pairs(b: &[u8], open: u8) -> HashMap<usize, usize> {
     work::add(b.len());
     let close = match open {
@@ -187,7 +177,7 @@ fn pairs(b: &[u8], open: u8) -> HashMap<usize, usize> {
     out
 }
 
-/// The bytes the scanners look ahead over, counted in tests.
+/// Bytes the look-aheads read, counted in tests.
 pub(crate) mod work {
     #[cfg(test)]
     thread_local! {
@@ -207,7 +197,6 @@ pub(crate) mod work {
 mod tests {
     use super::work::BYTES;
 
-    /// The bytes the closer searches read in parsing `s` and finding its spans.
     fn work(s: &str) -> usize {
         BYTES.with(|b| b.set(0));
         crate::inline::parse(s);
@@ -215,7 +204,7 @@ mod tests {
         BYTES.with(|b| b.get())
     }
 
-    /// Shapes of text built `n` times over, each once a look-ahead read them again from every opener.
+    /// Shapes that each once read quadratically.
     fn shapes(n: usize) -> Vec<(&'static str, String)> {
         let repeated = [
             "{{{m( ",

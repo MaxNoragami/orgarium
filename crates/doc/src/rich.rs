@@ -33,7 +33,7 @@ pub enum MarkKind {
     Link(String),
     /// Plain URL; the target is the covered text.
     Url,
-    /// Inline footnote `[fn:label:definition]`, its label maybe empty; the mark covers the definition, and the text keeps the brackets around it, which Org shows.
+    /// Inline footnote `[fn:label:definition]`; the mark covers the definition.
     Footnote(String),
 }
 

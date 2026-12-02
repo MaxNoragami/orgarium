@@ -1,10 +1,5 @@
-;; Write word_start.txt: for a sample of characters C, whether Org reads a plain link,
-;; an inline source block and an inline Babel call right after C in "a Chttp://x",
-;; "a Csrc_sh{*b*}" and "a Ccall_f(x)".
+;; Write word_start.txt: whether Org reads a link, inline source and call right after each sampled character.
 ;; Usage: emacs -Q --batch -l word_start.el ORG-LISP-DIR ORG-VERSION OUT
-;; The sample: every character below U+0370 but line ends, every character of the
-;; blocks where Emacs's script or combining classes change, and every 97th character
-;; above, all among those Emacs's Unicode tables assign.
 (let* ((args command-line-args-left)
        (lisp (pop args))
        (pin (pop args))

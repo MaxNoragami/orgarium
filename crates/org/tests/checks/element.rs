@@ -66,23 +66,20 @@ impl Places {
     }
 }
 
-/// Where a text starts in the document, and the document's places.
 #[derive(Clone, Copy)]
 struct At<'a>(usize, &'a Places);
 
 impl At<'_> {
-    /// The place of `offset` of the text.
     fn place(self, offset: usize) -> usize {
         self.1.0[self.0 + offset]
     }
 
-    /// The same document, from `offset` of the text on.
     fn plus(self, offset: usize) -> Self {
         At(self.0 + offset, self.1)
     }
 }
 
-/// Objects of `s` within `range`, with where each starts and ends in the document, and plain text with U+200B when `text`, in `org-element-map` order.
+/// In `org-element-map` order.
 fn objects(
     s: &str,
     at: At,
