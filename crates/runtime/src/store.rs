@@ -55,6 +55,7 @@ pub enum StoreEvent {
 }
 
 type Waiter = (
+    u64,
     bool,
     async_channel::Sender<Option<(CanonicalPath, Result<u64, SaveError>)>>,
 );
@@ -76,13 +77,6 @@ impl OpenDoc {
         self.live_rev(cx)
             .unwrap_or(self.state.live_rev)
             .max(self.state.live_rev)
-    }
-
-    fn is_saved(&self, cx: &App) -> bool {
-        self.state.phase == Phase::Synced
-            && !self.state.is_saving()
-            && self.state.live_rev == self.state.saved_rev
-            && self.live_rev(cx).is_none_or(|r| r <= self.state.saved_rev)
     }
 
     fn is_clean(&self, cx: &App) -> bool {
@@ -197,18 +191,12 @@ impl DocumentStore {
             return Task::ready(Ok(Vec::new()));
         }
         let count = paths.len();
-        let (tx, rx) = async_channel::bounded(count + 1);
+        let (tx, rx) = async_channel::unbounded();
         for path in &paths {
-            if let Some(doc) = self.docs.get_mut(path) {
-                let rev = doc.current_rev(cx);
-                doc.waiters.push((force, tx.clone()));
-                self.apply(path, Input::Flush { rev, force }, cx);
-            } else {
-                let _ = tx.try_send(Some((path.clone(), Ok(0))));
-            }
+            self.enqueue_waiter(path, force, tx.clone(), cx);
         }
         let mut pending = paths;
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |this, cx| {
             let _timer = deadline.map(|d| {
                 let tx = tx.clone();
                 cx.spawn(async move |cx| {
@@ -216,16 +204,46 @@ impl DocumentStore {
                     let _ = tx.send(None).await;
                 })
             });
-            let (mut out, mut err) = (Vec::with_capacity(count), None);
-            for _ in 0..count {
+            let (mut out, mut err, mut remaining) = (Vec::with_capacity(count), None, count);
+            while remaining > 0 {
                 match rx.recv().await {
                     Ok(Some((p, Ok(rev)))) => {
-                        pending.retain(|x| x != &p);
-                        out.push((p, rev));
+                        let res = this.update(cx, |s, cx| {
+                            let Some(d) = s.docs.get(&p) else {
+                                return Ok(Some(rev));
+                            };
+                            if d.live_rev(cx).is_none() || d.is_clean(cx) {
+                                return Ok(Some(d.state.saved_rev));
+                            }
+                            if check_lease && d.state.leased {
+                                return Err(SaveError::Leased);
+                            }
+                            s.enqueue_waiter(&p, false, tx.clone(), cx);
+                            Ok(None)
+                        });
+                        match res {
+                            Ok(Ok(Some(saved))) => {
+                                pending.retain(|x| x != &p);
+                                out.push((p, saved));
+                                remaining -= 1;
+                            }
+                            Ok(Ok(None)) => {}
+                            Ok(Err(e)) => {
+                                pending.retain(|x| x != &p);
+                                _ = err.get_or_insert((p, e));
+                                remaining -= 1;
+                            }
+                            Err(_) => {
+                                pending.retain(|x| x != &p);
+                                out.push((p, rev));
+                                remaining -= 1;
+                            }
+                        }
                     }
                     Ok(Some((p, Err(e)))) => {
                         pending.retain(|x| x != &p);
                         _ = err.get_or_insert((p, e));
+                        remaining -= 1;
                     }
                     _ => {
                         return Err(err.unwrap_or_else(|| {
@@ -241,11 +259,26 @@ impl DocumentStore {
         })
     }
 
+    fn enqueue_waiter(
+        &mut self,
+        path: &CanonicalPath,
+        force: bool,
+        tx: async_channel::Sender<Option<(CanonicalPath, Result<u64, SaveError>)>>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(doc) = self.docs.get_mut(path) {
+            let rev = doc.current_rev(cx);
+            doc.waiters.push((rev, force, tx));
+            self.apply(path, Input::Flush { rev, force }, cx);
+        } else {
+            let _ = tx.try_send(Some((path.clone(), Ok(0))));
+        }
+    }
+
     fn apply(&mut self, path: &CanonicalPath, input: Input, cx: &mut Context<Self>) {
         let Some(doc) = self.docs.get_mut(path) else {
             return;
         };
-        let mut check_waiters = false;
         for effect in doc.state.apply(input) {
             match effect {
                 Effect::ArmDebounce => {
@@ -296,6 +329,9 @@ impl DocumentStore {
                     self.spawn_io(path, op_id, move || read_outcome(&p), cx);
                 }
                 Effect::ApplyReload { text, hash, epoch } => {
+                    if let Some(d) = self.docs.get_mut(path) {
+                        d.reader = None;
+                    }
                     cx.emit(StoreEvent::Reload {
                         path: path.clone(),
                         text,
@@ -310,11 +346,14 @@ impl DocumentStore {
                         text,
                     });
                 }
-                Effect::ResolveWaiters { .. } => check_waiters = true,
+                Effect::ResolveWaiters { up_to_rev } => {
+                    let saved = self.docs.get(path).map_or(0, |d| d.state.saved_rev);
+                    self.drain_waiters(path, |t, _| t <= up_to_rev, Ok(saved));
+                }
                 Effect::FailWaiters {
                     err,
                     include_forced,
-                } => self.drain_waiters(path, |f| include_forced || !f, Err(err)),
+                } => self.drain_waiters(path, |_, f| include_forced || !f, Err(err)),
                 Effect::NotifyPhase => {
                     if let Some(phase) = self.docs.get(path).map(|d| d.state.phase.clone()) {
                         cx.emit(StoreEvent::PhaseChanged {
@@ -325,33 +364,17 @@ impl DocumentStore {
                 }
             }
         }
-        if check_waiters {
-            self.settle_waiters(path, cx);
-        }
-    }
-
-    fn settle_waiters(&mut self, path: &CanonicalPath, cx: &mut Context<Self>) {
-        let Some(d) = self.docs.get(path).filter(|d| !d.waiters.is_empty()) else {
-            return;
-        };
-        if d.live_rev(cx).is_none() || d.is_saved(cx) {
-            let rev = d.state.saved_rev;
-            self.drain_waiters(path, |_| true, Ok(rev));
-        } else if !d.state.is_saving() {
-            let rev = d.current_rev(cx);
-            self.apply(path, Input::Flush { rev, force: false }, cx);
-        }
     }
 
     fn drain_waiters(
         &mut self,
         path: &CanonicalPath,
-        pred: impl Fn(bool) -> bool,
+        pred: impl Fn(u64, bool) -> bool,
         res: Result<u64, SaveError>,
     ) {
         if let Some(d) = self.docs.get_mut(path) {
-            d.waiters.retain(|(f, tx)| {
-                if pred(*f) {
+            d.waiters.retain(|(t, f, tx)| {
+                if pred(*t, *f) {
                     let _ = tx.try_send(Some((path.clone(), res.clone())));
                     false
                 } else {

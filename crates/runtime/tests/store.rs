@@ -375,3 +375,63 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
     assert_eq!(fs::read_to_string(a.as_path()).unwrap(), "a2");
     assert_eq!(fs::read_to_string(b.as_path()).unwrap(), "b2");
 }
+
+#[gpui::test]
+async fn reload_is_not_overwritten_by_pending_flush_waiter(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
+    fs::write(path.as_path(), "v0").unwrap();
+    let base = read_note(&path).unwrap();
+    let buf = Arc::new(Mutex::new((5u64, "v0".to_owned())));
+
+    let pause = IoPause::before();
+    let store = cx.new(|_| {
+        let mut s = DocumentStore::new();
+        s.register(path.clone(), base, 5, buf_reader(&buf));
+        s
+    });
+
+    fs::write(path.as_path(), "external").unwrap();
+    store.update(cx, |s, cx| s.send(&path, Input::DiskChanged, cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "disk read paused");
+    assert_eq!(pause.count(), 1);
+
+    let flush = store.update(cx, |s, cx| s.flush_one(&path, false, false, cx));
+    cx.run_until_parked();
+    assert_eq!(pause.count(), 1, "flush waits behind in-flight read");
+
+    let buf_reload = Arc::clone(&buf);
+    let path_reload = path.clone();
+    let _sub = cx.update(|cx| {
+        cx.subscribe(&store, move |s, ev: &StoreEvent, cx| {
+            if let StoreEvent::Reload { path, text, .. } = ev
+                && *path == path_reload
+            {
+                *buf_reload.lock().unwrap() = (0, text.to_string());
+                let p = path.clone();
+                s.update(cx, |s, _| s.rebind_reader(&p, buf_reader(&buf_reload)));
+            }
+        })
+    });
+
+    pause.disarm();
+    pause.release();
+    cx.run_until_parked();
+
+    assert_eq!(flush.await, Ok(0));
+    assert_eq!(
+        fs::read_to_string(path.as_path()).unwrap(),
+        "external",
+        "pending flush must not overwrite external reload"
+    );
+    assert_eq!(
+        pause.count(),
+        1,
+        "reload must not trigger a follow-up write"
+    );
+    store.read_with(cx, |s, cx| {
+        assert!(s.is_clean(&path, cx));
+        assert_eq!(s.state(&path).map(|st| &st.phase), Some(&Phase::Synced));
+    });
+}
