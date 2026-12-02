@@ -17,6 +17,7 @@ Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ 
 - A line that starts like a block, a drawer, or a footnote ends a paragraph, even when that element is incomplete.
 - A link label ends at the first ~]]~, so ~[[a][]]]~ is text.
 - The parser reads no subscripts or superscripts.
+- Objects nest at most 100 deep, and deeper contents are text. Org reads no object in a paragraph nested past ~max-lisp-eval-depth~.
 - Only a lower-case ~[fn:~ starts a footnote.
 - A radio target does not turn other text into links.
 - A comment ends the settings block. Org also reads keywords after a comment as the note's.

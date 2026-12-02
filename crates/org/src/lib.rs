@@ -1,6 +1,7 @@
 //! Org mode reading, and the little writing edits need.
 //!
 //! `parse` followed by `write` reproduces the input byte for byte.
+mod closers;
 mod entities;
 mod heading;
 mod inline;

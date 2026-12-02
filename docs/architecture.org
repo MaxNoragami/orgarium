@@ -57,3 +57,4 @@ A key, from input to the painted page, fits in a frame and leaves room for the r
 
 - ~make check~ holds ratios. A key in a long case may cost a bounded multiple of a key in a short case of the same shape, under a generous ceiling. The test types into both in turns, so load on the machine affects both and cancels out.
 - ~make bench~ holds budgets. In a release build on a quiet machine, a key takes at most half a frame on average and never more than a frame.
+- A unit test in ~crates/org/src/closers.rs~ holds the parser's look-ahead linear. It counts the bytes every look-ahead reads and fails when the count grows faster than the text.

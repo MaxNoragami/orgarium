@@ -279,7 +279,7 @@ fn inside_object(spans: &[Span], at: usize) -> bool {
         .iter()
         .filter(|s| s.range.contains(&at))
         .any(|s| match &s.kind {
-            SpanKind::Atom(_) => true,
+            SpanKind::Atom(_) | SpanKind::Opaque(_) => true,
             SpanKind::Mark { kind, children, .. } => {
                 kind.literal() || matches!(kind, MarkKind::Link(_)) || inside_object(children, at)
             }
@@ -306,7 +306,7 @@ fn collect(spans: Vec<Span>, base: usize, text: &str, out: &mut Vec<Link>) {
                 collect(children, base, text, out);
                 continue;
             }
-            SpanKind::Atom(_) => continue,
+            SpanKind::Atom(_) | SpanKind::Opaque(_) => continue,
         };
         out.push(Link {
             range,

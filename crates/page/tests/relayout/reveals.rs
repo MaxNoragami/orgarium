@@ -18,7 +18,7 @@ fn links(spans: Vec<Span>, base: usize, out: &mut Vec<(Range<usize>, Option<Rang
                 ..
             } => out.push((at(s.range), Some(at(inner)))),
             SpanKind::Mark { children, .. } => links(children, base, out),
-            SpanKind::Atom(_) => {}
+            SpanKind::Atom(_) | SpanKind::Opaque(_) => {}
         }
     }
 }

@@ -35,6 +35,16 @@ pub(crate) fn span(sp: Span, at: usize, text: &str, out: &mut Vec<Deco>) {
             out.push(style(inner.end..range.end, Face::Muted));
         }
         SpanKind::Atom(kind) => out.push(widget(range, Widget::Object(kind))),
+        SpanKind::Opaque(_) => {}
+        SpanKind::Mark {
+            kind: MarkKind::Footnote(_),
+            children,
+            ..
+        } => {
+            for c in children {
+                span(c, at, text, out);
+            }
+        }
         SpanKind::Mark {
             kind,
             inner,
