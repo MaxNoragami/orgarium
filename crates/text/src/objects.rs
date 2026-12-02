@@ -77,6 +77,6 @@ fn path_breaks(text: &str, path: Range<usize>, at: usize, out: &mut Vec<Deco>) {
         let from = p[..n].trim_end_matches([' ', '\t']).len();
         let to = n + 1 + (p[n + 1..].len() - p[n + 1..].trim_start_matches([' ', '\t']).len());
         let r = at + path.start + from..at + path.start + to;
-        out.push(conceal(r, usize::MAX..usize::MAX, Some(" ".to_owned())));
+        out.push(widget(r, Widget::Space));
     }
 }

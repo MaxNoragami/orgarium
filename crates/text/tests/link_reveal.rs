@@ -195,17 +195,61 @@ fn backspace_after_an_escaped_bracket_keeps_the_link_whole() {
 }
 
 /// The links of `before` as they should stand after `removed` is cut out of the text: those inside it gone whole, the others moved; none when a link would lose a start or an end.
-fn moved(before: &[Range<usize>], removed: Range<usize>) -> Option<Vec<Range<usize>>> {
+fn moved(
+    before: &[Range<usize>],
+    removed: Range<usize>,
+    added: usize,
+) -> Option<Vec<Range<usize>>> {
     let n = removed.len();
     let at = |x: usize| match x {
         x if x <= removed.start => Some(x),
-        x if x >= removed.end => Some(x - n),
+        x if x >= removed.end => Some(x - n + added),
         _ => None,
     };
     (before.iter())
         .filter(|r| !(removed.start <= r.start && r.end <= removed.end))
         .map(|r| Some(at(r.start)?..at(r.end)?))
         .collect()
+}
+
+fn replaced_keeping(
+    text: &str,
+    after: &str,
+    before: &[Range<usize>],
+    got: &[Range<usize>],
+) -> bool {
+    if text == after {
+        return before == got;
+    }
+    if after.len() < text.len() {
+        let n = text.len() - after.len();
+        let cut = (0..=after.len()).filter(|&p| {
+            text.is_char_boundary(p)
+                && text.is_char_boundary(p + n)
+                && text[..p] == after[..p]
+                && text[p + n..] == after[p..]
+        });
+        if cut
+            .into_iter()
+            .any(|p| moved(before, p..p + n, 0).as_deref() == Some(got))
+        {
+            return true;
+        }
+    }
+    let (a, b) = (text.as_bytes(), after.as_bytes());
+    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let suffix = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let most = a.len().min(b.len());
+    (prefix.saturating_sub(8)..=prefix).any(|p| {
+        (suffix.saturating_sub(8)..=suffix).any(|q| {
+            p + q <= most && moved(before, p..a.len() - q, b.len() - q - p).as_deref() == Some(got)
+        })
+    })
 }
 
 /// A line of one to three links, with labels and targets that need escapes, and brackets around them.
@@ -220,7 +264,14 @@ fn linked_line(rng: &mut testkit::Rng) -> String {
         "two words",
         "a]\u{200B}]b",
     ];
-    let targets = ["id:x", "https://e.org/a", "file:a b.org", "id:q"];
+    let targets = [
+        "id:x",
+        "https://e.org/a",
+        "file:a b.org",
+        "id:q",
+        "file:a]b",
+        "x\\",
+    ];
     let mut text = String::new();
     for _ in 0..1 + rng.below(3) {
         let (t, l) = (
@@ -235,28 +286,81 @@ fn linked_line(rng: &mut testkit::Rng) -> String {
     text + " end\n"
 }
 
+/// `keys` from `from` in `text`: `<` and `>` Backspace and Delete, `{` and `}` by a word.
+fn pressing(text: &str, from: usize, keys: &str) -> String {
+    let mut e = TextEditor::new(text);
+    e.set_selection(Selection::caret(from));
+    for k in keys.chars() {
+        let (dir, unit) = match k {
+            '<' => (Dir::Back, Unit::Grapheme),
+            '>' => (Dir::Forward, Unit::Grapheme),
+            '{' => (Dir::Back, Unit::Word),
+            _ => (Dir::Forward, Unit::Word),
+        };
+        e.delete(dir, unit);
+    }
+    e.text().to_owned()
+}
+
 #[test]
-fn no_backspace_or_delete_in_or_beside_a_link_moves_where_any_link_starts_or_ends() {
+fn a_word_deleted_across_blocks_leaves_the_link_whole() {
+    let text = "[[id:x][label]]\n\nNext\n";
+    assert_eq!(
+        pressing(text, at(text, "Next"), "{"),
+        "[[id:x][label]]Next\n"
+    );
+    let text = "Last [[id:x][word]]\n\n* Head\n";
+    assert_eq!(
+        pressing(text, at(text, "word]]") + 4, "}"),
+        "Last [[id:x][word]]\n* Head\n"
+    );
+}
+
+#[test]
+fn an_escaped_bracket_in_a_target_goes_with_its_backslash() {
+    let mut e = TextEditor::new("\n");
+    e.insert_link(0..0, "file:a]", "");
+    let text = e.text().to_owned();
+    assert_eq!(text, "[[file:a\\]]]\n");
+    assert_eq!(pressing(&text, text.len() - 1, "<"), "[[file:a]]\n");
+    assert_eq!(pressing(&text, 2, ">"), "[[ile:a\\]]]\n");
+}
+
+fn linked_note(rng: &mut testkit::Rng) -> String {
+    let mut text = String::new();
+    for n in 0..1 + rng.below(3) {
+        if n > 0 {
+            text.push_str(["\n", "\n\n", "\n* H "][rng.below(3)]);
+        }
+        text.push_str(linked_line(rng).trim_end());
+    }
+    text + "\n"
+}
+
+#[test]
+fn no_delete_in_or_beside_a_link_moves_where_any_link_starts_or_ends_and_every_key_takes_something()
+{
     let mut rng = testkit::Rng::new(11);
-    for case in 0..testkit::cases(200) {
-        let text = linked_line(&mut rng);
+    for case in 0..testkit::cases(150) {
+        let text = linked_note(&mut rng);
         let before = extents(&TextEditor::new(&text));
         for from in (0..text.len()).filter(|&i| text.is_char_boundary(i)) {
-            for key in ["<", ">"] {
-                let (after, _) = deleting(&text, from, key);
-                let n = text.len() - after.len();
-                let got = extents(&TextEditor::new(&after));
-                let cuts = (0..=after.len()).filter(|&p| {
-                    text.is_char_boundary(p)
-                        && text.is_char_boundary(p + n)
-                        && text[..p] == after[..p]
-                        && text[p + n..] == after[p..]
-                });
-                let fits = cuts
-                    .into_iter()
-                    .any(|p| moved(&before, p..p + n) == Some(got.clone()));
+            for key in ["<", ">", "{", "}"] {
+                let after = pressing(&text, from, key);
+                let back = "<{".contains(key);
+                let toward = if back { &text[..from] } else { &text[from..] };
+                let mut reach: Vec<char> = toward.chars().collect();
+                if back {
+                    reach.reverse();
+                }
+                let syntax = reach.iter().take(8).all(|c| "[]\\\u{200B}".contains(*c));
                 assert!(
-                    fits,
+                    after != text || syntax,
+                    "case {case}: {key} at {from} in {text:?} takes nothing"
+                );
+                let got = extents(&TextEditor::new(&after));
+                assert!(
+                    replaced_keeping(&text, &after, &before, &got),
                     "case {case}: {key} at {from} in {text:?} gives {after:?}: {got:?}"
                 );
             }
@@ -285,4 +389,85 @@ fn a_closed_widget_maps_its_offsets_in_order_and_back() {
         shown.to_shown(close + 1),
         "inside the brackets, at the end"
     );
+}
+
+#[test]
+fn a_delete_in_a_paragraph_of_links_reads_its_links_once_and_checks_once() {
+    let text = format!(
+        "{} end\n",
+        "a [[id:x][label]] b [[https://e.org][site]] ".repeat(20)
+    );
+    for (from, key) in [
+        (at(&text, " end"), "<"),
+        (at(&text, "label") + 2, "<"),
+        (at(&text, "]] b"), ">"),
+    ] {
+        let before = org_text::link_scans();
+        pressing(&text, from, key);
+        let reads = org_text::link_scans() - before;
+        assert!(reads <= 2, "{key} at {from}: {reads} reads");
+    }
+}
+
+#[test]
+fn a_letter_deleted_from_a_label_writes_the_label_again_with_the_escapes_it_needs() {
+    let mut e = TextEditor::new("\n");
+    e.insert_link(0..0, "id:q", "x]]y");
+    let text = e.text().to_owned();
+    assert_eq!(text, "[[id:q][x]\u{200B}]y]]\n");
+    let y = at(&text, "y]]");
+    let mut e = TextEditor::new(&text);
+    e.set_selection(Selection::caret(y));
+    e.delete(Dir::Forward, Unit::Grapheme);
+    assert_eq!(
+        e.text(),
+        "[[id:q][x]\u{200B}]\u{200B}]]\n",
+        "a label ending in ] gets its space"
+    );
+    assert_eq!(e.sel.head, at(e.text(), "]]\n"), "the caret ends the label");
+    assert_eq!(extents(&e), vec![0..e.text().len() - 1]);
+}
+
+#[test]
+fn a_line_break_in_a_target_is_one_stop_for_the_arrows() {
+    let text = "See [[file:a\n    b][label]] here.\n";
+    let mut e = TextEditor::new(text);
+    let a = at(text, "a\n") + 1;
+    e.set_selection(Selection::caret(a));
+    e.move_caret(Dir::Forward, Unit::Grapheme, false);
+    assert_eq!(
+        e.sel.head,
+        at(text, "b]"),
+        "over the break and its indentation at once"
+    );
+    e.move_caret(Dir::Back, Unit::Grapheme, false);
+    assert_eq!(e.sel.head, a);
+}
+
+#[test]
+fn a_closed_link_with_escapes_maps_its_closing_brackets_to_its_end() {
+    let text = "a [[file:a\\[1\\].org]] b\n";
+    let note = Note::new(text);
+    let shown = note.shown(0, &Reveal::new(), &|_| "a[1].org".to_owned());
+    let at_: Vec<usize> = (0..text.len()).map(|o| shown.to_shown(o)).collect();
+    assert!(at_.windows(2).all(|w| w[0] <= w[1]), "in order: {at_:?}");
+    let close = at(text, "]] b") + 1;
+    assert_eq!(
+        shown.to_shown(close),
+        shown.to_shown(close + 1),
+        "between the brackets, at the end"
+    );
+}
+
+#[test]
+fn the_date_at_a_caret_between_two_is_the_one_it_starts() {
+    let text = "On <2026-11-28 Sat><2026-11-29 Sun> now\n";
+    let e = TextEditor::new(text);
+    let second = at(text, "<2026-11-29");
+    let (range, _) = e.date_at(second).expect("a date");
+    assert_eq!(range.start, second, "the one it starts");
+    let (range, _) = e.date_at(second - 3).expect("a date");
+    assert_eq!(range.end, second, "inside the first");
+    let (range, _) = e.date_at(at(text, " now")).expect("a date");
+    assert_eq!(range.start, second, "the one it ends");
 }

@@ -8,13 +8,12 @@ pub(crate) fn link(src: &mut Source, i: usize, links: bool) -> Option<Found> {
     if !links {
         return None;
     }
+    first_link(src, i)
+}
+
+fn bracket(src: &mut Source, i: usize, close: usize) -> Option<Found> {
     let rest = &src.s[i..];
-    let close = path_end(&rest[2..])? + 2;
-    let target = &rest[2..close];
-    if target.is_empty() {
-        return None;
-    }
-    let target = &one_line(&unescape(target));
+    let target = &one_line(&unescape(&rest[2..close]));
     let after = &rest[close..];
     if after.starts_with("]]") {
         return Some(Found::Atom(AtomKind::Link(target.to_owned()), close + 2));
@@ -32,26 +31,69 @@ pub(crate) fn link(src: &mut Source, i: usize, links: bool) -> Option<Found> {
     })
 }
 
-/// Where a bracket link's path ends in `s`, the text after `[[`, as `org-link-bracket-re` reads it: at the first `]` that no odd run of backslashes escapes. An unescaped `[` means no link.
-fn path_end(s: &str) -> Option<usize> {
+/// Ends of the backslash run at `i` as one path element, in `org-link-bracket-re`'s order. Shorter splits of the run reach no new end.
+fn escapes(s: &str, i: usize) -> Vec<usize> {
     let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'[' | b']' => {
-                work::add(i + 1);
-                return (b[i] == b']').then_some(i);
-            }
-            b'\\' => {
-                let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
-                let escaped = run % 2 == 1 && matches!(b.get(i + run), Some(b'[' | b']'));
-                i += run + usize::from(escaped);
-            }
-            _ => i += 1,
-        }
+    if b.get(i) != Some(&b'\\') {
+        return Vec::new();
     }
-    work::add(b.len());
+    let run = b[i..].iter().take_while(|&&c| c == b'\\').count();
+    work::add(run);
+    let end = i + run;
+    let bracket = matches!(b.get(end), Some(b'[' | b']'));
+    let mut out = Vec::new();
+    if bracket && run % 2 == 1 {
+        out.push(end + 1);
+    }
+    if let Some(c) = s[end..].chars().next().filter(|_| !bracket) {
+        out.push(end + c.len_utf8());
+    }
+    if run >= 2 {
+        out.push(end);
+    }
+    if bracket && run % 2 == 0 && run >= 3 {
+        out.push(end + 1);
+    }
+    out
+}
+
+/// The first `]` closing a path of `s` that `close` accepts, depth first, as `org-link-bracket-re` backtracks. Whether a place can finish a path is path-independent, so failures are kept.
+fn first_close<T>(s: &str, mut close: impl FnMut(usize) -> Option<T>) -> Option<T> {
+    let plain = |i: usize| {
+        let n = (s.as_bytes()[i..].iter())
+            .take_while(|c| !matches!(c, b'[' | b']' | b'\\'))
+            .count();
+        work::add(n);
+        i + n
+    };
+    let mut failed = std::collections::HashSet::new();
+    let start = plain(0);
+    let mut todo = vec![(start, escapes(s, start), 0)];
+    while let Some((i, options, next)) = todo.last_mut() {
+        let i = *i;
+        if let Some(&j) = options.get(*next) {
+            *next += 1;
+            let j = plain(j);
+            if !failed.contains(&j) {
+                todo.push((j, escapes(s, j), 0));
+            }
+            continue;
+        }
+        todo.pop();
+        if i > 0
+            && s.as_bytes().get(i) == Some(&b']')
+            && let Some(found) = close(i)
+        {
+            return Some(found);
+        }
+        failed.insert(i);
+    }
     None
+}
+
+fn first_link(src: &mut Source, at: usize) -> Option<Found> {
+    let whole = src.s;
+    first_close(&whole[at + 2..], |i| bracket(src, at, i + 2))
 }
 
 /// A link path with its escapes undone, as `org-link-unescape` does: each run of backslashes before a bracket or at the end halved.

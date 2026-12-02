@@ -25,6 +25,7 @@ pub fn label(w: &Widget, beside: bool, today: chrono::NaiveDate) -> String {
             format!(" {name} {} ", crate::dates::label(t, today))
         }
         Widget::Object(kind) => object_label(kind, today),
+        Widget::Space => " ".to_owned(),
     }
 }
 
@@ -95,7 +96,7 @@ pub fn runs(shown: &Shown, base: &BlockStyle) -> Vec<TextRun> {
 fn run(base: &BlockStyle, len: usize, faces: &[&Face], piece: Option<&Piece>) -> TextRun {
     let has = |k: &MarkKind| faces.iter().any(|f| matches!(f, Face::Mark(m) if m == k));
     let widget = match piece {
-        Some(Piece::Widget { widget, .. }) => Some(widget),
+        Some(Piece::Widget { widget, .. }) if *widget != Widget::Space => Some(widget),
         _ => None,
     };
     let link = widget.is_none()
@@ -175,7 +176,9 @@ pub fn pills(shown: &Shown) -> Vec<(std::ops::Range<usize>, Hsla)> {
         .pieces
         .iter()
         .filter_map(|p| match p {
-            Piece::Widget { shown, widget, .. } if !shown.is_empty() => {
+            Piece::Widget { shown, widget, .. }
+                if !shown.is_empty() && *widget != Widget::Space =>
+            {
                 Some((shown.clone(), colors(widget).1))
             }
             _ => None,

@@ -8,11 +8,12 @@ These rules define what the caret, keys, and commands do.
 - The arrow keys move through open syntax like text. They stop on every setting and on a quote's fences.
 - A widget that does not open, such as a checkbox in the margin, takes one arrow key and one Backspace.
 - A keyboard selection opens only the element its head is in. A mouse selection opens everything in its range.
-- A layout change never moves the end of a selection that is under a pointer that has not moved.
+- A layout change never moves the end of a selection that is under a pointer that has not moved, also through a resize.
 
 * Deleting at edges
 
 - At a link's edge, Backspace and Delete take one character of the label. The key that takes the last character takes the whole link. They never cut into a bracket.
+- Backspace and Delete never change where a link starts or ends. A key whose cut would break a link takes the nearest cut that keeps every link, and deletes nothing only when there is none.
 - At a date's edge, Backspace and Delete take the whole date.
 - At the start of a list item's text, Backspace deletes the marker.
 - At the start of a heading's title, Backspace deletes one star. The last star goes with its space.
@@ -37,7 +38,7 @@ Each command is one undo step. On macOS, Ctrl replaces Alt.
 
 - ~Alt+T~ sets the next state and ~Alt+P~ the next priority. Shift goes the other way. Both pass through none.
 - ~Alt+Q~ opens the heading's tags as text.
-- ~Alt+S~ and ~Alt+D~ open the scheduled date and the deadline. ~Alt+.~ opens the date at the caret. Where there is no such date, each key inserts one.
+- ~Alt+S~ and ~Alt+D~ open the scheduled date and the deadline. ~Alt+.~ opens the date at the caret, or between two dates the one that starts there. Where there is no such date, each key inserts one.
 - ~Alt+X~ ticks or unticks the item's box.
 - ~Tab~ and ~Shift+Tab~ demote and promote a heading. ~Alt+Shift+Right~ and ~Alt+Shift+Left~ do the same to its subtree.
 
@@ -47,6 +48,7 @@ Each command is one undo step. On macOS, Ctrl replaces Alt.
 
 - Typing ~[[~ offers the notes whose titles match. Escape keeps the text as typed.
 - Ctrl+K edits a link's target, or makes the selection the label of a new link.
+- The link field writes nothing when the note changed while it was open. Ctrl+K in the field keeps it.
 - Ctrl+Shift+C copies a link. Ctrl+Shift+K removes a link and keeps its label.
 - With the caret in a link, a bar names where the link leads and offers Open, Copy, Change target, and Remove. The bar never opens on hover and never takes the focus.
 

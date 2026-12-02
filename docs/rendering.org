@@ -31,6 +31,7 @@ These rules define how the page looks.
 
 - Opening syntax moves nothing. Setting keys, list markers, and indentation hang left of the text. A hidden fence keeps its row.
 - The only growth allowed is an open line that wraps onto more rows of its own block.
+- A line break in a link's target shows as one space, open or closed. The arrow keys take it as one stop.
 
 * The settings block
 

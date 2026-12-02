@@ -253,6 +253,7 @@ mod tests {
             "http: then dots",
             format!("{}{}", "http:/".repeat(n), ".".repeat(n)),
         ));
+        all.push(("[[ then backslashes", format!("[[{}x]]", "\\".repeat(n))));
         all
     }
 

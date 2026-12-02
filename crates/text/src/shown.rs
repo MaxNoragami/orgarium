@@ -81,6 +81,14 @@ impl Shown {
         if let Some(label) = p.label_source() {
             return d.start + at.clamp(label.start, label.end) - label.start;
         }
+        if let Piece::Widget {
+            widget: Widget::Object(AtomKind::Link(_)),
+            ..
+        } = p
+            && at > s.end - 2
+        {
+            return d.end;
+        }
         match p {
             Piece::Text { .. } => d.start + (at - s.start),
             Piece::Widget { .. } if at == s.end => d.end,
