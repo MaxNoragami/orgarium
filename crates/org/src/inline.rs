@@ -1,6 +1,7 @@
 //! Inline Org objects: emphasis, links, timestamps, LaTeX fragments,
 //! footnote references and statistics cookies. Rules follow
 //! `org-element.el` (`org-element--parse-generic-emphasis` and friends).
+use crate::closers::{MAX_DEPTH, Source, Text, work};
 use crate::link::{link, url};
 use crate::opaque;
 use org_model::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
@@ -13,15 +14,16 @@ pub fn parse(s: &str) -> Rich {
 
 pub(crate) fn parse_in(s: &str, scope: Scope) -> Rich {
     let mut rich = Rich::default();
-    into(&mut rich, s, scope);
+    into(&mut rich, &mut Text::new(s).source(), scope);
     rich
 }
 
-fn into(rich: &mut Rich, s: &str, scope: Scope) {
+fn into(rich: &mut Rich, src: &mut Source, scope: Scope) {
+    let s = src.s;
     let mut plain = 0;
     let mut i = 0;
     while i < s.len() {
-        match object_at(s, i, scope) {
+        match object_at(src, i, scope) {
             Some(Found::Atom(kind, len)) => {
                 rich.text.push_str(&s[plain..i]);
                 rich.text.push(ATOM);
@@ -41,19 +43,25 @@ fn into(rich: &mut Rich, s: &str, scope: Scope) {
                     false => &s[plain..i],
                 };
                 rich.text.push_str(before);
+                if let MarkKind::Footnote(_) = kind {
+                    rich.text.push_str(&s[i..i + inner.start]);
+                }
                 let start = rich.text.len();
                 let slot = rich.marks.len();
                 rich.marks.push(Mark {
                     range: start..start,
                     kind: kind.clone(),
                 });
-                let body = &s[i + inner.start..i + inner.end];
-                if kind.literal() {
-                    rich.text.push_str(body);
+                let body = i + inner.start..i + inner.end;
+                if kind.literal() || src.depth >= MAX_DEPTH {
+                    rich.text.push_str(&s[body]);
                 } else {
-                    into(rich, body, scope.inside(&kind));
+                    into(rich, &mut src.inside(body), scope.inside(&kind));
                 }
                 rich.marks[slot].range.end = rich.text.len();
+                if let MarkKind::Footnote(_) = kind {
+                    rich.text.push_str(&s[i + inner.end..i + len]);
+                }
                 i += len;
                 if emphasis && let Some(after) = s[i..].strip_prefix(ZWSP) {
                     let next = after.chars().next();
@@ -63,7 +71,7 @@ fn into(rich: &mut Rich, s: &str, scope: Scope) {
                 }
                 plain = i;
             }
-            Some(Found::Plain(len)) => i += len,
+            Some(Found::Plain(len) | Found::Opaque(_, len)) => i += len,
             None => i += s[i..].chars().next().map_or(1, char::len_utf8),
         }
     }
@@ -80,9 +88,11 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
+    /// A footnote's contents take a paragraph's objects anywhere, per `org-element-object-restrictions`.
     pub(crate) fn inside(self, kind: &MarkKind) -> Self {
         match (self, kind) {
             (_, MarkKind::Link(_)) => Self::LinkLabel,
+            (_, MarkKind::Footnote(_)) => Self::Text,
             (Self::LinkLabel, _) => Self::MarkInLink,
             (Self::Cell, _) => Self::Text,
             _ => self,
@@ -97,6 +107,7 @@ impl Scope {
 
 pub(crate) enum Found {
     Plain(usize),
+    Opaque(crate::spans::Opaque, usize),
     Atom(AtomKind, usize),
     Span {
         kind: MarkKind,
@@ -110,40 +121,41 @@ pub(crate) fn prev_char(s: &str, i: usize) -> Option<char> {
     s[..i].chars().next_back()
 }
 
-pub(crate) fn object_at(s: &str, i: usize, scope: Scope) -> Option<Found> {
+pub(crate) fn object_at(src: &mut Source, i: usize, scope: Scope) -> Option<Found> {
+    let s = src.s;
     let rest = &s[i..];
     let c = rest.chars().next()?;
     match c {
-        '[' if rest.starts_with("[[") => link(rest, scope.links()),
+        '[' if rest.starts_with("[[") => link(src, i, scope.links()),
         '<' if scope != Scope::LinkLabel && rest.starts_with("<<") && !s[..i].ends_with('<') => {
             target(rest)
         }
         '[' | '<' => {
             if scope != Scope::LinkLabel
-                && let Some((t, len)) = crate::time::parse(rest)
+                && let Some((t, len)) = timestamp(src, i)
             {
                 return Some(Found::Atom(AtomKind::Timestamp(t), len));
             }
             match (c, scope) {
-                ('[', Scope::LinkLabel) => cookie(rest),
-                ('[', _) => footnote(rest).or_else(|| cookie(rest)),
+                ('[', Scope::LinkLabel) => cookie(src, i),
+                ('[', _) => footnote(src, i).or_else(|| cookie(src, i)),
                 _ => None,
             }
         }
         '\\' if rest.starts_with("\\\\") => None,
         '\\' => entity(rest)
-            .or_else(|| math_bracketed(rest))
+            .or_else(|| math_bracketed(src, i))
             .or_else(|| command(rest)),
-        '$' => math_dollar(s, i),
-        '@' => opaque::export_snippet(rest),
-        '{' => opaque::macro_call(rest),
-        '*' | '/' | '_' | '+' | '~' | '=' => emphasis(s, i, c),
+        '$' => math_dollar(src, i),
+        '@' => opaque::export_snippet(src, i),
+        '{' => opaque::macro_call(src, i),
+        '*' | '/' | '_' | '+' | '~' | '=' => emphasis(src, i, c),
         'c' | 's'
             if scope != Scope::Cell && (rest.starts_with("call_") || rest.starts_with("src_")) =>
         {
-            opaque::babel(s, i)
+            opaque::babel(src, i)
         }
-        c if scope.links() && c.is_ascii_alphabetic() => url(s, i),
+        c if scope.links() && c.is_ascii_alphabetic() => url(src, i),
         _ => None,
     }
 }
@@ -151,7 +163,9 @@ pub(crate) fn object_at(s: &str, i: usize, scope: Scope) -> Option<Found> {
 /// A named target contains plain text, as `org-target-regexp` in `ol.el` reads it.
 fn target(rest: &str) -> Option<Found> {
     let name = rest.strip_prefix("<<")?;
-    let end = name.find(['<', '>', '\n', '\r'])?;
+    let end = name.find(['<', '>', '\n', '\r']);
+    work::add(end.map_or(name.len(), |e| e + 1));
+    let end = end?;
     let title = &name[..end];
     if title.is_empty() || title.starts_with([' ', '\t']) || title.ends_with([' ', '\t']) {
         return None;
@@ -162,35 +176,54 @@ fn target(rest: &str) -> Option<Found> {
 }
 
 /// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them: to the `]` that pairs with the first `[`, across lines.
-fn footnote(rest: &str) -> Option<Found> {
+fn footnote(src: &mut Source, i: usize) -> Option<Found> {
+    let rest = &src.s[i..];
     let after = rest.strip_prefix("[fn:")?;
     let label = after.len()
         - after
             .trim_start_matches(|c: char| c.is_alphanumeric() || "-_".contains(c))
             .len();
+    work::add(label + 1);
     let inline = after[label..].starts_with(':');
     if !inline && (label == 0 || !after[label..].starts_with(']')) {
         return None;
     }
-    let mut depth = 0;
-    for (k, ch) in rest.char_indices() {
-        match ch {
-            '[' => depth += 1,
-            ']' => {
-                depth -= 1;
-                if depth == 0 {
-                    let inner = rest[1..k].to_owned();
-                    return Some(Found::Atom(AtomKind::FootnoteRef(inner), k + 1));
-                }
-            }
-            _ => {}
-        }
+    let k = src.pair(i, b'[')? - i;
+    if !inline {
+        let inner = rest[1..k].to_owned();
+        return Some(Found::Atom(AtomKind::FootnoteRef(inner), k + 1));
     }
-    None
+    Some(Found::Span {
+        kind: MarkKind::Footnote(after[..label].to_owned()),
+        inner: 4 + label + 1..k,
+        len: k + 1,
+    })
 }
 
-fn cookie(rest: &str) -> Option<Found> {
-    let end = rest.find(']')?;
+fn timestamp(src: &mut Source, i: usize) -> Option<(org_model::Timestamp, usize)> {
+    let rest = &src.s[i..];
+    if rest.starts_with("<%%") {
+        let end = src.find_any(i + 1, b">\n")?;
+        return crate::time::parse(&rest[..=end - i]);
+    }
+    let end = rest[1..]
+        .find(['<', '[', '\n'])
+        .map_or(rest.len(), |k| k + 1);
+    work::add(end);
+    crate::time::parse(rest)
+}
+
+fn cookie(src: &mut Source, i: usize) -> Option<Found> {
+    let rest = &src.s[i..];
+    let n = rest[1..]
+        .bytes()
+        .take_while(|b| b.is_ascii_digit() || matches!(b, b'/' | b'%'))
+        .count();
+    work::add(n + 1);
+    let end = 1 + n;
+    if rest.as_bytes().get(end) != Some(&b']') {
+        return None;
+    }
     let inner = &rest[1..end];
     let ok = match inner.split_once('/') {
         Some((a, b)) => [a, b].iter().all(|p| p.bytes().all(|b| b.is_ascii_digit())),
@@ -201,7 +234,8 @@ fn cookie(rest: &str) -> Option<Found> {
     ok.then(|| Found::Atom(AtomKind::Cookie(inner.to_owned()), end + 1))
 }
 
-fn math_bracketed(rest: &str) -> Option<Found> {
+fn math_bracketed(src: &mut Source, i: usize) -> Option<Found> {
+    let rest = &src.s[i..];
     let (delim, close) = if rest.starts_with("\\(") {
         (MathDelim::Paren, "\\)")
     } else if rest.starts_with("\\[") {
@@ -209,7 +243,7 @@ fn math_bracketed(rest: &str) -> Option<Found> {
     } else {
         return None;
     };
-    let end = rest[2..].find(close)? + 2;
+    let end = src.find(i + 2, close)? - i;
     let tex = rest[2..end].to_owned();
     Some(Found::Atom(AtomKind::Math { tex, delim }, end + 2))
 }
@@ -232,6 +266,7 @@ fn entity(rest: &str) -> Option<Found> {
         - body
             .trim_start_matches(|c: char| c.is_ascii_alphabetic())
             .len();
+    work::add(letters + 1);
     let name = match special {
         Some(s) if !body[s.len()..].starts_with(|c: char| c.is_alphabetic()) => s,
         _ => &body[..letters],
@@ -258,6 +293,7 @@ fn command(rest: &str) -> Option<Found> {
         .iter()
         .take_while(|c| c.is_ascii_alphabetic())
         .count();
+    work::add(n);
     if n == 1 {
         return None;
     }
@@ -274,6 +310,7 @@ fn command(rest: &str) -> Option<Found> {
             .iter()
             .take_while(|c| !banned.contains(c))
             .count();
+        work::add(len + 2);
         if b.get(n + 1 + len) != Some(&close) {
             break;
         }
@@ -290,10 +327,11 @@ fn command(rest: &str) -> Option<Found> {
 }
 
 /// `$$…$$` and `$…$` per `org-element-latex-fragment-parser`.
-fn math_dollar(s: &str, i: usize) -> Option<Found> {
+fn math_dollar(src: &mut Source, i: usize) -> Option<Found> {
+    let s = src.s;
     let rest = &s[i..];
     if let Some(body) = rest.strip_prefix("$$") {
-        let end = body.find("$$")?;
+        let end = src.find(i + 2, "$$")? - i - 2;
         let tex = body[..end].to_owned();
         let kind = AtomKind::Math {
             tex,
@@ -316,7 +354,9 @@ fn math_dollar(s: &str, i: usize) -> Option<Found> {
     if first.is_whitespace() || ".,;".contains(first) {
         return None;
     }
-    let k = body.find('$')?;
+    let k = body.find('$');
+    work::add(k.map_or(body.len(), |k| k + 1));
+    let k = k?;
     let before = body[..k].chars().next_back()?;
     if before.is_whitespace() || ".,".contains(before) || !after_ok(k) {
         return None;
@@ -355,7 +395,8 @@ pub(crate) fn is_ws(c: char) -> bool {
     c.is_whitespace() || c == '\u{200B}'
 }
 
-fn emphasis(s: &str, i: usize, mark: char) -> Option<Found> {
+fn emphasis(src: &mut Source, i: usize, mark: char) -> Option<Found> {
+    let s = src.s;
     if prev_char(s, i).is_some_and(|p| !is_ws(p) && !PRE.contains(p)) {
         return None;
     }
@@ -364,26 +405,18 @@ fn emphasis(s: &str, i: usize, mark: char) -> Option<Found> {
     if is_ws(first) {
         return None;
     }
-    let mut from = body_start;
-    while let Some(k) = s[from..].find(mark).map(|k| k + from) {
-        let before = s[..k].chars().next_back()?;
-        let after = s[k + 1..].chars().next();
-        if k > body_start && !is_ws(before) && after.is_none_or(|a| is_ws(a) || POST.contains(a)) {
-            let kind = match mark {
-                '*' => MarkKind::Bold,
-                '/' => MarkKind::Italic,
-                '_' => MarkKind::Underline,
-                '+' => MarkKind::Strike,
-                '~' => MarkKind::Code,
-                _ => MarkKind::Verbatim,
-            };
-            return Some(Found::Span {
-                kind,
-                inner: 1..k - i,
-                len: k + 1 - i,
-            });
-        }
-        from = k + 1;
-    }
-    None
+    let k = src.emphasis_close(body_start + 1, mark as u8)?;
+    let kind = match mark {
+        '*' => MarkKind::Bold,
+        '/' => MarkKind::Italic,
+        '_' => MarkKind::Underline,
+        '+' => MarkKind::Strike,
+        '~' => MarkKind::Code,
+        _ => MarkKind::Verbatim,
+    };
+    Some(Found::Span {
+        kind,
+        inner: 1..k - i,
+        len: k + 1 - i,
+    })
 }

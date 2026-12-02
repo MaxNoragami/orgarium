@@ -275,3 +275,14 @@ fn the_link_bar_is_laid_out_by_its_own_spacing_alone() {
     }
     assert_eq!(bar.size.height, px(32.), "nothing else takes room");
 }
+
+#[test]
+fn ctrl_k_in_the_link_field_keeps_the_draft() {
+    let org = "Read [[id:abc][the plan]] now.\n";
+    let mut cx = app();
+    let (view, cx) = field_on(&mut cx, org, "plan", vec![]);
+    cx.simulate_input("id:new");
+    cx.simulate_keystrokes("ctrl-k enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
+    assert_eq!(text, "Read [[id:new][the plan]] now.\n");
+}

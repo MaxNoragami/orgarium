@@ -217,12 +217,8 @@ impl TextEditor {
         {
             return;
         }
-        let to = self.step(at, dir, unit);
-        let edge = matches!(unit, Unit::Grapheme | Unit::Word)
-            .then(|| self.edge_delete(at, dir, unit))
-            .flatten();
-        let range = edge.unwrap_or(at.min(to)..at.max(to));
-        let Some(range) = self.keeping_links(range) else {
+        let Some(cut) = self.cut_for(at, dir, unit) else {
+            let to = self.step(at, dir, unit);
             self.set_selection(Selection::caret(to));
             return;
         };
@@ -230,16 +226,11 @@ impl TextEditor {
             Dir::Back => Group::Backspace,
             Dir::Forward => Group::Forward,
         };
-        if range.is_empty() {
+        if cut.range.is_empty() && cut.with.is_empty() {
             return;
         }
-        let caret = match at {
-            at if at < range.start => at,
-            at if at > range.end => at - range.len(),
-            _ => range.start,
-        };
-        self.replace_text(range, "", group);
-        self.sel = Selection::caret(caret);
+        self.replace_text(cut.range, &cut.with, group);
+        self.sel = Selection::caret(cut.caret.unwrap_or(self.sel.head));
     }
 
     /// Backspace at the start of a list item's text or a heading's title

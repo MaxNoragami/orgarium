@@ -109,6 +109,16 @@ const CASES: &[(&str, &str, &str)] = &[
         "link\t[[file:a\\[1\\].org][one]]\nlink\t[[x\\\\]]\nlink\t[[a\\b]]\n",
     ),
     (
+        "a run of backslashes before a bracket in a path splits so the bracket is escaped",
+        "[[x\\\\\\\\[y]] and [[a\\\\\\\\]]] and [[b\\\\]]\n",
+        "link\t[[x\\\\\\\\[y]]\nlink\t[[a\\\\\\\\]]\nlink\t[[b\\\\]]\n",
+    ),
+    (
+        "an unescaped bracket in a bracket link's path leaves a plain link inside the brackets",
+        "[[file:a[1].org]] and [[https://x.org/a[b]]\n",
+        "link\tfile:a[1].org\nlink\thttps://x.org/a[b]\n",
+    ),
+    (
         "a bracket link's path can go over lines",
         "See [[https://a\n  b][x]] and [[k \nl]] here\n",
         "link\t[[https://a b][x]]\nlink\t[[k l]]\n",
@@ -123,13 +133,85 @@ const CASES: &[(&str, &str, &str)] = &[
         "| [[a][50%]] | [25%] |\n",
         "table\nlink\t[[a][50%]]\n",
     ),
+    (
+        "a LaTeX environment opens in any case",
+        "\\BEGIN{equation}\nx\n\\End{Equation}\n\n\\Begin{a*}\n\\end{a*}\n",
+        "latex-environment\nlatex-environment\n",
+    ),
+    (
+        "a begin line with no environment name is a line of its paragraph",
+        "*a\n\\begin{not an env}\nb*\n",
+        "bold\t*a \\begin{not an env} b*\nlatex-fragment\t\\begin{not an env}\n",
+    ),
+    (
+        "an inline footnote holds objects, over lines too",
+        "x [fn::one\n[[id:foo]] and <2026-12-01 Tue>]\n\n\
+         [fn:n:*b* [fn::c] [50%] \\alpha https://x.org]\n",
+        "footnote-reference\t[fn::one [[id:foo]] and <2026-12-01 Tue>]\nlink\t[[id:foo]]\n\
+         timestamp\t<2026-12-01 Tue>\nfootnote-reference\t[fn:n:*b* [fn::c] [50%] \\alpha https://x.org]\n\
+         bold\t*b*\nfootnote-reference\t[fn::c]\nstatistics-cookie\t[50%]\nentity\t\\alpha\n\
+         link\thttps://x.org\n",
+    ),
+    (
+        "an inline footnote in a table cell holds objects",
+        "| a [fn::*b* <2026-12-01 Tue>] | c |\n",
+        "table\nfootnote-reference\t[fn::*b* <2026-12-01 Tue>]\nbold\t*b*\ntimestamp\t<2026-12-01 Tue>\n",
+    ),
+    (
+        "export snippets, macros, inline calls and inline source are objects of their own",
+        "@@html:x@@ {{{m(a)}}} call_f(x) src_sh{y} {{{n}}} call_g[h](i)[j]\n\n\
+         *@@h:x@@* [fn::{{{m}}}]\n",
+        "export-snippet\t@@html:x@@\nmacro\t{{{m(a)}}}\ninline-babel-call\tcall_f(x)\n\
+         inline-src-block\tsrc_sh{y}\nmacro\t{{{n}}}\ninline-babel-call\tcall_g[h](i)[j]\n\
+         bold\t*@@h:x@@*\nexport-snippet\t@@h:x@@\nfootnote-reference\t[fn::{{{m}}}]\nmacro\t{{{m}}}\n",
+    ),
+    (
+        "a table cell and a link label read snippets and macros, and a label reads calls too",
+        "| @@h:x@@ {{{m}}} call_f(x) src_sh{y} |\n\n[[k][@@h:x@@ {{{m}}} call_f(x) src_sh{y}]]\n",
+        "table\nexport-snippet\t@@h:x@@\nmacro\t{{{m}}}\n\
+         link\t[[k][@@h:x@@ {{{m}}} call_f(x) src_sh{y}]]\nexport-snippet\t@@h:x@@\nmacro\t{{{m}}}\n\
+         inline-babel-call\tcall_f(x)\ninline-src-block\tsrc_sh{y}\n",
+    ),
+    (
+        "an export snippet runs over a begin line with no environment name",
+        "a @@html:x\n\\begin{not an env}\ny@@ b\n",
+        "export-snippet\t@@html:x \\begin{not an env} y@@\n",
+    ),
+    (
+        "an inline footnote at a line's start, nested, stays in the paragraph",
+        "x [fn::one\n[fn::two]\nend]\n\nx [fn::one\n[fn:a:two]\nend]\n\nx\n[fn:a] def\n",
+        "footnote-reference\t[fn::one [fn::two] end]\nfootnote-reference\t[fn::two]\n\
+         footnote-reference\t[fn::one [fn:a:two] end]\nfootnote-reference\t[fn:a:two]\n\
+         footnote-definition\n",
+    ),
+    (
+        "a footnote in a link label reads links of its own",
+        "[[x][*desc [fn::https://a.org]*]]\n",
+        "link\t[[x][*desc [fn::https://a.org]*]]\nbold\t*desc [fn::https://a.org]*\n\
+         footnote-reference\t[fn::https://a.org]\nlink\thttps://a.org\n",
+    ),
 ];
 
 #[test]
 fn we_read_the_cases_as_emacs_does() {
     for (name, src, expected) in CASES {
-        assert_eq!(ours(src), *expected, "{name}");
+        assert_eq!(unplaced(&ours(src)), *expected, "{name}");
     }
+}
+
+/// What `element.el` prints, without where each object starts and ends, as the cases spell it.
+fn unplaced(printed: &str) -> String {
+    let line = |l: &str| {
+        let f: Vec<&str> = l.split('\t').collect();
+        let placed = f.len() == 4
+            && f[0] != "headline"
+            && f[1..3].iter().all(|n| n.parse::<usize>().is_ok());
+        match placed {
+            true => format!("{}\t{}\n", f[0], f[3]),
+            false => format!("{l}\n"),
+        }
+    };
+    printed.lines().map(line).collect()
 }
 
 #[test]
@@ -140,8 +222,9 @@ fn emacs_reads_the_cases_as_expected() {
     };
     let docs: Vec<&str> = CASES.iter().map(|c| c.1).collect();
     let (_, theirs) = emacs.run(&script("element.el"), &docs);
-    for ((name, _, expected), theirs) in CASES.iter().zip(theirs) {
-        assert_eq!(theirs, *expected, "Org {ORG} on {name}");
+    for ((name, src, expected), theirs) in CASES.iter().zip(theirs) {
+        assert_eq!(unplaced(&theirs), *expected, "Org {ORG} on {name}");
+        assert_eq!(ours(src), theirs, "where objects start and end in {name}");
     }
 }
 

@@ -1,130 +1,71 @@
-#+title: Rendering
+#+title: Rendering and UI rules
 
-The page draws the decorations that ~crates/text/src/deco.rs~ computes from the text. [[file:./architecture.org][About the architecture]] describes the decoration kinds.
+These rules define how the page looks.
+
+* UI rules
+
+| Rule | Test |
+|---+---|
+| The arrow keys reach every offset and every row. A click lands in the row under it. | ~crates/page/tests/text_page.rs~ |
+| Every block can be edited and deleted. | ~crates/text/tests/every_block.rs~ |
+| Copying everything gives exactly the file. Copying whole blocks gives their Org. | ~crates/page/tests/text_rules.rs~ |
+| A selection is drawn on every row it covers. | ~crates/page/tests/text_wrap.rs~ |
+| A marker shows once, in the margin or as text. | ~crates/page/tests/text_markers.rs~ |
+| Opening a popover moves no block. Moving the caret changes only the blocks it leaves and enters. | ~crates/page/tests/text_shift.rs~ |
+| Text has 4.5:1 contrast with what it sits on. A focus ring has 3:1. Disabled items are exempt. | ~crates/page/tests/contrast.rs~, ~mark_problems~ |
+| Icons are SVG, never text characters. A button with only an icon has a label and shows it as its tooltip. | ~crates/page/tests/glyphs.rs~, ~control_problems~, ~crates/kit/tests/icons.rs~, ~crates/app/src/shell/labels_tests.rs~ |
+| Labels are a few words. Explanations go in the tooltip, which is also the accessible description. | ~crates/app/src/shell/labels_tests.rs~ |
+| No text, chip, or enabled control is painted in ~faint~. | ~crates/page/tests/inks.rs~ |
+| Every raised surface has the kit's paper, edge, radius, and shadow. | ~crates/page/tests/popovers.rs~ |
+| The type list closes on a press outside it. A press on its button toggles it. | ~crates/page/tests/popovers.rs~ |
+| Keyboard marks show only after a key, and go when the mouse moves, presses, or scrolls. | ~crates/page/tests/focus.rs~, ~crates/app/src/shell/nav_tests.rs~ |
+| An item shows one mark at most. A chosen item is one darker fill with a soft shadow, with no border and no check. | ~crates/page/tests/chosen.rs~, ~crates/page/tests/picker_ends.rs~ |
+| The calendar's band is one bar a week with round caps. Every point of the grid is on a day, and a day you can drag shows a grab cursor. | ~crates/page/tests/chosen.rs~, ~picker_drag.rs~, ~picker_ends.rs~, ~crates/kit/tests/kit.rs~ |
+| Controls have a name, sit inside the window, are at least 24 px, and do not overlap. | ~control_problems~ in ~crates/page/tests/common/mod.rs~ |
+| A tooltip hides while its dropdown is open. | ~crates/kit/tests/controls.rs~ |
+| Page and app code build no clickable element of their own. | ~crates/page/tests/controls.rs~ |
+| ~orgarium --licenses~ prints every bundled license. | ~crates/app/src/licenses.rs~ |
+
+~mark_problems~ in ~crates/page/tests/common/mod.rs~ checks every mark as it was painted. One rule has no test yet: menus and dropdowns are popovers anchored to the control that opened them.
 
 * Layout holds still
 
-- A setting's ~#+key:~ opens in the key column, starting where its label started, at the column's left edge. The value stays where it was drawn while the caret was away, and every row keeps its height. A ~#+key:~ wider than the key column ends at the value and starts left of the column, as a list item's marker does, and a narrow window can clip it at the page's edge.
-- The title's ~#+title:~ opens in front of the title, on the title's own row, and moves only the title. A long title can wrap onto another row of its own block.
-- A concealed line keeps its row. A fence such as ~#+begin_quote~ or ~#+end_src~ shows as a blank row while the caret is away, so revealing it moves nothing below. A quote's fences are the short top and bottom rows of its card, and open as text inside them.
-- Menus and pickers draw over the page and change no block.
-- A list item's marker and a line's indentation open to the left of the text, as a setting's key does. The text stays where it was drawn. A prefix wider than the margin is clipped at the page's left edge rather than moving the text. The caret still moves through it, and the keys still edit it.
-- A link or a date pill opens in place, in the face of the text around it, when the caret moves into it. A click on a date pill opens only the picker, which draws over the page. An open link sets its label, or the target of a link without a label, in the link style, and its brackets and target muted. A line break in a link's target, with the spaces and tabs around it, shows as the one space Org reads it as, open or closed, so an open link takes no row the closed one did not. The arrow keys still stop on each of its characters. A pill's text takes the pill's place on its row, and every row keeps its height, so opening it moves nothing unless the line then wraps onto more rows of its own block.
-- The only growth allowed is a revealed line wrapping onto another row of its own block, such as file tags opening into their text, a link or a date opening in a long paragraph, or a quote's fence with long arguments, and a property drawer opening. A closed property drawer is one row. Open, it shows a row for each of its lines, and the blocks below it move down. It opens only while the caret is in it or beside it, so the rows above the caret never move.
-
-~crates/page/tests/text_shift.rs~, ~crates/page/tests/text_markers.rs~, ~crates/page/tests/text_keys.rs~, ~crates/page/tests/text_settings.rs~, ~crates/page/tests/text_drawers.rs~, and ~crates/page/tests/text_link_reveal.rs~ check these.
+- Opening syntax moves nothing. Setting keys, list markers, and indentation hang left of the text. A hidden fence keeps its row.
+- The only growth allowed is an open line that wraps onto more rows of its own block.
+- A line break in a link's target shows as one space, open or closed. The arrow keys take it as one stop.
 
 * The settings block
 
-The settings block is the note's first run of keyword elements, as ~org-element~ reads the start of a note. ~crates/text/tests/settings.rs~ compares its lines with Org's on fixed and random tops of notes.
+- The settings block is the note's first run of keywords, as ~org-element~ reads the start of a note. Only blank lines, comments, and the file's property drawer may come before it.
+- An affiliated keyword belongs to the element that follows it, as in Org. A ~#+call:~ line ends the block.
+- While the caret is away, the block draws the first ~#+title:~ as the page title and every other setting as a row with a muted key.
+- Every setting has a row, even an empty one.
 
-- Only blank lines, comments, and the file's property drawer may come before it. Any other block first means the note has no settings block.
-- Blank lines between keyword lines belong to it. Any other element ends it. A comment ends it too, though Org reads keywords after a comment as keywords of the note as well.
-- An affiliated keyword, such as ~#+name:~, ~#+caption:~, or ~#+attr_html:~, belongs to what follows a run of them, as in Org. When a keyword follows, the run is part of that keyword, and its lines are settings. When a blank line, a comment, a clock line, a heading, or the end of the note follows, Org reads each line as a keyword of its own, and it is a setting. When anything else follows, the run belongs to that element and ends the settings block. ~org-element-affiliated-keywords~ and any ~ATTR_~ key are affiliated. Only the dual keywords ~#+caption:~ and ~#+results:~ take a second value in brackets, which may hold spaces, as ~#+caption[short caption]: Long~. Org reads one whose bracket holds a space as a paragraph when nothing takes it. Any other key with a bracket, as ~#+NAME[x]:~, is a plain keyword.
-- ~#+call:~ is a Babel call, not a keyword, and ends the settings block. So do ~#+begin:~ and ~#+begin_NAME:~ with no closer: the parser reads them as keyword lines, a named exception, where Org reads them as paragraphs, and the settings block follows Org.
-- Keyword lines outside the settings block show as their Org text in the code face.
-- Finding the settings block reads its blocks once. After an edit, the note finds it again only when the edit changes a block up to the one it stopped at, and what that block is to the settings block, so a key below the settings block costs nothing more.
+* Blocks
 
-While the caret is away, the settings block draws as a page title and rows of settings.
+- A quote, center, or special block is a tinted card, like a code block. Its fences are the card's padding. One function in ~crates/page/src/quotes.rs~ places both the text and the card, so text never leaves its card.
+- A heading's tags end in one column at the right edge of the text.
+- A property drawer is a pill that counts its properties. Other drawers show as Org text.
 
-- The first ~#+title:~ is the large page title, at the body's left edge. A note without ~#+title:~ shows no title.
-- Every other setting is a row at least 28 px tall, a later ~#+title:~ included. Org joins the values of every ~#+title:~ line with a space into the note's title, which the notebook uses, so a later one reads as the title's continuation under the page title. Its key, as written in the file, such as ~author~ or ~AUTHOR~, is a muted label in the key column, and its value sits beside it. A key wider than the column is cut, with an ellipsis, before the value.
-- A setting's or the title's indentation is not drawn: every value starts in the value column.
-- Every setting and the title has a row, even with nothing to show, such as ~#+empty:~, an empty ~#+title:~, or ~#+filetags:~ with only chips. The arrow keys stop on it and a click lands on it.
-- The values of ~title~, ~author~, and ~date~, which Org reads as Org text, show their links, emphasis, and dates. Any other value that is one date alone is a date pill. ~#+filetags:~ shows tag chips, split as Org splits them: at ASCII spaces, tabs, and line breaks, then at colons. A non-breaking space stays inside a tag. Org reads the empty pieces of ~::~ as empty tags, which draw nothing. Every other value shows as written.
-- The row under the pointer has one tint behind it, the kit's hover fill (~ui_kit::look::hover~), across the whole row. A key has no box or fill of its own, so nothing is drawn over the tint, and its label is centred on its row.
+* Rows
 
-While the caret is on any line of the settings block, or beside it, the whole block shows as its Org text. ~crates/page/tests/text_settings.rs~ checks the settings block.
-
-* Quotes are cards
-
-- A quote, center, or special block is a tinted card with rounded corners, as a code block is, in the body face. Its card runs from the top of its opening fence to the bottom of its closing fence, from its left edge to 10 px past the text column, as a code card does.
-- Its fences are the card's padding: rows 16 px tall, in which ~#+begin_quote~ and ~#+end_quote~ open as muted code while the caret is on them. A one-line quote is a card one text row and two short rows tall. Revealing a fence moves nothing, unless the fence is wider than its row, as one with long arguments or in a narrow card can be: it then wraps onto rows of its own, which is the allowed growth, and the blocks below move by those rows alone.
-- A closed fence keeps its row though it shows nothing, so Up and Down stop on it and a click on the card's padding lands on it, which opens it.
-- One rule places a quote's text and draws its card, in ~crates/page/src/quotes.rs~. Text inside a card starts 16 px in from the card's left and ends 18 px in from its right, after the room every row keeps. A card inside another starts 16 px further in and ends 8 px short of the outer one's right. A quote in a list item starts under the item's text, as the item's other blocks do. So text never leaves its card, at any depth.
-- Each card is at least as wide as its text, and its text is at least 160 px wide (~style::QUOTE_MIN~). Deeper quotes than a column has room for are drawn on the deepest card that leaves their text that wide, so in a narrow column cards stop stepping in before their text gets too narrow.
-- The first card is the tint on the paper, and a card inside it the tint laid once more over that. Deeper cards take that second shade, so the tint never gets so deep that muted text or the selection on it falls under 4.5:1.
-- The tint is a warm wash, ~style::quote_bg~, and ~style::quote_fill~ gives each card's fill. Text on it has 4.5:1 contrast, selected or not. The selection on the paper already leaves muted text only just over 4.5:1, so over a card it is painted lighter, ~style::selection_over~: as strong as on the paper, less by as little as keeps muted, accent, and ink text at 4.5:1 on that card. It has no bar at its side: the serif face and the card set it apart from code, whose card holds monospace text and its language.
-- ~crates/page/tests/text_quotes.rs~ checks the cards, and ~crates/page/tests/text_relayout.rs~ compares them with a page opened fresh.
-
-* Tags and drawers
-
-- A heading's tags are chips that end at the right edge of the text column, so the tags of every heading end in one column, as Org's tag column puts them. When the title's last row, as drawn, in either direction, comes within 10 px of them, they take a row of their own below it, still ending at the edge. Tags wider than the column fill rows as wide as the text, each row ending at the edge. A heading of tags alone has them in the column too.
-- A setting's tags follow its key, and wrap onto rows of their own when they do not fit.
-- A date in a heading or the title is a pill in the face and size of the chips beside it, Noto Sans at 12 px, as tall as they are and centred where they are, so it lines up with the state and the tags. A date in a heading at the body's size, from level 4 down, is a pill as in a paragraph. ~style::chip_dates~ says which blocks set dates as chips, and ~crates/page/tests/text_tags.rs~ checks them.
-- A property drawer, ~:PROPERTIES:~ in any letter case where Org reads one, is a pill that counts its properties, such as ~2 properties~, set in the label face and size of the planning line's pills. While the caret is in it or beside it, it shows as its Org text in the code face, a row for each line. [[file:./org-rules.org][Org rules]] says which drawers are property drawers.
-- Other drawers, such as ~:LOGBOOK:~, show as their Org text in the code face.
-
-~crates/page/tests/text_tags.rs~ and ~crates/page/tests/text_drawers.rs~ check these.
-
-* Lists and indentation
-
-- A list item shows its bullet, its number as written, such as ~1.~ or ~3)~, or its checkbox in the margin. Bullets change shape with depth: a dot, a ring, and a square.
-- A nested item's text sits a fixed step right of its parent's text, and its marker the same distance from its text at every depth.
-- A paragraph, code block, or other block indented under a list item sits under the item's text. Its own indentation, and the common indent of a code block, a table, or a drawer, are not drawn as text.
-- A tab goes to the next eighth column of its line as written, counting the indent that is not drawn.
-
-~crates/page/tests/text_markers.rs~ and ~crates/page/tests/text_indent.rs~ check these.
-
-* Rows break where a line may break
-
-- The page breaks a line into rows itself, at the line-break opportunities of Unicode's line breaking rules. In code, a row breaks only after a space, so a path such as ~path/to/note.org~ or a setting such as ~#+filetags~ stays whole. A word longer than a row breaks at the last grapheme that fits.
-- A row breaks only at a line-break opportunity that is also a grapheme boundary. It never breaks inside a grapheme, such as a letter with combining marks or an emoji sequence, or inside a widget, such as a date pill. A widget wider than a row takes a row of its own.
-- The text after a hung prefix, such as a list item's marker, is broken as if the prefix were not there. Opening the prefix moves no word to another row.
-- A row ends its ink before the spaces it ends with at a soft wrap. Those spaces are neither drawn nor given width, so End, the caret, and the selection stop where the row's last word ends.
-- Graphemes are measured in reading order to find where rows break. Each row is then shaped once, and those shaped glyphs are the only source for painting it, for the caret, for clicks, for the selection, and for widget pills. A hung prefix is shaped apart from the row's text, so it never reorders with right-to-left text after it. Right-to-left and mixed text is drawn in visual order within its row, clicks land on the grapheme drawn under the pointer, and a selection or a pill covers its graphemes wherever they are drawn.
-- Each row has its own range of text. The caret, clicks, Home, End, and the selection use that range, so the offset at a soft wrap belongs to the row the caret's side names. [[file:./architecture.org][About the architecture]] explains the side.
-- A carriage return before a newline takes no room.
-
-~crates/page/tests/text_wrap.rs~ and ~crates/page/tests/text_scripts.rs~ check these.
+- A line breaks only where Unicode allows a line break and a grapheme ends. Code breaks only after a space.
+- The spaces that end a row at a soft wrap take no width.
+- The page shapes each row once. Paint, the caret, clicks, and the selection all use that shape.
 
 * Colors
 
-- Text has at least 4.5:1 contrast with what it sits on: paper, a setting under the pointer, a quote's card at any depth, a chip, code, a chosen fill, a keyboard fill, or the selection, a selection over a quote included.
-- The focus ring is a thin line, so it has at least 3:1 against what it sits on, as WCAG asks of a line that shows a state. A border at rest is quiet and needs no 3:1, because the fill, the text, or the shadow already sets the control apart.
-- A keyboard fill covers the whole item, many times the area of a ring, so it needs only a step the eye sees at a glance. It stands off what it sits on at least as far as the calendar's band stands off the paper, about 1.2:1, the faintest fill that already says something.
-- A chosen item keeps its tint, a fill darker than what it sits on. With the keyboard on it, the fill steps darker by 1.3:1 (~ui_kit::look::deeper~), so the cursor shows on the one fill.
-- Text on any fill keeps the fill: when its contrast is under 4.5:1, ~ui_kit::look::readable~ moves the text toward the ink or the paper, whichever reads better there, until it is 4.5:1. A disabled day's faded number and a suggested time's grey are made readable this way when the cursor's fill is under them.
-- ~crates/page/tests/contrast.rs~ checks the colors. ~mark_problems~ in ~crates/page/tests/common/mod.rs~ checks each mark as it was painted.
-- ~faint~ is for decoration and disabled items only, never for text. ~crates/page/tests/inks.rs~ checks the text and controls as painted.
+~faint~ is for decoration and disabled items, never for text.
 
-* Fonts and icons are bundled
+* Fonts and icons
 
-- Every font the app names ships in ~crates/page/fonts~ with its license. Text is set in ETbb, labels in Noto Sans, and code in IBM Plex Mono. The app never falls back to a system font for a face it names, so the page looks the same on every machine. Page code sets text through ~style::face~, which takes the shipped weight nearest the one asked for and italics only where the family ships them. ETbb ships regular and bold, so headings asked for at semibold are set in bold. ~crates/page/tests/fonts.rs~ checks that every family, weight, and slant the page can ask for is a shipped face, and that GPUI draws each shipped face from the bundled bytes.
-- Code is set in IBM Plex Mono at the size that gives it the x-height of the text around it, to a quarter pixel: the text's size times its face's x-height over Plex Mono's, as ~style::code_size~ computes it. ETbb's x-height is 0.433 em and Plex Mono's 0.516 em, so code in 17 px body text is 14.25 px. A code block takes its size from the body text, and inline ~code~ and ~=verbatim=~ from the text they sit in, so both are one face in body text and code in a heading is set larger. Inline code is shaped apart from the text around it and sits on its baseline. ~crates/page/tests/fonts.rs~ checks the x-heights against the shipped faces, and ~crates/page/tests/text_code.rs~ the sizes.
-- Each weight ships as a static face, because variable fonts render every weight as regular here. ETbb and IBM Plex Mono ship as published. Noto Sans comes from the variable font in Google Fonts, cut into its regular, medium, semibold, and bold instances and to the Latin, Greek, and Cyrillic letters, with ~fonttools~.
-- Icons are SVG from Lucide 1.84.0 (https://lucide.dev), under the ISC license, with the icons Lucide took from Feather under the MIT license. They ship in ~crates/kit/icons~ with ~LICENSE-LUCIDE~, are built into the binary, and are drawn by GPUI's ~svg~ element in the color of the text beside them. ~ui_kit::Icon~ names each one, and ~crates/kit/tests/icons.rs~ checks that every icon loads and draws and that every file in the folder is one the kit names.
-- Buttons and menus never use text characters such as arrows, triangles, or ~×~ as icons, because those depend on the font. A button with only an icon keeps a text label for screen readers, and shows it as its tooltip when it has no other. ~crates/page/tests/glyphs.rs~ reads the string and char literals of the kit, page, and app sources, escapes decoded. Text passed to a kit control fails on a mark alone or at its start or end, such as ~×~, ~+ Add~, or ~Type ▾~. Any other text fails on an arrow, shape, or sign at its start or end. Prose such as ~2 × 3~ passes. The one named exception is the date pills' text, which writes a repeat as ~↻~ (a known gap in the roadmap). ~control_problems~ also fails when a drawn button shows such a mark.
-- Every license and notice of the app and of what it bundles, the fonts, the icons, and the code taken from GPUI Kit, is built into the binary. ~orgarium --licenses~ prints them in full. A test in ~crates/app/src/licenses.rs~ fails when a license or notice file in the sources is missing from that text.
+- Every font ships in ~crates/page/fonts~, and the app never falls back to a system font. Text is ETbb, labels are Noto Sans, and code is IBM Plex Mono.
+- Each weight ships as a static face, because variable fonts render every weight as regular here.
 
 * Controls come from the kit
 
-Every control is a ~ui-kit~ component in ~crates/kit~: ~Button~ (quiet or primary), ~Segmented~ (radio choices or tabs between views), ~Dropdown~ (a button that opens its choices as a popover under it), ~menu::popover~ with ~menu::choice~ and ~menu::command~ rows, ~tooltip::tip~, the calendar, and the clock.
+- Every control takes the look of its state from ~ui_kit::look::item~, so the look exists once.
+- Popovers, menus, lists, and tooltips sit on ~ui_kit::raised~, and a dialog on ~ui_kit::card~. Nothing sets a surface's fill, edge, corners, or shadow after the kit.
+- The keyboard shows as a fill. Only a plain button shows a ring.
 
-- Each control has a ~probe~ name, a role, and an accessible label. It is at least 24 px, takes Tab, Enter, and Space, and shows hover, press, and keyboard focus.
-- A border at rest is 1 px in the quiet ~edge~ color.
-- Every control takes its state's look from ~ui_kit::look::item~, so the look is written once. An item shows one mark at most, picked from its state:
-  - Chosen: a darker fill, lifted by a soft small shadow, with no border. It is ~chosen~ from the palette, or the item's own chip tint. A segmented tab, a dropdown and its rows, a menu row, the clock's field and the dial's value, and the calendar's picked day share it. The picked day's fill is the accent, darker than the band it ends. Menus and dropdown lists draw no check: the fill alone marks the chosen row, and the row's role still reads it out as selected. GPUI paints a shadow under the whole box, so every chosen fill is opaque.
-  - Chosen with the keyboard on it: the chosen fill one step darker, the same shape, with no ring.
-  - The keyboard on it: the cursor's fill. In a list it is the hover fill. In the calendar it is a middle shade, darker than the band.
-  - Hover: a lighter fill only, the ink laid thinly over what is under it. The pointer never replaces a chosen or a cursor fill.
-- The keyboard's marks show only after a key. They go when the pointer moves, presses, or turns the wheel. GPUI's ~last_input_was_keyboard~ counts a move or a press, and ~ui_kit::look~ counts the wheel itself while a popover shows. Focus never shows a mark on its own, so a picker opened by a click shows none. A picker opened by its key shows the cursor on the chosen day.
-- A ring is only for a plain button, one with no chosen state and no list row: Done, Remove, All day, Add end date, the end's remove button, and the calendar's arrows. It is 1.5 px in the ~ring~ color, with an opaque fill under it. These buttons have no fill states, so a ring is their one mark. Every button given a chosen state (~Button::on~) or a list row (~Button::pointed~) shows keyboard focus as a fill instead, the calendar's month and year buttons included.
-- The calendar has three fills, each darker than the one under it: the band, the cursor, and the picked day.
-  - The band is painted once a week, under the days, as one bar. It is round at the band's first and last day, under their caps. Where the band goes on into the week before or after, it runs flat to the week's edge. No line divides the days inside it.
-  - A picked day is in the accent with its number in the paper color. An end of a band is a cap: round on the side away from the band, flat on the side toward it. A day alone, or a range that starts and ends on one day, is a circle.
-  - The keyboard's cursor is a rounded square in a middle shade, with its number in the ink. On a picked day the cursor darkens the picked fill a step, in the cap's shape. While you pick an end with the keys, the end the band runs to is under the cursor.
-  - Today has its number in bold accent and no fill. The chosen month and year take the picked day's fill.
-- The clock's hour or minute that the dial sets takes the chosen fill, or the track's grey while the time is only a suggestion. After a key, the fill steps darker. The keyboard's cursor is on that field; the dial's value shows the chosen fill only. Its text is 36 px, with no border.
-- Popovers, menus, dropdown lists, and tooltips sit on ~ui_kit::raised~: the paper (~#fdfcfa~), a 1 px edge all round in the quiet edge color (~#e3dfd7~), a 6 px radius, and one soft shadow: the ink (~#1d1c1a~) at 5% one pixel down with a 2 px blur, and at 7% four pixels down with a 10 px blur, drawn in 2 px. A dialog's card, such as the date picker's, sits on ~ui_kit::card~, the same surface with an 8 px radius. Nothing sets a surface's fill, edge, corners, or shadow after the kit. ~crates/page/tests/popovers.rs~ checks each surface as painted against these values.
-- Each mark is recorded when it is painted, from the colors ~look::item~ gives it: why it shows, its fill or ring, its ground, the text color it sets, its shadow, its corners, and any border. Each bar of the band is recorded from the quad painted. ~mark_problems~ in ~crates/page/tests/common/mod.rs~ checks the marks of each frame the picker, menu, and dropdown tests look at: text on each fill, a ring at 3:1, a keyboard fill's step, a chosen fill darker than its ground and without a border, and one mark an item. ~crates/page/tests/focus.rs~ checks when the keyboard's marks show and go, and ~crates/page/tests/chosen.rs~ checks the chosen look, the caps, and that one bar covers each pair of days side by side.
-- The calendar and the clock draw the state their owner gives them and send each press, move, release, and key as one event. The calendar's days tile its grid with no gap between them.
-- A label is short, a few words at most, such as "Add end date". What the control does goes in its tooltip (~about~), which is also its accessible description.
-- The type dropdown closes on a press outside its list. A press on its own button toggles it instead, so the press does not close it and the click reopen it. ~crates/page/tests/popovers.rs~ checks both.
-
-~crates/page/tests/controls.rs~ fails when code in ~crates/page/src~ or ~crates/app/src~ makes an element clickable on its own. It looks for ~StatefulInteractiveElement~, ~prelude::*~, ~cursor_pointer~, ~on_mouse_down~, ~on_mouse_up~, ~on_mouse_down_out~, and ~on_mouse_event~.
-
-Three exceptions are allowed:
-
-- ~crates/page/src/element.rs~ may use ~on_mouse_event~. It is the text surface. A press there lands on a text offset or a widget's range, so no kit component applies.
-- ~crates/app/src/shell.rs~ may use ~on_mouse_down~. The window frame and header drag and resize the window, and the header's buttons stop that press from starting a drag. The window also takes the mouse's back and forward side buttons, which no kit component handles.
+Only the text surface (~crates/page/src/element.rs~) and the window frame (~crates/app/src/shell.rs~) handle the mouse directly, because no kit component fits there.
