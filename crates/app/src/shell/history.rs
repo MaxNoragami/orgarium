@@ -4,6 +4,7 @@ use super::{Arrival, Shell};
 use gpui::{Context, Window};
 use notebook::{LinkTarget, parse_link};
 use runtime::{CanonicalPath, LeaveError};
+use std::path::PathBuf;
 
 /// A note left, and the caret to put back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,23 +28,19 @@ pub struct History {
 }
 
 impl History {
-    /// Whether there is a note to go to `step`'s way.
     pub fn can(&self, step: Step) -> bool {
         !self.stack(step).is_empty()
     }
 
-    /// The note a `step` goes to.
     pub fn next(&self, step: Step) -> Option<&Visit> {
         self.stack(step).last()
     }
 
-    /// After a link led away from `from`: it is one back, and nothing is ahead.
     pub fn followed(&mut self, from: Visit) {
         self.back.push(from);
         self.forward.clear();
     }
 
-    /// After a `step` left `from`: the note gone to leaves its stack, and `from` joins the other.
     pub fn stepped(&mut self, step: Step, from: Visit) {
         let (to, other) = match step {
             Step::Back => (&mut self.back, &mut self.forward),
@@ -53,7 +50,6 @@ impl History {
         other.push(from);
     }
 
-    /// Drop the note a `step` goes to, when its file is gone.
     pub fn forget(&mut self, step: Step) {
         match step {
             Step::Back => self.back.pop(),
@@ -69,8 +65,12 @@ impl History {
     }
 }
 
+enum NavKind {
+    Follow(String),
+    Step(Step, Visit),
+}
+
 impl Shell {
-    /// The open note and its caret.
     fn here(&self, cx: &Context<Self>) -> Visit {
         Visit {
             path: self.path.clone(),
@@ -78,12 +78,11 @@ impl Shell {
         }
     }
 
-    /// Resolve `target` against the current index snapshot; external URLs open immediately.
     fn resolve_target(
         &mut self,
         target: &str,
         cx: &mut Context<Self>,
-    ) -> Option<(std::path::PathBuf, Option<String>)> {
+    ) -> Option<(PathBuf, Option<String>)> {
         let snap = self.notebook.read(cx).snapshot(cx);
         match parse_link(target, self.path.as_path()) {
             Some(LinkTarget::Id(id)) => match snap.lookup_id(&id) {
@@ -111,47 +110,64 @@ impl Shell {
 
     /// Follow a link: notes open here asynchronously (or focus the window that already owns them).
     pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(NavKind::Follow(target.to_owned()), window, cx);
+    }
+
+    /// Go back or forward a note; a missing file leaves history, an unreadable one stays.
+    pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(to) = self.history.next(step).cloned() {
+            self.navigate(NavKind::Step(step, to), window, cx);
+        }
+    }
+
+    fn navigate(&mut self, kind: NavKind, window: &mut Window, cx: &mut Context<Self>) {
         if self.store.read(cx).is_leased(&self.path) {
             return;
         }
-        let self_id = cx.entity_id();
-        let here = self.here(cx);
-        let from_path = self.path.clone();
-        let store = self.store.clone();
-        let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, cx));
-        let target = target.to_owned();
+        let (self_id, here, from_path) = (cx.entity_id(), self.here(cx), self.path.clone());
+        let leave = self
+            .store
+            .update(cx, |s, cx| s.prepare_leave(&from_path, cx));
         self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
             let flushed_rev = match leave.await {
                 Ok(rev) => rev,
                 Err(LeaveError::Leased) => return,
                 Err(LeaveError::Save(e)) => {
                     let _ = this.update(cx, |s, cx| {
-                        s.fail(format!("{}: {e}", from_path.file_stem()), cx);
+                        s.fail(format!("{}: {e}", from_path.file_stem()), cx)
                     });
                     return;
                 }
             };
-            let dest = this
-                .update(cx, |s, cx| s.resolve_target(&target, cx))
-                .ok()
-                .flatten();
-            let Some((raw_path, id)) = dest else { return };
-            let raw = raw_path.clone();
-            let resolved = cx
-                .update(|_, cx| runtime::spawn_io(cx, move || CanonicalPath::resolve(&raw)))
-                .unwrap()
-                .await;
-            let path = match resolved {
-                Ok(p) => p,
-                Err(e) => {
-                    let _ = this.update(cx, |s, cx| {
-                        s.fail(format!("{}: {e}", raw_path.display()), cx);
-                    });
-                    return;
+            let (path, arrival, step_dir) = match kind {
+                NavKind::Follow(target) => {
+                    let Some((raw, id)) = this
+                        .update(cx, |s, cx| s.resolve_target(&target, cx))
+                        .ok()
+                        .flatten()
+                    else {
+                        return;
+                    };
+                    let raw_c = raw.clone();
+                    match cx
+                        .update(|_, cx| {
+                            runtime::spawn_io(cx, move || CanonicalPath::resolve(&raw_c))
+                        })
+                        .unwrap()
+                        .await
+                    {
+                        Ok(p) => (p, Arrival::Id(id), None),
+                        Err(e) => {
+                            let _ = this
+                                .update(cx, |s, cx| s.fail(format!("{}: {e}", raw.display()), cx));
+                            return;
+                        }
+                    }
                 }
+                NavKind::Step(step, to) => (to.path, Arrival::Caret(to.caret), Some(step)),
             };
             if cx
-                .update(|_, cx| focus_open_note(&path, Some(self_id), Arrival::Id(id.clone()), cx))
+                .update(|_, cx| focus_open_note(&path, Some(self_id), arrival.clone(), cx))
                 .unwrap_or(false)
             {
                 return;
@@ -161,72 +177,7 @@ impl Shell {
                 .update(|_, cx| {
                     runtime::spawn_io(cx, move || {
                         let (body, hash) = runtime::read_existing(&p)?;
-                        let root = notebook::root_for(p.as_path());
-                        Ok::<_, std::io::Error>((body, hash, root))
-                    })
-                })
-                .unwrap()
-                .await;
-            let (body, hash, root) = match read {
-                Ok(ok) => ok,
-                Err(e) => {
-                    let _ = this.update(cx, |s, cx| s.fail(format!("{path}: {e}"), cx));
-                    return;
-                }
-            };
-            let _ = this.update_in(cx, |s, window, cx| {
-                if !s.still_at(&from_path, flushed_rev, cx) {
-                    return;
-                }
-                if s.commit_open(path, root, body, hash, Arrival::Id(id), window, cx)
-                    .is_ok()
-                    && s.here(cx) != here
-                {
-                    s.history.followed(here);
-                }
-            });
-        }));
-    }
-
-    /// Go back or forward a note; a note whose file is not there leaves the history, and one that could not be read stays.
-    pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(to) = self.history.next(step).cloned() else {
-            return;
-        };
-        if self.store.read(cx).is_leased(&self.path) {
-            return;
-        }
-        let self_id = cx.entity_id();
-        let here = self.here(cx);
-        let from_path = self.path.clone();
-        let store = self.store.clone();
-        let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, cx));
-        self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
-            let flushed_rev = match leave.await {
-                Ok(rev) => rev,
-                Err(LeaveError::Leased) => return,
-                Err(LeaveError::Save(e)) => {
-                    let _ = this.update(cx, |s, cx| {
-                        s.fail(format!("{}: {e}", from_path.file_stem()), cx);
-                    });
-                    return;
-                }
-            };
-            if cx
-                .update(|_, cx| {
-                    focus_open_note(&to.path, Some(self_id), Arrival::Caret(to.caret), cx)
-                })
-                .unwrap_or(false)
-            {
-                return;
-            }
-            let p = to.path.clone();
-            let read = cx
-                .update(|_, cx| {
-                    runtime::spawn_io(cx, move || {
-                        let (body, hash) = runtime::read_existing(&p)?;
-                        let root = notebook::root_for(p.as_path());
-                        Ok::<_, std::io::Error>((body, hash, root))
+                        Ok::<_, std::io::Error>((body, hash, notebook::root_for(p.as_path())))
                     })
                 })
                 .unwrap()
@@ -237,28 +188,28 @@ impl Shell {
                 }
                 match read {
                     Ok((body, hash, root)) => {
-                        if s.commit_open(
-                            to.path,
-                            root,
-                            body,
-                            hash,
-                            Arrival::Caret(to.caret),
-                            window,
-                            cx,
-                        )
-                        .is_ok()
+                        if s.commit_open(path, root, body, hash, arrival, window, cx)
+                            .is_ok()
                         {
-                            s.history.stepped(step, here);
+                            match step_dir {
+                                Some(step) => s.history.stepped(step, here),
+                                None if s.here(cx) != here => s.history.followed(here),
+                                None => {}
+                            }
                         }
                     }
                     Err(e) => {
-                        s.fail(format!("{}: {e}", to.path), cx);
-                        if e.kind() == std::io::ErrorKind::NotFound {
+                        s.fail(format!("{path}: {e}"), cx);
+                        if let Some(step) = step_dir
+                            && e.kind() == std::io::ErrorKind::NotFound
+                        {
                             s.history.forget(step);
                         }
                     }
                 }
-                s.settle_focus(window, cx);
+                if step_dir.is_some() {
+                    s.settle_focus(window, cx);
+                }
             });
         }));
     }

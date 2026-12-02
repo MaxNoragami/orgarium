@@ -224,3 +224,22 @@ fn close_and_multi_window_quit_surface_conflict_with_note_name() {
     });
     app.run_until_parked();
 }
+
+#[test]
+fn parses_file_urls_and_raw_paths_and_ignores_other_schemes() {
+    use std::path::PathBuf;
+    assert_eq!(
+        crate::parse_open_url("file:///Users/a/my%20note.org"),
+        Some(PathBuf::from("/Users/a/my note.org"))
+    );
+    assert_eq!(
+        crate::parse_open_url("file://localhost/tmp/a.org?x=1#top"),
+        Some(PathBuf::from("/tmp/a.org"))
+    );
+    assert_eq!(
+        crate::parse_open_url("/tmp/direct.org"),
+        Some(PathBuf::from("/tmp/direct.org"))
+    );
+    assert_eq!(crate::parse_open_url("https://example.com/a.org"), None);
+    assert_eq!(crate::parse_open_url(""), None);
+}

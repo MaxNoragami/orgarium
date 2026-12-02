@@ -13,9 +13,7 @@ pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
 /// Coalesced filesystem notification for a watched notebook root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WatchEvent {
-    /// One or more `.org` files were created, modified, renamed, or deleted.
     Changed(Vec<PathBuf>),
-    /// The OS event queue overflowed or a directory subtree changed; callers should rescan.
     Rescan,
 }
 
@@ -38,20 +36,16 @@ impl EventEmitter<WatchEvent> for FolderWatcher {}
 pub fn start_raw_watcher(
     root: &Path,
 ) -> notify::Result<(RecommendedWatcher, async_channel::Receiver<RawWatchEvent>)> {
-    let (tx, rx) = async_channel::unbounded::<RawWatchEvent>();
+    let (tx, rx) = async_channel::unbounded();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-        let msg = match res {
-            Ok(ev) => RawWatchEvent::Event(ev),
-            Err(_) => RawWatchEvent::Error,
-        };
-        let _ = tx.try_send(msg);
+        let _ = tx.try_send(res.map_or(RawWatchEvent::Error, RawWatchEvent::Event));
     })?;
     watcher.watch(root, RecursiveMode::Recursive)?;
     Ok((watcher, rx))
 }
 
 impl FolderWatcher {
-    /// Start watching `root` recursively without blocking the UI thread; invokes `on_ready` once watching is active (or failed).
+    /// Start watching `root` recursively without blocking the UI thread; invokes `on_ready` once watching is active.
     pub fn spawn_then(
         root: PathBuf,
         on_ready: impl FnOnce(&mut AsyncApp) + 'static,
@@ -59,10 +53,8 @@ impl FolderWatcher {
     ) -> Entity<Self> {
         cx.new(|cx| {
             let task = cx.spawn(async move |this, cx| {
-                let bg = cx.background_executor().clone();
-                let watch_root = root.clone();
-                let started = unblock(&bg, move || start_raw_watcher(&watch_root)).await;
-                let rx = match started {
+                let (bg, watch_root) = (cx.background_executor().clone(), root.clone());
+                let rx = match unblock(&bg, move || start_raw_watcher(&watch_root)).await {
                     Ok((watcher, rx)) => {
                         if this
                             .update(cx, |w: &mut Self, _| w._watcher = Some(watcher))
@@ -86,7 +78,6 @@ impl FolderWatcher {
         })
     }
 
-    /// Start watching `root` recursively without blocking the UI thread.
     pub fn spawn(root: PathBuf, cx: &mut App) -> Entity<Self> {
         Self::spawn_then(root, |_| {}, cx)
     }
@@ -98,14 +89,9 @@ impl FolderWatcher {
         rx: async_channel::Receiver<RawWatchEvent>,
         cx: &mut App,
     ) -> Entity<Self> {
-        cx.new(|cx| {
-            let task = cx.spawn(async move |this, cx| {
-                debounce_loop(this, cx, root, rx).await;
-            });
-            Self {
-                _watcher: watcher,
-                _task: task,
-            }
+        cx.new(|cx| Self {
+            _watcher: watcher,
+            _task: cx.spawn(async move |this, cx| debounce_loop(this, cx, root, rx).await),
         })
     }
 }
@@ -116,8 +102,7 @@ async fn debounce_loop(
     root: PathBuf,
     rx: async_channel::Receiver<RawWatchEvent>,
 ) {
-    let mut paths = BTreeSet::new();
-    let mut rescan = false;
+    let (mut paths, mut rescan) = (BTreeSet::new(), false);
     while let Ok(first) = rx.recv().await {
         collect(first, &root, &mut paths, &mut rescan);
         cx.background_executor().timer(WATCH_DEBOUNCE).await;
@@ -129,8 +114,9 @@ async fn debounce_loop(
             rescan = false;
             Some(WatchEvent::Rescan)
         } else if !paths.is_empty() {
-            let batch = std::mem::take(&mut paths).into_iter().collect();
-            Some(WatchEvent::Changed(batch))
+            Some(WatchEvent::Changed(
+                std::mem::take(&mut paths).into_iter().collect(),
+            ))
         } else {
             None
         };
@@ -143,45 +129,43 @@ async fn debounce_loop(
 }
 
 fn collect(msg: RawWatchEvent, root: &Path, paths: &mut BTreeSet<PathBuf>, rescan: &mut bool) {
-    match msg {
-        RawWatchEvent::Error => *rescan = true,
-        RawWatchEvent::Event(ev) => {
-            if ev.need_rescan() {
-                *rescan = true;
-                return;
-            }
-            if matches!(ev.kind, EventKind::Access(_)) {
-                return;
-            }
-            let dir_kind = matches!(
-                ev.kind,
-                EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder)
-            );
-            let maybe_dir_gone = matches!(
-                ev.kind,
-                EventKind::Modify(ModifyKind::Name(_)) | EventKind::Remove(RemoveKind::Any)
-            );
-            for path in ev.paths {
-                if is_hidden(&path, root) {
-                    continue;
-                }
-                if dir_kind || path.is_dir() || (maybe_dir_gone && path.extension().is_none()) {
-                    *rescan = true;
-                    return;
-                }
-                if path.extension().is_some_and(|e| e == "org") {
-                    paths.insert(path);
-                }
-            }
+    let RawWatchEvent::Event(ev) = msg else {
+        *rescan = true;
+        return;
+    };
+    if ev.need_rescan() {
+        *rescan = true;
+        return;
+    }
+    if matches!(ev.kind, EventKind::Access(_)) {
+        return;
+    }
+    let dir_kind = matches!(
+        ev.kind,
+        EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder)
+    );
+    let maybe_dir_gone = matches!(
+        ev.kind,
+        EventKind::Modify(ModifyKind::Name(_)) | EventKind::Remove(RemoveKind::Any)
+    );
+    for path in ev.paths {
+        if is_hidden(&path, root) {
+            continue;
+        }
+        if dir_kind || path.is_dir() || (maybe_dir_gone && path.extension().is_none()) {
+            *rescan = true;
+            return;
+        }
+        if path.extension().is_some_and(|e| e == "org") {
+            paths.insert(path);
         }
     }
 }
 
 fn is_hidden(path: &Path, root: &Path) -> bool {
     let rel = path.strip_prefix(root).unwrap_or(path);
-    rel.components().any(
-        |comp| matches!(comp, Component::Normal(name) if name.to_string_lossy().starts_with('.')),
-    )
+    rel.components()
+        .any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().starts_with('.')))
 }
 
 /// True when `path` is a non-hidden `.org` file under `root` (skipping `.git`, temp files, etc.).

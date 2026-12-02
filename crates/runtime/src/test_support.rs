@@ -4,14 +4,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PauseAt {
-    BeforeIo,
-    AfterCommit,
-}
-
 struct Hook {
-    at: PauseAt,
+    after_commit: bool,
     started: async_channel::Sender<()>,
     release: async_channel::Receiver<()>,
     count: AtomicUsize,
@@ -31,19 +25,19 @@ pub struct IoPause {
 impl IoPause {
     /// Pause each off-thread I/O call right before its filesystem work runs.
     pub fn before() -> Self {
-        Self::install(PauseAt::BeforeIo)
+        Self::install(false)
     }
 
     /// Pause each off-thread I/O call after its filesystem commit finishes, before result delivery.
     pub fn after_commit() -> Self {
-        Self::install(PauseAt::AfterCommit)
+        Self::install(true)
     }
 
-    fn install(at: PauseAt) -> Self {
-        let (started_tx, started) = async_channel::unbounded();
-        let (release, release_rx) = async_channel::unbounded();
+    fn install(after_commit: bool) -> Self {
+        let ((started_tx, started), (release, release_rx)) =
+            (async_channel::unbounded(), async_channel::unbounded());
         let hook = Arc::new(Hook {
-            at,
+            after_commit,
             started: started_tx,
             release: release_rx,
             count: AtomicUsize::new(0),
@@ -83,8 +77,8 @@ impl Drop for IoPause {
     }
 }
 
-async fn wait_at(hook: Option<&Arc<Hook>>, at: PauseAt) {
-    if let Some(h) = hook.filter(|h| h.at == at) {
+async fn wait_at(hook: Option<&Arc<Hook>>, after_commit: bool) {
+    if let Some(h) = hook.filter(|h| h.after_commit == after_commit) {
         h.count.fetch_add(1, Ordering::AcqRel);
         let _ = h.started.send(()).await;
         let _ = h.release.recv().await;
@@ -96,8 +90,8 @@ pub(crate) async fn run_io<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> T {
     let hook = HOOK.with(|h| h.borrow().clone());
-    wait_at(hook.as_ref(), PauseAt::BeforeIo).await;
+    wait_at(hook.as_ref(), false).await;
     let res = bg.spawn(async move { f() }).await;
-    wait_at(hook.as_ref(), PauseAt::AfterCommit).await;
+    wait_at(hook.as_ref(), true).await;
     res
 }

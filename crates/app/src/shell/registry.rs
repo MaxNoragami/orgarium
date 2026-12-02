@@ -18,15 +18,12 @@ struct Notebooks {
     session: Option<Entity<SessionWriter>>,
     quit_task: Option<Task<()>>,
 }
-
 impl Global for Notebooks {}
 
-/// Return the shared process-wide document store.
 pub fn store(cx: &App) -> Entity<DocumentStore> {
     cx.global::<Store>().0.clone()
 }
 
-/// Install the shared document store, notebook registry, and serialized session writer.
 pub fn init_store(cx: &mut App) {
     if cx.try_global::<Store>().is_none() {
         let store = cx.new(|_| DocumentStore::new());
@@ -34,8 +31,7 @@ pub fn init_store(cx: &mut App) {
     }
     if cx.try_global::<Notebooks>().is_none() {
         #[cfg(not(test))]
-        let session =
-            runtime::default_session_path().map(|file| cx.new(|_| SessionWriter::new(file)));
+        let session = runtime::default_session_path().map(|f| cx.new(|_| SessionWriter::new(f)));
         #[cfg(test)]
         let session = None;
         cx.set_global(Notebooks {
@@ -61,21 +57,20 @@ pub(super) fn acquire_notebook(root: PathBuf, cx: &mut App) -> Entity<Notebook> 
     {
         return existing;
     }
-    let st = store(cx);
-    let notebook = Notebook::open(root.clone(), st, cx);
+    let notebook = Notebook::open(root.clone(), store(cx), cx);
     if cx.has_global::<Notebooks>() {
-        let notebooks = cx.global_mut::<Notebooks>();
-        notebooks.by_root.retain(|_, v| v.upgrade().is_some());
-        notebooks.by_root.insert(root, notebook.downgrade());
+        let n = cx.global_mut::<Notebooks>();
+        n.by_root.retain(|_, v| v.upgrade().is_some());
+        n.by_root.insert(root, notebook.downgrade());
     }
     notebook
 }
 
 pub(super) fn register_shell(handle: AnyWindowHandle, weak: WeakEntity<Shell>, cx: &mut App) {
     if cx.has_global::<Notebooks>() {
-        let notebooks = cx.global_mut::<Notebooks>();
-        notebooks.shells.retain(|(_, w)| w.upgrade().is_some());
-        notebooks.shells.push((handle, weak));
+        let n = cx.global_mut::<Notebooks>();
+        n.shells.retain(|(_, w)| w.upgrade().is_some());
+        n.shells.push((handle, weak));
     }
 }
 
@@ -91,12 +86,10 @@ fn live_shells(skip: Option<EntityId>, cx: &App) -> Vec<(AnyWindowHandle, Entity
         .unwrap_or_default()
 }
 
-/// Focus an existing window already owning `path` (used by IPC and startup open-or-focus).
 pub fn focus_existing(path: &CanonicalPath, cx: &mut App) -> bool {
     focus_open_note(path, None, Arrival::Id(None), cx)
 }
 
-/// Focus a different open window already owning `path`, applying `arrival` without touching its dirty buffer.
 pub(super) fn focus_open_note(
     path: &CanonicalPath,
     skip: Option<EntityId>,
@@ -106,17 +99,15 @@ pub(super) fn focus_open_note(
     let Some(owner) = cx
         .try_global::<Store>()
         .and_then(|s| s.0.read(cx).owner_of(path, cx))
+        .filter(|&o| Some(o) != skip)
     else {
         return false;
     };
-    if Some(owner) == skip {
-        return false;
-    }
-    let handle = live_shells(None, cx)
+    let Some(win) = live_shells(None, cx)
         .into_iter()
         .find(|(_, e)| e.entity_id() == owner)
-        .map(|(h, _)| h);
-    let Some(win) = handle.and_then(|h| h.downcast::<Shell>()) else {
+        .and_then(|(h, _)| h.downcast::<Shell>())
+    else {
         return false;
     };
     win.update(cx, |s, window, cx| {
@@ -128,8 +119,7 @@ pub(super) fn focus_open_note(
         };
         if let Some(at) = at {
             s.page.update(cx, |p, cx| {
-                let len = p.text().len();
-                p.set_caret(p.text().floor_char_boundary(at.min(len)), cx);
+                p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
             });
         }
         window.activate_window();
@@ -143,14 +133,16 @@ pub(super) fn collect_session(
     skip: Option<EntityId>,
     cx: &App,
 ) -> Vec<SessionEntry> {
-    let mut entries: Vec<SessionEntry> = current.into_iter().collect();
-    for (_, shell) in live_shells(skip, cx) {
-        entries.push(shell.read(cx).session_entry(cx));
-    }
-    entries
+    current
+        .into_iter()
+        .chain(
+            live_shells(skip, cx)
+                .into_iter()
+                .map(|(_, s)| s.read(cx).session_entry(cx)),
+        )
+        .collect()
 }
 
-/// Queue a serialized session snapshot off the UI thread (production only).
 pub fn persist_session(cx: &mut App) {
     enqueue_session(collect_session(None, None, cx), cx);
 }
@@ -162,18 +154,12 @@ pub(super) fn enqueue_session(entries: Vec<SessionEntry>, cx: &mut App) {
 }
 
 fn surface_on(path: &CanonicalPath, msg: String, cx: &mut App) {
-    for (handle, shell) in live_shells(None, cx) {
-        if shell.read(cx).path == *path {
-            if let Some(win) = handle.downcast::<Shell>() {
-                let _ = win.update(cx, |s, window, cx| {
-                    s.fail(msg.clone(), cx);
-                    window.activate_window();
-                });
-            }
-            return;
-        }
-    }
-    if let Some((handle, _)) = live_shells(None, cx).into_iter().next()
+    let shells = live_shells(None, cx);
+    let target = shells
+        .iter()
+        .find(|(_, s)| s.read(cx).path == *path)
+        .or_else(|| shells.first());
+    if let Some((handle, _)) = target
         && let Some(win) = handle.downcast::<Shell>()
     {
         let _ = win.update(cx, |s, window, cx| {
@@ -195,28 +181,24 @@ fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
 pub fn request_quit(cx: &mut App) {
     let shells = live_shells(None, cx);
     if shells.is_empty() {
-        cx.quit();
-        return;
+        return cx.quit();
     }
     let st = store(cx);
     let mut paths = Vec::with_capacity(shells.len());
     for (_, shell) in &shells {
         let path = shell.read(cx).path.clone();
         if st.read(cx).is_leased(&path) {
-            surface_on(
+            return surface_on(
                 &path,
                 format!("{}: close open overlay before quitting", path.file_stem()),
                 cx,
             );
-            return;
         }
         paths.push(path);
     }
-    let all_clean = paths.iter().all(|p| st.read(cx).is_clean(p, cx));
-    let task = if all_clean {
+    let task = if paths.iter().all(|p| st.read(cx).is_clean(p, cx)) {
         let Some(sess) = flush_final_session(cx) else {
-            cx.quit();
-            return;
+            return cx.quit();
         };
         cx.spawn(async move |cx| {
             sess.await;
@@ -226,18 +208,18 @@ pub fn request_quit(cx: &mut App) {
         let flush = st.update(cx, |s, cx| s.flush_all(paths, QUIT_FLUSH_DEADLINE, cx));
         cx.spawn(async move |cx| match flush.await {
             Err((failed, err)) => {
-                let msg = format!("{}: {err}", failed.file_stem());
-                let _ = cx.update(|cx| surface_on(&failed, msg, cx));
+                let _ = cx
+                    .update(|cx| surface_on(&failed, format!("{}: {err}", failed.file_stem()), cx));
             }
             Ok(flushed) => {
                 let by_path: HashMap<_, _> = flushed.into_iter().collect();
                 let ready = cx.update(|cx| {
                     for (_, shell) in live_shells(None, cx) {
                         if !shell.read(cx).can_quit_with(&by_path, cx) {
-                            let path = shell.read(cx).path.clone();
+                            let p = shell.read(cx).path.clone();
                             surface_on(
-                                &path,
-                                format!("{}: changed while quitting; try again", path.file_stem()),
+                                &p,
+                                format!("{}: changed while quitting; try again", p.file_stem()),
                                 cx,
                             );
                             return None;
@@ -245,11 +227,12 @@ pub fn request_quit(cx: &mut App) {
                     }
                     Some(flush_final_session(cx))
                 });
-                let Some(sess) = ready else { return };
-                if let Some(task) = sess {
-                    task.await;
+                if let Some(sess) = ready {
+                    if let Some(task) = sess {
+                        task.await;
+                    }
+                    let _ = cx.update(|cx| cx.quit());
                 }
-                let _ = cx.update(|cx| cx.quit());
             }
         })
     };

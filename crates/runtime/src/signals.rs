@@ -17,10 +17,9 @@ impl SignalListener {
             Ok(Self { rx, _inner })
         }
         #[cfg(not(unix))]
-        {
-            let (_tx, rx) = async_channel::bounded(1);
-            Ok(Self { rx })
-        }
+        Ok(Self {
+            rx: async_channel::bounded(1).1,
+        })
     }
 }
 
@@ -42,9 +41,7 @@ mod unix {
             for id in self.ids.drain(..) {
                 signal_hook_registry::unregister(id);
             }
-            unsafe {
-                libc::close(self.write_fd);
-            }
+            unsafe { libc::close(self.write_fd) };
             if let Some(t) = self.thread.take() {
                 let _ = t.join();
             }
@@ -57,16 +54,12 @@ mod unix {
             return Err(io::Error::last_os_error());
         }
         let (read_fd, write_fd) = (fds[0], fds[1]);
-        for fd in [read_fd, write_fd] {
-            unsafe {
-                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            }
-        }
         unsafe {
+            libc::fcntl(read_fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(write_fd, libc::F_SETFD, libc::FD_CLOEXEC);
             let flags = libc::fcntl(write_fd, libc::F_GETFL);
             libc::fcntl(write_fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
         }
-
         let mut ids = Vec::with_capacity(3);
         for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
             let res = unsafe {
@@ -78,9 +71,9 @@ mod unix {
             match res {
                 Ok(id) => ids.push(id),
                 Err(e) => {
-                    for id in ids {
+                    ids.into_iter().for_each(|id| {
                         signal_hook_registry::unregister(id);
-                    }
+                    });
                     unsafe {
                         libc::close(read_fd);
                         libc::close(write_fd);
@@ -89,7 +82,6 @@ mod unix {
                 }
             }
         }
-
         let (tx, rx) = async_channel::bounded(4);
         let thread = std::thread::Builder::new()
             .name("orgarium-signals".into())
@@ -99,17 +91,14 @@ mod unix {
                     let n = unsafe { libc::read(read_fd, buf.as_mut_ptr().cast(), buf.len()) };
                     if n > 0 {
                         let _ = tx.try_send(());
-                    } else if n == 0 {
-                        break;
-                    } else if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                    } else if n == 0
+                        || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted
+                    {
                         break;
                     }
                 }
-                unsafe {
-                    libc::close(read_fd);
-                }
+                unsafe { libc::close(read_fd) };
             })?;
-
         Ok((
             rx,
             Inner {

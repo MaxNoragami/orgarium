@@ -16,16 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 fn page_reader(page: &Entity<TextPage>) -> NoteReader {
-    let rev_weak = page.downgrade();
-    let snap_weak = page.downgrade();
+    let (r, s) = (page.downgrade(), page.downgrade());
     NoteReader::new(
+        move |cx| r.upgrade().map(|p| p.read(cx).editor.note.revision()),
         move |cx| {
-            rev_weak
-                .upgrade()
-                .map(|p| p.read(cx).editor.note.revision())
-        },
-        move |cx| {
-            snap_weak.upgrade().map(|p| {
+            s.upgrade().map(|p| {
                 let p = p.read(cx);
                 (p.editor.note.revision(), p.text().to_owned())
             })
@@ -34,30 +29,13 @@ fn page_reader(page: &Entity<TextPage>) -> NoteReader {
 }
 
 fn disk_base(text: &str, hash: Option<ContentHash>) -> DiskState {
-    match hash {
-        Some(hash) => DiskState::Present {
-            text: Arc::from(text),
-            hash,
-        },
-        None => DiskState::Missing,
-    }
+    hash.map_or(DiskState::Missing, |hash| DiskState::Present {
+        text: Arc::from(text),
+        hash,
+    })
 }
 
 impl Shell {
-    /// Open `path` in a new shell (used by tests).
-    #[cfg(test)]
-    pub fn open(
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> std::io::Result<Self> {
-        let path = CanonicalPath::resolve(&path)?;
-        let root = notebook::root_for(path.as_path());
-        let (text, base_hash) =
-            runtime::read_note(&path)?.map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
-        Ok(Self::new(path, root, text, base_hash, None, window, cx))
-    }
-
     /// Construct a shell for an already-read note and precomputed notebook root, optionally restoring `caret`.
     pub fn new(
         path: CanonicalPath,
@@ -72,30 +50,29 @@ impl Shell {
         let notebook = acquire_notebook(notebook_root, cx);
         let base = disk_base(&text, base_hash);
         let page = Self::new_page(text, cx);
-        let owner = cx.entity_id();
-        let rev = page.read(cx).editor.note.revision();
-        let reader = page_reader(&page);
+        let (owner, rev, reader) = (
+            cx.entity_id(),
+            page.read(cx).editor.note.revision(),
+            page_reader(&page),
+        );
         let _ = store.update(cx, |s, cx| {
             s.register(path.clone(), Some(owner), base, rev, reader, cx)
         });
         finish_page(&notebook, &path, &page, caret, window, cx);
-        let events = cx.subscribe_in(&page, window, Self::on_page);
-        let store_events = cx.subscribe_in(&store, window, Self::on_store);
-        let notebook_events = cx.subscribe(&notebook, Self::on_index);
         register_shell(window.window_handle(), cx.entity().downgrade(), cx);
         Self {
             path,
+            _events: cx.subscribe_in(&page, window, Self::on_page),
+            _store_events: cx.subscribe_in(&store, window, Self::on_store),
+            _notebook_events: cx.subscribe(&notebook, Self::on_index),
             page,
             store,
+            notebook,
             error: None,
             pending_nav: None,
             pending_close: None,
-            notebook,
             history: Default::default(),
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
-            _events: events,
-            _store_events: store_events,
-            _notebook_events: notebook_events,
         }
     }
 
@@ -115,17 +92,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match event {
-            PageEvent::Changed(rev) => {
-                let (path, rev) = (self.path.clone(), *rev);
-                self.store
-                    .update(cx, |s, cx| s.send(&path, Input::Edited { rev }, cx));
-            }
+            PageEvent::Changed(rev) => self.send_store(Input::Edited { rev: *rev }, cx),
             PageEvent::Open(target) => self.follow(target, window, cx),
-            PageEvent::OverlayChanged(open) => {
-                let (path, leased) = (self.path.clone(), *open);
-                self.store.update(cx, |s, cx| {
-                    s.send(&path, Input::LeaseChanged { leased }, cx)
-                });
+            PageEvent::OverlayChanged(leased) => {
+                self.send_store(Input::LeaseChanged { leased: *leased }, cx)
             }
         }
     }
@@ -148,11 +118,14 @@ impl Shell {
             StoreEvent::Reload {
                 path, text, epoch, ..
             } if *path == self.path => {
-                let st = self.store.read(cx).state(&self.path);
-                if st.is_none_or(|s| s.epoch != *epoch || s.leased) {
-                    return;
+                if self
+                    .store
+                    .read(cx)
+                    .state(&self.path)
+                    .is_some_and(|s| s.epoch == *epoch && !s.leased)
+                {
+                    self.apply_reload(text, window, cx);
                 }
-                self.apply_reload(text, window, cx);
             }
             StoreEvent::PhaseChanged { path, phase } if *path == self.path => {
                 self.error = match phase {
@@ -176,37 +149,35 @@ impl Shell {
     }
 
     fn apply_reload(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let (old_text, old_caret) = {
-            let page = self.page.read(cx);
-            (page.text().to_owned(), page.editor.sel.head)
+        let caret = {
+            let p = self.page.read(cx);
+            remap_caret(p.text(), p.editor.sel.head, text)
         };
-        let caret = remap_caret(&old_text, old_caret, text);
         let page = Self::new_page(text.to_owned(), cx);
-        let (owner, path) = (cx.entity_id(), self.path.clone());
-        let reader = page_reader(&page);
+        let (owner, path, reader) = (cx.entity_id(), self.path.clone(), page_reader(&page));
         self.store
             .update(cx, |s, _| s.rebind_reader(&path, owner, reader));
         finish_page(&self.notebook, &path, &page, Some(caret), window, cx);
         self._events = cx.subscribe_in(&page, window, Self::on_page);
-        self.page = page;
-        self.error = None;
+        (self.page, self.error) = (page, None);
         self.save_session(cx);
         cx.notify();
     }
 
-    /// Conflict action: discard un-flushed local edits and load the disk version.
     pub(super) fn reload_from_disk(&mut self, cx: &mut Context<Self>) {
-        let path = self.path.clone();
-        self.store
-            .update(cx, |s, cx| s.send(&path, Input::ReloadRequested, cx));
+        self.send_store(Input::ReloadRequested, cx);
     }
 
-    /// Conflict action: overwrite disk unconditionally with the local buffer.
     pub(super) fn keep_mine(&mut self, cx: &mut Context<Self>) {
         let path = self.path.clone();
         self.store
             .update(cx, |s, cx| s.force_save(&path, cx))
             .detach();
+    }
+
+    fn send_store(&self, input: Input, cx: &mut Context<Self>) {
+        let p = self.path.clone();
+        self.store.update(cx, |s, cx| s.send(&p, input, cx));
     }
 
     pub(super) fn is_conflict(&self, cx: &App) -> bool {
@@ -220,18 +191,8 @@ impl Shell {
         self.page.read(cx).editor.note.revision()
     }
 
-    /// True if this shell is still on `path` at `rev` with no active lease.
     pub(super) fn still_at(&self, path: &CanonicalPath, rev: u64, cx: &App) -> bool {
         self.path == *path && self.page_rev(cx) == rev && !self.store.read(cx).is_leased(&self.path)
-    }
-
-    fn sync_notebook(&mut self, new_root: PathBuf, cx: &mut Context<Self>) {
-        if self.notebook.read(cx).root(cx) == new_root.as_path() {
-            return;
-        }
-        let notebook = acquire_notebook(new_root, cx);
-        self._notebook_events = cx.subscribe(&notebook, Self::on_index);
-        self.notebook = notebook;
     }
 
     /// Single gate for swapping the active page; enforces leases, single ownership, and index updates.
@@ -245,10 +206,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), Miss> {
+        let owner = cx.entity_id();
         if self.store.read(cx).is_leased(&self.path) {
             return Err(Miss::Leased);
         }
-        let owner = cx.entity_id();
         if self
             .store
             .read(cx)
@@ -261,36 +222,29 @@ impl Shell {
         let page = Self::new_page(text, cx);
         let at = match arrival {
             Arrival::Caret(at) => Some(at),
-            Arrival::Id(id) => match find(&page, path.as_path(), id.as_deref(), cx) {
-                Ok(at) => at,
-                Err(e) => {
-                    self.fail(e, cx);
-                    return Err(Miss::NoId);
-                }
-            },
+            Arrival::Id(id) => find(&page, path.as_path(), id.as_deref(), cx).map_err(|e| {
+                self.fail(e, cx);
+                Miss::NoId
+            })?,
         };
-        let old_path = self.path.clone();
-        self.sync_notebook(notebook_root, cx);
-        let rev = page.read(cx).editor.note.revision();
-        let reader = page_reader(&page);
-        if self
-            .store
+        if self.notebook.read(cx).root(cx) != notebook_root.as_path() {
+            self.notebook = acquire_notebook(notebook_root, cx);
+            self._notebook_events = cx.subscribe(&self.notebook, Self::on_index);
+        }
+        let (rev, reader) = (page.read(cx).editor.note.revision(), page_reader(&page));
+        self.store
             .update(cx, |s, cx| {
                 s.register(path.clone(), Some(owner), base, rev, reader, cx)
             })
-            .is_err()
-        {
-            return Err(Miss::AlreadyOpen);
-        }
+            .map_err(|_| Miss::AlreadyOpen)?;
         finish_page(&self.notebook, &path, &page, at, window, cx);
-        if old_path != path {
+        if self.path != path {
+            let old = self.path.clone();
             self.store
-                .update(cx, |s, cx| s.release_owner(&old_path, owner, cx));
+                .update(cx, |s, cx| s.release_owner(&old, owner, cx));
         }
         self._events = cx.subscribe_in(&page, window, Self::on_page);
-        self.page = page;
-        self.path = path;
-        self.error = None;
+        (self.page, self.path, self.error) = (page, path, None);
         self.save_session(cx);
         cx.notify();
         Ok(())
@@ -304,8 +258,10 @@ impl Shell {
     }
 
     fn save_session(&self, cx: &mut Context<Self>) {
-        let entries = collect_session(Some(self.session_entry(cx)), Some(cx.entity_id()), cx);
-        enqueue_session(entries, cx);
+        enqueue_session(
+            collect_session(Some(self.session_entry(cx)), Some(cx.entity_id()), cx),
+            cx,
+        );
     }
 
     pub(super) fn fail(&mut self, error: String, cx: &mut Context<Self>) {
@@ -321,36 +277,41 @@ impl Shell {
             .detach();
     }
 
+    fn finish_close(
+        &mut self,
+        path: &CanonicalPath,
+        owner: gpui::EntityId,
+        cx: &mut Context<Self>,
+    ) {
+        self.store
+            .update(cx, |st, cx| st.release_owner(path, owner, cx));
+        enqueue_session(collect_session(None, Some(owner), cx), cx);
+    }
+
     /// Close this window immediately if clean, or flush live changes asynchronously and surface any failure.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.store.read(cx).is_leased(&self.path) {
             return false;
         }
-        let owner = cx.entity_id();
-        let path = self.path.clone();
+        let (owner, path) = (cx.entity_id(), self.path.clone());
         if self.store.read(cx).is_clean(&path, cx) {
-            self.store
-                .update(cx, |s, cx| s.release_owner(&path, owner, cx));
-            enqueue_session(collect_session(None, Some(owner), cx), cx);
+            self.finish_close(&path, owner, cx);
             return true;
         }
         let leave = self.store.update(cx, |s, cx| s.prepare_leave(&path, cx));
         self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
-            let flushed_rev = match leave.await {
+            let rev = match leave.await {
                 Ok(rev) => rev,
                 Err(LeaveError::Leased) => return,
                 Err(LeaveError::Save(e)) => {
-                    let _ = this.update(cx, |s, cx| {
-                        s.fail(format!("{}: {e}", path.file_stem()), cx);
-                    });
+                    let _ =
+                        this.update(cx, |s, cx| s.fail(format!("{}: {e}", path.file_stem()), cx));
                     return;
                 }
             };
             let _ = this.update_in(cx, |s, window, cx| {
-                if s.still_at(&path, flushed_rev, cx) && s.store.read(cx).is_clean(&path, cx) {
-                    s.store
-                        .update(cx, |st, cx| st.release_owner(&path, owner, cx));
-                    enqueue_session(collect_session(None, Some(owner), cx), cx);
+                if s.still_at(&path, rev, cx) && s.store.read(cx).is_clean(&path, cx) {
+                    s.finish_close(&path, owner, cx);
                     window.remove_window();
                 } else {
                     s.fail(
@@ -365,7 +326,7 @@ impl Shell {
 
     /// Flush all open windows and quit through the shared app-level quit coordinator.
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
-        cx.defer(|cx| super::request_quit(cx));
+        cx.defer(super::request_quit);
     }
 
     pub(super) fn can_quit_with(&self, flushed: &HashMap<CanonicalPath, u64>, cx: &App) -> bool {
@@ -389,8 +350,7 @@ fn finish_page(
     page.update(cx, |p, cx| {
         offer(p, &snap, path.as_path(), cx);
         if let Some(at) = caret {
-            let len = p.text().len();
-            p.set_caret(p.text().floor_char_boundary(at.min(len)), cx);
+            p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
         }
     });
     window.focus(&gpui::Focusable::focus_handle(page, cx), cx);
@@ -402,8 +362,8 @@ pub(super) fn find(
     id: Option<&str>,
     cx: &Context<Shell>,
 ) -> Result<Option<usize>, String> {
-    let note = &page.read(cx).editor.note;
     let Some(id) = id else { return Ok(None) };
+    let note = &page.read(cx).editor.note;
     match notebook::locate(note.doc(), id) {
         Some(Place::Note) => Ok(None),
         Some(Place::Heading(i)) => Ok(note.block(i).map(|(_, r)| r.start)),
@@ -417,13 +377,17 @@ fn offer(page: &mut TextPage, snap: &Arc<Index>, from: &Path, cx: &mut Context<T
         .notes()
         .iter()
         .filter(|n| n.path != from || n.heading)
-        .map(|n| {
-            let rel = n.path.strip_prefix(snap.root()).unwrap_or(&n.path);
-            NoteRef {
-                title: n.title.clone().into(),
-                target: Index::target(n, from),
-                detail: rel.with_extension("").display().to_string().into(),
-            }
+        .map(|n| NoteRef {
+            title: n.title.clone().into(),
+            target: Index::target(n, from),
+            detail: n
+                .path
+                .strip_prefix(snap.root())
+                .unwrap_or(&n.path)
+                .with_extension("")
+                .display()
+                .to_string()
+                .into(),
         })
         .collect();
     page.set_notes(notes, cx);

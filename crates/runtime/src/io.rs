@@ -10,23 +10,21 @@ use std::time::SystemTime;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Run a blocking filesystem operation off the UI thread.
-#[cfg(not(any(test, feature = "test-support")))]
-pub async fn unblock<T: Send + 'static>(
-    _bg: &BackgroundExecutor,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> T {
-    blocking::unblock(f).await
-}
-
-/// Run a blocking filesystem operation through GPUI's test dispatcher under test support.
-#[cfg(any(test, feature = "test-support"))]
+/// Run a blocking filesystem operation off the UI thread (or on GPUI's test dispatcher under test support).
 pub async fn unblock<T: Send + 'static>(
     bg: &BackgroundExecutor,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> T {
-    use blocking as _;
-    crate::test_support::run_io(bg, f).await
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        use blocking as _;
+        crate::test_support::run_io(bg, f).await
+    }
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        let _ = bg;
+        blocking::unblock(f).await
+    }
 }
 
 /// Spawn a blocking filesystem operation off the UI thread and return a GPUI `Task`.
@@ -40,7 +38,6 @@ pub fn spawn_io<T: Send + 'static>(cx: &App, f: impl FnOnce() -> T + Send + 'sta
 pub struct ContentHash([u8; 32]);
 
 impl ContentHash {
-    /// Raw 32-byte SHA-256 digest.
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
@@ -48,9 +45,7 @@ impl ContentHash {
 
 /// Hash raw file bytes with SHA-256.
 pub fn hash_bytes(bytes: &[u8]) -> ContentHash {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    ContentHash(hasher.finalize().into())
+    ContentHash(Sha256::digest(bytes).into())
 }
 
 /// Read the note at `path`, returning `Ok(None)` when the file does not exist yet.
@@ -92,7 +87,6 @@ struct FileStamp {
 
 fn file_stamp(path: &Path) -> Option<FileStamp> {
     let meta = fs::metadata(path).ok()?;
-    let modified = meta.modified().ok()?;
     #[cfg(unix)]
     let dev_ino = {
         use std::os::unix::fs::MetadataExt;
@@ -100,7 +94,7 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
     };
     Some(FileStamp {
         len: meta.len(),
-        modified,
+        modified: meta.modified().ok()?,
         #[cfg(unix)]
         dev_ino,
     })
@@ -121,18 +115,17 @@ fn compare_and_write_inner(
     text: &str,
     on_staged: impl FnOnce(),
 ) -> io::Result<WriteCheck> {
-    let p = path.as_path();
+    let (p, bytes) = (path.as_path(), text.as_bytes());
     let Some(expected) = expected_base else {
-        return create_new_atomic(p, text.as_bytes(), on_staged);
+        return create_new_atomic(p, bytes, on_staged);
     };
     let stamp_before = file_stamp(p);
     if let Some(conflict) = check_disk_base(p, Some(expected))? {
         return Ok(conflict);
     }
-    let tmp = stage_temp(p, text.as_bytes())?;
+    let tmp = stage_temp(p, bytes)?;
     on_staged();
-    let stamp_after = file_stamp(p);
-    if stamp_before.is_none() || stamp_before != stamp_after {
+    if stamp_before.is_none() || stamp_before != file_stamp(p) {
         match check_disk_base(p, Some(expected)) {
             Ok(Some(conflict)) => {
                 let _ = fs::remove_file(&tmp);
@@ -150,10 +143,9 @@ fn compare_and_write_inner(
         return Err(e);
     }
     sync_parent_dir(p);
-    Ok(WriteCheck::Written(hash_bytes(text.as_bytes())))
+    Ok(WriteCheck::Written(hash_bytes(bytes)))
 }
 
-/// Create a brand-new file with no-replace semantics (`hard_link` or `create_new` fallback).
 fn create_new_atomic(
     path: &Path,
     bytes: &[u8],
@@ -164,52 +156,45 @@ fn create_new_atomic(
     }
     let tmp = stage_temp(path, bytes)?;
     on_staged();
-    match fs::hard_link(&tmp, path) {
-        Ok(()) => {
-            let _ = fs::remove_file(&tmp);
-            sync_parent_dir(path);
-            Ok(WriteCheck::Written(hash_bytes(bytes)))
-        }
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-            let _ = fs::remove_file(&tmp);
-            read_conflict(path)
-        }
+    let res = fs::hard_link(&tmp, path);
+    let _ = fs::remove_file(&tmp);
+    match res {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return disk_conflict(path),
         Err(e)
             if matches!(
                 e.kind(),
                 ErrorKind::Unsupported | ErrorKind::PermissionDenied | ErrorKind::CrossesDevices
             ) =>
         {
-            let _ = fs::remove_file(&tmp);
             match OpenOptions::new().write(true).create_new(true).open(path) {
                 Ok(mut f) => {
                     f.write_all(bytes)?;
                     f.sync_all()?;
-                    sync_parent_dir(path);
-                    Ok(WriteCheck::Written(hash_bytes(bytes)))
                 }
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => read_conflict(path),
-                Err(e) => Err(e),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => return disk_conflict(path),
+                Err(e) => return Err(e),
             }
         }
-        Err(e) => {
-            let _ = fs::remove_file(&tmp);
-            Err(e)
-        }
+        Err(e) => return Err(e),
+    }
+    sync_parent_dir(path);
+    Ok(WriteCheck::Written(hash_bytes(bytes)))
+}
+
+fn read_raw(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
-fn read_conflict(path: &Path) -> io::Result<WriteCheck> {
-    let current = match fs::read(path) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
-    let disk_hash = current.as_deref().map(hash_bytes);
-    let disk_text = current.map(|b| String::from_utf8_lossy(&b).into_owned());
+fn disk_conflict(path: &Path) -> io::Result<WriteCheck> {
+    let current = read_raw(path)?;
     Ok(WriteCheck::Conflict {
-        disk_text,
-        disk_hash,
+        disk_hash: current.as_deref().map(hash_bytes),
+        disk_text: current.map(|b| String::from_utf8_lossy(&b).into_owned()),
     })
 }
 
@@ -217,62 +202,58 @@ fn check_disk_base(
     path: &Path,
     expected_base: Option<ContentHash>,
 ) -> io::Result<Option<WriteCheck>> {
-    let current = match fs::read(path) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
+    let current = read_raw(path)?;
     let disk_hash = current.as_deref().map(hash_bytes);
-    if disk_hash != expected_base {
-        let disk_text = current.map(|b| String::from_utf8_lossy(&b).into_owned());
-        return Ok(Some(WriteCheck::Conflict {
-            disk_text,
-            disk_hash,
-        }));
+    if disk_hash == expected_base {
+        return Ok(None);
     }
-    Ok(None)
+    Ok(Some(WriteCheck::Conflict {
+        disk_hash,
+        disk_text: current.map(|b| String::from_utf8_lossy(&b).into_owned()),
+    }))
 }
 
 fn stage_temp(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let perms = fs::metadata(path).ok().map(|m| m.permissions());
-    let (tmp, mut file) = create_temp_file(dir)?;
-    let write_res = (|| -> io::Result<()> {
+    let pid = std::process::id();
+    let (tmp, mut file) = (0..64)
+        .find_map(|_| {
+            let tmp = dir.join(format!(
+                ".orgarium.{pid}.{}.tmp",
+                TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+                Ok(f) => Some(Ok((tmp, f))),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => None,
+                Err(e) => Some(Err(e)),
+            }
+        })
+        .unwrap_or_else(|| {
+            Err(io::Error::new(
+                ErrorKind::AlreadyExists,
+                "could not allocate unique temp file",
+            ))
+        })?;
+    let res = (|| -> io::Result<()> {
         if let Some(p) = perms {
             let _ = file.set_permissions(p);
         }
         file.write_all(bytes)?;
         file.sync_all()
     })();
-    if let Err(e) = write_res {
+    if let Err(e) = res {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
     Ok(tmp)
 }
 
-fn create_temp_file(dir: &Path) -> io::Result<(PathBuf, File)> {
-    let pid = std::process::id();
-    for _ in 0..64 {
-        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp = dir.join(format!(".orgarium.{pid}.{seq}.tmp"));
-        match OpenOptions::new().write(true).create_new(true).open(&tmp) {
-            Ok(file) => return Ok((tmp, file)),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    Err(io::Error::new(
-        ErrorKind::AlreadyExists,
-        "could not allocate unique temp file",
-    ))
-}
-
 fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
-    for delay_ms in [0u64, 15, 40, 80] {
-        if delay_ms > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+    for ms in [0u64, 15, 40, 80] {
+        if ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
         }
         match fs::rename(from, to) {
             Ok(()) => return Ok(()),
@@ -306,46 +287,5 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn compare_and_write_revalidates_after_staging_temp_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
-        fs::write(path.as_path(), "base").unwrap();
-        let res = compare_and_write_inner(&path, Some(hash_bytes(b"base")), "mine", || {
-            fs::write(path.as_path(), "external-mid-write").unwrap();
-        })
-        .unwrap();
-        assert_eq!(
-            res,
-            WriteCheck::Conflict {
-                disk_text: Some("external-mid-write".into()),
-                disk_hash: Some(hash_bytes(b"external-mid-write")),
-            }
-        );
-        assert_eq!(
-            fs::read_to_string(path.as_path()).unwrap(),
-            "external-mid-write"
-        );
-    }
-
-    #[test]
-    fn create_new_detects_race_after_staging_without_replacing_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = CanonicalPath::resolve(&dir.path().join("fresh.org")).unwrap();
-        let res = compare_and_write_inner(&path, None, "mine", || {
-            fs::write(path.as_path(), "raced").unwrap();
-        })
-        .unwrap();
-        assert_eq!(
-            res,
-            WriteCheck::Conflict {
-                disk_text: Some("raced".into()),
-                disk_hash: Some(hash_bytes(b"raced")),
-            }
-        );
-        assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "raced");
-    }
-}
+#[path = "io_tests.rs"]
+mod tests;

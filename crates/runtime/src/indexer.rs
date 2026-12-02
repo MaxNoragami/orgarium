@@ -1,13 +1,14 @@
 //! Background notebook indexer publishing immutable `Arc<Index>` snapshots with per-path generation ordering.
-use crate::cancel::{CancelFlag, CancelGuard};
 use crate::io::unblock;
 use crate::path::CanonicalPath;
 use gpui::{Context, EventEmitter, Priority, Task};
 use notebook::{Index, IndexState, Note, notes_in, walk_org_files};
 use org_model::Document;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Default number of `.org` files read and parsed per background batch.
 pub const INDEX_BATCH_SIZE: usize = 32;
@@ -18,13 +19,11 @@ pub enum IndexEvent {
     Updated(Arc<Index>),
 }
 
-/// Classification of an index file read distinguishing missing, unindexable, unreadable, and transient errors.
-enum ReadKind {
-    Ok(String),
-    Deleted,
-    Unindexable,
-    Unreadable,
-    Transient,
+struct CancelOnDrop(Arc<AtomicBool>);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 
 /// Owns the notebook index state and drives off-thread batched scanning and per-path generation-ordered refreshes.
@@ -79,8 +78,7 @@ impl NotebookIndex {
         text: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let doc = org_syntax::parse(text);
-        self.update_from_doc(path, &doc, cx)
+        self.update_from_doc(path, &org_syntax::parse(text), cx)
     }
 
     /// Update one file from an already-parsed document; returns `true` only if titles or IDs changed.
@@ -93,8 +91,7 @@ impl NotebookIndex {
         let g = self.bump_gen();
         let pb = path.as_path().to_path_buf();
         self.path_gen.insert(pb.clone(), g);
-        let entries = notes_in(doc, path.as_path());
-        if !self.state.upsert_file(pb, entries) {
+        if !self.state.upsert_file(pb, notes_in(doc, path.as_path())) {
             return false;
         }
         self.publish(cx);
@@ -103,38 +100,40 @@ impl NotebookIndex {
 
     /// Walk and parse the notebook in background batches: file I/O off-thread, parsing at `Priority::Low`.
     pub fn start_scan(&mut self, cx: &mut Context<Self>) {
-        let (root, batch_size) = (self.root.clone(), self.batch_size);
-        let scan_gen = self.bump_gen();
+        let (root, batch_size, scan_gen) = (self.root.clone(), self.batch_size, self.bump_gen());
         self.scan_task = Some(cx.spawn(async move |this, cx| {
-            let (_guard, cancel) = CancelGuard::new();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let _guard = CancelOnDrop(Arc::clone(&cancel));
             let bg = cx.background_executor().clone();
-            let wc = cancel.clone();
-            let files = unblock(&bg, move || walk_org_files(&root, || wc.is_cancelled())).await;
+            let wc = Arc::clone(&cancel);
+            let files = unblock(&bg, move || {
+                walk_org_files(&root, || wc.load(Ordering::Acquire))
+            })
+            .await;
             let mut seen: HashSet<PathBuf> = files.iter().cloned().collect();
             for chunk in files.chunks(batch_size) {
-                if cancel.is_cancelled() {
+                if cancel.load(Ordering::Acquire) {
                     return;
                 }
-                let (parsed, removed) = read_and_parse(chunk.to_vec(), &bg, cancel.clone()).await;
+                let (parsed, removed) =
+                    read_and_parse(chunk.to_vec(), &bg, Arc::clone(&cancel)).await;
                 for gone in &removed {
                     seen.remove(gone);
                 }
-                if cancel.is_cancelled() {
-                    return;
-                }
-                let ok = this.update(cx, |idx, cx| {
-                    idx.apply_batch(scan_gen, parsed, removed, cx);
-                });
-                if ok.is_err() {
+                if cancel.load(Ordering::Acquire)
+                    || this
+                        .update(cx, |idx, cx| idx.apply_batch(scan_gen, parsed, removed, cx))
+                        .is_err()
+                {
                     return;
                 }
             }
-            if !cancel.is_cancelled() {
+            if !cancel.load(Ordering::Acquire) {
                 let _ = this.update(cx, |idx, cx| {
                     idx.scan_task = None;
-                    let path_gen = &idx.path_gen;
+                    let pg = &idx.path_gen;
                     let mut changed = idx.state.retain_paths(|p| {
-                        seen.contains(p) || path_gen.get(p).copied().unwrap_or(0) > scan_gen
+                        seen.contains(p) || pg.get(p).copied().unwrap_or(0) > scan_gen
                     });
                     changed |= idx.state.set_ready(true);
                     if changed {
@@ -193,21 +192,21 @@ impl NotebookIndex {
             self.refresh_task = None;
             return;
         }
-        let batch: Vec<PathBuf> = std::mem::take(&mut self.pending_refresh)
+        let batch: Vec<_> = std::mem::take(&mut self.pending_refresh)
             .into_iter()
             .collect();
         let refresh_gen = self.bump_gen();
         self.refresh_task = Some(cx.spawn(async move |this, cx| {
-            let (_guard, cancel) = CancelGuard::new();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let _guard = CancelOnDrop(Arc::clone(&cancel));
             let bg = cx.background_executor().clone();
-            let (parsed, removed) = read_and_parse(batch, &bg, cancel.clone()).await;
-            if cancel.is_cancelled() {
-                return;
+            let (parsed, removed) = read_and_parse(batch, &bg, Arc::clone(&cancel)).await;
+            if !cancel.load(Ordering::Acquire) {
+                let _ = this.update(cx, |idx, cx| {
+                    idx.apply_batch(refresh_gen, parsed, removed, cx);
+                    idx.launch_refresh(cx);
+                });
             }
-            let _ = this.update(cx, |idx, cx| {
-                idx.apply_batch(refresh_gen, parsed, removed, cx);
-                idx.launch_refresh(cx);
-            });
         }));
     }
 
@@ -218,57 +217,39 @@ impl NotebookIndex {
     }
 }
 
-fn classify_read(path: &Path) -> ReadKind {
-    match std::fs::read(path) {
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(src) => ReadKind::Ok(src),
-            Err(_) => ReadKind::Unindexable,
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => ReadKind::Deleted,
-        Err(e)
-            if matches!(
-                e.kind(),
-                std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
-            ) =>
-        {
-            ReadKind::Transient
-        }
-        Err(_) => ReadKind::Unreadable,
-    }
-}
-
-/// Read `paths` off-thread, separating removable files from files parsed at `Priority::Low`.
+/// Read `paths` off-thread (distinguishing deleted/unindexable/unreadable from transient errors) and parse at `Priority::Low`.
 async fn read_and_parse(
     paths: Vec<PathBuf>,
     bg: &gpui::BackgroundExecutor,
-    cancel: CancelFlag,
+    cancel: Arc<AtomicBool>,
 ) -> (Vec<(PathBuf, Vec<Note>)>, Vec<PathBuf>) {
-    let rc = cancel.clone();
+    let rc = Arc::clone(&cancel);
     let (raw, removed) = unblock(bg, move || {
         let (mut raw, mut removed) = (Vec::new(), Vec::new());
         for path in paths {
-            if rc.is_cancelled() {
+            if rc.load(Ordering::Acquire) {
                 break;
             }
-            match classify_read(&path) {
-                ReadKind::Ok(src) => raw.push((path, src)),
-                ReadKind::Deleted | ReadKind::Unindexable | ReadKind::Unreadable => {
-                    removed.push(path);
-                }
-                ReadKind::Transient => {}
+            match std::fs::read(&path) {
+                Ok(bytes) => match String::from_utf8(bytes) {
+                    Ok(src) => raw.push((path, src)),
+                    Err(_) => removed.push(path), // invalid UTF-8: omit like Index::scan
+                },
+                Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
+                Err(_) => removed.push(path), // deleted or unreadable
             }
         }
         (raw, removed)
     })
     .await;
-    if cancel.is_cancelled() {
+    if cancel.load(Ordering::Acquire) {
         return (Vec::new(), Vec::new());
     }
     let parsed = bg
         .spawn_with_priority(Priority::Low, async move {
             let mut out = Vec::with_capacity(raw.len());
             for (path, src) in raw {
-                if cancel.is_cancelled() {
+                if cancel.load(Ordering::Acquire) {
                     break;
                 }
                 out.push((path.clone(), notes_in(&org_syntax::parse(&src), &path)));

@@ -8,22 +8,33 @@ pub(super) fn remap_caret(old_text: &str, old_caret: usize, new_text: &str) -> u
     if old_text == new_text || new_text.is_empty() {
         return caret.min(new_text.len());
     }
-    let (p, s) = common_prefix_suffix(old_text, new_text);
+    let (p, s) = common_affixes(old_text, new_text);
     if caret < p {
         return caret;
     }
     if caret >= old_text.len() - s {
         return new_text.len() - (old_text.len() - caret);
     }
-    let old_mid = &old_text[p..old_text.len() - s];
-    let new_mid = &new_text[p..new_text.len() - s];
-    let mapped = p + remap_mid(old_mid, caret - p, new_mid);
+    let mapped = p + remap_mid(
+        &old_text[p..old_text.len() - s],
+        caret - p,
+        &new_text[p..new_text.len() - s],
+    );
     new_text.floor_char_boundary(mapped.min(new_text.len()))
 }
 
 fn remap_mid(old_mid: &str, rel: usize, new_mid: &str) -> usize {
-    let old_lines = line_spans(old_mid);
-    let new_lines = line_spans(new_mid);
+    fn spans(t: &str) -> Vec<(usize, &str)> {
+        let mut off = 0;
+        t.split_inclusive('\n')
+            .map(|l| {
+                let s = off;
+                off += l.len();
+                (s, l)
+            })
+            .collect()
+    }
+    let (old_lines, new_lines) = (spans(old_mid), spans(new_mid));
     if old_lines.is_empty() || new_lines.is_empty() {
         return 0;
     }
@@ -31,69 +42,59 @@ fn remap_mid(old_mid: &str, rel: usize, new_mid: &str) -> usize {
         return map_slice(old_mid, rel, new_mid);
     }
     let matches = lcs_lines(&old_lines, &new_lines);
-    let oi = old_lines
-        .iter()
-        .rposition(|(start, _)| *start <= rel)
-        .unwrap_or(0);
+    let oi = old_lines.iter().rposition(|(s, _)| *s <= rel).unwrap_or(0);
     if let Ok(idx) = matches.binary_search_by_key(&oi, |&(o, _)| o) {
-        let ni = matches[idx].1;
-        return new_lines[ni].0 + (rel - old_lines[oi].0);
+        return new_lines[matches[idx].1].0 + (rel - old_lines[oi].0);
     }
-    let prev = matches.iter().rev().find(|&&(o, _)| o < oi).copied();
-    let next = matches.iter().find(|&&(o, _)| o > oi).copied();
-    let (o_lo, n_lo) = prev.map_or((0, 0), |(o, n)| (o + 1, n + 1));
-    let (o_hi, n_hi) = next.map_or((old_lines.len(), new_lines.len()), |(o, n)| (o, n));
+    let (o_lo, n_lo) = matches
+        .iter()
+        .rev()
+        .find(|&&(o, _)| o < oi)
+        .map_or((0, 0), |&(o, n)| (o + 1, n + 1));
+    let (o_hi, n_hi) = matches
+        .iter()
+        .find(|&&(o, _)| o > oi)
+        .copied()
+        .unwrap_or((old_lines.len(), new_lines.len()));
     if n_lo >= n_hi {
         return new_lines.get(n_lo).map_or(new_mid.len(), |(s, _)| *s);
     }
-    let old_line = old_lines[oi].1;
-    let col = rel - old_lines[oi].0;
-    if o_hi - o_lo == n_hi - n_lo {
-        let (new_start, new_line) = new_lines[n_lo + (oi - o_lo)];
-        return new_start + map_slice(old_line, col, new_line);
+    let (old_line, col) = (old_lines[oi].1, rel - old_lines[oi].0);
+    let same_len = o_hi - o_lo == n_hi - n_lo;
+    let (ni, score) = if same_len {
+        (n_lo + (oi - o_lo), 1)
+    } else {
+        (n_lo..n_hi)
+            .map(|j| {
+                let (cp, cs) = common_affixes(old_line, new_lines[j].1);
+                (j, cp + cs)
+            })
+            .max_by_key(|&(_, score)| score)
+            .unwrap_or((n_lo, 0))
+    };
+    if score > 0 {
+        return new_lines[ni].0 + map_slice(old_line, col, new_lines[ni].1);
     }
-    let best = (n_lo..n_hi)
-        .max_by_key(|&ni| {
-            let (cp, cs) = common_prefix_suffix(old_line, new_lines[ni].1);
-            cp + cs
-        })
-        .unwrap_or(n_lo);
-    let (cp, cs) = common_prefix_suffix(old_line, new_lines[best].1);
-    if cp + cs > 0 {
-        return new_lines[best].0 + map_slice(old_line, col, new_lines[best].1);
-    }
-    let o_start = old_lines[o_lo].0;
-    let o_end = old_lines[o_hi - 1].0 + old_lines[o_hi - 1].1.len();
-    let n_start = new_lines[n_lo].0;
-    let n_end = new_lines[n_hi - 1].0 + new_lines[n_hi - 1].1.len();
-    n_start
-        + map_slice(
-            &old_mid[o_start..o_end],
-            rel - o_start,
-            &new_mid[n_start..n_end],
-        )
-}
-
-fn line_spans(text: &str) -> Vec<(usize, &str)> {
-    let mut out = Vec::new();
-    let mut off = 0;
-    for line in text.split_inclusive('\n') {
-        out.push((off, line));
-        off += line.len();
-    }
-    out
+    let (os, oe) = (
+        old_lines[o_lo].0,
+        old_lines[o_hi - 1].0 + old_lines[o_hi - 1].1.len(),
+    );
+    let (ns, ne) = (
+        new_lines[n_lo].0,
+        new_lines[n_hi - 1].0 + new_lines[n_hi - 1].1.len(),
+    );
+    ns + map_slice(&old_mid[os..oe], rel - os, &new_mid[ns..ne])
 }
 
 fn lcs_lines(a: &[(usize, &str)], b: &[(usize, &str)]) -> Vec<(usize, usize)> {
-    let (n, m) = (a.len(), b.len());
-    let stride = m + 1;
+    let (n, m, stride) = (a.len(), b.len(), b.len() + 1);
     let mut dp = vec![0u32; (n + 1) * stride];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
             dp[i * stride + j] = if a[i].1 == b[j].1 {
-                dp[(i + 1) * stride + (j + 1)] + 1
+                dp[(i + 1) * stride + j + 1] + 1
             } else {
-                dp[(i + 1) * stride + j].max(dp[i * stride + (j + 1)])
+                dp[(i + 1) * stride + j].max(dp[i * stride + j + 1])
             };
         }
     }
@@ -101,9 +102,8 @@ fn lcs_lines(a: &[(usize, &str)], b: &[(usize, &str)]) -> Vec<(usize, usize)> {
     while i < n && j < m {
         if a[i].1 == b[j].1 {
             out.push((i, j));
-            i += 1;
-            j += 1;
-        } else if dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)] {
+            (i, j) = (i + 1, j + 1);
+        } else if dp[(i + 1) * stride + j] >= dp[i * stride + j + 1] {
             i += 1;
         } else {
             j += 1;
@@ -113,28 +113,24 @@ fn lcs_lines(a: &[(usize, &str)], b: &[(usize, &str)]) -> Vec<(usize, usize)> {
 }
 
 fn map_slice(old: &str, caret: usize, new: &str) -> usize {
-    let (p, s) = common_prefix_suffix(old, new);
+    let (p, s) = common_affixes(old, new);
     if caret < p {
         return caret;
     }
     if caret >= old.len() - s {
         return new.len() - (old.len() - caret);
     }
-    let old_span = (old.len() - s - p).max(1);
-    let new_span = new.len() - s - p;
-    let pos = p + ((caret - p) * new_span) / old_span;
+    let pos = p + ((caret - p) * (new.len() - s - p)) / (old.len() - s - p).max(1);
     new.floor_char_boundary(pos.min(new.len()))
 }
 
-fn common_prefix_suffix(a: &str, b: &str) -> (usize, usize) {
+fn common_affixes(a: &str, b: &str) -> (usize, usize) {
     let (ab, bb) = (a.as_bytes(), b.as_bytes());
-    let mut p = ab.iter().zip(bb).take_while(|(x, y)| x == y).count();
-    p = a.floor_char_boundary(p);
-    let (at, bt) = (&ab[p..], &bb[p..]);
-    let mut s = at
+    let p = a.floor_char_boundary(ab.iter().zip(bb).take_while(|(x, y)| x == y).count());
+    let mut s = ab[p..]
         .iter()
         .rev()
-        .zip(bt.iter().rev())
+        .zip(bb[p..].iter().rev())
         .take_while(|(x, y)| x == y)
         .count();
     while s > 0 && (!a.is_char_boundary(a.len() - s) || !b.is_char_boundary(b.len() - s)) {

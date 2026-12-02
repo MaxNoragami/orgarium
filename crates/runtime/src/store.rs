@@ -101,12 +101,15 @@ impl DocumentStore {
     pub fn is_leased(&self, path: &CanonicalPath) -> bool {
         self.state(path).is_some_and(|s| s.leased)
     }
+
     pub fn is_clean(&self, path: &CanonicalPath, cx: &App) -> bool {
         self.docs.get(path).is_none_or(|d| d.is_clean(cx))
     }
+
     pub fn send(&mut self, path: &CanonicalPath, input: Input, cx: &mut Context<Self>) {
         self.apply(path, input, cx);
     }
+
     pub fn save_now(
         &mut self,
         path: &CanonicalPath,
@@ -114,6 +117,7 @@ impl DocumentStore {
     ) -> Task<Result<u64, SaveError>> {
         self.flush(path.clone(), false, cx)
     }
+
     pub fn force_save(
         &mut self,
         path: &CanonicalPath,
@@ -223,15 +227,14 @@ impl DocumentStore {
             if count == 0 {
                 return Ok(Vec::new());
             }
-            let mut pending: Vec<CanonicalPath> = tasks.iter().map(|(p, _)| p.clone()).collect();
+            let mut pending: Vec<_> = tasks.iter().map(|(p, _)| p.clone()).collect();
             let (tx, rx) = async_channel::bounded(count + 1);
             let _w: Vec<_> = tasks
                 .into_iter()
                 .map(|(p, t)| {
                     let tx = tx.clone();
                     cx.spawn(async move |_| {
-                        let res = t.await;
-                        let _ = tx.send(Some((p, res))).await;
+                        let _ = tx.send(Some((p, t.await))).await;
                     })
                 })
                 .collect();
@@ -319,8 +322,8 @@ impl DocumentStore {
         for effect in doc.state.apply(input) {
             match effect {
                 Effect::ArmDebounce => {
-                    let target = path.clone();
                     if let Some(d) = self.docs.get_mut(path) {
+                        let target = path.clone();
                         d.debounce = Some(cx.spawn(async move |this, cx| {
                             cx.background_executor().timer(AUTOSAVE_DELAY).await;
                             let _ =
@@ -340,7 +343,15 @@ impl DocumentStore {
                 } => self.launch_write(path, op_id, expected_base, mode, cx),
                 Effect::StartRead { op_id } => {
                     let p = path.clone();
-                    self.spawn_io(path, op_id, move || disk_read(&p), cx);
+                    self.spawn_io(
+                        path,
+                        op_id,
+                        move || match read_note(&p) {
+                            Ok(found) => IoOutcome::ReadOk(disk_state(found)),
+                            Err(e) => IoOutcome::ReadError(e.to_string()),
+                        },
+                        cx,
+                    );
                 }
                 Effect::ApplyReload { text, hash, epoch } => cx.emit(StoreEvent::Reload {
                     path: path.clone(),
@@ -354,14 +365,12 @@ impl DocumentStore {
                     text,
                 }),
                 Effect::ResolveWaiters { up_to_rev } => {
-                    self.drain_waiters(path, |t, _| t <= up_to_rev, Ok(()));
+                    self.drain_waiters(path, |t, _| t <= up_to_rev, Ok(()))
                 }
                 Effect::FailWaiters {
                     err,
                     include_forced,
-                } => {
-                    self.drain_waiters(path, |_, f| include_forced || !f, Err(err));
-                }
+                } => self.drain_waiters(path, |_, f| include_forced || !f, Err(err)),
                 Effect::NotifyPhase => {
                     if let Some(phase) = self.docs.get(path).map(|d| d.state.phase.clone()) {
                         cx.emit(StoreEvent::PhaseChanged {
@@ -430,10 +439,10 @@ impl DocumentStore {
         work: impl FnOnce() -> IoOutcome + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let done = path.clone();
         let Some(doc) = self.docs.get_mut(path) else {
             return;
         };
+        let done = path.clone();
         doc.io_task = Some(cx.spawn(async move |this, cx| {
             let outcome = unblock(&cx.background_executor().clone(), work).await;
             let _ = this.update(cx, |s, cx| {
@@ -476,12 +485,5 @@ fn disk_write(
             disk_hash,
         }) => IoOutcome::WriteConflict(disk_state(disk_text.zip(disk_hash))),
         Err(e) => IoOutcome::WriteError(e.to_string()),
-    }
-}
-
-fn disk_read(path: &CanonicalPath) -> IoOutcome {
-    match read_note(path) {
-        Ok(found) => IoOutcome::ReadOk(disk_state(found)),
-        Err(e) => IoOutcome::ReadError(e.to_string()),
     }
 }

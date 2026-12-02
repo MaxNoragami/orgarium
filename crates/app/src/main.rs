@@ -12,9 +12,7 @@ use std::path::PathBuf;
 
 const USAGE: &str = "usage: orgarium [NOTE.org] | orgarium --licenses";
 
-/// Keeps the single-instance kernel lock alive for the lifetime of the primary process.
 struct PrimaryLock(#[allow(dead_code)] InstanceGuard);
-
 impl Global for PrimaryLock {}
 
 fn fail(msg: impl std::fmt::Display) -> ! {
@@ -22,7 +20,6 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(2);
 }
 
-/// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Open(PathBuf),
@@ -72,8 +69,7 @@ fn initial_entries(cmd: Command) -> (Vec<SessionEntry>, bool) {
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let cmd = command(&args).unwrap_or_else(|| fail(USAGE));
-    let (entries, is_resume) = initial_entries(cmd);
+    let (entries, is_resume) = initial_entries(command(&args).unwrap_or_else(|| fail(USAGE)));
     let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
     let primary = if std::env::var_os("ORGARIUM_STANDALONE").is_some() {
         None
@@ -87,10 +83,8 @@ fn main() {
     let (url_tx, url_rx) = async_channel::unbounded::<PathBuf>();
     let app = gpui_platform::application();
     app.on_open_urls(move |urls| {
-        for url in urls {
-            if let Some(path) = parse_open_url(&url) {
-                let _ = url_tx.try_send(path);
-            }
+        for path in urls.iter().filter_map(|u| parse_open_url(u)) {
+            let _ = url_tx.try_send(path);
         }
     });
     app.run(move |cx: &mut App| {
@@ -114,25 +108,24 @@ fn main() {
         }
         cx.spawn(async move |cx| {
             while let Ok(path) = url_rx.recv().await {
-                let resolve =
+                let task =
                     cx.update(|cx| runtime::spawn_io(cx, move || CanonicalPath::resolve(&path)));
-                if let Ok(canon) = resolve.await {
+                if let Ok(canon) = task.await {
                     cx.update(|cx| open_or_focus(canon, cx));
                 }
             }
         })
         .detach();
         cx.spawn(async move |cx| {
-            let mut opened_any = false;
+            let mut opened = false;
             for entry in entries {
                 let caret = (entry.caret > 0).then_some(entry.caret);
-                let task = cx.update(|cx| open_or_focus_at(entry.path, caret, is_resume, cx));
-                if task.await {
-                    opened_any = true;
-                }
+                opened |= cx
+                    .update(|cx| open_or_focus_at(entry.path, caret, is_resume, cx))
+                    .await;
             }
             cx.update(|cx| {
-                if !opened_any {
+                if !opened {
                     cx.quit();
                 } else {
                     shell::persist_session(cx);
@@ -166,8 +159,7 @@ pub(crate) fn open_or_focus_at(
         } else {
             runtime::read_note(&p)?
         };
-        let root = notebook::root_for(p.as_path());
-        Ok::<_, std::io::Error>((found, root))
+        Ok::<_, std::io::Error>((found, notebook::root_for(p.as_path())))
     });
     cx.spawn(async move |cx| match load.await {
         Ok((found, root)) => cx.update(|cx| {
@@ -205,9 +197,12 @@ fn open_window_with(
     caret: Option<usize>,
     cx: &mut App,
 ) -> Result<(), String> {
-    let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(980.), px(840.)),
+            cx,
+        ))),
         titlebar: Some(TitlebarOptions {
             title: Some("Orgarium".into()),
             appears_transparent: true,
@@ -222,8 +217,8 @@ fn open_window_with(
         let shell =
             cx.new(|cx| Shell::new(path, notebook_root, text, base_hash, caret, window, cx));
         let weak = shell.downgrade();
-        window.on_window_should_close(cx, move |window, cx| {
-            weak.update(cx, |s, cx| s.request_close(window, cx))
+        window.on_window_should_close(cx, move |w, cx| {
+            weak.update(cx, |s, cx| s.request_close(w, cx))
                 .unwrap_or(true)
         });
         shell
@@ -251,7 +246,7 @@ fn init(cx: &mut App) {
 }
 
 /// Convert a `file://` URL or raw filesystem path delivered by macOS `on_open_urls` into a `PathBuf`.
-fn parse_open_url(raw: &str) -> Option<PathBuf> {
+pub(crate) fn parse_open_url(raw: &str) -> Option<PathBuf> {
     if let Some(rest) = raw.strip_prefix("file://") {
         let rest = rest.split(['?', '#']).next().unwrap_or(rest);
         let path_part = rest.strip_prefix("localhost").unwrap_or(rest);
@@ -262,32 +257,5 @@ fn parse_open_url(raw: &str) -> Option<PathBuf> {
             .unwrap_or(path_part);
         return runtime::decode_path(path_part);
     }
-    if raw.contains("://") || raw.is_empty() {
-        return None;
-    }
-    Some(PathBuf::from(raw))
-}
-
-#[cfg(test)]
-mod url_tests {
-    use super::parse_open_url;
-    use std::path::PathBuf;
-
-    #[test]
-    fn parses_file_urls_and_raw_paths_and_ignores_other_schemes() {
-        assert_eq!(
-            parse_open_url("file:///Users/a/my%20note.org"),
-            Some(PathBuf::from("/Users/a/my note.org"))
-        );
-        assert_eq!(
-            parse_open_url("file://localhost/tmp/a.org?x=1#top"),
-            Some(PathBuf::from("/tmp/a.org"))
-        );
-        assert_eq!(
-            parse_open_url("/tmp/direct.org"),
-            Some(PathBuf::from("/tmp/direct.org"))
-        );
-        assert_eq!(parse_open_url("https://example.com/a.org"), None);
-        assert_eq!(parse_open_url(""), None);
-    }
+    (!raw.is_empty() && !raw.contains("://")).then(|| PathBuf::from(raw))
 }

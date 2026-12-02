@@ -3,10 +3,8 @@ use crate::io::{atomic_write, unblock};
 use crate::path::{CanonicalPath, decode_path, encode_path};
 use gpui::{Context, Task};
 use std::fmt::Write as _;
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{fs, io, time::Duration};
 
 /// One open note and its caret offset saved in the session file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,26 +82,21 @@ impl SessionWriter {
 /// Default per-user session file (`$XDG_STATE_HOME/orgarium/session` on Unix).
 pub fn default_session_path() -> Option<PathBuf> {
     #[cfg(unix)]
+    if let Some(dir) = std::env::var_os("XDG_STATE_HOME")
+        && !dir.is_empty()
     {
-        if let Some(dir) = std::env::var_os("XDG_STATE_HOME")
-            && !dir.is_empty()
-        {
-            return Some(PathBuf::from(dir).join("orgarium/session"));
-        }
-        Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state/orgarium/session"))
+        return Some(PathBuf::from(dir).join("orgarium/session"));
     }
+    #[cfg(unix)]
+    return Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state/orgarium/session"));
     #[cfg(windows)]
-    {
-        Some(
-            PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-                .join("orgarium")
-                .join("session"),
-        )
-    }
+    return Some(
+        PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+            .join("orgarium")
+            .join("session"),
+    );
     #[cfg(not(any(unix, windows)))]
-    {
-        None
-    }
+    None
 }
 
 /// Write `entries` atomically as `<caret>\t<encoded_path>` lines.
@@ -130,16 +123,11 @@ pub fn load_session(file: &Path) -> io::Result<Vec<SessionEntry>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let (mut out, mut seen) = (Vec::new(), std::collections::HashSet::new());
     for line in raw.lines() {
-        let Some((caret_str, encoded)) = line.split_once('\t') else {
-            continue;
-        };
-        let (Ok(caret), Some(decoded)) = (caret_str.parse::<usize>(), decode_path(encoded)) else {
-            continue;
-        };
-        if let Ok(path) = CanonicalPath::resolve(&decoded)
+        if let Some((c, enc)) = line.split_once('\t')
+            && let (Ok(caret), Some(dec)) = (c.parse(), decode_path(enc))
+            && let Ok(path) = CanonicalPath::resolve(&dec)
             && seen.insert(path.clone())
         {
             out.push(SessionEntry { path, caret });

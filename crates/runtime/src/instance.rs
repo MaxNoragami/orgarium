@@ -12,14 +12,11 @@ const POLL_STEP: Duration = Duration::from_millis(10);
 
 /// Result of attempting to become (or hand off to) the single running Orgarium process.
 pub enum InstanceRole {
-    /// This process owns the kernel lock and accepts secondary launch requests on `incoming`.
     Primary {
         guard: InstanceGuard,
         incoming: async_channel::Receiver<CanonicalPath>,
     },
-    /// Another running process accepted the paths; this process should exit cleanly.
     HandedOff,
-    /// Lock or socket setup failed (for example in a strict sandbox); run standalone.
     Standalone,
 }
 
@@ -51,17 +48,15 @@ impl Drop for InstanceGuard {
 pub struct SingleInstance;
 
 impl SingleInstance {
-    /// Acquire the default per-user runtime directory lock or hand `paths` off in one request.
     pub fn acquire(paths: &[CanonicalPath]) -> InstanceRole {
         Self::acquire_in(&default_runtime_dir(), paths)
     }
 
-    /// Acquire the lock in `dir` (used directly by isolated tests) or hand `paths` off to its owner.
     pub fn acquire_in(dir: &Path, paths: &[CanonicalPath]) -> InstanceRole {
         if fs::create_dir_all(dir).is_err() {
             return InstanceRole::Standalone;
         }
-        let Ok(lock_file) = OpenOptions::new()
+        let Ok(lock) = OpenOptions::new()
             .create(true)
             .read(true)
             .write(true)
@@ -70,15 +65,15 @@ impl SingleInstance {
         else {
             return InstanceRole::Standalone;
         };
-        match lock_file.try_lock() {
-            Ok(()) => start_primary(dir, lock_file),
+        match lock.try_lock() {
+            Ok(()) => start_primary(dir, lock),
             Err(TryLockError::WouldBlock) => hand_off(dir, paths),
             Err(TryLockError::Error(_)) => InstanceRole::Standalone,
         }
     }
 }
 
-fn start_primary(dir: &Path, lock_file: File) -> InstanceRole {
+fn start_primary(dir: &Path, lock: File) -> InstanceRole {
     let Ok((sock_name, sock_path)) = socket_name(dir) else {
         return InstanceRole::Standalone;
     };
@@ -107,7 +102,7 @@ fn start_primary(dir: &Path, lock_file: File) -> InstanceRole {
             listener_thread: Some(handle),
             sock_path,
             sock_name,
-            _lock: lock_file,
+            _lock: lock,
         },
         incoming: rx,
     }
@@ -169,11 +164,25 @@ fn send_open(
     }
     payload.push('\n');
     write_all_until(stream, payload.as_bytes(), deadline)?;
-    let reply = read_line_until(stream, deadline)?;
-    if reply.trim() == "ok" {
+    if read_line_until(stream, deadline)?.trim() == "ok" {
         Ok(())
     } else {
         Err(io::Error::other("unexpected ipc reply"))
+    }
+}
+
+fn poll_io<T>(deadline: Instant, mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        match op() {
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Err(io::Error::from(ErrorKind::TimedOut));
+                }
+                std::thread::sleep(POLL_STEP);
+            }
+            res => return res,
+        }
     }
 }
 
@@ -183,42 +192,24 @@ fn write_all_until(
     deadline: Instant,
 ) -> io::Result<()> {
     while !buf.is_empty() {
-        match stream.write(buf) {
-            Ok(0) => return Err(io::Error::from(ErrorKind::WriteZero)),
-            Ok(n) => buf = &buf[n..],
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
-                    return Err(io::Error::from(ErrorKind::TimedOut));
-                }
-                std::thread::sleep(POLL_STEP);
-            }
-            Err(e) => return Err(e),
+        let n = poll_io(deadline, || stream.write(buf))?;
+        if n == 0 {
+            return Err(io::Error::from(ErrorKind::WriteZero));
         }
+        buf = &buf[n..];
     }
     Ok(())
 }
 
 fn read_line_until(stream: &mut LocalSocketStream, deadline: Instant) -> io::Result<String> {
-    let mut out = Vec::with_capacity(256);
-    let mut byte = [0u8; 1];
+    let (mut out, mut byte) = (Vec::with_capacity(256), [0u8; 1]);
     loop {
-        match stream.read(&mut byte) {
-            Ok(0) => break,
-            Ok(_) => {
-                out.push(byte[0]);
-                if byte[0] == b'\n' || out.len() >= 1024 * 1024 {
-                    break;
-                }
-            }
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
-                    return Err(io::Error::from(ErrorKind::TimedOut));
-                }
-                std::thread::sleep(POLL_STEP);
-            }
-            Err(e) => return Err(e),
+        if poll_io(deadline, || stream.read(&mut byte))? == 0 {
+            break;
+        }
+        out.push(byte[0]);
+        if byte[0] == b'\n' || out.len() >= 1024 * 1024 {
+            break;
         }
     }
     String::from_utf8(out).map_err(|_| io::Error::new(ErrorKind::InvalidData, "invalid utf-8"))
@@ -228,17 +219,20 @@ fn read_line_until(stream: &mut LocalSocketStream, deadline: Instant) -> io::Res
 fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
     use interprocess::local_socket::GenericFilePath;
     let path = dir.join("orgarium.sock");
-    let name = path.clone().to_fs_name::<GenericFilePath>()?.into_owned();
-    Ok((name, Some(path)))
+    Ok((
+        path.clone().to_fs_name::<GenericFilePath>()?.into_owned(),
+        Some(path),
+    ))
 }
 
 #[cfg(windows)]
 fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
     use interprocess::local_socket::GenericNamespaced;
-    let hash = crate::hash_bytes(dir.to_string_lossy().as_bytes());
-    let pipe = format!("orgarium-{:x?}", &hash);
-    let name = pipe.to_ns_name::<GenericNamespaced>()?.into_owned();
-    Ok((name, None))
+    let pipe = format!(
+        "orgarium-{:x?}",
+        crate::hash_bytes(dir.to_string_lossy().as_bytes())
+    );
+    Ok((pipe.to_ns_name::<GenericNamespaced>()?.into_owned(), None))
 }
 
 fn default_runtime_dir() -> PathBuf {

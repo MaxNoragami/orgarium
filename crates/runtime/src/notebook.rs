@@ -14,8 +14,7 @@ pub struct Notebook {
     index: Entity<NotebookIndex>,
     store: Entity<DocumentStore>,
     _watcher: Option<Entity<FolderWatcher>>,
-    _watch_sub: Option<Subscription>,
-    _index_sub: Subscription,
+    _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<IndexEvent> for Notebook {}
@@ -25,22 +24,22 @@ impl Notebook {
     pub fn open(root: PathBuf, store: Entity<DocumentStore>, cx: &mut App) -> Entity<Self> {
         let index = cx.new(|_| NotebookIndex::new(root.clone()));
         #[cfg(not(any(test, feature = "test-support")))]
-        {
+        let watcher = {
             let scan_idx = index.downgrade();
-            let watcher = FolderWatcher::spawn_then(
+            Some(FolderWatcher::spawn_then(
                 root,
                 move |cx| {
                     let _ = scan_idx.update(cx, |idx, cx| idx.start_scan(cx));
                 },
                 cx,
-            );
-            Self::build(index, store, Some(watcher), cx)
-        }
+            ))
+        };
         #[cfg(any(test, feature = "test-support"))]
-        {
+        let watcher = {
             index.update(cx, |idx, cx| idx.start_scan(cx));
-            Self::build(index, store, None, cx)
-        }
+            None
+        };
+        Self::build(index, store, watcher, cx)
     }
 
     /// Open `root` driven by a deterministic raw watch channel, starting the watcher before the initial scan.
@@ -64,20 +63,18 @@ impl Notebook {
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx| {
-            let index_sub = cx.subscribe(&index, |_, _, ev: &IndexEvent, cx| {
-                cx.emit(ev.clone());
-            });
-            let watch_sub = watcher.as_ref().map(|w| {
-                cx.subscribe(w, |nb: &mut Self, _, ev: &WatchEvent, cx| {
-                    nb.dispatch_watch_event(ev, cx);
-                })
-            });
+            let mut subs =
+                vec![cx.subscribe(&index, |_, _, ev: &IndexEvent, cx| cx.emit(ev.clone()))];
+            if let Some(w) = &watcher {
+                subs.push(cx.subscribe(w, |nb: &mut Self, _, ev: &WatchEvent, cx| {
+                    nb.dispatch_watch_event(ev, cx)
+                }));
+            }
             Self {
                 index,
                 store,
                 _watcher: watcher,
-                _watch_sub: watch_sub,
-                _index_sub: index_sub,
+                _subs: subs,
             }
         })
     }

@@ -38,7 +38,14 @@ pub(super) fn open(
     path: PathBuf,
 ) -> (Entity<Shell>, &mut VisualTestContext) {
     app.update(crate::init);
-    let (shell, cx) = app.add_window_view(move |window, cx| Shell::open(path, window, cx).unwrap());
+    let (shell, cx) = app.add_window_view(move |window, cx| {
+        let canon = runtime::CanonicalPath::resolve(&path).unwrap();
+        let root = notebook::root_for(canon.as_path());
+        let (text, hash) = runtime::read_note(&canon)
+            .unwrap()
+            .map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
+        Shell::new(canon, root, text, hash, None, window, cx)
+    });
     cx.simulate_resize(size(px(900.), px(800.)));
     cx.run_until_parked();
     (shell, cx)
@@ -403,92 +410,6 @@ fn open_or_focus_reuses_existing_window_and_opens_second_for_another_note() {
     app.run_until_parked();
     app.update(|cx| {
         assert_eq!(cx.windows().len(), 2, "opens second window for other note");
-        for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| window.remove_window());
-        }
-    });
-    app.run_until_parked();
-}
-
-#[test]
-fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
-    let dir = tempfile::tempdir().unwrap();
-    let (a, b) = notes(&real(&dir), "#+title: A\n", "#+title: B\n");
-    let ca = runtime::CanonicalPath::resolve(&a).unwrap();
-    let cb = runtime::CanonicalPath::resolve(&b).unwrap();
-    let app = app();
-    app.update(|cx| {
-        crate::init(cx);
-        crate::open_or_focus(ca.clone(), cx);
-        crate::open_or_focus(cb.clone(), cx);
-    });
-    app.run_until_parked();
-    let (w1, w2) = app.update(|cx| {
-        let wins: Vec<_> = cx
-            .windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<Shell>())
-            .collect();
-        assert_eq!(wins.len(), 2);
-        let find = |p: &runtime::CanonicalPath| {
-            wins.iter()
-                .copied()
-                .find(|w| w.read_with(cx, |s, _| &s.path == p).unwrap_or(false))
-                .unwrap()
-        };
-        (find(&ca), find(&cb))
-    });
-
-    // Both windows share the exact same Notebook entity.
-    let (idx1, idx2) = app.update(|cx| {
-        let i1 = w1.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
-        let i2 = w2.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
-        let _ = w2.update(cx, |s, _, cx| {
-            let path = s.path.clone();
-            s.store.update(cx, |st, cx| {
-                st.send(&path, runtime::Input::LeaseChanged { leased: true }, cx)
-            });
-        });
-        (i1, i2)
-    });
-    assert_eq!(idx1, idx2, "shared NotebookIndex per notebook root");
-
-    // Edit both notes; a lease on window 2 prevents window 1's request_quit from flushing/quitting.
-    app.update(|cx| {
-        let _ = w1.update(cx, |s, _, cx| {
-            s.page.update(cx, |p, cx| {
-                p.editor.type_text("A1");
-                p.editor.note.revision();
-                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
-            });
-        });
-        let _ = w2.update(cx, |s, _, cx| {
-            s.page.update(cx, |p, cx| {
-                p.editor.type_text("B1");
-                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
-            });
-        });
-        let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));
-    });
-    app.run_until_parked();
-    assert_eq!(fs::read_to_string(&a).unwrap(), "#+title: A\n");
-    assert_eq!(fs::read_to_string(&b).unwrap(), "#+title: B\n");
-
-    // Clearing window 2's lease lets request_quit flush BOTH windows to disk.
-    app.update(|cx| {
-        let _ = w2.update(cx, |s, _, cx| {
-            let path = s.path.clone();
-            s.store.update(cx, |st, cx| {
-                st.send(&path, runtime::Input::LeaseChanged { leased: false }, cx)
-            });
-        });
-        let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));
-    });
-    app.run_until_parked();
-    assert!(fs::read_to_string(&a).unwrap().contains("A1"));
-    assert!(fs::read_to_string(&b).unwrap().contains("B1"));
-
-    app.update(|cx| {
         for w in cx.windows() {
             let _ = w.update(cx, |_, window, _| window.remove_window());
         }

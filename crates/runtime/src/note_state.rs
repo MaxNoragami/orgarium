@@ -26,15 +26,6 @@ pub enum SaveMode {
     Force,
 }
 
-impl SaveMode {
-    fn merge(existing: Option<Self>, incoming: Self) -> Self {
-        match (existing, incoming) {
-            (Some(Self::Force), _) | (_, Self::Force) => Self::Force,
-            _ => Self::Normal,
-        }
-    }
-}
-
 /// High-level synchronization phase of an open note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -168,13 +159,9 @@ impl NoteState {
     /// Re-initialize on reopen while keeping `op_seq` and `leased` so stale completions stay rejected.
     pub fn reset(&mut self, base: DiskState, rev: u64) {
         self.epoch += 1;
-        self.base = base;
-        self.live_rev = rev;
-        self.saved_rev = rev;
-        self.phase = Phase::Synced;
-        self.io = IoSlot::Idle;
-        self.pending_save = None;
-        self.disk_recheck = false;
+        (self.base, self.live_rev, self.saved_rev) = (base, rev, rev);
+        (self.phase, self.io, self.pending_save, self.disk_recheck) =
+            (Phase::Synced, IoSlot::Idle, None, false);
     }
 
     pub fn is_saving(&self) -> bool {
@@ -198,10 +185,10 @@ impl NoteState {
                     *user_reload = false;
                 }
                 if !matches!(self.phase, Phase::Conflict(_)) {
-                    let notify = matches!(self.phase, Phase::Error(_));
+                    let was_err = matches!(self.phase, Phase::Error(_));
                     self.phase = Phase::Dirty;
                     out.push(Effect::ArmDebounce);
-                    if notify {
+                    if was_err {
                         out.push(Effect::NotifyPhase);
                     }
                 }
@@ -212,10 +199,7 @@ impl NoteState {
                 match self.io {
                     IoSlot::Idle => self.start_write(SaveMode::Normal, &mut out),
                     IoSlot::Writing { rev, .. } if rev >= self.live_rev => {}
-                    _ => {
-                        self.pending_save =
-                            Some(SaveMode::merge(self.pending_save, SaveMode::Normal))
-                    }
+                    _ => self.queue_save(SaveMode::Normal),
                 }
             }
             Input::DebounceFired => {}
@@ -241,6 +225,13 @@ impl NoteState {
             Input::IoDone { op_id, outcome } => self.on_io_done(op_id, outcome, &mut out),
         }
         out
+    }
+
+    fn queue_save(&mut self, mode: SaveMode) {
+        self.pending_save = Some(match (self.pending_save, mode) {
+            (Some(SaveMode::Force), _) | (_, SaveMode::Force) => SaveMode::Force,
+            _ => SaveMode::Normal,
+        });
     }
 
     fn set_phase(&mut self, next: Phase, out: &mut Vec<Effect>) {
@@ -320,11 +311,9 @@ impl NoteState {
                 self.start_write(mode, out);
             }
             IoSlot::Writing {
-                rev: f_rev,
-                mode: f_mode,
-                ..
-            } if self.live_rev <= f_rev && (!force || f_mode == SaveMode::Force) => {}
-            _ => self.pending_save = Some(SaveMode::merge(self.pending_save, mode)),
+                rev: r, mode: m, ..
+            } if self.live_rev <= r && (!force || m == SaveMode::Force) => {}
+            _ => self.queue_save(mode),
         }
     }
 
@@ -353,8 +342,11 @@ impl NoteState {
     }
 
     fn on_io_done(&mut self, op_id: u64, outcome: IoOutcome, out: &mut Vec<Effect>) {
-        if !matches!(self.io, IoSlot::Writing { op_id: id, .. } | IoSlot::Reading { op_id: id, .. } if id == op_id)
-        {
+        let active = match self.io {
+            IoSlot::Writing { op_id: id, .. } | IoSlot::Reading { op_id: id, .. } => id == op_id,
+            IoSlot::Idle => false,
+        };
+        if !active {
             return;
         }
         match (std::mem::replace(&mut self.io, IoSlot::Idle), outcome) {
@@ -363,21 +355,12 @@ impl NoteState {
                     text: Arc::clone(&text),
                     hash,
                 };
-                self.saved_rev = self.saved_rev.max(rev);
-                self.live_rev = self.live_rev.max(rev);
+                (self.saved_rev, self.live_rev) = (self.saved_rev.max(rev), self.live_rev.max(rev));
                 out.push(Effect::UpdateIndex { rev, text });
                 out.push(Effect::ResolveWaiters {
                     up_to_rev: self.saved_rev,
                 });
-                let next = if self.live_rev == self.saved_rev {
-                    Phase::Synced
-                } else {
-                    Phase::Dirty
-                };
-                self.set_phase(next, out);
-                if self.phase == Phase::Dirty && self.pending_save.is_none() {
-                    out.push(Effect::ArmDebounce);
-                }
+                self.sync_clean_phase(out);
                 self.drain(out);
             }
             (IoSlot::Writing { .. }, IoOutcome::WriteConflict(d)) => {
@@ -400,6 +383,18 @@ impl NoteState {
                 });
             }
             _ => self.drain(out),
+        }
+    }
+
+    fn sync_clean_phase(&mut self, out: &mut Vec<Effect>) {
+        let next = if self.live_rev > self.saved_rev {
+            Phase::Dirty
+        } else {
+            Phase::Synced
+        };
+        self.set_phase(next, out);
+        if self.phase == Phase::Dirty && self.pending_save.is_none() {
+            out.push(Effect::ArmDebounce);
         }
     }
 
@@ -435,15 +430,7 @@ impl NoteState {
     fn on_read_ok(&mut self, user_reload: bool, disk: DiskState, out: &mut Vec<Effect>) {
         if !user_reload && disk.hash() == self.base.hash() {
             if matches!(self.phase, Phase::Conflict(_) | Phase::Error(_)) {
-                let next = if self.live_rev > self.saved_rev {
-                    Phase::Dirty
-                } else {
-                    Phase::Synced
-                };
-                self.set_phase(next, out);
-                if self.phase == Phase::Dirty && self.pending_save.is_none() {
-                    out.push(Effect::ArmDebounce);
-                }
+                self.sync_clean_phase(out);
             }
             return self.drain(out);
         }
@@ -466,16 +453,16 @@ impl NoteState {
                 text: Arc::clone(&text),
                 hash,
             };
-            self.live_rev = 0;
-            self.saved_rev = 0;
-            self.pending_save = None;
-            out.push(Effect::CancelDebounce);
-            out.push(Effect::ApplyReload {
-                text,
-                hash,
-                epoch: self.epoch,
-            });
-            out.push(Effect::ResolveWaiters { up_to_rev: prev });
+            (self.live_rev, self.saved_rev, self.pending_save) = (0, 0, None);
+            out.extend([
+                Effect::CancelDebounce,
+                Effect::ApplyReload {
+                    text,
+                    hash,
+                    epoch: self.epoch,
+                },
+                Effect::ResolveWaiters { up_to_rev: prev },
+            ]);
             self.set_phase(Phase::Synced, out);
             self.drain(out);
         } else if forcing {

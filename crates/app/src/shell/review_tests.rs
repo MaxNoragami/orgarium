@@ -380,3 +380,81 @@ fn reverting_disk_to_base_clears_conflict_and_resumes_autosave() {
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), "base\nmine");
 }
+
+#[test]
+fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = notes(&real(&dir), "#+title: A\n", "#+title: B\n");
+    let ca = CanonicalPath::resolve(&a).unwrap();
+    let cb = CanonicalPath::resolve(&b).unwrap();
+    let app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        crate::open_or_focus(ca.clone(), cx);
+        crate::open_or_focus(cb.clone(), cx);
+    });
+    app.run_until_parked();
+    let (w1, w2) = app.update(|cx| {
+        let wins: Vec<_> = cx
+            .windows()
+            .into_iter()
+            .filter_map(|w| w.downcast::<Shell>())
+            .collect();
+        assert_eq!(wins.len(), 2);
+        let find = |p: &CanonicalPath| {
+            wins.iter()
+                .copied()
+                .find(|w| w.read_with(cx, |s, _| &s.path == p).unwrap_or(false))
+                .unwrap()
+        };
+        (find(&ca), find(&cb))
+    });
+    let (idx1, idx2) = app.update(|cx| {
+        let i1 = w1.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
+        let i2 = w2.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
+        let _ = w2.update(cx, |s, _, cx| {
+            let path = s.path.clone();
+            s.store.update(cx, |st, cx| {
+                st.send(&path, runtime::Input::LeaseChanged { leased: true }, cx)
+            });
+        });
+        (i1, i2)
+    });
+    assert_eq!(idx1, idx2, "shared NotebookIndex per notebook root");
+    app.update(|cx| {
+        let _ = w1.update(cx, |s, _, cx| {
+            s.page.update(cx, |p, cx| {
+                p.editor.type_text("A1");
+                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
+            });
+        });
+        let _ = w2.update(cx, |s, _, cx| {
+            s.page.update(cx, |p, cx| {
+                p.editor.type_text("B1");
+                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
+            });
+        });
+        let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));
+    });
+    app.run_until_parked();
+    assert_eq!(fs::read_to_string(&a).unwrap(), "#+title: A\n");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "#+title: B\n");
+    app.update(|cx| {
+        let _ = w2.update(cx, |s, _, cx| {
+            let path = s.path.clone();
+            s.store.update(cx, |st, cx| {
+                st.send(&path, runtime::Input::LeaseChanged { leased: false }, cx)
+            });
+        });
+        let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));
+    });
+    app.run_until_parked();
+    assert!(fs::read_to_string(&a).unwrap().contains("A1"));
+    assert!(fs::read_to_string(&b).unwrap().contains("B1"));
+    app.update(|cx| {
+        for w in cx.windows() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+    });
+    app.run_until_parked();
+}

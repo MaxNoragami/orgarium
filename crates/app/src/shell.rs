@@ -66,6 +66,7 @@ pub(super) enum Miss {
 }
 
 /// Where the caret goes in a note opened by navigation.
+#[derive(Clone)]
 pub(super) enum Arrival {
     /// At the heading with this ID, or at the top for the note's own ID or none.
     Id(Option<String>),
