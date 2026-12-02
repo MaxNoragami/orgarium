@@ -144,6 +144,7 @@ impl Shell {
                 self.notebook
                     .update(cx, |nb, cx| nb.update_from_text(path, text, cx));
                 self.error = None;
+                self.save_session(cx);
                 cx.notify();
             }
             StoreEvent::Reload {
@@ -327,12 +328,12 @@ impl Shell {
         if self.store.read(cx).is_leased(&self.path) {
             return false;
         }
-        self.save_session(cx);
         let owner = cx.entity_id();
         let path = self.path.clone();
         if self.store.read(cx).is_clean(&path, cx) {
             self.store
                 .update(cx, |s, cx| s.release_owner(&path, owner, cx));
+            enqueue_session(collect_session(None, Some(owner), cx), cx);
             return true;
         }
         let leave = self.store.update(cx, |s, cx| s.prepare_leave(&path, cx));
@@ -344,6 +345,7 @@ impl Shell {
                 if s.still_at(&path, flushed_rev, cx) && s.store.read(cx).is_clean(&path, cx) {
                     s.store
                         .update(cx, |st, cx| st.release_owner(&path, owner, cx));
+                    enqueue_session(collect_session(None, Some(owner), cx), cx);
                     window.remove_window();
                 }
             });
@@ -351,7 +353,7 @@ impl Shell {
         false
     }
 
-    /// Flush all dirty open windows and the final session snapshot within a deadline, then revalidate and quit.
+    /// Flush all dirty open windows within a deadline, then snapshot and flush the final session before quitting.
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
         if self.store.read(cx).is_leased(&self.path) {
             return;
@@ -365,15 +367,21 @@ impl Shell {
             }
             paths.push(s.path.clone());
         }
-        let session = flush_session_with(
-            Some(self.session_entry(cx)),
-            Some(self_id),
-            QUIT_FLUSH_DEADLINE,
-            cx,
-        );
         let all_clean = paths.iter().all(|p| self.store.read(cx).is_clean(p, cx));
-        if all_clean && session.is_none() {
-            cx.quit();
+        if all_clean {
+            let Some(sess) = flush_session_with(
+                Some(self.session_entry(cx)),
+                Some(self_id),
+                QUIT_FLUSH_DEADLINE,
+                cx,
+            ) else {
+                cx.quit();
+                return;
+            };
+            self.pending_close = Some(cx.spawn(async move |_, cx| {
+                sess.await;
+                let _ = cx.update(|cx| cx.quit());
+            }));
             return;
         }
         let flush = self
@@ -381,21 +389,30 @@ impl Shell {
             .update(cx, |s, cx| s.flush_all(paths, QUIT_FLUSH_DEADLINE, cx));
         self.pending_close = Some(cx.spawn(async move |this, cx| {
             let Ok(flushed) = flush.await else { return };
-            if let Some(sess) = session {
-                sess.await;
-            }
             let by_path: HashMap<_, _> = flushed.into_iter().collect();
-            let _ = this.update(cx, |s, cx| {
-                if !s.can_quit_with(&by_path, cx) {
-                    return;
-                }
-                for other in live_other_shells(Some(self_id), cx) {
-                    if !other.read(cx).can_quit_with(&by_path, cx) {
-                        return;
+            let sess = this
+                .update(cx, |s, cx| {
+                    if !s.can_quit_with(&by_path, cx)
+                        || live_other_shells(Some(self_id), cx)
+                            .iter()
+                            .any(|o| !o.read(cx).can_quit_with(&by_path, cx))
+                    {
+                        return None;
                     }
-                }
-                cx.quit();
-            });
+                    Some(flush_session_with(
+                        Some(s.session_entry(cx)),
+                        Some(self_id),
+                        QUIT_FLUSH_DEADLINE,
+                        cx,
+                    ))
+                })
+                .ok()
+                .flatten();
+            let Some(sess) = sess else { return };
+            if let Some(task) = sess {
+                task.await;
+            }
+            let _ = cx.update(|cx| cx.quit());
         }));
     }
 

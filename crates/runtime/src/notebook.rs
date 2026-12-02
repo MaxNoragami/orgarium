@@ -1,6 +1,5 @@
 //! Unified notebook unit owning a folder watcher and index and routing disk events to the store.
 use crate::indexer::{IndexEvent, NotebookIndex};
-use crate::io::IoPool;
 use crate::path::CanonicalPath;
 use crate::store::DocumentStore;
 use crate::watcher::{FolderWatcher, RawWatchEvent, WatchEvent};
@@ -23,25 +22,22 @@ impl EventEmitter<IndexEvent> for Notebook {}
 
 impl Notebook {
     /// Open `root`, starting the OS watcher before the initial scan and routing events to index and `store`.
-    pub fn open(
-        root: PathBuf,
-        store: Entity<DocumentStore>,
-        io: IoPool,
-        cx: &mut App,
-    ) -> Entity<Self> {
-        let index = cx.new(|_| NotebookIndex::new(root.clone(), io));
-        if io == IoPool::Blocking {
+    pub fn open(root: PathBuf, store: Entity<DocumentStore>, cx: &mut App) -> Entity<Self> {
+        let index = cx.new(|_| NotebookIndex::new(root.clone()));
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
             let scan_idx = index.downgrade();
             let watcher = FolderWatcher::spawn_then(
                 root,
-                io,
                 move |cx| {
                     let _ = scan_idx.update(cx, |idx, cx| idx.start_scan(cx));
                 },
                 cx,
             );
             Self::build(index, store, Some(watcher), cx)
-        } else {
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        {
             index.update(cx, |idx, cx| idx.start_scan(cx));
             Self::build(index, store, None, cx)
         }
@@ -52,10 +48,9 @@ impl Notebook {
         root: PathBuf,
         store: Entity<DocumentStore>,
         rx: async_channel::Receiver<RawWatchEvent>,
-        io: IoPool,
         cx: &mut App,
     ) -> Entity<Self> {
-        let index = cx.new(|_| NotebookIndex::new(root.clone(), io));
+        let index = cx.new(|_| NotebookIndex::new(root.clone()));
         let watcher = FolderWatcher::from_channel(root, None, rx, cx);
         let notebook = Self::build(index.clone(), store, Some(watcher), cx);
         index.update(cx, |idx, cx| idx.start_scan(cx));

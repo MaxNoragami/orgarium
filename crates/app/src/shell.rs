@@ -13,6 +13,8 @@ mod reload;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
+mod session_tests;
+#[cfg(test)]
 mod tests;
 
 pub use registry::{focus_existing, init_store, persist_session, store};

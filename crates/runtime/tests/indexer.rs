@@ -1,6 +1,7 @@
 use gpui::{AppContext, TestAppContext};
 use notebook::Index;
-use runtime::{CanonicalPath, IndexEvent, IoPool, NotebookIndex, WriterGate};
+use runtime::test_support::IoPause;
+use runtime::{CanonicalPath, IndexEvent, NotebookIndex};
 use std::fs;
 use std::sync::{Arc, Mutex};
 
@@ -17,12 +18,8 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
         .unwrap();
     }
 
-    let (gate, ctrl) = WriterGate::pair();
-    let index = cx.new(|_| {
-        NotebookIndex::new(root.clone(), IoPool::Background)
-            .with_batch_size(2)
-            .with_gate(gate)
-    });
+    let pause = IoPause::before();
+    let index = cx.new(|_| NotebookIndex::new(root.clone()).with_batch_size(2));
     let updates = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&updates);
     let _sub = cx.update(|cx| {
@@ -35,12 +32,15 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
 
     index.update(cx, |idx, cx| idx.start_scan(cx));
     cx.run_until_parked();
-    assert!(ctrl.try_take_started(), "batch 1 paused at gate");
+    assert!(pause.try_take_started(), "directory walk paused");
+    pause.release();
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "batch 1 paused");
     assert!(!index.read_with(cx, |i, _| i.snapshot().is_ready()));
 
     // Release 3 batches (2 + 2 + 1 = 5 notes).
     for expected in [2, 4, 5] {
-        ctrl.release();
+        pause.release();
         cx.run_until_parked();
         assert_eq!(
             index.read_with(cx, |i, _| i.snapshot().notes().len()),
@@ -67,7 +67,7 @@ async fn update_from_doc_skips_rebuild_when_titles_and_ids_are_unchanged(cx: &mu
     let root = dir.path().canonicalize().unwrap();
     let path = CanonicalPath::resolve(&root.join("a.org")).unwrap();
 
-    let index = cx.new(|_| NotebookIndex::new(root, IoPool::Background));
+    let index = cx.new(|_| NotebookIndex::new(root));
     let doc1 = org_syntax::parse("#+title: Alpha\n\nFirst body.\n");
     let changed1 = index.update(cx, |idx, cx| idx.update_from_doc(&path, &doc1, cx));
     assert!(changed1);
@@ -99,22 +99,21 @@ async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
     fs::write(&file, "#+title: Old\n").unwrap();
     let path = CanonicalPath::resolve(&file).unwrap();
 
-    let (gate, ctrl) = WriterGate::pair();
-    let index = cx.new(|_| {
-        NotebookIndex::new(root, IoPool::Background)
-            .with_batch_size(1)
-            .with_gate(gate)
-    });
+    let pause = IoPause::before();
+    let index = cx.new(|_| NotebookIndex::new(root).with_batch_size(1));
 
     index.update(cx, |idx, cx| idx.start_scan(cx));
     cx.run_until_parked();
-    assert!(ctrl.try_take_started());
+    assert!(pause.try_take_started());
+    pause.release();
+    cx.run_until_parked();
+    assert!(pause.try_take_started());
 
     // User edits title live while scan batch is paused.
     let live_doc = org_syntax::parse("#+title: Live New\n");
     index.update(cx, |idx, cx| idx.update_from_doc(&path, &live_doc, cx));
 
-    ctrl.release();
+    pause.release();
     cx.run_until_parked();
     let snap = index.read_with(cx, |i, _| i.snapshot());
     assert!(snap.is_ready());
@@ -133,7 +132,7 @@ async fn rescan_removes_deleted_notes_and_clears_their_ids(cx: &mut TestAppConte
     fs::write(&a, ":PROPERTIES:\n:ID: gone-id\n:END:\n#+title: A\n").unwrap();
     fs::write(&b, ":PROPERTIES:\n:ID: keep-id\n:END:\n#+title: B\n").unwrap();
 
-    let index = cx.new(|_| NotebookIndex::new(root.clone(), IoPool::Background));
+    let index = cx.new(|_| NotebookIndex::new(root.clone()));
     index.update(cx, |idx, cx| idx.start_scan(cx));
     cx.run_until_parked();
     assert_eq!(
@@ -165,19 +164,16 @@ async fn rescan_preserves_notes_newly_indexed_by_watcher_mid_scan(cx: &mut TestA
     )
     .unwrap();
 
-    let (gate, ctrl) = WriterGate::pair();
-    let index = cx.new(|_| {
-        NotebookIndex::new(root.clone(), IoPool::Background)
-            .with_batch_size(1)
-            .with_gate(gate)
-    });
+    let pause = IoPause::before();
+    let index = cx.new(|_| NotebookIndex::new(root.clone()).with_batch_size(1));
 
     index.update(cx, |idx, cx| idx.start_scan(cx));
     cx.run_until_parked();
-    assert!(
-        ctrl.try_take_started(),
-        "scan batch paused after enumeration"
-    );
+    assert!(pause.try_take_started(), "walk paused");
+    pause.release();
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "scan batch paused after walk");
+    pause.disarm();
 
     // A new note is created after enumeration and indexed by the watcher before the scan finishes.
     let new_note = root.join("new.org");
@@ -199,7 +195,7 @@ async fn rescan_preserves_notes_newly_indexed_by_watcher_mid_scan(cx: &mut TestA
     );
 
     // Finishing the scan must NOT prune the newly watcher-indexed note.
-    ctrl.release();
+    pause.release();
     cx.run_until_parked();
     let snap = index.read_with(cx, |i, _| i.snapshot());
     assert!(snap.is_ready());
@@ -214,7 +210,7 @@ async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContex
     let a = root.join("a.org");
     fs::write(&a, ":PROPERTIES:\n:ID: bad-utf8\n:END:\n#+title: Valid\n").unwrap();
 
-    let index = cx.new(|_| NotebookIndex::new(root.clone(), IoPool::Background));
+    let index = cx.new(|_| NotebookIndex::new(root.clone()));
     index.update(cx, |idx, cx| idx.start_scan(cx));
     cx.run_until_parked();
     assert_eq!(

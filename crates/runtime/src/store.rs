@@ -1,7 +1,6 @@
 //! Thin UI-thread effect driver for per-note [`NoteState`] machines and off-thread I/O.
 use crate::io::{
-    ContentHash, IoPool, WriteCheck, WriterGate, atomic_write, compare_and_write, hash_bytes,
-    read_note,
+    ContentHash, WriteCheck, atomic_write, compare_and_write, hash_bytes, read_note, unblock,
 };
 use crate::note_state::{
     DiskState, Effect, Input, IoOutcome, NoteState, Phase, SaveError, SaveMode,
@@ -83,30 +82,16 @@ impl OpenDoc {
 }
 
 /// UI-thread owner of open [`NoteState`] machines, driving timers, off-thread I/O, and events.
+#[derive(Default)]
 pub struct DocumentStore {
-    io: IoPool,
-    gate: Option<Arc<WriterGate>>,
     docs: BTreeMap<CanonicalPath, OpenDoc>,
 }
 
 impl EventEmitter<StoreEvent> for DocumentStore {}
 
 impl DocumentStore {
-    pub fn new(io: IoPool) -> Self {
-        Self {
-            io,
-            gate: None,
-            docs: BTreeMap::new(),
-        }
-    }
-
-    pub fn with_gate(mut self, gate: Arc<WriterGate>) -> Self {
-        self.gate = Some(gate);
-        self
-    }
-
-    pub fn io(&self) -> IoPool {
-        self.io
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn state(&self, path: &CanonicalPath) -> Option<&NoteState> {
@@ -342,7 +327,7 @@ impl DocumentStore {
                 } => self.launch_write(path, op_id, expected_base, mode, cx),
                 Effect::StartRead { op_id } => {
                     let p = path.clone();
-                    self.spawn_io(path, op_id, false, move || disk_read(&p), cx);
+                    self.spawn_io(path, op_id, move || disk_read(&p), cx);
                 }
                 Effect::ApplyReload { text, hash, epoch } => cx.emit(StoreEvent::Reload {
                     path: path.clone(),
@@ -420,7 +405,6 @@ impl DocumentStore {
         self.spawn_io(
             path,
             op_id,
-            true,
             move || disk_write(&p, base, mode, rev, text),
             cx,
         );
@@ -430,23 +414,15 @@ impl DocumentStore {
         &mut self,
         path: &CanonicalPath,
         op_id: u64,
-        gated: bool,
         work: impl FnOnce() -> IoOutcome + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let (io, gate, done) = (
-            self.io,
-            gated.then(|| self.gate.clone()).flatten(),
-            path.clone(),
-        );
+        let done = path.clone();
         let Some(doc) = self.docs.get_mut(path) else {
             return;
         };
         doc.io_task = Some(cx.spawn(async move |this, cx| {
-            if let Some(g) = gate {
-                g.wait().await;
-            }
-            let outcome = io.run(&cx.background_executor().clone(), work).await;
+            let outcome = unblock(&cx.background_executor().clone(), work).await;
             let _ = this.update(cx, |s, cx| {
                 s.apply(&done, Input::IoDone { op_id, outcome }, cx)
             });

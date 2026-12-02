@@ -1,5 +1,5 @@
 //! Debounced folder watcher feeding open notes and the notebook index.
-use crate::io::IoPool;
+use crate::io::unblock;
 use gpui::{App, AppContext, AsyncApp, Entity, EventEmitter, Task, WeakEntity};
 use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -54,7 +54,6 @@ impl FolderWatcher {
     /// Start watching `root` recursively without blocking the UI thread; invokes `on_ready` once watching is active (or failed).
     pub fn spawn_then(
         root: PathBuf,
-        io: IoPool,
         on_ready: impl FnOnce(&mut AsyncApp) + 'static,
         cx: &mut App,
     ) -> Entity<Self> {
@@ -62,7 +61,7 @@ impl FolderWatcher {
             let task = cx.spawn(async move |this, cx| {
                 let bg = cx.background_executor().clone();
                 let watch_root = root.clone();
-                let started = io.run(&bg, move || start_raw_watcher(&watch_root)).await;
+                let started = unblock(&bg, move || start_raw_watcher(&watch_root)).await;
                 let rx = match started {
                     Ok((watcher, rx)) => {
                         if this
@@ -88,8 +87,8 @@ impl FolderWatcher {
     }
 
     /// Start watching `root` recursively without blocking the UI thread.
-    pub fn spawn(root: PathBuf, io: IoPool, cx: &mut App) -> Entity<Self> {
-        Self::spawn_then(root, io, |_| {}, cx)
+    pub fn spawn(root: PathBuf, cx: &mut App) -> Entity<Self> {
+        Self::spawn_then(root, |_| {}, cx)
     }
 
     /// Drive debouncing and filtering from `rx` (used by deterministic tests).

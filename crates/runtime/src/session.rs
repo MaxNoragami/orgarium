@@ -1,12 +1,12 @@
-//! Plain-text session persistence storing open note paths and carets across restarts.
-use crate::io::{IoPool, WriterGate, atomic_write};
-use crate::path::CanonicalPath;
+//! Lossless plain-text session persistence storing open note paths and carets across restarts.
+use crate::io::{atomic_write, unblock};
+use crate::path::{CanonicalPath, decode_path, encode_path};
 use gpui::{Context, Task};
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::time::Duration;
 
 /// One open note and its caret offset saved in the session file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,57 +15,45 @@ pub struct SessionEntry {
     pub caret: usize,
 }
 
-/// Serialized, latest-wins writer for the session file so concurrent writes never race and quit can await the final snapshot.
+/// Latest-wins background writer for the session file.
 pub struct SessionWriter {
-    io: IoPool,
     file: PathBuf,
-    gate: Option<Arc<WriterGate>>,
     in_flight: bool,
     pending: Option<Vec<SessionEntry>>,
     _task: Option<Task<()>>,
-    waiters: Vec<async_channel::Sender<()>>,
+    done: Option<async_channel::Sender<()>>,
 }
 
 impl SessionWriter {
-    pub fn new(file: PathBuf, io: IoPool) -> Self {
+    pub fn new(file: PathBuf) -> Self {
         Self {
-            io,
             file,
-            gate: None,
             in_flight: false,
             pending: None,
             _task: None,
-            waiters: Vec::new(),
+            done: None,
         }
     }
 
-    pub fn with_gate(mut self, gate: Arc<WriterGate>) -> Self {
-        self.gate = Some(gate);
-        self
-    }
-
-    /// Queue `entries` to be written; if a write is already running, replaces any queued snapshot.
+    /// Queue `entries` to write; replaces any unstarted snapshot while a write is in flight.
     pub fn enqueue(&mut self, entries: Vec<SessionEntry>, cx: &mut Context<Self>) {
         if self.in_flight {
             self.pending = Some(entries);
-            return;
+        } else {
+            self.launch(entries, cx);
         }
-        self.launch(entries, cx);
     }
 
-    /// Queue `entries` and return a `Task` that resolves once the write finishes or `deadline` elapses.
+    /// Queue `entries` and wait for the write to finish or `deadline` to elapse.
     pub fn flush(
         &mut self,
         entries: Vec<SessionEntry>,
-        deadline: std::time::Duration,
+        deadline: Duration,
         cx: &mut Context<Self>,
     ) -> Task<()> {
         self.enqueue(entries, cx);
-        if !self.in_flight {
-            return Task::ready(());
-        }
         let (tx, rx) = async_channel::bounded(1);
-        self.waiters.push(tx.clone());
+        self.done = Some(tx.clone());
         cx.spawn(async move |_, cx| {
             let _timer = cx.spawn(async move |cx| {
                 cx.background_executor().timer(deadline).await;
@@ -76,27 +64,20 @@ impl SessionWriter {
     }
 
     fn launch(&mut self, entries: Vec<SessionEntry>, cx: &mut Context<Self>) {
-        let (io, file, gate) = (self.io, self.file.clone(), self.gate.clone());
+        let file = self.file.clone();
         self.in_flight = true;
         self._task = Some(cx.spawn(async move |this, cx| {
-            if let Some(g) = gate {
-                g.wait().await;
-            }
             let bg = cx.background_executor().clone();
-            let _ = io.run(&bg, move || save_session(&file, &entries)).await;
-            let _ = this.update(cx, |w, cx| w.finish(cx));
+            let _ = unblock(&bg, move || save_session(&file, &entries)).await;
+            let _ = this.update(cx, |w, cx| {
+                w.in_flight = false;
+                if let Some(next) = w.pending.take() {
+                    w.launch(next, cx);
+                } else if let Some(tx) = w.done.take() {
+                    let _ = tx.try_send(());
+                }
+            });
         }));
-    }
-
-    fn finish(&mut self, cx: &mut Context<Self>) {
-        self.in_flight = false;
-        if let Some(next) = self.pending.take() {
-            self.launch(next, cx);
-        } else {
-            for tx in self.waiters.drain(..) {
-                let _ = tx.try_send(());
-            }
-        }
     }
 }
 
@@ -109,13 +90,15 @@ pub fn default_session_path() -> Option<PathBuf> {
         {
             return Some(PathBuf::from(dir).join("orgarium/session"));
         }
-        let home = std::env::var_os("HOME")?;
-        Some(PathBuf::from(home).join(".local/state/orgarium/session"))
+        Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state/orgarium/session"))
     }
     #[cfg(windows)]
     {
-        let dir = std::env::var_os("LOCALAPPDATA")?;
-        Some(PathBuf::from(dir).join("orgarium").join("session"))
+        Some(
+            PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+                .join("orgarium")
+                .join("session"),
+        )
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -123,14 +106,19 @@ pub fn default_session_path() -> Option<PathBuf> {
     }
 }
 
-/// Write `entries` atomically as `<caret>\t<path>` lines.
+/// Write `entries` atomically as `<caret>\t<encoded_path>` lines.
 pub fn save_session(file: &Path, entries: &[SessionEntry]) -> io::Result<()> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent)?;
     }
     let mut out = String::new();
     for entry in entries {
-        let _ = writeln!(out, "{}\t{}", entry.caret, entry.path.as_path().display());
+        let _ = writeln!(
+            out,
+            "{}\t{}",
+            entry.caret,
+            encode_path(entry.path.as_path())
+        );
     }
     atomic_write(file, out.as_bytes())
 }
@@ -145,16 +133,13 @@ pub fn load_session(file: &Path) -> io::Result<Vec<SessionEntry>> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for line in raw.lines() {
-        let Some((caret_str, path_str)) = line.split_once('\t') else {
+        let Some((caret_str, encoded)) = line.split_once('\t') else {
             continue;
         };
-        let Ok(caret) = caret_str.parse::<usize>() else {
+        let (Ok(caret), Some(decoded)) = (caret_str.parse::<usize>(), decode_path(encoded)) else {
             continue;
         };
-        if path_str.is_empty() {
-            continue;
-        }
-        if let Ok(path) = CanonicalPath::resolve(Path::new(path_str))
+        if let Ok(path) = CanonicalPath::resolve(&decoded)
             && seen.insert(path.clone())
         {
             out.push(SessionEntry { path, caret });

@@ -29,7 +29,7 @@ pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
 pub(super) fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
     let app = TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text);
-    app.update(|cx| super::init_store(cx, runtime::IoPool::Background));
+    app.update(super::init_store);
     app
 }
 
@@ -430,7 +430,13 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
             .filter_map(|w| w.downcast::<Shell>())
             .collect();
         assert_eq!(wins.len(), 2);
-        (wins[0], wins[1])
+        let find = |p: &runtime::CanonicalPath| {
+            wins.iter()
+                .copied()
+                .find(|w| w.read_with(cx, |s, _| &s.path == p).unwrap_or(false))
+                .unwrap()
+        };
+        (find(&ca), find(&cb))
     });
 
     // Both windows share the exact same Notebook entity.

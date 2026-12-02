@@ -1,6 +1,6 @@
 //! Background notebook indexer publishing immutable `Arc<Index>` snapshots with per-path generation ordering.
 use crate::cancel::{CancelFlag, CancelGuard};
-use crate::io::{IoPool, WriterGate};
+use crate::io::unblock;
 use crate::path::CanonicalPath;
 use gpui::{Context, EventEmitter, Priority, Task};
 use notebook::{Index, IndexState, Note, notes_in, walk_org_files};
@@ -29,9 +29,7 @@ enum ReadKind {
 
 /// Owns the notebook index state and drives off-thread batched scanning and per-path generation-ordered refreshes.
 pub struct NotebookIndex {
-    io: IoPool,
     batch_size: usize,
-    gate: Option<Arc<WriterGate>>,
     root: PathBuf,
     state: IndexState,
     snapshot: Arc<Index>,
@@ -45,13 +43,11 @@ pub struct NotebookIndex {
 impl EventEmitter<IndexEvent> for NotebookIndex {}
 
 impl NotebookIndex {
-    pub fn new(root: PathBuf, io: IoPool) -> Self {
+    pub fn new(root: PathBuf) -> Self {
         let state = IndexState::new(root.clone());
         let snapshot = state.snapshot();
         Self {
-            io,
             batch_size: INDEX_BATCH_SIZE,
-            gate: None,
             root,
             state,
             snapshot,
@@ -65,11 +61,6 @@ impl NotebookIndex {
 
     pub fn with_batch_size(mut self, size: usize) -> Self {
         self.batch_size = size.max(1);
-        self
-    }
-
-    pub fn with_gate(mut self, gate: Arc<WriterGate>) -> Self {
-        self.gate = Some(gate);
         self
     }
 
@@ -110,35 +101,21 @@ impl NotebookIndex {
         true
     }
 
-    /// Walk and parse the notebook in background batches: file I/O on `IoPool`, parsing at `Priority::Low`.
+    /// Walk and parse the notebook in background batches: file I/O off-thread, parsing at `Priority::Low`.
     pub fn start_scan(&mut self, cx: &mut Context<Self>) {
-        let (root, io, batch_size, gate) = (
-            self.root.clone(),
-            self.io,
-            self.batch_size,
-            self.gate.clone(),
-        );
+        let (root, batch_size) = (self.root.clone(), self.batch_size);
         let scan_gen = self.bump_gen();
         self.scan_task = Some(cx.spawn(async move |this, cx| {
             let (_guard, cancel) = CancelGuard::new();
             let bg = cx.background_executor().clone();
             let wc = cancel.clone();
-            let files = io
-                .run(&bg, move || walk_org_files(&root, || wc.is_cancelled()))
-                .await;
+            let files = unblock(&bg, move || walk_org_files(&root, || wc.is_cancelled())).await;
             let mut seen: HashSet<PathBuf> = files.iter().cloned().collect();
             for chunk in files.chunks(batch_size) {
                 if cancel.is_cancelled() {
                     return;
                 }
-                if let Some(g) = &gate {
-                    g.wait().await;
-                    if cancel.is_cancelled() {
-                        return;
-                    }
-                }
-                let (parsed, removed) =
-                    read_and_parse(chunk.to_vec(), io, &bg, cancel.clone()).await;
+                let (parsed, removed) = read_and_parse(chunk.to_vec(), &bg, cancel.clone()).await;
                 for gone in &removed {
                     seen.remove(gone);
                 }
@@ -220,11 +197,10 @@ impl NotebookIndex {
             .into_iter()
             .collect();
         let refresh_gen = self.bump_gen();
-        let io = self.io;
         self.refresh_task = Some(cx.spawn(async move |this, cx| {
             let (_guard, cancel) = CancelGuard::new();
             let bg = cx.background_executor().clone();
-            let (parsed, removed) = read_and_parse(batch, io, &bg, cancel.clone()).await;
+            let (parsed, removed) = read_and_parse(batch, &bg, cancel.clone()).await;
             if cancel.is_cancelled() {
                 return;
             }
@@ -261,32 +237,30 @@ fn classify_read(path: &Path) -> ReadKind {
     }
 }
 
-/// Read `paths` on `IoPool`, separating removable files from files parsed at `Priority::Low`.
+/// Read `paths` off-thread, separating removable files from files parsed at `Priority::Low`.
 async fn read_and_parse(
     paths: Vec<PathBuf>,
-    io: IoPool,
     bg: &gpui::BackgroundExecutor,
     cancel: CancelFlag,
 ) -> (Vec<(PathBuf, Vec<Note>)>, Vec<PathBuf>) {
     let rc = cancel.clone();
-    let (raw, removed) = io
-        .run(bg, move || {
-            let (mut raw, mut removed) = (Vec::new(), Vec::new());
-            for path in paths {
-                if rc.is_cancelled() {
-                    break;
-                }
-                match classify_read(&path) {
-                    ReadKind::Ok(src) => raw.push((path, src)),
-                    ReadKind::Deleted | ReadKind::Unindexable | ReadKind::Unreadable => {
-                        removed.push(path);
-                    }
-                    ReadKind::Transient => {}
-                }
+    let (raw, removed) = unblock(bg, move || {
+        let (mut raw, mut removed) = (Vec::new(), Vec::new());
+        for path in paths {
+            if rc.is_cancelled() {
+                break;
             }
-            (raw, removed)
-        })
-        .await;
+            match classify_read(&path) {
+                ReadKind::Ok(src) => raw.push((path, src)),
+                ReadKind::Deleted | ReadKind::Unindexable | ReadKind::Unreadable => {
+                    removed.push(path);
+                }
+                ReadKind::Transient => {}
+            }
+        }
+        (raw, removed)
+    })
+    .await;
     if cancel.is_cancelled() {
         return (Vec::new(), Vec::new());
     }

@@ -19,4 +19,5 @@ gpui_platform.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+runtime = { path = "../runtime", features = ["test-support"] }
 tempfile = "3"

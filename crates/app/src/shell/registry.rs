@@ -1,7 +1,7 @@
 //! Process-wide globals: document store, shared per-notebook index/watcher, window routing, and serialized session persistence.
 use super::{Arrival, Shell, doc::find};
 use gpui::{AnyWindowHandle, App, AppContext, Entity, EntityId, Global, Task, WeakEntity};
-use runtime::{CanonicalPath, DocumentStore, IoPool, Notebook, SessionEntry, SessionWriter};
+use runtime::{CanonicalPath, DocumentStore, Notebook, SessionEntry, SessionWriter};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -24,26 +24,22 @@ pub fn store(cx: &App) -> Entity<DocumentStore> {
 }
 
 /// Install the shared document store, notebook registry, and serialized session writer.
-pub fn init_store(cx: &mut App, io: IoPool) {
+pub fn init_store(cx: &mut App) {
     if cx.try_global::<Store>().is_none() {
-        let store = cx.new(|_| DocumentStore::new(io));
+        let store = cx.new(|_| DocumentStore::new());
         cx.set_global(Store(store));
     }
     if cx.try_global::<Notebooks>().is_none() {
-        let session = (io == IoPool::Blocking)
-            .then(runtime::default_session_path)
-            .flatten()
-            .map(|file| cx.new(|_| SessionWriter::new(file, io)));
+        #[cfg(not(test))]
+        let session =
+            runtime::default_session_path().map(|file| cx.new(|_| SessionWriter::new(file)));
+        #[cfg(test)]
+        let session = None;
         cx.set_global(Notebooks {
             session,
             ..Default::default()
         });
     }
-}
-
-#[cfg(test)]
-pub(super) fn set_store_for_test(store: Entity<DocumentStore>, cx: &mut App) {
-    cx.set_global(Store(store));
 }
 
 #[cfg(test)]
@@ -63,8 +59,7 @@ pub(super) fn acquire_notebook(root: PathBuf, cx: &mut App) -> Entity<Notebook> 
         return existing;
     }
     let st = store(cx);
-    let io = st.read(cx).io();
-    let notebook = Notebook::open(root.clone(), st, io, cx);
+    let notebook = Notebook::open(root.clone(), st, cx);
     if cx.has_global::<Notebooks>() {
         let notebooks = cx.global_mut::<Notebooks>();
         notebooks.by_root.retain(|_, v| v.upgrade().is_some());

@@ -3,8 +3,8 @@ use gpui::{AppContext, TestAppContext};
 use notebook::Index;
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
 use runtime::{
-    CanonicalPath, DiskState, DocumentStore, IoPool, NoteReader, Notebook, NotebookIndex,
-    RawWatchEvent, StoreEvent, WATCH_DEBOUNCE, hash_bytes,
+    CanonicalPath, DiskState, DocumentStore, NoteReader, Notebook, NotebookIndex, RawWatchEvent,
+    StoreEvent, WATCH_DEBOUNCE, hash_bytes,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -57,11 +57,9 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
         let mut rng = Rng::new(seed as u64 + 100);
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        let store = cx.new(|_| DocumentStore::new(IoPool::Background));
+        let store = cx.new(|_| DocumentStore::new());
         let (tx, rx) = async_channel::unbounded();
-        let nb = cx.update(|cx| {
-            Notebook::from_watch_channel(root.clone(), store.clone(), rx, IoPool::Background, cx)
-        });
+        let nb = cx.update(|cx| Notebook::from_watch_channel(root.clone(), store.clone(), rx, cx));
         cx.run_until_parked();
 
         let mut files: Vec<PathBuf> = Vec::new();
@@ -252,7 +250,7 @@ async fn stale_disk_refresh_cannot_overwrite_newer_live_update(cx: &mut TestAppC
     fs::write(&file, "#+title: Disk Old\n").unwrap();
     let path = CanonicalPath::resolve(&file).unwrap();
 
-    let index = cx.new(|_| NotebookIndex::new(root, IoPool::Background));
+    let index = cx.new(|_| NotebookIndex::new(root));
 
     // Queue a disk refresh (gen 1), then apply a live update (gen 2) before the refresh runs.
     index.update(cx, |idx, cx| idx.apply_disk_changes(vec![file.clone()], cx));
@@ -277,7 +275,7 @@ async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAp
     let path = CanonicalPath::resolve(&file).unwrap();
 
     let store = cx.new(|cx| {
-        let mut s = DocumentStore::new(IoPool::Background);
+        let mut s = DocumentStore::new();
         let reader = NoteReader::new(|_| Some(0), |_| Some((0, "v1".into())));
         let base = DiskState::Present {
             text: Arc::from("v1"),
@@ -297,8 +295,7 @@ async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAp
     });
 
     let (tx, rx) = async_channel::unbounded();
-    let _nb = cx
-        .update(|cx| Notebook::from_watch_channel(root, store.clone(), rx, IoPool::Background, cx));
+    let _nb = cx.update(|cx| Notebook::from_watch_channel(root, store.clone(), rx, cx));
     cx.run_until_parked();
 
     fs::write(&file, "v2").unwrap();

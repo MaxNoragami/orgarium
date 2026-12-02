@@ -6,7 +6,7 @@ use gpui::{
     App, AppContext, Bounds, Global, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
     WindowOptions, px, size,
 };
-use runtime::{CanonicalPath, InstanceGuard, InstanceRole, IoPool, SessionEntry, SingleInstance};
+use runtime::{CanonicalPath, InstanceGuard, InstanceRole, SessionEntry, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
@@ -127,9 +127,8 @@ pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
     if shell::focus_existing(&path, cx) {
         return;
     }
-    let io = shell::store(cx).read(cx).io();
     let p = path.clone();
-    let read = io.spawn(cx, move || runtime::read_note(&p));
+    let read = runtime::spawn_io(cx, move || runtime::read_note(&p));
     cx.spawn(async move |cx| {
         let res = read.await;
         cx.update(|cx| {
@@ -199,7 +198,7 @@ fn open_window_with(
 }
 
 fn init(cx: &mut App) {
-    shell::init_store(cx, IoPool::Blocking);
+    shell::init_store(cx);
     note_page::init(cx);
     let m = if cfg!(target_os = "macos") {
         "cmd"

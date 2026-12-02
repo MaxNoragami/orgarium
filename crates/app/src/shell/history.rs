@@ -129,10 +129,9 @@ impl Shell {
                 .ok()
                 .flatten();
             let Some((raw_path, id)) = dest else { return };
-            let io = store.read_with(cx, |s, _| s.io());
             let raw = raw_path.clone();
             let resolved = cx
-                .update(|_, cx| io.spawn(cx, move || CanonicalPath::resolve(&raw)))
+                .update(|_, cx| runtime::spawn_io(cx, move || CanonicalPath::resolve(&raw)))
                 .unwrap()
                 .await;
             let path = match resolved {
@@ -152,7 +151,7 @@ impl Shell {
             }
             let p = path.clone();
             let read = cx
-                .update(|_, cx| io.spawn(cx, move || runtime::read_existing(&p)))
+                .update(|_, cx| runtime::spawn_io(cx, move || runtime::read_existing(&p)))
                 .unwrap()
                 .await;
             let (body, hash) = match read {
@@ -201,10 +200,9 @@ impl Shell {
             {
                 return;
             }
-            let io = store.read_with(cx, |s, _| s.io());
             let p = to.path.clone();
             let read = cx
-                .update(|_, cx| io.spawn(cx, move || runtime::read_existing(&p)))
+                .update(|_, cx| runtime::spawn_io(cx, move || runtime::read_existing(&p)))
                 .unwrap()
                 .await;
             let _ = this.update_in(cx, |s, window, cx| {

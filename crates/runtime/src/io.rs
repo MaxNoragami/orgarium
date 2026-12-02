@@ -1,47 +1,37 @@
-//! Off-thread file I/O, content hashing, and compare-and-swap atomic writes.
+//! Off-thread file I/O, content hashing, and atomic writes.
 use crate::CanonicalPath;
 use gpui::{App, BackgroundExecutor, Task};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Where blocking file calls run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum IoPool {
-    /// Production: elastic OS thread pool via `blocking::unblock`.
-    #[default]
-    Blocking,
-    /// Deterministic tests: GPUI's `BackgroundExecutor`, driven by `run_until_parked`.
-    Background,
+/// Run a blocking filesystem operation off the UI thread.
+#[cfg(not(any(test, feature = "test-support")))]
+pub async fn unblock<T: Send + 'static>(
+    _bg: &BackgroundExecutor,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    blocking::unblock(f).await
 }
 
-impl IoPool {
-    /// Run a blocking file operation off the UI thread.
-    pub async fn run<T: Send + 'static>(
-        self,
-        exec: &BackgroundExecutor,
-        f: impl FnOnce() -> T + Send + 'static,
-    ) -> T {
-        match self {
-            IoPool::Blocking => blocking::unblock(f).await,
-            IoPool::Background => exec.spawn(async move { f() }).await,
-        }
-    }
+/// Run a blocking filesystem operation through GPUI's test dispatcher under test support.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn unblock<T: Send + 'static>(
+    bg: &BackgroundExecutor,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    use blocking as _;
+    crate::test_support::run_io(bg, f).await
+}
 
-    /// Spawn a blocking file operation off the UI thread and return a GPUI `Task`.
-    pub fn spawn<T: Send + 'static>(
-        self,
-        cx: &App,
-        f: impl FnOnce() -> T + Send + 'static,
-    ) -> Task<T> {
-        let bg = cx.background_executor().clone();
-        cx.spawn(async move |_| self.run(&bg, f).await)
-    }
+/// Spawn a blocking filesystem operation off the UI thread and return a GPUI `Task`.
+pub fn spawn_io<T: Send + 'static>(cx: &App, f: impl FnOnce() -> T + Send + 'static) -> Task<T> {
+    let bg = cx.background_executor().clone();
+    cx.spawn(async move |_| unblock(&bg, f).await)
 }
 
 /// SHA-256 hash of a file's raw bytes.
@@ -77,9 +67,7 @@ pub fn read_existing(path: &CanonicalPath) -> io::Result<(String, ContentHash)> 
 /// Outcome of a hash-checked atomic write.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WriteCheck {
-    /// File matched `expected_base` and was replaced atomically.
     Written(ContentHash),
-    /// File on disk changed externally; nothing was overwritten.
     Conflict {
         disk_text: Option<String>,
         disk_hash: Option<ContentHash>,
@@ -87,9 +75,6 @@ pub enum WriteCheck {
 }
 
 /// Atomically write `text` to `path` only if the file on disk still matches `expected_base`.
-///
-/// Checks the destination first to fast-fail on an existing conflict, stages and syncs the
-/// temporary file, then revalidates the destination immediately before the final rename.
 pub fn compare_and_write(
     path: &CanonicalPath,
     expected_base: Option<ContentHash>,
@@ -172,65 +157,6 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Err(e);
     }
     Ok(())
-}
-
-/// Optional async barrier used by tests to pause writes deterministically mid-flight.
-pub struct WriterGate {
-    started: async_channel::Sender<()>,
-    release: async_channel::Receiver<()>,
-    count: AtomicUsize,
-}
-
-/// Test handle controlling a [`WriterGate`].
-pub struct GateController {
-    started: async_channel::Receiver<()>,
-    release: async_channel::Sender<()>,
-    gate: Arc<WriterGate>,
-}
-
-impl WriterGate {
-    pub fn pair() -> (Arc<Self>, GateController) {
-        let (started_tx, started_rx) = async_channel::unbounded();
-        let (release_tx, release_rx) = async_channel::unbounded();
-        let gate = Arc::new(Self {
-            started: started_tx,
-            release: release_rx,
-            count: AtomicUsize::new(0),
-        });
-        let ctrl = GateController {
-            started: started_rx,
-            release: release_tx,
-            gate: Arc::clone(&gate),
-        };
-        (gate, ctrl)
-    }
-
-    pub(crate) async fn wait(&self) {
-        self.count.fetch_add(1, Ordering::AcqRel);
-        let _ = self.started.send(()).await;
-        let _ = self.release.recv().await;
-    }
-
-    pub fn writes(&self) -> usize {
-        self.count.load(Ordering::Acquire)
-    }
-}
-
-impl GateController {
-    /// Returns true if a write has reached the barrier since the last check.
-    pub fn try_take_started(&self) -> bool {
-        self.started.try_recv().is_ok()
-    }
-
-    /// Release one paused write.
-    pub fn release(&self) {
-        let _ = self.release.try_send(());
-    }
-
-    /// Total number of writes that reached the barrier.
-    pub fn writes(&self) -> usize {
-        self.gate.writes()
-    }
 }
 
 #[cfg(test)]

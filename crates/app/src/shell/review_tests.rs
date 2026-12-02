@@ -1,12 +1,10 @@
 //! Focused regression tests for PR #1 review findings (data loss, ownership, reload, session).
 use super::Shell;
-use super::registry::{set_session_writer_for_test, set_store_for_test};
+use super::registry::set_session_writer_for_test;
 use super::tests::{app, cmd, follow, notes, open, real, text};
 use gpui::AppContext;
-use runtime::{
-    AUTOSAVE_DELAY, CanonicalPath, DocumentStore, IoPool, SessionWriter, WatchEvent, WriterGate,
-    load_session,
-};
+use runtime::test_support::IoPause;
+use runtime::{AUTOSAVE_DELAY, CanonicalPath, SessionWriter, WatchEvent, load_session};
 use std::fs;
 
 #[test]
@@ -14,33 +12,26 @@ fn edits_typed_while_navigation_is_saving_are_not_lost() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = notes(&real(&dir), "Jump [[file:b.org][to b]]\n", "#+title: B\n");
     let mut app = app();
-    let (gate, ctrl) = WriterGate::pair();
-    app.update(|cx| {
-        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
-        set_store_for_test(store, cx);
-    });
     let (shell, cx) = open(&mut app, a.clone());
 
-    // Edit note A and trigger navigation while writer is paused.
+    let pause = IoPause::before();
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("1");
     follow(&shell, cx, "to b");
     cx.run_until_parked();
-    assert!(ctrl.try_take_started(), "write #1 paused at gate");
+    assert!(pause.try_take_started(), "write #1 paused");
 
     // Type another character while write #1 is in flight!
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("2");
 
     // Release write #1 -> live flush sees newer revision and queues write #2.
-    ctrl.release();
+    pause.release();
     cx.run_until_parked();
-    assert!(
-        ctrl.try_take_started(),
-        "write #2 for extra char paused at gate"
-    );
+    assert!(pause.try_take_started(), "write #2 for extra char paused");
 
-    ctrl.release();
+    pause.disarm();
+    pause.release();
     cx.run_until_parked();
     assert_eq!(
         fs::read_to_string(&a).unwrap(),
@@ -58,26 +49,24 @@ fn edits_typed_while_close_is_saving_reach_disk_before_closing() {
     let path = real(&dir).join("note.org");
     fs::write(&path, "start").unwrap();
     let mut app = app();
-    let (gate, ctrl) = WriterGate::pair();
-    app.update(|cx| {
-        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
-        set_store_for_test(store, cx);
-    });
     let (shell, cx) = open(&mut app, path.clone());
 
+    // Pause AFTER disk commit, before result delivery, to test the real result-delivery boundary.
+    let pause = IoPause::after_commit();
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("A");
     let closed_now = shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
     assert!(!closed_now);
     cx.run_until_parked();
-    assert!(ctrl.try_take_started());
+    assert!(pause.try_take_started(), "write #1 paused after commit");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "startA");
 
-    // Type another char while close flush is paused.
+    // Type another char between disk commit and UI-thread result delivery.
     cx.simulate_input("B");
-    ctrl.release();
+    pause.release();
     cx.run_until_parked();
     assert!(
-        ctrl.try_take_started(),
+        pause.try_take_started(),
         "second write flushed the extra char"
     );
     assert_eq!(
@@ -86,7 +75,8 @@ fn edits_typed_while_close_is_saving_reach_disk_before_closing() {
         "window stays open until newest edit is saved"
     );
 
-    ctrl.release();
+    pause.disarm();
+    pause.release();
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), "startAB");
     assert_eq!(cx.windows().len(), 0);
@@ -117,7 +107,13 @@ fn following_link_to_already_open_dirty_note_preserves_dirty_state() {
             .filter_map(|w| w.downcast::<Shell>())
             .collect();
         assert_eq!(wins.len(), 2);
-        (wins[0], wins[1])
+        let find = |p: &CanonicalPath| {
+            wins.iter()
+                .copied()
+                .find(|w| w.read_with(cx, |s, _| &s.path == p).unwrap_or(false))
+                .unwrap()
+        };
+        (find(&ca), find(&cb))
     });
 
     // Edit note B in window 2 (leaving it dirty with autosave pending).
@@ -214,23 +210,22 @@ fn clean_quit_awaits_final_session_write() {
     fs::write(&path, "clean note\n").unwrap();
 
     let mut app = app();
-    let (gate, ctrl) = WriterGate::pair();
-    app.update(|cx| {
-        let writer = cx
-            .new(|_| SessionWriter::new(session_file.clone(), IoPool::Background).with_gate(gate));
+    let (shell, cx) = open(&mut app, path.clone());
+    cx.update(|_, cx| {
+        let writer = cx.new(|_| SessionWriter::new(session_file.clone()));
         set_session_writer_for_test(writer, cx);
     });
-    let (shell, cx) = open(&mut app, path.clone());
 
+    let pause = IoPause::before();
     shell.update(cx, |s, cx| s.request_quit(cx));
     cx.run_until_parked();
     assert!(
-        ctrl.try_take_started(),
+        pause.try_take_started(),
         "clean quit must flush session before exiting"
     );
-    assert!(!session_file.exists(), "session write still paused at gate");
+    assert!(!session_file.exists(), "session write still paused");
 
-    ctrl.release();
+    pause.release();
     cx.run_until_parked();
     let entries = load_session(&session_file).unwrap();
     assert_eq!(entries.len(), 1);
@@ -286,11 +281,6 @@ fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
     let path = real(&dir).join("note.org");
     fs::write(&path, "base").unwrap();
     let mut app = app();
-    let (gate, ctrl) = WriterGate::pair();
-    app.update(|cx| {
-        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
-        set_store_for_test(store, cx);
-    });
     let (shell, cx) = open(&mut app, path.clone());
 
     cx.simulate_keystrokes(&cmd("end"));
@@ -304,15 +294,17 @@ fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
     cx.run_until_parked();
     shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
 
-    // Pause Keep mine at gate, then attempt Reload while the write is still in flight.
+    // Pause Keep mine, then attempt Reload while the write is still in flight.
+    let pause = IoPause::before();
     shell.update(cx, |s, cx| s.keep_mine(cx));
     cx.run_until_parked();
-    assert!(ctrl.try_take_started(), "Keep mine write paused at gate");
+    assert!(pause.try_take_started(), "Keep mine write paused");
 
     shell.update(cx, |s, cx| s.reload_from_disk(cx));
     cx.run_until_parked();
 
-    ctrl.release();
+    pause.disarm();
+    pause.release();
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "base-local");
     assert_eq!(fs::read_to_string(&path).unwrap(), "base-local");

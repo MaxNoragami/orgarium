@@ -35,3 +35,16 @@ impl Drop for CancelGuard {
         self.0.cancel();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancel_guard_flips_flag_when_dropped() {
+        let (guard, flag) = CancelGuard::new();
+        assert!(!flag.is_cancelled());
+        drop(guard);
+        assert!(flag.is_cancelled());
+    }
+}

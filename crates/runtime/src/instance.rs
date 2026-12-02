@@ -1,5 +1,5 @@
 //! Single-instance process coordination via a lifetime kernel file lock and local socket hand-off.
-use crate::CanonicalPath;
+use crate::path::{CanonicalPath, decode_path, encode_path};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufRead, BufReader, Write};
@@ -115,7 +115,8 @@ fn serve_loop(listener: LocalSocketListener, tx: async_channel::Sender<Canonical
             break;
         }
         if let Some(raw) = trimmed.strip_prefix("open\t")
-            && let Ok(canon) = CanonicalPath::resolve(Path::new(raw))
+            && let Some(decoded) = decode_path(raw)
+            && let Ok(canon) = CanonicalPath::resolve(&decoded)
         {
             let _ = tx.try_send(canon);
             let mut stream = reader.into_inner();
@@ -145,7 +146,7 @@ fn hand_off(dir: &Path, path: &CanonicalPath) -> InstanceRole {
 }
 
 fn send_open(mut stream: LocalSocketStream, path: &CanonicalPath) -> io::Result<()> {
-    writeln!(stream, "open\t{}", path.as_path().display())?;
+    writeln!(stream, "open\t{}", encode_path(path.as_path()))?;
     stream.flush()?;
     let mut reader = BufReader::new(stream);
     let mut reply = String::new();

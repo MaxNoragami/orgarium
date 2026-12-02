@@ -1,8 +1,8 @@
 use gpui::{AppContext, TestAppContext};
 use notify::event::{Event, EventKind, ModifyKind};
 use runtime::{
-    FolderWatcher, IoPool, NotebookIndex, RawWatchEvent, WATCH_DEBOUNCE, WatchEvent,
-    is_relevant_org, start_raw_watcher,
+    FolderWatcher, NotebookIndex, RawWatchEvent, WATCH_DEBOUNCE, WatchEvent, is_relevant_org,
+    start_raw_watcher,
 };
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,7 @@ async fn indexer_applies_disk_modifications_and_deletions(cx: &mut TestAppContex
     fs::write(&a, "#+title: Alpha\n").unwrap();
     fs::write(&b, "#+title: Beta\n").unwrap();
 
-    let index = cx.new(|_| NotebookIndex::new(root.clone(), IoPool::Background));
+    let index = cx.new(|_| NotebookIndex::new(root.clone()));
     index.update(cx, |idx, cx| idx.start_scan(cx));
     cx.run_until_parked();
     assert_eq!(index.read_with(cx, |i, _| i.snapshot().notes().len()), 2);
@@ -150,6 +150,6 @@ fn real_os_watcher_reports_org_changes_and_filters_hidden_files() {
 async fn folder_watcher_spawn_returns_immediately_without_blocking(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("does-not-exist");
-    let _watcher = cx.update(|cx| FolderWatcher::spawn(missing, IoPool::Background, cx));
+    let _watcher = cx.update(|cx| FolderWatcher::spawn(missing, cx));
     cx.run_until_parked();
 }
