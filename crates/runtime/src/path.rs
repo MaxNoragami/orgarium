@@ -55,70 +55,33 @@ impl fmt::Display for CanonicalPath {
     }
 }
 
-/// Encode `path` losslessly into one line with no newlines, tabs, or non-ASCII bytes.
+/// Encode `path` losslessly into one line with no control bytes, spaces, or non-ASCII bytes.
 pub fn encode_path(path: &Path) -> String {
     #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        encode_bytes(path.as_os_str().as_bytes())
-    }
+    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
     #[cfg(windows)]
-    {
-        use std::fmt::Write as _;
-        use std::os::windows::ffi::OsStrExt;
-        if let Some(s) = path.to_str() {
-            encode_bytes(s.as_bytes())
-        } else {
-            let mut out = String::from("w:");
-            for u in path.as_os_str().encode_wide() {
-                let _ = write!(out, "{u:04x}");
-            }
-            out
+    let wide_buf: Vec<u8>;
+    #[cfg(windows)]
+    let bytes: &[u8] = match path.to_str() {
+        Some(s) => s.as_bytes(),
+        None => {
+            wide_buf = std::iter::once(0u8)
+                .chain(
+                    std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str())
+                        .flat_map(u16::to_le_bytes),
+                )
+                .collect();
+            &wide_buf
         }
-    }
+    };
     #[cfg(not(any(unix, windows)))]
-    {
-        encode_bytes(path.to_string_lossy().as_bytes())
-    }
-}
-
-/// Decode a single-line path produced by [`encode_path`].
-pub fn decode_path(raw: &str) -> Option<PathBuf> {
-    if raw.is_empty() {
-        return None;
-    }
-    #[cfg(windows)]
-    if let Some(hex) = raw.strip_prefix("w:") {
-        use std::ffi::OsString;
-        use std::os::windows::ffi::OsStringExt;
-        if !hex.len().is_multiple_of(4) {
-            return None;
-        }
-        let mut units = Vec::with_capacity(hex.len() / 4);
-        for chunk in hex.as_bytes().chunks_exact(4) {
-            units.push(u16::from_str_radix(std::str::from_utf8(chunk).ok()?, 16).ok()?);
-        }
-        return Some(PathBuf::from(OsString::from_wide(&units)));
-    }
-    let bytes = decode_bytes(raw)?;
-    #[cfg(unix)]
-    {
-        use std::ffi::OsStr;
-        use std::os::unix::ffi::OsStrExt;
-        Some(PathBuf::from(OsStr::from_bytes(&bytes)))
-    }
-    #[cfg(not(unix))]
-    {
-        Some(PathBuf::from(String::from_utf8(bytes).ok()?))
-    }
-}
-
-fn encode_bytes(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
+    let lossy = path.to_string_lossy();
+    #[cfg(not(any(unix, windows)))]
+    let bytes = lossy.as_bytes();
     let mut out = String::with_capacity(bytes.len());
     for &b in bytes {
         if b <= 0x20 || b >= 0x7f || b == b'%' {
-            let _ = write!(out, "%{b:02X}");
+            let _ = std::fmt::Write::write_fmt(&mut out, format_args!("%{b:02X}"));
         } else {
             out.push(b as char);
         }
@@ -126,20 +89,39 @@ fn encode_bytes(bytes: &[u8]) -> String {
     out
 }
 
-fn decode_bytes(raw: &str) -> Option<Vec<u8>> {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hi = (bytes.get(i + 1).copied()? as char).to_digit(16)?;
-            let lo = (bytes.get(i + 2).copied()? as char).to_digit(16)?;
-            out.push(((hi << 4) | lo) as u8);
+/// Decode a single-line path produced by [`encode_path`] (also handles `file://` percent-escapes).
+pub fn decode_path(raw: &str) -> Option<PathBuf> {
+    if raw.is_empty() {
+        return None;
+    }
+    let (b, mut out, mut i) = (raw.as_bytes(), Vec::with_capacity(raw.len()), 0);
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
             i += 3;
         } else {
-            out.push(bytes[i]);
+            out.push(b[i]);
             i += 1;
         }
     }
-    Some(out)
+    #[cfg(unix)]
+    return Some(PathBuf::from(
+        <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&out),
+    ));
+    #[cfg(windows)]
+    if let Some(rest) = out.strip_prefix(&[0]) {
+        if !rest.len().is_multiple_of(2) {
+            return None;
+        }
+        let wide: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return Some(PathBuf::from(
+            <std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(&wide),
+        ));
+    }
+    #[cfg(not(unix))]
+    Some(PathBuf::from(String::from_utf8(out).ok()?))
 }
