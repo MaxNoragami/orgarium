@@ -360,7 +360,8 @@ async fn debounce_loop(
             collect(more, &root, &mut paths, &mut rescan);
         }
         let event = if rescan {
-            (paths.clear(), rescan = false);
+            paths.clear();
+            rescan = false;
             Some(WatchEvent::Rescan)
         } else {
             (!paths.is_empty())
