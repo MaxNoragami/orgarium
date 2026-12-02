@@ -80,21 +80,26 @@ fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let cmd = command(&args).unwrap_or_else(|| fail(USAGE));
     let entries = initial_entries(cmd);
+    let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
     let primary = if std::env::var_os("ORGARIUM_STANDALONE").is_some() {
         None
     } else {
-        match SingleInstance::acquire(&entries[0].path) {
-            InstanceRole::HandedOff => {
-                for extra in &entries[1..] {
-                    let _ = SingleInstance::acquire(&extra.path);
-                }
-                return;
-            }
+        match SingleInstance::acquire(&paths) {
+            InstanceRole::HandedOff => return,
             InstanceRole::Primary { guard, incoming } => Some((guard, incoming)),
             InstanceRole::Standalone => None,
         }
     };
-    gpui_platform::application().run(move |cx: &mut App| {
+    let (url_tx, url_rx) = async_channel::unbounded::<PathBuf>();
+    let app = gpui_platform::application();
+    app.on_open_urls(move |urls| {
+        for url in urls {
+            if let Some(path) = parse_open_url(&url) {
+                let _ = url_tx.try_send(path);
+            }
+        }
+    });
+    app.run(move |cx: &mut App| {
         init(cx);
         if let Some((guard, incoming)) = primary {
             cx.set_global(PrimaryLock(guard));
@@ -105,6 +110,16 @@ fn main() {
             })
             .detach();
         }
+        cx.spawn(async move |cx| {
+            while let Ok(path) = url_rx.recv().await {
+                let resolve =
+                    cx.update(|cx| runtime::spawn_io(cx, move || CanonicalPath::resolve(&path)));
+                if let Ok(canon) = resolve.await {
+                    cx.update(|cx| open_or_focus(canon, cx));
+                }
+            }
+        })
+        .detach();
         let mut opened_any = false;
         for entry in entries {
             let caret = (entry.caret > 0).then_some(entry.caret);
@@ -213,4 +228,46 @@ fn init(cx: &mut App) {
         KeyBinding::new(forward, GoForward, None),
     ]);
     shell::header::bind_keys(cx);
+}
+
+/// Convert a `file://` URL or raw filesystem path delivered by macOS `on_open_urls` into a `PathBuf`.
+fn parse_open_url(raw: &str) -> Option<PathBuf> {
+    if let Some(rest) = raw.strip_prefix("file://") {
+        let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+        let path_part = rest.strip_prefix("localhost").unwrap_or(rest);
+        #[cfg(windows)]
+        let path_part = path_part
+            .strip_prefix('/')
+            .filter(|s| s.as_bytes().get(1) == Some(&b':'))
+            .unwrap_or(path_part);
+        return runtime::decode_path(path_part);
+    }
+    if raw.contains("://") || raw.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(raw))
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::parse_open_url;
+    use std::path::PathBuf;
+
+    #[test]
+    fn parses_file_urls_and_raw_paths_and_ignores_other_schemes() {
+        assert_eq!(
+            parse_open_url("file:///Users/a/my%20note.org"),
+            Some(PathBuf::from("/Users/a/my note.org"))
+        );
+        assert_eq!(
+            parse_open_url("file://localhost/tmp/a.org?x=1#top"),
+            Some(PathBuf::from("/tmp/a.org"))
+        );
+        assert_eq!(
+            parse_open_url("/tmp/direct.org"),
+            Some(PathBuf::from("/tmp/direct.org"))
+        );
+        assert_eq!(parse_open_url("https://example.com/a.org"), None);
+        assert_eq!(parse_open_url(""), None);
+    }
 }

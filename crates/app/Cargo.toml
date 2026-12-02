@@ -10,6 +10,7 @@ name = "orgarium"
 path = "src/main.rs"
 
 [dependencies]
+async-channel.workspace = true
 notebook.workspace = true
 note-page.workspace = true
 runtime.workspace = true
