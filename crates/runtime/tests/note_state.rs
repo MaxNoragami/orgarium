@@ -58,7 +58,7 @@ fn stale_watcher_read_after_save_is_rejected_and_never_overwrites_clean_save() {
             .any(|e| matches!(e, Effect::UpdateIndex { rev: 1, text } if &**text == "v1"))
     );
     assert!(state.is_clean());
-    assert_eq!(state.base(), &disk("v1"));
+    assert_eq!(state.base, disk("v1"));
 
     // Late/duplicate completion for op 1 with old v0 is dropped unconditionally.
     let stale = state.apply(Input::IoDone {
@@ -67,7 +67,7 @@ fn stale_watcher_read_after_save_is_rejected_and_never_overwrites_clean_save() {
     });
     assert!(stale.is_empty());
     assert!(state.is_clean());
-    assert_eq!(state.base(), &disk("v1"));
+    assert_eq!(state.base, disk("v1"));
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn disk_change_while_writing_rechecks_after_write_and_detects_external_edit() {
         e,
         Effect::ApplyReload { text, hash: h, .. } if &**text == "v2" && *h == hash("v2")
     )));
-    assert_eq!(state.base(), &disk("v2"));
+    assert_eq!(state.base, disk("v2"));
     assert!(state.is_clean());
 }
 
@@ -116,7 +116,7 @@ fn deleted_open_note_enters_explicit_missing_conflict_and_force_save_recovers() 
         op_id: 1,
         outcome: IoOutcome::ReadOk(DiskState::Missing),
     });
-    assert_eq!(state.phase(), &Phase::Conflict(DiskState::Missing));
+    assert_eq!(state.phase, Phase::Conflict(DiskState::Missing));
     assert!(fx.contains(&Effect::CancelDebounce));
     assert!(fx.contains(&Effect::NotifyPhase));
 
@@ -148,7 +148,7 @@ fn deleted_open_note_enters_explicit_missing_conflict_and_force_save_recovers() 
             text: Arc::from("v0"),
         },
     });
-    assert_eq!(state.phase(), &Phase::Synced);
+    assert_eq!(state.phase, Phase::Synced);
     assert!(state.is_clean());
 }
 
@@ -157,7 +157,7 @@ fn lease_defers_disk_reload_and_triggers_recheck_immediately_on_release() {
     let mut state = NoteState::new(disk("v0"), 0);
     assert!(state.apply(Input::LeaseChanged { leased: true }).is_empty());
     assert!(state.apply(Input::DiskChanged).is_empty());
-    assert_eq!(state.io_slot(), IoSlot::Idle);
+    assert_eq!(state.io, IoSlot::Idle);
 
     assert_eq!(
         state.apply(Input::LeaseChanged { leased: false }),
@@ -170,7 +170,7 @@ fn lease_defers_disk_reload_and_triggers_recheck_immediately_on_release() {
         outcome: IoOutcome::ReadOk(disk("v1")),
     });
     assert!(fx.is_empty(), "must not reload while leased");
-    assert_eq!(state.base(), &disk("v0"));
+    assert_eq!(state.base, disk("v0"));
 
     assert_eq!(
         state.apply(Input::LeaseChanged { leased: false }),
@@ -181,7 +181,7 @@ fn lease_defers_disk_reload_and_triggers_recheck_immediately_on_release() {
         outcome: IoOutcome::ReadOk(disk("v1")),
     });
     assert!(fx.iter().any(|e| matches!(e, Effect::ApplyReload { .. })));
-    assert_eq!(state.base(), &disk("v1"));
+    assert_eq!(state.base, disk("v1"));
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn typing_during_user_reload_prevents_clobbering_new_edits() {
         op_id: 1,
         outcome: IoOutcome::ReadOk(disk("ext")),
     });
-    assert!(matches!(state.phase(), Phase::Conflict(_)));
+    assert!(matches!(state.phase, Phase::Conflict(_)));
 
     let fx = state.apply(Input::ReloadRequested);
     assert!(fx.contains(&Effect::StartRead { op_id: 2 }));
@@ -233,7 +233,7 @@ fn typing_during_user_reload_prevents_clobbering_new_edits() {
         outcome: IoOutcome::ReadOk(disk("ext")),
     });
     assert!(!fx.iter().any(|e| matches!(e, Effect::ApplyReload { .. })));
-    assert_eq!(state.phase(), &Phase::Conflict(disk("ext")));
+    assert_eq!(state.phase, Phase::Conflict(disk("ext")));
 }
 
 #[test]
@@ -245,14 +245,14 @@ fn reverting_disk_to_base_clears_conflict_and_rearms_autosave() {
         op_id: 1,
         outcome: IoOutcome::ReadOk(disk("ext")),
     });
-    assert!(matches!(state.phase(), Phase::Conflict(_)));
+    assert!(matches!(state.phase, Phase::Conflict(_)));
 
     state.apply(Input::DiskChanged);
     let fx = state.apply(Input::IoDone {
         op_id: 2,
         outcome: IoOutcome::ReadOk(disk("v0")),
     });
-    assert_eq!(state.phase(), &Phase::Dirty);
+    assert_eq!(state.phase, Phase::Dirty);
     assert!(fx.contains(&Effect::ArmDebounce));
     assert!(fx.contains(&Effect::NotifyPhase));
 }

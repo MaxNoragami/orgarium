@@ -57,7 +57,7 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
         let mut rng = Rng::new(seed as u64 + 100);
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        let store = cx.new(|cx| DocumentStore::new(IoPool::Background, cx));
+        let store = cx.new(|_| DocumentStore::new(IoPool::Background));
         let (tx, rx) = async_channel::unbounded();
         let nb = cx.update(|cx| {
             Notebook::from_watch_channel(root.clone(), store.clone(), rx, IoPool::Background, cx)
@@ -277,7 +277,7 @@ async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAp
     let path = CanonicalPath::resolve(&file).unwrap();
 
     let store = cx.new(|cx| {
-        let mut s = DocumentStore::new(IoPool::Background, cx);
+        let mut s = DocumentStore::new(IoPool::Background);
         let reader = NoteReader::new(|_| Some(0), |_| Some((0, "v1".into())));
         let base = DiskState::Present {
             text: Arc::from("v1"),

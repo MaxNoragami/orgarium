@@ -120,7 +120,11 @@ impl Shell {
     /// Reload / Keep mine buttons shown when a dirty note conflicts with disk.
     fn conflict_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = style::palette();
-        let saving = self.store.read(cx).is_saving(&self.path);
+        let saving = self
+            .store
+            .read(cx)
+            .state(&self.path)
+            .is_some_and(runtime::NoteState::is_saving);
         div()
             .flex()
             .gap_1()

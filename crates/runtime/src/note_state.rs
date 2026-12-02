@@ -1,22 +1,150 @@
 //! Pure synchronous per-note sync state machine with one serialized I/O slot and monotonic op IDs.
-mod types;
-
-pub use types::{DiskState, Effect, Input, IoOutcome, IoSlot, Phase, SaveError, SaveMode};
-
 use crate::io::ContentHash;
+use std::fmt;
 use std::sync::Arc;
+
+/// Snapshot of a note's state on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiskState {
+    Present { text: Arc<str>, hash: ContentHash },
+    Missing,
+}
+
+impl DiskState {
+    pub fn hash(&self) -> Option<ContentHash> {
+        match self {
+            Self::Present { hash, .. } => Some(*hash),
+            Self::Missing => None,
+        }
+    }
+}
+
+/// Write mode: normal hash-checked save or forced overwrite ("Keep mine").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveMode {
+    Normal,
+    Force,
+}
+
+impl SaveMode {
+    fn merge(existing: Option<Self>, incoming: Self) -> Self {
+        match (existing, incoming) {
+            (Some(Self::Force), _) | (_, Self::Force) => Self::Force,
+            _ => Self::Normal,
+        }
+    }
+}
+
+/// High-level synchronization phase of an open note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Synced,
+    Dirty,
+    Conflict(DiskState),
+    Error(String),
+}
+
+/// Why a save failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveError {
+    Conflict,
+    Io(String),
+}
+
+impl fmt::Display for SaveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Conflict => write!(f, "Not saved: file changed on disk"),
+            Self::Io(e) => write!(f, "Not saved: {e}"),
+        }
+    }
+}
+
+/// Active disk operation slot; at most one read or write runs at a time per note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IoSlot {
+    Idle,
+    Writing {
+        op_id: u64,
+        rev: u64,
+        mode: SaveMode,
+    },
+    Reading {
+        op_id: u64,
+        user_reload: bool,
+    },
+}
+
+/// Events fed into [`NoteState::apply`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Input {
+    Edited { rev: u64 },
+    DebounceFired,
+    Flush { rev: u64, force: bool },
+    DiskChanged,
+    ReloadRequested,
+    LeaseChanged { leased: bool },
+    IoDone { op_id: u64, outcome: IoOutcome },
+}
+
+/// Result returned from a disk read or write operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IoOutcome {
+    WriteOk {
+        rev: u64,
+        hash: ContentHash,
+        text: Arc<str>,
+    },
+    WriteConflict(DiskState),
+    WriteError(String),
+    ReadOk(DiskState),
+    ReadError(String),
+    Aborted,
+}
+
+/// Side effects requested by [`NoteState::apply`] and executed by the store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    ArmDebounce,
+    CancelDebounce,
+    StartWrite {
+        op_id: u64,
+        expected_base: Option<ContentHash>,
+        mode: SaveMode,
+    },
+    StartRead {
+        op_id: u64,
+    },
+    ApplyReload {
+        text: Arc<str>,
+        hash: ContentHash,
+        epoch: u64,
+    },
+    UpdateIndex {
+        rev: u64,
+        text: Arc<str>,
+    },
+    ResolveWaiters {
+        up_to_rev: u64,
+    },
+    FailWaiters {
+        err: SaveError,
+        include_forced: bool,
+    },
+    NotifyPhase,
+}
 
 /// Pure per-note synchronization state machine.
 #[derive(Clone, Debug)]
 pub struct NoteState {
-    epoch: u64,
+    pub epoch: u64,
     op_seq: u64,
-    base: DiskState,
-    live_rev: u64,
-    saved_rev: u64,
-    leased: bool,
-    phase: Phase,
-    io: IoSlot,
+    pub base: DiskState,
+    pub live_rev: u64,
+    pub saved_rev: u64,
+    pub leased: bool,
+    pub phase: Phase,
+    pub io: IoSlot,
     pending_save: Option<SaveMode>,
     disk_recheck: bool,
 }
@@ -49,30 +177,10 @@ impl NoteState {
         self.disk_recheck = false;
     }
 
-    pub fn epoch(&self) -> u64 {
-        self.epoch
-    }
-    pub fn base(&self) -> &DiskState {
-        &self.base
-    }
-    pub fn phase(&self) -> &Phase {
-        &self.phase
-    }
-    pub fn io_slot(&self) -> IoSlot {
-        self.io
-    }
-    pub fn live_rev(&self) -> u64 {
-        self.live_rev
-    }
-    pub fn saved_rev(&self) -> u64 {
-        self.saved_rev
-    }
-    pub fn is_leased(&self) -> bool {
-        self.leased
-    }
     pub fn is_saving(&self) -> bool {
         matches!(self.io, IoSlot::Writing { .. }) || self.pending_save.is_some()
     }
+
     pub fn is_clean(&self) -> bool {
         self.live_rev == self.saved_rev
             && self.phase == Phase::Synced
@@ -84,20 +192,55 @@ impl NoteState {
     pub fn apply(&mut self, input: Input) -> Vec<Effect> {
         let mut out = Vec::new();
         match input {
-            Input::Edited { rev } => self.on_edited(rev, &mut out),
-            Input::DebounceFired => self.on_debounce(&mut out),
+            Input::Edited { rev } => {
+                self.live_rev = self.live_rev.max(rev);
+                if let IoSlot::Reading { user_reload, .. } = &mut self.io {
+                    *user_reload = false;
+                }
+                if !matches!(self.phase, Phase::Conflict(_)) {
+                    let notify = matches!(self.phase, Phase::Error(_));
+                    self.phase = Phase::Dirty;
+                    out.push(Effect::ArmDebounce);
+                    if notify {
+                        out.push(Effect::NotifyPhase);
+                    }
+                }
+            }
+            Input::DebounceFired
+                if self.phase == Phase::Dirty && self.live_rev > self.saved_rev =>
+            {
+                match self.io {
+                    IoSlot::Idle => self.start_write(SaveMode::Normal, &mut out),
+                    IoSlot::Writing { rev, .. } if rev >= self.live_rev => {}
+                    _ => {
+                        self.pending_save =
+                            Some(SaveMode::merge(self.pending_save, SaveMode::Normal))
+                    }
+                }
+            }
+            Input::DebounceFired => {}
             Input::Flush { rev, force } => self.on_flush(rev, force, &mut out),
-            Input::DiskChanged => self.on_disk_changed(&mut out),
-            Input::ReloadRequested => self.on_reload_requested(&mut out),
-            Input::LeaseChanged { leased } => self.on_lease_changed(leased, &mut out),
+            Input::DiskChanged if self.io != IoSlot::Idle || self.leased => {
+                self.disk_recheck = true
+            }
+            Input::DiskChanged => {
+                self.disk_recheck = false;
+                self.start_read(false, &mut out);
+            }
+            Input::ReloadRequested => self.on_reload(&mut out),
+            Input::LeaseChanged { leased } => {
+                if std::mem::replace(&mut self.leased, leased)
+                    && !leased
+                    && self.disk_recheck
+                    && self.io == IoSlot::Idle
+                {
+                    self.disk_recheck = false;
+                    self.start_read(false, &mut out);
+                }
+            }
             Input::IoDone { op_id, outcome } => self.on_io_done(op_id, outcome, &mut out),
         }
         out
-    }
-
-    fn next_op(&mut self) -> u64 {
-        self.op_seq += 1;
-        self.op_seq
     }
 
     fn set_phase(&mut self, next: Phase, out: &mut Vec<Effect>) {
@@ -107,8 +250,9 @@ impl NoteState {
         }
     }
 
-    fn launch_write(&mut self, mode: SaveMode, out: &mut Vec<Effect>) {
-        let op_id = self.next_op();
+    fn start_write(&mut self, mode: SaveMode, out: &mut Vec<Effect>) {
+        self.op_seq += 1;
+        let op_id = self.op_seq;
         self.io = IoSlot::Writing {
             op_id,
             rev: self.live_rev,
@@ -121,24 +265,14 @@ impl NoteState {
         });
     }
 
-    fn launch_read(&mut self, user_reload: bool, out: &mut Vec<Effect>) {
-        let op_id = self.next_op();
+    fn start_read(&mut self, user_reload: bool, out: &mut Vec<Effect>) {
+        self.op_seq += 1;
+        let op_id = self.op_seq;
         self.io = IoSlot::Reading { op_id, user_reload };
         out.push(Effect::StartRead { op_id });
     }
 
-    fn enter_conflict(&mut self, disk: DiskState, include_forced: bool, out: &mut Vec<Effect>) {
-        self.pending_save = None;
-        out.push(Effect::CancelDebounce);
-        self.set_phase(Phase::Conflict(disk), out);
-        out.push(Effect::FailWaiters {
-            err: SaveError::Conflict,
-            include_forced,
-        });
-    }
-
-    fn drain_follow_up(&mut self, out: &mut Vec<Effect>) {
-        debug_assert_eq!(self.io, IoSlot::Idle);
+    fn drain(&mut self, out: &mut Vec<Effect>) {
         if let Some(mode) = self.pending_save.take() {
             if mode == SaveMode::Normal && matches!(self.phase, Phase::Conflict(_)) {
                 out.push(Effect::FailWaiters {
@@ -146,40 +280,11 @@ impl NoteState {
                     include_forced: false,
                 });
             } else {
-                self.launch_write(mode, out);
+                self.start_write(mode, out);
             }
         } else if self.disk_recheck && !self.leased {
             self.disk_recheck = false;
-            self.launch_read(false, out);
-        }
-    }
-
-    fn on_edited(&mut self, rev: u64, out: &mut Vec<Effect>) {
-        self.live_rev = self.live_rev.max(rev);
-        if let IoSlot::Reading { user_reload, .. } = &mut self.io {
-            *user_reload = false;
-        }
-        if matches!(self.phase, Phase::Conflict(_)) {
-            return;
-        }
-        let was_error = matches!(self.phase, Phase::Error(_));
-        self.phase = Phase::Dirty;
-        out.push(Effect::ArmDebounce);
-        if was_error {
-            out.push(Effect::NotifyPhase);
-        }
-    }
-
-    fn on_debounce(&mut self, out: &mut Vec<Effect>) {
-        if self.phase != Phase::Dirty || self.live_rev <= self.saved_rev {
-            return;
-        }
-        match self.io {
-            IoSlot::Idle => self.launch_write(SaveMode::Normal, out),
-            IoSlot::Writing { rev, .. } if rev >= self.live_rev => {}
-            IoSlot::Writing { .. } | IoSlot::Reading { .. } => {
-                self.pending_save = Some(SaveMode::merge(self.pending_save, SaveMode::Normal));
-            }
+            self.start_read(false, out);
         }
     }
 
@@ -198,46 +303,33 @@ impl NoteState {
             }
         ) || self.pending_save == Some(SaveMode::Force);
         if !force && matches!(self.phase, Phase::Conflict(_)) && !forcing {
-            out.push(Effect::FailWaiters {
+            return out.push(Effect::FailWaiters {
                 err: SaveError::Conflict,
                 include_forced: false,
             });
-            return;
         }
         if !force && self.is_clean() {
-            out.push(Effect::ResolveWaiters {
+            return out.push(Effect::ResolveWaiters {
                 up_to_rev: self.saved_rev,
             });
-            return;
         }
         out.push(Effect::CancelDebounce);
         match self.io {
             IoSlot::Idle => {
                 self.pending_save = None;
-                self.launch_write(mode, out);
+                self.start_write(mode, out);
             }
             IoSlot::Writing {
                 rev: f_rev,
                 mode: f_mode,
                 ..
             } if self.live_rev <= f_rev && (!force || f_mode == SaveMode::Force) => {}
-            IoSlot::Writing { .. } | IoSlot::Reading { .. } => {
-                self.pending_save = Some(SaveMode::merge(self.pending_save, mode));
-            }
+            _ => self.pending_save = Some(SaveMode::merge(self.pending_save, mode)),
         }
     }
 
-    fn on_disk_changed(&mut self, out: &mut Vec<Effect>) {
-        if self.io != IoSlot::Idle || self.leased {
-            self.disk_recheck = true;
-            return;
-        }
-        self.disk_recheck = false;
-        self.launch_read(false, out);
-    }
-
-    fn on_reload_requested(&mut self, out: &mut Vec<Effect>) {
-        let blocked = self.leased
+    fn on_reload(&mut self, out: &mut Vec<Effect>) {
+        if self.leased
             || matches!(
                 self.io,
                 IoSlot::Writing { .. }
@@ -245,8 +337,8 @@ impl NoteState {
                         user_reload: true,
                         ..
                     }
-            );
-        if blocked {
+            )
+        {
             return;
         }
         self.disk_recheck = false;
@@ -257,39 +349,49 @@ impl NoteState {
             });
         }
         out.push(Effect::CancelDebounce);
-        self.launch_read(true, out);
-    }
-
-    fn on_lease_changed(&mut self, leased: bool, out: &mut Vec<Effect>) {
-        let was_leased = self.leased;
-        self.leased = leased;
-        if was_leased && !leased && self.disk_recheck && self.io == IoSlot::Idle {
-            self.disk_recheck = false;
-            self.launch_read(false, out);
-        }
+        self.start_read(true, out);
     }
 
     fn on_io_done(&mut self, op_id: u64, outcome: IoOutcome, out: &mut Vec<Effect>) {
-        if !self.io.matches(op_id) {
+        if !matches!(self.io, IoSlot::Writing { op_id: id, .. } | IoSlot::Reading { op_id: id, .. } if id == op_id)
+        {
             return;
         }
-        let slot = std::mem::replace(&mut self.io, IoSlot::Idle);
-        match (slot, outcome) {
+        match (std::mem::replace(&mut self.io, IoSlot::Idle), outcome) {
             (IoSlot::Writing { .. }, IoOutcome::WriteOk { rev, hash, text }) => {
-                self.on_write_ok(rev, hash, text, out);
+                self.base = DiskState::Present {
+                    text: Arc::clone(&text),
+                    hash,
+                };
+                self.saved_rev = self.saved_rev.max(rev);
+                self.live_rev = self.live_rev.max(rev);
+                out.push(Effect::UpdateIndex { rev, text });
+                out.push(Effect::ResolveWaiters {
+                    up_to_rev: self.saved_rev,
+                });
+                let next = if self.live_rev == self.saved_rev {
+                    Phase::Synced
+                } else {
+                    Phase::Dirty
+                };
+                self.set_phase(next, out);
+                if self.phase == Phase::Dirty && self.pending_save.is_none() {
+                    out.push(Effect::ArmDebounce);
+                }
+                self.drain(out);
             }
-            (IoSlot::Writing { .. }, IoOutcome::WriteConflict(disk)) => {
-                self.on_write_failed(SaveError::Conflict, Phase::Conflict(disk), true, out);
+            (IoSlot::Writing { .. }, IoOutcome::WriteConflict(d)) => {
+                self.on_write_fail(SaveError::Conflict, Phase::Conflict(d), true, out);
             }
-            (IoSlot::Writing { .. }, IoOutcome::WriteError(msg)) => {
-                self.on_write_failed(SaveError::Io(msg.clone()), Phase::Error(msg), false, out);
+            (IoSlot::Writing { .. }, IoOutcome::WriteError(m)) => {
+                self.on_write_fail(SaveError::Io(m.clone()), Phase::Error(m), false, out);
             }
             (IoSlot::Reading { user_reload, .. }, IoOutcome::ReadOk(disk)) => {
                 self.on_read_ok(user_reload, disk, out);
             }
-            (IoSlot::Reading { .. }, IoOutcome::ReadError(msg)) => {
-                self.set_phase(Phase::Error(msg), out);
-                self.drain_follow_up(out);
+            (IoSlot::Reading { .. }, IoOutcome::ReadError(m)) => {
+                self.set_phase(Phase::Error(m), out);
+                self.drain(out);
             }
             (_, IoOutcome::Aborted) => {
                 self.pending_save = None;
@@ -297,41 +399,18 @@ impl NoteState {
                     up_to_rev: self.live_rev,
                 });
             }
-            _ => self.drain_follow_up(out),
+            _ => self.drain(out),
         }
     }
 
-    fn on_write_ok(&mut self, rev: u64, hash: ContentHash, text: Arc<str>, out: &mut Vec<Effect>) {
-        self.base = DiskState::Present {
-            text: Arc::clone(&text),
-            hash,
-        };
-        self.saved_rev = self.saved_rev.max(rev);
-        self.live_rev = self.live_rev.max(rev);
-        out.push(Effect::UpdateIndex { rev, text });
-        out.push(Effect::ResolveWaiters {
-            up_to_rev: self.saved_rev,
-        });
-        let next = if self.live_rev == self.saved_rev {
-            Phase::Synced
-        } else {
-            Phase::Dirty
-        };
-        self.set_phase(next, out);
-        if self.phase == Phase::Dirty && self.pending_save.is_none() {
-            out.push(Effect::ArmDebounce);
-        }
-        self.drain_follow_up(out);
-    }
-
-    fn on_write_failed(
+    fn on_write_fail(
         &mut self,
         err: SaveError,
         phase: Phase,
-        is_conflict: bool,
+        conflict: bool,
         out: &mut Vec<Effect>,
     ) {
-        if is_conflict {
+        if conflict {
             out.push(Effect::CancelDebounce);
         }
         if self.pending_save == Some(SaveMode::Force) {
@@ -340,11 +419,10 @@ impl NoteState {
                 err,
                 include_forced: false,
             });
-            self.launch_write(SaveMode::Force, out);
-            return;
+            return self.start_write(SaveMode::Force, out);
         }
         self.pending_save = None;
-        if is_conflict {
+        if conflict {
             self.disk_recheck = false;
         }
         self.set_phase(phase, out);
@@ -367,52 +445,53 @@ impl NoteState {
                     out.push(Effect::ArmDebounce);
                 }
             }
-            self.drain_follow_up(out);
-            return;
+            return self.drain(out);
         }
+        let forcing = self.pending_save == Some(SaveMode::Force);
         let DiskState::Present { text, hash } = disk else {
-            if !user_reload && self.pending_save == Some(SaveMode::Force) {
-                self.drain_follow_up(out);
+            return if !user_reload && forcing {
+                self.drain(out)
             } else {
-                self.enter_conflict(DiskState::Missing, false, out);
-            }
-            return;
+                self.fail_conflict(DiskState::Missing, out)
+            };
         };
-        if user_reload
-            || (self.live_rev == self.saved_rev && self.pending_save != Some(SaveMode::Force))
-        {
+        if user_reload || (self.live_rev == self.saved_rev && !forcing) {
             if self.leased {
                 self.disk_recheck = true;
                 return;
             }
-            self.apply_reload(text, hash, out);
-            self.drain_follow_up(out);
-        } else if self.pending_save == Some(SaveMode::Force) {
-            self.drain_follow_up(out);
+            let prev = self.live_rev;
+            self.epoch += 1;
+            self.base = DiskState::Present {
+                text: Arc::clone(&text),
+                hash,
+            };
+            self.live_rev = 0;
+            self.saved_rev = 0;
+            self.pending_save = None;
+            out.push(Effect::CancelDebounce);
+            out.push(Effect::ApplyReload {
+                text,
+                hash,
+                epoch: self.epoch,
+            });
+            out.push(Effect::ResolveWaiters { up_to_rev: prev });
+            self.set_phase(Phase::Synced, out);
+            self.drain(out);
+        } else if forcing {
+            self.drain(out);
         } else {
-            self.enter_conflict(DiskState::Present { text, hash }, false, out);
+            self.fail_conflict(DiskState::Present { text, hash }, out);
         }
     }
 
-    fn apply_reload(&mut self, text: Arc<str>, hash: ContentHash, out: &mut Vec<Effect>) {
-        let prev_rev = self.live_rev;
-        self.epoch += 1;
-        self.base = DiskState::Present {
-            text: Arc::clone(&text),
-            hash,
-        };
-        self.live_rev = 0;
-        self.saved_rev = 0;
+    fn fail_conflict(&mut self, disk: DiskState, out: &mut Vec<Effect>) {
         self.pending_save = None;
         out.push(Effect::CancelDebounce);
-        out.push(Effect::ApplyReload {
-            text,
-            hash,
-            epoch: self.epoch,
+        self.set_phase(Phase::Conflict(disk), out);
+        out.push(Effect::FailWaiters {
+            err: SaveError::Conflict,
+            include_forced: false,
         });
-        out.push(Effect::ResolveWaiters {
-            up_to_rev: prev_rev,
-        });
-        self.set_phase(Phase::Synced, out);
     }
 }

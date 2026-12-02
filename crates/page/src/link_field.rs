@@ -69,6 +69,7 @@ impl TextPage {
             choices: Vec::new(),
             selected: 0,
         });
+        self.sync_overlay(cx);
         cx.notify();
     }
 
@@ -130,6 +131,7 @@ impl TextPage {
         if self.links.field.take().is_none() {
             return false;
         }
+        self.sync_overlay(cx);
         window.focus(&self.focus, cx);
         cx.notify();
         true

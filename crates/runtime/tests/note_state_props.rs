@@ -341,11 +341,11 @@ impl RefNote {
             }
         }
 
-        assert_eq!(state.phase(), &self.phase, "{ctx}: phase");
-        assert_eq!(state.base(), &self.base, "{ctx}: base");
-        assert_eq!(state.live_rev(), self.live_rev, "{ctx}: live_rev");
-        assert_eq!(state.saved_rev(), self.saved_rev, "{ctx}: saved_rev");
-        assert_eq!(state.is_leased(), self.leased, "{ctx}: leased");
+        assert_eq!(state.phase, self.phase, "{ctx}: phase");
+        assert_eq!(state.base, self.base, "{ctx}: base");
+        assert_eq!(state.live_rev, self.live_rev, "{ctx}: live_rev");
+        assert_eq!(state.saved_rev, self.saved_rev, "{ctx}: saved_rev");
+        assert_eq!(state.leased, self.leased, "{ctx}: leased");
         assert_eq!(state.is_clean(), self.clean(), "{ctx}: clean");
         assert_eq!(started.first().copied().cloned(), expected_io, "{ctx}: io");
         assert_eq!(

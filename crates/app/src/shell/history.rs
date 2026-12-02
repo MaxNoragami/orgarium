@@ -111,14 +111,14 @@ impl Shell {
 
     /// Follow a link: notes open here asynchronously (or focus the window that already owns them).
     pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_blocked(cx) {
+        if self.store.read(cx).is_leased(&self.path) {
             return;
         }
         let self_id = cx.entity_id();
         let here = self.here(cx);
         let from_path = self.path.clone();
         let store = self.store.clone();
-        let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, false, cx));
+        let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, cx));
         let target = target.to_owned();
         self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
             let Ok(flushed_rev) = leave.await else {
@@ -129,8 +129,11 @@ impl Shell {
                 .ok()
                 .flatten();
             let Some((raw_path, id)) = dest else { return };
-            let resolved = store
-                .read_with(cx, |s, cx| s.resolve_path(raw_path.clone(), cx))
+            let io = store.read_with(cx, |s, _| s.io());
+            let raw = raw_path.clone();
+            let resolved = cx
+                .update(|_, cx| io.spawn(cx, move || CanonicalPath::resolve(&raw)))
+                .unwrap()
                 .await;
             let path = match resolved {
                 Ok(p) => p,
@@ -147,8 +150,10 @@ impl Shell {
             {
                 return;
             }
-            let read = store
-                .read_with(cx, |s, cx| s.read_existing(path.clone(), cx))
+            let p = path.clone();
+            let read = cx
+                .update(|_, cx| io.spawn(cx, move || runtime::read_existing(&p)))
+                .unwrap()
                 .await;
             let (body, hash) = match read {
                 Ok(ok) => ok,
@@ -176,14 +181,14 @@ impl Shell {
         let Some(to) = self.history.next(step).cloned() else {
             return;
         };
-        if self.is_blocked(cx) {
+        if self.store.read(cx).is_leased(&self.path) {
             return;
         }
         let self_id = cx.entity_id();
         let here = self.here(cx);
         let from_path = self.path.clone();
         let store = self.store.clone();
-        let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, false, cx));
+        let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, cx));
         self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
             let Ok(flushed_rev) = leave.await else {
                 return;
@@ -196,8 +201,11 @@ impl Shell {
             {
                 return;
             }
-            let read = store
-                .read_with(cx, |s, cx| s.read_existing(to.path.clone(), cx))
+            let io = store.read_with(cx, |s, _| s.io());
+            let p = to.path.clone();
+            let read = cx
+                .update(|_, cx| io.spawn(cx, move || runtime::read_existing(&p)))
+                .unwrap()
                 .await;
             let _ = this.update_in(cx, |s, window, cx| {
                 if !s.still_at(&from_path, flushed_rev, cx) {

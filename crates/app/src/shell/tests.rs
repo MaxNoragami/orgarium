@@ -68,6 +68,24 @@ pub(super) fn notes(dir: &Path, a: &str, b: &str) -> (PathBuf, PathBuf) {
     (pa, pb)
 }
 
+fn set_leased(shell: &Entity<Shell>, cx: &mut VisualTestContext, leased: bool) {
+    shell.update(cx, |s, cx| {
+        let path = s.path.clone();
+        s.store.update(cx, |st, cx| {
+            st.send(&path, runtime::Input::LeaseChanged { leased }, cx)
+        });
+    });
+}
+
+fn watch_changed(shell: &Entity<Shell>, cx: &mut VisualTestContext, path: &Path) {
+    let ev = runtime::WatchEvent::Changed(vec![path.to_path_buf()]);
+    shell.update(cx, |s, cx| {
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
+    });
+    cx.run_until_parked();
+}
+
 #[test]
 fn saves_exact_source_and_autosaves_edits() {
     let dir = tempfile::tempdir().unwrap();
@@ -269,16 +287,13 @@ fn document_lease_blocks_navigation_and_close_until_dropped() {
     );
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
-    let lease = shell.update(cx, |s, cx| {
-        let path = s.path.clone();
-        s.store.update(cx, |st, cx| st.lease(&path, cx).unwrap())
-    });
+    set_leased(&shell, cx, true);
     follow(&shell, cx, "target");
     shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
     let can_close = shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
     assert!(!can_close, "a leased document cannot close");
 
-    drop(lease);
+    set_leased(&shell, cx, false);
     follow(&shell, cx, "target");
     shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), b));
 }
@@ -309,32 +324,17 @@ fn external_change_auto_reloads_clean_note_and_defers_while_leased() {
     let page = shell.read_with(cx, |s, _| s.page.clone());
     page.update(cx, |p, cx| p.set_caret("line 1\nli".len(), cx));
 
-    // External edit on a clean note reloads automatically and preserves line/col caret.
     fs::write(&path, "line 1\nline two\n").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
+    watch_changed(&shell, cx, &path);
     assert_eq!(text(&shell, cx), "line 1\nline two\n");
     assert_eq!(caret(&shell, cx), "line 1\nli".len());
 
-    // External edit while a lease is held defers reload until the lease drops.
-    let lease = shell.update(cx, |s, cx| {
-        let path = s.path.clone();
-        s.store.update(cx, |st, cx| st.lease(&path, cx).unwrap())
-    });
+    set_leased(&shell, cx, true);
     fs::write(&path, "line 1\nline three\n").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
+    watch_changed(&shell, cx, &path);
     assert_eq!(text(&shell, cx), "line 1\nline two\n", "held back by lease");
 
-    drop(lease);
+    set_leased(&shell, cx, false);
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "line 1\nline three\n");
 }
@@ -347,19 +347,12 @@ fn conflict_actions_reload_from_disk_or_keep_local_text() {
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
 
-    // Dirty note + external edit enters conflict without clobbering disk.
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("mine");
     fs::write(&path, "disk\n").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
+    watch_changed(&shell, cx, &path);
     shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
 
-    // Choosing "Keep mine" overwrites disk and clears conflict.
     shell.update(cx, |s, cx| s.keep_mine(cx));
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), "base\nmine");
@@ -368,15 +361,9 @@ fn conflict_actions_reload_from_disk_or_keep_local_text() {
         assert_eq!(s.error, None);
     });
 
-    // Trigger conflict again and choose "Reload" to take disk's version.
     cx.simulate_input("!");
     fs::write(&path, "from disk 2\n").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
+    watch_changed(&shell, cx, &path);
     shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
 
     shell.update(cx, |s, cx| s.reload_from_disk(cx));
@@ -447,16 +434,16 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
     });
 
     // Both windows share the exact same Notebook entity.
-    let (idx1, idx2, lease2) = app.update(|cx| {
+    let (idx1, idx2) = app.update(|cx| {
         let i1 = w1.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
         let i2 = w2.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
-        let lease = w2
-            .update(cx, |s, _, cx| {
-                let path = s.path.clone();
-                s.store.update(cx, |st, cx| st.lease(&path, cx).unwrap())
-            })
-            .unwrap();
-        (i1, i2, lease)
+        let _ = w2.update(cx, |s, _, cx| {
+            let path = s.path.clone();
+            s.store.update(cx, |st, cx| {
+                st.send(&path, runtime::Input::LeaseChanged { leased: true }, cx)
+            });
+        });
+        (i1, i2)
     });
     assert_eq!(idx1, idx2, "shared NotebookIndex per notebook root");
 
@@ -481,9 +468,14 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
     assert_eq!(fs::read_to_string(&a).unwrap(), "#+title: A\n");
     assert_eq!(fs::read_to_string(&b).unwrap(), "#+title: B\n");
 
-    // Dropping window 2's lease lets request_quit flush BOTH windows to disk.
-    drop(lease2);
+    // Clearing window 2's lease lets request_quit flush BOTH windows to disk.
     app.update(|cx| {
+        let _ = w2.update(cx, |s, _, cx| {
+            let path = s.path.clone();
+            s.store.update(cx, |st, cx| {
+                st.send(&path, runtime::Input::LeaseChanged { leased: false }, cx)
+            });
+        });
         let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));
     });
     app.run_until_parked();

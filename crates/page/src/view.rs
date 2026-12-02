@@ -56,6 +56,7 @@ pub struct TextPage {
     revision: u64,
     edited_at: Option<Instant>,
     pub(crate) fill_bg: bool,
+    overlay_open: bool,
 }
 
 impl EventEmitter<PageEvent> for TextPage {}
@@ -99,6 +100,7 @@ impl TextPage {
             painted_hover: None,
             edited_at: None,
             fill_bg: true,
+            overlay_open: false,
         };
         Blink::pause(&mut page, cx);
         page
@@ -107,6 +109,15 @@ impl TextPage {
     /// Skip painting the page's own rectangular paper fill when embedded in a rounded shell.
     pub fn set_transparent(&mut self) {
         self.fill_bg = false;
+    }
+
+    /// Emit [`PageEvent::OverlayChanged`] whenever overlay presence flips.
+    pub(crate) fn sync_overlay(&mut self, cx: &mut Context<Self>) {
+        let open = self.has_overlay();
+        if open != self.overlay_open {
+            self.overlay_open = open;
+            cx.emit(PageEvent::OverlayChanged(open));
+        }
     }
 
     /// Whether the caret is drawn now, as it blinks (for tests and tools).

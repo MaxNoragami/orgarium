@@ -127,7 +127,9 @@ pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
     if shell::focus_existing(&path, cx) {
         return;
     }
-    let read = shell::store(cx).read(cx).read_note(path.clone(), cx);
+    let io = shell::store(cx).read(cx).io();
+    let p = path.clone();
+    let read = io.spawn(cx, move || runtime::read_note(&p));
     cx.spawn(async move |cx| {
         let res = read.await;
         cx.update(|cx| {

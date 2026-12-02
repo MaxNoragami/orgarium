@@ -23,7 +23,7 @@ pub use note_state::{
 pub use notebook::Notebook;
 pub use path::CanonicalPath;
 pub use session::{SessionEntry, SessionWriter, default_session_path, load_session, save_session};
-pub use store::{AUTOSAVE_DELAY, DocumentStore, Lease, LeaveError, NoteReader, StoreEvent};
+pub use store::{AUTOSAVE_DELAY, DocumentStore, LeaveError, NoteReader, StoreEvent};
 pub use watcher::{
     FolderWatcher, RawWatchEvent, WATCH_DEBOUNCE, WatchEvent, is_relevant_org, start_raw_watcher,
 };

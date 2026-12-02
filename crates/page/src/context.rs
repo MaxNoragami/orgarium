@@ -46,6 +46,7 @@ impl TextPage {
             pointed: None,
             focus,
         });
+        self.sync_overlay(cx);
         cx.notify();
     }
 
@@ -57,6 +58,7 @@ impl TextPage {
 
     pub(crate) fn close_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.context = None;
+        self.sync_overlay(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }

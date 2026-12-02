@@ -9,8 +9,8 @@ use gpui::{App, AppContext, Context, Entity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place};
 use runtime::{
-    CanonicalPath, ContentHash, DiskState, DocumentStore, IndexEvent, NoteReader, Notebook, Phase,
-    SaveError, SessionEntry, StoreEvent,
+    CanonicalPath, ContentHash, DiskState, DocumentStore, IndexEvent, Input, NoteReader, Notebook,
+    Phase, SaveError, SessionEntry, StoreEvent,
 };
 use std::collections::HashMap;
 use std::path::Path;
@@ -119,9 +119,16 @@ impl Shell {
         match event {
             PageEvent::Changed(rev) => {
                 let (path, rev) = (self.path.clone(), *rev);
-                self.store.update(cx, |s, cx| s.mark_edited(&path, rev, cx));
+                self.store
+                    .update(cx, |s, cx| s.send(&path, Input::Edited { rev }, cx));
             }
             PageEvent::Open(target) => self.follow(target, window, cx),
+            PageEvent::OverlayChanged(open) => {
+                let (path, leased) = (self.path.clone(), *open);
+                self.store.update(cx, |s, cx| {
+                    s.send(&path, Input::LeaseChanged { leased }, cx)
+                });
+            }
         }
     }
 
@@ -142,7 +149,8 @@ impl Shell {
             StoreEvent::Reload {
                 path, text, epoch, ..
             } if *path == self.path => {
-                if self.store.read(cx).epoch(&self.path) != Some(*epoch) || self.is_blocked(cx) {
+                let st = self.store.read(cx).state(&self.path);
+                if st.is_none_or(|s| s.epoch != *epoch || s.leased) {
                     return;
                 }
                 self.apply_reload(text, window, cx);
@@ -189,11 +197,9 @@ impl Shell {
 
     /// Conflict action: discard un-flushed local edits and load the disk version.
     pub(super) fn reload_from_disk(&mut self, cx: &mut Context<Self>) {
-        if self.is_blocked(cx) {
-            return;
-        }
         let path = self.path.clone();
-        self.store.update(cx, |s, cx| s.request_reload(&path, cx));
+        self.store
+            .update(cx, |s, cx| s.send(&path, Input::ReloadRequested, cx));
     }
 
     /// Conflict action: overwrite disk unconditionally with the local buffer.
@@ -206,23 +212,18 @@ impl Shell {
 
     pub(super) fn is_conflict(&self, cx: &App) -> bool {
         matches!(
-            self.store.read(cx).phase(&self.path),
+            self.store.read(cx).state(&self.path).map(|s| &s.phase),
             Some(Phase::Conflict(_))
         )
-    }
-
-    /// Whether an open overlay or document lease blocks leaving or replacing this note.
-    pub(super) fn is_blocked(&self, cx: &App) -> bool {
-        self.page.read(cx).has_overlay() || self.store.read(cx).is_leased(&self.path)
     }
 
     pub(super) fn page_rev(&self, cx: &App) -> u64 {
         self.page.read(cx).editor.note.revision()
     }
 
-    /// True if this shell is still on `path` at `rev` with no blocking overlay or lease.
+    /// True if this shell is still on `path` at `rev` with no active lease.
     pub(super) fn still_at(&self, path: &CanonicalPath, rev: u64, cx: &App) -> bool {
-        self.path == *path && self.page_rev(cx) == rev && !self.is_blocked(cx)
+        self.path == *path && self.page_rev(cx) == rev && !self.store.read(cx).is_leased(&self.path)
     }
 
     fn sync_notebook(&mut self, path: &CanonicalPath, cx: &mut Context<Self>) {
@@ -245,7 +246,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), Miss> {
-        if self.is_blocked(cx) {
+        if self.store.read(cx).is_leased(&self.path) {
             return Err(Miss::Leased);
         }
         let owner = cx.entity_id();
@@ -323,7 +324,7 @@ impl Shell {
 
     /// Close this window immediately if clean, or flush live changes asynchronously and revalidate before closing.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.is_blocked(cx) {
+        if self.store.read(cx).is_leased(&self.path) {
             return false;
         }
         self.save_session(cx);
@@ -334,9 +335,7 @@ impl Shell {
                 .update(cx, |s, cx| s.release_owner(&path, owner, cx));
             return true;
         }
-        let leave = self
-            .store
-            .update(cx, |s, cx| s.prepare_leave(&path, false, cx));
+        let leave = self.store.update(cx, |s, cx| s.prepare_leave(&path, cx));
         self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
             let Ok(flushed_rev) = leave.await else {
                 return;
@@ -354,14 +353,14 @@ impl Shell {
 
     /// Flush all dirty open windows and the final session snapshot within a deadline, then revalidate and quit.
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
-        if self.is_blocked(cx) {
+        if self.store.read(cx).is_leased(&self.path) {
             return;
         }
         let self_id = cx.entity_id();
         let mut paths = vec![self.path.clone()];
         for shell in live_other_shells(Some(self_id), cx) {
             let s = shell.read(cx);
-            if s.is_blocked(cx) {
+            if s.store.read(cx).is_leased(&s.path) {
                 return;
             }
             paths.push(s.path.clone());
@@ -401,7 +400,7 @@ impl Shell {
     }
 
     fn can_quit_with(&self, flushed: &HashMap<CanonicalPath, u64>, cx: &App) -> bool {
-        !self.is_blocked(cx)
+        !self.store.read(cx).is_leased(&self.path)
             && self.store.read(cx).is_clean(&self.path, cx)
             && flushed.get(&self.path) == Some(&self.page_rev(cx))
     }

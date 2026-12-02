@@ -16,7 +16,7 @@ fn edits_typed_while_navigation_is_saving_are_not_lost() {
     let mut app = app();
     let (gate, ctrl) = WriterGate::pair();
     app.update(|cx| {
-        let store = cx.new(|cx| DocumentStore::new(IoPool::Background, cx).with_gate(gate));
+        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
         set_store_for_test(store, cx);
     });
     let (shell, cx) = open(&mut app, a.clone());
@@ -60,7 +60,7 @@ fn edits_typed_while_close_is_saving_reach_disk_before_closing() {
     let mut app = app();
     let (gate, ctrl) = WriterGate::pair();
     app.update(|cx| {
-        let store = cx.new(|cx| DocumentStore::new(IoPool::Background, cx).with_gate(gate));
+        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
         set_store_for_test(store, cx);
     });
     let (shell, cx) = open(&mut app, path.clone());
@@ -168,12 +168,14 @@ fn deferred_reload_does_not_apply_stale_text_after_disk_reverts() {
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
 
-    let lease = shell.update(cx, |s, cx| {
+    shell.update(cx, |s, cx| {
         let path = s.path.clone();
-        s.store.update(cx, |st, cx| st.lease(&path, cx).unwrap())
+        s.store.update(cx, |st, cx| {
+            st.send(&path, runtime::Input::LeaseChanged { leased: true }, cx)
+        });
     });
 
-    // External tool writes v2 while lease is held -> reload deferred.
+    // External tool writes v2 while leased -> reload deferred.
     fs::write(&path, "v2\n").unwrap();
     shell.update(cx, |s, cx| {
         let ev = WatchEvent::Changed(vec![path.clone()]);
@@ -183,7 +185,7 @@ fn deferred_reload_does_not_apply_stale_text_after_disk_reverts() {
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "v1\n");
 
-    // Disk reverts back to v1 before lease drops.
+    // Disk reverts back to v1 before lease clears.
     fs::write(&path, "v1\n").unwrap();
     shell.update(cx, |s, cx| {
         let ev = WatchEvent::Changed(vec![path.clone()]);
@@ -192,8 +194,13 @@ fn deferred_reload_does_not_apply_stale_text_after_disk_reverts() {
     });
     cx.run_until_parked();
 
-    // Dropping the lease must NOT restore stale v2!
-    drop(lease);
+    // Clearing the lease must NOT restore stale v2!
+    shell.update(cx, |s, cx| {
+        let path = s.path.clone();
+        s.store.update(cx, |st, cx| {
+            st.send(&path, runtime::Input::LeaseChanged { leased: false }, cx)
+        });
+    });
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "v1\n");
 }
@@ -281,7 +288,7 @@ fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
     let mut app = app();
     let (gate, ctrl) = WriterGate::pair();
     app.update(|cx| {
-        let store = cx.new(|cx| DocumentStore::new(IoPool::Background, cx).with_gate(gate));
+        let store = cx.new(|_| DocumentStore::new(IoPool::Background).with_gate(gate));
         set_store_for_test(store, cx);
     });
     let (shell, cx) = open(&mut app, path.clone());

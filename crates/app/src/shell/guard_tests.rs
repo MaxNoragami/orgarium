@@ -109,3 +109,37 @@ fn f6_leaves_an_open_picker_where_it_is() {
         "with nothing open, F6 reaches the header"
     );
 }
+
+#[test]
+fn date_picker_defers_external_reload_until_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    std::fs::write(&path, "original\n").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+
+    // Open the real date picker overlay on TextPage.
+    cx.simulate_keystrokes(date_key());
+    cx.run_until_parked();
+    assert!(open_overlay(&shell, cx));
+
+    // External tool updates the file on disk while the picker is open.
+    std::fs::write(&path, "updated externally\n").unwrap();
+    shell.update(cx, |s, cx| {
+        let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
+        s.notebook
+            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        super::tests::text(&shell, cx),
+        "original\n",
+        "picker overlay must hold back reload"
+    );
+
+    // Closing the picker with Escape immediately triggers the deferred reload.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!open_overlay(&shell, cx));
+    assert_eq!(super::tests::text(&shell, cx), "updated externally\n");
+}

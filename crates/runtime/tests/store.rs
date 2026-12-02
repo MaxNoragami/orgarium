@@ -1,8 +1,8 @@
 use gpui::{AppContext, TestAppContext};
 use runtime::{
-    AUTOSAVE_DELAY, CancelGuard, CanonicalPath, DiskState, DocumentStore, IoPool, LeaveError,
-    NoteReader, Phase, SaveError, SessionEntry, SessionWriter, StoreEvent, WriteCheck, WriterGate,
-    compare_and_write, hash_bytes, load_session, read_note, save_session,
+    AUTOSAVE_DELAY, CancelGuard, CanonicalPath, DiskState, DocumentStore, Input, IoPool,
+    LeaveError, NoteReader, Phase, SaveError, SessionEntry, SessionWriter, StoreEvent, WriteCheck,
+    WriterGate, compare_and_write, hash_bytes, load_session, read_note, save_session,
 };
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -99,7 +99,7 @@ async fn writer_coalesces_edits_while_write_is_in_flight(cx: &mut TestAppContext
 
     let (gate, ctrl) = WriterGate::pair();
     let store = cx.new(|cx| {
-        let mut s = DocumentStore::new(IoPool::Background, cx).with_gate(gate);
+        let mut s = DocumentStore::new(IoPool::Background).with_gate(gate);
         s.register(
             path.clone(),
             None,
@@ -139,7 +139,7 @@ async fn writer_coalesces_edits_while_write_is_in_flight(cx: &mut TestAppContext
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "v3");
     store.read_with(cx, |s, cx| {
         assert!(s.is_clean(&path, cx));
-        assert_eq!(s.phase(&path), Some(&Phase::Synced));
+        assert_eq!(s.state(&path).map(|st| &st.phase), Some(&Phase::Synced));
     });
 }
 
@@ -153,7 +153,7 @@ async fn force_save_queues_behind_in_flight_write_without_racing(cx: &mut TestAp
 
     let (gate, ctrl) = WriterGate::pair();
     let store = cx.new(|cx| {
-        let mut s = DocumentStore::new(IoPool::Background, cx).with_gate(gate);
+        let mut s = DocumentStore::new(IoPool::Background).with_gate(gate);
         s.register(
             path.clone(),
             None,
@@ -198,7 +198,7 @@ async fn force_save_queues_behind_in_flight_write_without_racing(cx: &mut TestAp
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "mine");
     store.read_with(cx, |s, cx| {
         assert!(s.is_clean(&path, cx));
-        assert_eq!(s.phase(&path), Some(&Phase::Synced));
+        assert_eq!(s.state(&path).map(|st| &st.phase), Some(&Phase::Synced));
     });
 }
 
@@ -211,7 +211,7 @@ async fn lease_blocks_prepare_leave_until_dropped(cx: &mut TestAppContext) {
     let buf = Arc::new(Mutex::new((1, "draft".to_owned())));
 
     let store = cx.new(|cx| {
-        let mut s = DocumentStore::new(IoPool::Background, cx);
+        let mut s = DocumentStore::new(IoPool::Background);
         s.register(
             path.clone(),
             None,
@@ -224,13 +224,17 @@ async fn lease_blocks_prepare_leave_until_dropped(cx: &mut TestAppContext) {
         s
     });
 
-    let lease = store.update(cx, |s, cx| s.lease(&path, cx).unwrap());
-    let blocked = store.update(cx, |s, cx| s.prepare_leave(&path, false, cx));
+    store.update(cx, |s, cx| {
+        s.send(&path, Input::LeaseChanged { leased: true }, cx)
+    });
+    let blocked = store.update(cx, |s, cx| s.prepare_leave(&path, cx));
     assert_eq!(blocked.await, Err(LeaveError::Leased));
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "orig");
 
-    drop(lease);
-    let allowed = store.update(cx, |s, cx| s.prepare_leave(&path, false, cx));
+    store.update(cx, |s, cx| {
+        s.send(&path, Input::LeaseChanged { leased: false }, cx)
+    });
+    let allowed = store.update(cx, |s, cx| s.prepare_leave(&path, cx));
     cx.run_until_parked();
     assert_eq!(allowed.await, Ok(1));
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "draft");
@@ -258,7 +262,7 @@ async fn autosave_debounces_and_snapshots_text_only_once(cx: &mut TestAppContext
         )
     };
     let store = cx.new(|cx| {
-        let mut s = DocumentStore::new(IoPool::Background, cx);
+        let mut s = DocumentStore::new(IoPool::Background);
         s.register(path.clone(), None, present("a", base), 0, reader, cx)
             .unwrap();
         s
@@ -266,7 +270,7 @@ async fn autosave_debounces_and_snapshots_text_only_once(cx: &mut TestAppContext
 
     for (rev, body) in [(1, "ab"), (2, "abc"), (3, "abcd")] {
         *buf.lock().unwrap() = (rev, body.into());
-        store.update(cx, |s, cx| s.mark_edited(&path, rev, cx));
+        store.update(cx, |s, cx| s.send(&path, Input::Edited { rev }, cx));
         cx.executor().advance_clock(Duration::from_millis(200));
         cx.run_until_parked();
     }
@@ -289,7 +293,7 @@ async fn external_edit_causes_conflict_status_and_event(cx: &mut TestAppContext)
 
     let events = Arc::new(Mutex::new(Vec::new()));
     let store = cx.new(|cx| {
-        let mut s = DocumentStore::new(IoPool::Background, cx);
+        let mut s = DocumentStore::new(IoPool::Background);
         s.register(
             path.clone(),
             None,
@@ -319,7 +323,7 @@ async fn external_edit_causes_conflict_status_and_event(cx: &mut TestAppContext)
     };
     store.read_with(cx, |s, _| {
         assert_eq!(
-            s.phase(&path),
+            s.state(&path).map(|st| &st.phase),
             Some(&Phase::Conflict(expected_disk.clone()))
         );
     });
@@ -419,7 +423,7 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
 
     let (gate, ctrl) = WriterGate::pair();
     let store = cx.new(|cx| {
-        let mut s = DocumentStore::new(IoPool::Background, cx).with_gate(gate);
+        let mut s = DocumentStore::new(IoPool::Background).with_gate(gate);
         s.register(a.clone(), None, present("a0", ha), 0, buf_reader(&ba), cx)
             .unwrap();
         s.register(b.clone(), None, present("b0", hb), 0, buf_reader(&bb), cx)
