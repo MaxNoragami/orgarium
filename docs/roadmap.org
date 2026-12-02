@@ -1,149 +1,34 @@
 #+title: Roadmap
 
-* Where the work stands
-
-The editor follows the architecture in [[file:./architecture.org][About the architecture]].
-
-- The core is ~org-text~ (~crates/text~), with the page that draws it, ~TextPage~, in ~crates/page~. Menus, the date picker, checkboxes, tags, and links work on it. It parses again only the blocks an edit touches.
-- The app opens, saves, and follows links in ~TextPage~, with back and forward through the notes followed. The block editor (~org-edit~ and ~PageView~), the playbook player, and the canonical writer are gone. Deleting them took the Rust sources from 32,917 lines to 21,660 (~git ls-files '*.rs' | xargs wc -l~).
-- The parser in ~crates/org~ is checked for losslessness on random input and the test corpus. Shared checks compare supported elements, inline objects, and table alignment with Org 9.8.13.
+This page gives the direction. Open work is tracked as [[https://github.com/andyp1xe1/orgarium/issues][GitHub issues]], and [[file:./requirements/README.org][Requirements]] lists the features not yet built.
 
 * Next steps
 
-1. Build the runtime that "The runtime" in the [[file:./architecture.org][architecture]] describes, after Sol reviews it as a design with its line targets and the code it deletes. In order: ~Ctx~ and ~Scope~; the document store with leases; saving through one writer per note on the blocking pool; the index in the background, as snapshots; one process with the launch hand-off, shutdown, and recovery; the watcher with reload and three-way merge; the SQLite cache.
-2. Make bug classes 1, 2, and 8 below impossible, then 3 to 7.
-3. Close the known gaps below.
-4. Build notebooks: an index rebuilt as files change, backlinks, and folder notebooks.
-5. Build the calendar: the side panel with a month and a week, the agenda checked against ~org-agenda~, and rescheduling by dragging.
-6. Later: queries, the dashboard with the graph, math with RaTeX, and boards.
-7. Later: install the app icon from ~crates/app/logo~, orange by default, with a setting that picks another palette.
-
-Done: links and date pills open as editable Org text while the caret is in them, and close into a chip or pill when it leaves. A plain click edits a link, and Ctrl+click follows it. A click on a date pill opens the picker alone. The link bar names where a link leads and its buttons work with the mouse and the keys.
+1. Build the runtime that [[file:./architecture.org][About the architecture]] describes, in the order it gives. Its follow-ups are the issues labelled [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aruntime][runtime]].
+2. Make bug classes 1, 2, and 8 below impossible, then the others.
+3. Close the open [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Abug][bugs]], then the other open issues.
+4. Build notebooks, then the calendar, as the requirements describe.
+5. Later, build queries, the dashboard, math, boards, and the app icon.
 
 * Make bug classes impossible
 
-Several bugs found in review came back in new forms, because a fix guarded one case instead of removing the cause. Each item below replaces a convention with a structure the compiler or the data enforces.
+Each class replaces a convention with a structure the compiler or the data enforces. They are the issues labelled [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3A%22bug+class%22][bug class]].
 
-1. Key layout reuse by what layout reads. A block's id says which block it is, and reuse compares ids, so every new input that changes how a block looks has needed its own rule for renewing ids: trailing blank lines, the list indent, joining the settings block, and becoming the title. Reuse a laid-out block only when its text and every input to its layout are equal: its decorations, indent, role, and width. A new input then cannot leave a block stale.
-2. Give offsets in the Org source and offsets in the drawn text separate types, converted only through the layout. Mixing them caused a tag click one byte off, a click on a cut key's ellipsis landing in hidden text, and caret positions out of order in right-to-left text with inline code.
-3. Read Org once. ~crates/text/src/settings.rs~ decides which keyword lines form the settings block with rules of its own, and review found it disagreeing with Org four times. Give the parser an element model with keywords and the affiliated lines attached to them, as ~org-element~ has, and let settings, drawers, and tags read its elements.
-4. Work out the hovered row while painting, from the pointer position and the current layout. The page keeps a copy of the hovered row that went stale after a scroll and again after a drag.
-5. Let an open overlay own its draft. A menu, the date picker, or the link field must commit or discard before anything replaces the page, enforced where the page is swapped. Today every way of leaving a note calls ~may_leave~, and a new one must remember to.
-6. Give a note's path a type that can only be built resolved. A symbolic link once split one note into two files. Opening and following now resolve paths, but a path that skips that step would still compare wrong.
-7. Tie every requirement to a test. The text page never drew a date in a heading as a pill, and no test noticed when it replaced the old page, because the requirement in ~docs/requirements/editor.org~ had none. Tag each requirement line with the test that covers it, or list it here as not built, and let ~make check~ fail on a line that has neither. A rewrite then cannot drop a requirement silently.
-8. Give every source line a row. A row exists today only where a block shows text, so a line that shows nothing has no row for the arrows, clicks, or marks: empty settings needed their own fix, and a heading with no title is still skipped by Up. Lay out each source line as a row, with the height its look gives even when it shows nothing, so no kind of block can lose its row again.
+1. Key layout reuse by what layout reads ([[https://github.com/andyp1xe1/orgarium/issues/10][#10]]).
+2. Give source offsets and drawn offsets separate types ([[https://github.com/andyp1xe1/orgarium/issues/11][#11]]).
+3. Read Org once, through an element model ([[https://github.com/andyp1xe1/orgarium/issues/12][#12]]).
+4. Find the hovered row while painting ([[https://github.com/andyp1xe1/orgarium/issues/13][#13]]).
+5. Let an open overlay own its draft ([[https://github.com/andyp1xe1/orgarium/issues/14][#14]]).
+6. Give a note's path a type that is always resolved ([[https://github.com/andyp1xe1/orgarium/issues/15][#15]]).
+7. Tie every requirement to a test or an issue ([[https://github.com/andyp1xe1/orgarium/issues/16][#16]]).
+8. Give every source line a row ([[https://github.com/andyp1xe1/orgarium/issues/17][#17]]).
 
-* Tests to carry over to TextPage
+* Open work by area
 
-- [x] The exact-source corpus check is in ~crates/page/tests/corpus.rs~. The legacy playbooks drove the block editor's live formatting, which the text page does not have, and went with it.
-- [x] Note completion and cancellation, link creation and editing, and following links are covered on ~TextPage~ and in the app.
-- [x] The date picker's tests run on ~TextPage~, opened from date pills.
-- [x] Keyboard date insertion, planning shortcuts, and TODO transitions with ~CLOSED:~ are tested on ~TextPage~ in ~crates/page/tests/text_commands.rs~, and the state, priority, checkbox, and level commands are compared with Org in ~crates/text/tests/command_parity.rs~.
-- [x] Edits across block boundaries, list nesting, quote unwrapping, code fence edits, and title and setting removal are tested on the text editor in ~crates/text/tests/structure.rs~. ~crates/text/tests/every_block.rs~ checks that every block takes an edit and goes when its text is deleted.
-- [x] The old writer's canonical tests went with the writer. Source fidelity and incremental parse equivalence keep their checks.
-
-Give the parser explicit state at block boundaries and one list structure shared by parsing, rendering, and list commands. Compare item boundaries and parents with Org. Add focused command comparisons before expanding them to more inputs.
-
-* Open decisions
-
-- Caret height. The caret is as tall as the font's letters. The other choice is the full line height.
-- Clicks and reveals. A plain click keeps an open reveal on the same Org line. Confirm that it feels right in use.
-- Edges of links. Backspace at a link's end takes a label character, never a bracket, and Backspace at a date's end takes the date whole. Confirm that it feels right in use.
-- The link bar on hover. It opens only while the caret is in a link. A bar on hover, after a short delay, would show where a closed link leads without a click.
-- Code face. IBM Plex Mono, chosen over JetBrains Mono, whose ligatures change how the source looks, and Fira Mono, which has no italics. ~make look~ renders ~crates/page/look/code.org~ to compare.
-
-* Known gaps
-
-Each gap is a failing check or test until it is fixed. Mark it done here when it lands.
-
-- [x] The page still reads block kinds for quote bars, code cards, and the heading widget's treatment. A look decoration over each block now says how the page sets it.
-- [x] The settings block draws as a page title and rows of settings, and opens as Org text as a whole. Heading tags end in one column at the right. A property drawer is a pill until the caret enters it.
-- [ ] A key typed in the settings block lays out every block of it, because the caret opens all of them, so its cost grows with the settings block. A note of thousands of keyword lines at its top types slowly there. A key below the settings block does not read it.
-- [ ] A comment line between two keyword lines ends the settings block, so the keywords after it show as Org text. Org reads them all as keywords of the note.
-- [ ] Tags show no completion from the notebook, inherited tags do not show faded, and ~:ARCHIVE:~ does not dim its subtree.
-- [ ] A ~:LOGBOOK:~ drawer shows as its Org text, not as a collapsed history of state changes, notes, and ~CLOCK~ entries with durations. Other drawers show as their Org text, not as named collapsible panels.
-- [ ] An open property drawer shows its Org text in the code face, not rows of keys and values with the keys in a column, as settings show.
-- [ ] A property drawer opens taller than its closed row, so the blocks below it move while the caret is in it. Every other reveal keeps its rows.
-- [ ] Headings have no chevron to fold them on hover.
-- [x] A date in a heading draws as text at the heading's size, with no pill. It is now a pill in the face and size of the heading's chips.
-- [ ] A quote that starts with ~[!type]~ is not drawn as a callout. It shows on the same card as any quote.
-- [ ] Quotes nested three or more deep share one card shade, so only the text indent shows the deeper levels. Their closing fences stack at the bottom of the card as a tall band of padding.
-- [x] A bold word at the start of a list item hides the item's bullet when its marks show.
-- [x] A list item shows both its bullet and its raw marker while the caret is at its start.
-- [x] Numbered list items draw a bullet instead of their number.
-- [x] A selection over soft-wrapped rows is drawn only on its last row.
-- [x] Code falls back to a proportional system font because no monospace font ships with the app.
-- [x] A source block inside a list item loses the item's indent, and its own indent is not stripped.
-- [x] Inline code wraps before ~/~ and after ~#~.
-- [x] The gap between a nested bullet and its text grows with depth.
-- [x] The text page has keys for the state, the priority, tags, schedule, deadline, inserting a date, the checkbox, heading levels, and Page Up and Page Down.
-- [ ] A link to an ID that moved to another file finds it only after the app starts again, because the index is scanned once. The app reads the target file again, so an ID that moved within its file is found.
-- [ ] Screen-reader activation of a calendar day, the dial's value with Increment and Decrement, and the calendar cursor as the active descendant have no test, because GPUI's test window builds no accessibility tree. The picker's state handles the activation and is tested.
-- [x] Buttons and menus use text characters such as triangles and arrows as icons.
-- [x] The edit menu, dropdowns, and the date picker use heavy borders and large shadows.
-- [ ] Date pills write a repeat as ~↻~ and a range as ~→~ in their text. Drawing them as icons needs the row layout to hold an inline image.
-- [x] In the calendar, the hover falls back to the chosen end day while the pointer is between days.
-- [ ] While you hold an end of a range, resting the pointer on the calendar's month arrows does not turn the month. Page Up and Page Down do, and the shown days of the months before and after take a drop.
-- [ ] The pointer-shape test reads the shape that ~ui_kit::look::set_pointer~ records as it sets it, not the window's own. GPUI 0.3.6 has no public reader of the window's or the test platform's cursor.
-- [ ] The keys cannot swap a range's ends in one step, as a drag past the other end does. Move the start first, then the end.
-- [ ] The calendar's arrows and its month and year buttons sit inside the calendar, so the arrow keys there move the day cursor and never reach them. Page Up and Page Down change the month, and the year view is reached only with the pointer.
-- [x] The date picker shows keyboard rings while the mouse is in use, stacks a ring and a dot on a picked day, draws lines between the band's days, and gives chosen tabs and menu rows different looks.
-- [x] Corpus tests default to fixed note folders, and some name real notes.
-- [x] Corpus and Emacs tests pass silently when the notes or Emacs are missing.
-- [x] Undo keeps a copy of the whole text for every step, and the page rebuilds and sorts its row list on every key. Undo keeps each step's edits, and a key lays out only the blocks it changes.
-- [ ] The note text is one string, and the blocks and blank lines below an edit move on every key, two numbers each. On 5,000 lines this is under a tenth of a millisecond of a debug key. A piece table and places relative to a few anchors would make it scale with the edit.
-- [ ] The planning order is not yet checked against ~org-add-planning-info~.
-- [ ] Markdown-style emphasis typed as ~*Bold*~ reads as Org reads it, with no hidden separator added.
-- [ ] Tables draw their cells, with links and emphasis, and edit as a grid.
-- [ ] Radio targets do not turn occurrences of their text into links.
-- [ ] Subscripts and superscripts read as text, so a command in a subscript, as in ~end_x\alpha{}~, keeps its ~{}~ where Org ends the subscript before it.
-- [ ] A plain URL inside emphasis in a link label has no separate link span.
-- [ ] Table alignment differs from Org for bare rows, malformed separators, and some invisible characters or tabs.
-- [ ] A ~#+end_~ line with no block open above it ends a paragraph and is a paragraph of its own. Org reads it as a line of the paragraph around it.
-- [ ] Dynamic blocks draw as the list they hold.
-- [ ] Typing ~> ~, three backticks, or ~$$~ at the start of a line leaves it as typed. It should start a quote, a source block, or display math.
-- [ ] The ~@~ menu inserts a date, a deadline, a scheduled date, a table chosen with a size grid, a quote, code, or a link.
-- [ ] Dates draw as one-colour pills with ~→~ and ~↻~ in their text. They should follow org-modern: a two-part pill, the date on one shade and the time on the inverted shade, with the range and repeat drawn as icons, not characters.
-- [ ] Property drawers, tables, and LaTeX environments get their own editors. They open as editable Org text today.
-- [ ] A repeating task marked done moves its date by the repeat, returns to TODO, and logs to ~:LOGBOOK:~ with ~LAST_REPEAT~, as Org does. Today it becomes DONE with ~CLOSED:~. Org 9.8.13 moves every repeating date in the entry, drops a ~SCHEDULED:~ date without a repeat, sets ~:LAST_REPEAT:~ in the property drawer, and adds a ~- State "DONE" from "TODO" [time]~ line under it, inside ~:LOGBOOK:~ only when the file has ~#+STARTUP: logdrawer~. ~crates/text/tests/commands.el~ can compare it once the command exists.
-- [x] Ticking a checkbox updates the parent boxes and the statistics cookies, such as ~[1/2]~, as Org does.
-- [ ] A cookie inside a drawer or a quote counts the boxes of the whole section, where Org counts only those in its container, and ~:COOKIE_DATA:~ is not read. State changes do not count TODO cookies again.
-- [ ] ~#+STARTUP: odd~ is not read, so promoting and demoting step by one star, where Org steps by two.
-- [ ] Tags are not written in Org's tags column. The page draws them in one column, but a command keeps them in the column they were written in, and a heading whose tags were not aligned stays that way, where Org aligns them.
-- [ ] A link to a heading creates an ~:ID:~ property and an ~id:~ link, as org-roam does.
-- [ ] After the app is killed, it does not reopen the same notebook and note. Acceptance asks for at most one second of text lost.
-- [ ] Typing at the outer edge of a mark is not kept inside the mark, and deleting the last marked text leaves its delimiters.
-- [ ] Images are not drawn. An image should render at the width its ~#+attr_org~ line gives.
-- [ ] Alt+Up and Alt+Down do not move a block or a subtree.
-- [ ] The app does not follow system settings: font scale with Ctrl+= and Ctrl+-, reduced motion, and light or dark.
-- [ ] The header has no notebook switcher, note switcher, or calendar toggle.
-- [ ] Ctrl+P note search, Ctrl+Shift+O outline, Ctrl+F find in the note, and Ctrl+N new note do not exist. A new note gets no ~:ID:~.
-- [ ] An archive notebook, a ~.orgarium~ ZIP, cannot be opened.
-- [ ] Dates in table cells and property values are not pills, and an overdue date has no tint.
-- [ ] Statistics cookies show as text, not progress, and source blocks are not highlighted.
-- [ ] Enter on a focused chip does not open it, a menu does not filter as you type, and there is no shortcut sheet.
-- [ ] Angle links such as ~<https://x>~ and ~<http:>~ are not read. Emacs reads them as links. The random Emacs check finds this at ~FUZZ_SEED=7~ and ~8~.
-- [ ] A table whose rows are only rules, such as ~|-+~ over ~|-|~, aligns to one column where Org aligns two.
-- [ ] A heading with no title, such as ~* ~ or ~* TODO~, has no row: Up skips it and its marks do not show. Item 8 of "Make bug classes impossible" removes the cause.
-- [ ] After Enter in a list, deleting the new ~-~ and pressing Enter again brings the ~-~ back, so you cannot leave the list that way. Enter on a line whose marker was deleted should leave the list.
-- [ ] Enter in a quote behaves oddly. Quote text should also be set in italic.
-- [ ] On Windows, dragging the header does not move the window.
-- [ ] The link bar asks the index for a link's name while drawing, and for a ~file:~ link that checks the disk on every frame, the caret's blink included. Look the name up once when the caret enters the link.
-- [ ] Every save copies the whole index into the link bar's name lookup and rebuilds the ~[[~ list. Share the index through an ~Arc~ and rebuild the list only when titles or IDs change.
-- [ ] Export and HTML syntax shows as plain Org text with no look of its own. These need one: export snippets such as ~@@html:<b>@@~, export blocks such as ~#+begin_export html~, the ~#+html:~ and ~#+latex:~ keywords, and ~#+attr_html:~ and other ~#+attr_~ lines. An HTML export block could show as a card with its language, like a code block, and could render its HTML as a preview.
-- [ ] Other Org syntax also has no look of its own: macros such as ~{{{date}}}~, ~#+include:~, inline source blocks such as ~src_python{1+1}~, inline Babel calls such as ~call_f()~, targets such as ~<<here>>~, horizontal rules (~-----~), fixed-width lines starting with ~: ~, comment blocks, and verse and center blocks. Each should read as Org reads it and get a calm look, such as a chip for a macro or a rule for ~-----~.
-- [x] The parser survives random input.
-- [x] The parser parses again only what an edit touches, and typing in a 5,000-line note meets the typing-latency test. A key there costs at most twice one in a 250-line note, and measures 1.0 to 1.3 times as much.
-- [x] ~make corpus~ covers every note in the configured corpus.
-- [x] Inline code is set at the body size, so IBM Plex Mono looks larger than the ETbb around it. Code is now shaped apart at the size that matches the x-height of the text around it, as a code block is.
-- [ ] Right-to-left paragraphs are drawn left-aligned, with no paragraph direction. At a change of direction, one offset has two places on screen, and the caret shows only one of them. Arrow keys move in logical order.
-- [ ] Typing in a paragraph of 20,000 bytes costs about 40 ms a key in a debug build and 6.0 ms in a release build, because the page measures and breaks the paragraph's one line again on every key. A code block of 2,000 lines costs about 14 ms in a debug build, because the page lays the whole block out again and the note parses it again.
-- [x] Typing in a list of 5,000 sub-items costs 1.1 ms a key in a debug build, against 0.7 ms in a list of 1,250. The note reads the list's structure again only when an edit changes what the lists read.
-- [x] An edit in a long list without headings is read again from the edited item, not from the top of the note.
-- [x] The first key after a layout that left a large block alone no longer shapes every line of that block again.
-- [x] ~make check~ holds typing cost by ratios and generous ceilings, so load on the machine does not fail it. ~make bench~ holds the frame budgets in a release build.
-- [ ] A wrapped row of a code line starts at the block's left edge, not under the line's own indentation.
-- [x] A code block's opening line can be edited: language, header arguments, and block type. Deleting it turns the code back into text.
-- [x] Chips and pills can be selected and copied like text.
-- [x] Settings lines are editable where they show.
-- [x] Days from neighboring months in the calendar meet the text contrast rule.
+- [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aediting][Editing]]: the caret, keys, and commands.
+- [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Adrawing][Drawing]]: how the page draws Org.
+- [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aorg-parity][Org parity]]: where the app reads or writes Org differently.
+- [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aspeed][Speed]]: cost per key and the budgets.
+- [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aruntime][Runtime]]: threads, files, saving, and the index.
+- [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aplatform][Platform]]: Windows, macOS, and accessibility.
+- [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Atests][Tests]]: coverage and test design.
