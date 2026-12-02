@@ -8,6 +8,7 @@ mod session;
 mod signals;
 mod store;
 #[cfg(any(test, feature = "test-support"))]
+#[path = "../tests/support/mod.rs"]
 pub mod test_support;
 
 pub use instance::{InstanceGuard, InstanceRole, SingleInstance};

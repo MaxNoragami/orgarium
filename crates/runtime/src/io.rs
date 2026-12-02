@@ -170,11 +170,7 @@ fn compare_and_write_inner(
             }
         }
     }
-    if let Err(e) = rename_with_retry(&tmp, p) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    sync_parent_dir(p);
+    commit_temp(&tmp, p)?;
     Ok(Ok(hash_bytes(bytes)))
 }
 
@@ -292,15 +288,19 @@ fn sync_parent_dir(path: &Path) {
     let _ = path;
 }
 
-/// Write `bytes` to an exclusive temp file beside `path`, sync it, rename into place, and sync its parent.
-pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let tmp = stage_temp(path, bytes)?;
-    if let Err(e) = rename_with_retry(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
+fn commit_temp(tmp: &Path, path: &Path) -> io::Result<()> {
+    if let Err(e) = rename_with_retry(tmp, path) {
+        let _ = fs::remove_file(tmp);
         return Err(e);
     }
     sync_parent_dir(path);
     Ok(())
+}
+
+/// Write `bytes` to an exclusive temp file beside `path`, sync it, rename into place, and sync its parent.
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = stage_temp(path, bytes)?;
+    commit_temp(&tmp, path)
 }
 
 #[cfg(test)]
