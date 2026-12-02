@@ -1,5 +1,5 @@
 //! Back and forward through the notes followed links led to, as in a browser.
-use super::doc::LoadedNote;
+use super::doc::load_note;
 use super::registry::focus_open_note;
 use super::{Arrival, Shell};
 use gpui::{Context, Window};
@@ -173,14 +173,8 @@ impl Shell {
             {
                 return;
             }
-            let p = path.clone();
             let read = cx
-                .update(|_, cx| {
-                    runtime::spawn_io(cx, move || {
-                        let base = runtime::read_existing(&p)?;
-                        Ok::<_, std::io::Error>((base, notebook::root_for(p.as_path())))
-                    })
-                })
+                .update(|_, cx| load_note(path.clone(), true, cx))
                 .unwrap()
                 .await;
             let _ = this.update_in(cx, |s, window, cx| {
@@ -188,10 +182,8 @@ impl Shell {
                     return;
                 }
                 match read {
-                    Ok((base, root)) => {
-                        if s.commit_open(LoadedNote { path, root, base }, arrival, window, cx)
-                            .is_ok()
-                        {
+                    Ok(loaded) => {
+                        if s.commit_open(loaded, arrival, window, cx).is_ok() {
                             match step_dir {
                                 Some(step) => s.history.stepped(step, here),
                                 None if s.here(cx) != here => s.history.followed(here),

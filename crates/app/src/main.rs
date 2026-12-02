@@ -152,21 +152,13 @@ pub(crate) fn open_or_focus_at(
     if shell::focus_existing(&path, cx) {
         return Task::ready(true);
     }
-    let p = path.clone();
-    let load = runtime::spawn_io(cx, move || {
-        let base = if require_existing {
-            runtime::read_existing(&p)?
-        } else {
-            runtime::read_note(&p)?
-        };
-        Ok::<_, std::io::Error>((base, notebook::root_for(p.as_path())))
-    });
+    let load = shell::load_note(path.clone(), require_existing, cx);
     cx.spawn(async move |cx| match load.await {
-        Ok((base, root)) => cx.update(|cx| {
-            if shell::focus_existing(&path, cx) {
+        Ok(loaded) => cx.update(|cx| {
+            if shell::focus_existing(&loaded.path, cx) {
                 return true;
             }
-            match open_window_with(path, root, base, caret, cx) {
+            match open_window_with(loaded, caret, cx) {
                 Ok(()) => {
                     shell::persist_session(cx);
                     cx.activate(true);
@@ -188,9 +180,7 @@ pub(crate) fn open_or_focus_at(
 }
 
 fn open_window_with(
-    path: CanonicalPath,
-    notebook_root: PathBuf,
-    base: runtime::DiskState,
+    loaded: shell::LoadedNote,
     caret: Option<usize>,
     cx: &mut App,
 ) -> Result<(), String> {
@@ -211,7 +201,8 @@ fn open_window_with(
         ..Default::default()
     };
     cx.open_window(options, |window, cx| {
-        let shell = cx.new(|cx| Shell::new(path, notebook_root, base, caret, window, cx));
+        let shell =
+            cx.new(|cx| Shell::new(loaded.path, loaded.root, loaded.base, caret, window, cx));
         let weak = shell.downgrade();
         window.on_window_should_close(cx, move |w, cx| {
             weak.update(cx, |s, cx| s.request_close(w, cx))

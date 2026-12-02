@@ -19,6 +19,7 @@ mod session_tests;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use doc::{LoadedNote, load_note};
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{focus_existing, init_store, persist_session, request_quit};
@@ -51,7 +52,7 @@ pub struct Shell {
     pub(super) history: History,
     /// Focus of each header button, in `Control::ALL` order.
     pub(super) controls: Vec<FocusHandle>,
-    pub(super) _events: Subscription,
+    pub(super) _events: Option<Subscription>,
     pub(super) _store_events: Subscription,
     pub(super) _notebook_events: Subscription,
 }

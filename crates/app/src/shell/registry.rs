@@ -1,7 +1,7 @@
 //! Process-wide globals: document store, shared per-notebook index/watcher, window routing, quit flush, and session persistence.
 use super::{Arrival, Shell, doc::find};
 use gpui::{AnyWindowHandle, App, AppContext, Entity, EntityId, Global, Task, WeakEntity};
-use runtime::{CanonicalPath, DocumentStore, Notebook, SessionEntry, SessionWriter};
+use runtime::{CanonicalPath, DocumentStore, Notebook, SaveError, SessionEntry, SessionWriter};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -191,6 +191,39 @@ fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
     Some(writer.update(cx, |w, cx| w.flush(entries, QUIT_FLUSH_DEADLINE, cx)))
 }
 
+/// Flush `paths` with lease enforcement and optional `deadline`, then verify target shells stayed clean.
+pub(super) fn flush_for_leave(
+    paths: Vec<CanonicalPath>,
+    only: Option<EntityId>,
+    verb: &'static str,
+    deadline: Option<Duration>,
+    cx: &mut App,
+) -> Task<Result<(), (CanonicalPath, SaveError, String)>> {
+    let flush = store(cx).update(cx, |s, cx| s.flush(paths, false, true, deadline, cx));
+    cx.spawn(async move |cx| {
+        let by_path: HashMap<_, _> = match flush.await {
+            Ok(pairs) => pairs.into_iter().collect(),
+            Err((p, err)) => {
+                let msg = format!("{}: {err}", p.file_stem());
+                return Err((p, err, msg));
+            }
+        };
+        cx.update(|cx| {
+            for (_, shell) in live_shells(None, cx) {
+                if only.is_some_and(|id| id != shell.entity_id()) {
+                    continue;
+                }
+                if !shell.read(cx).can_leave_with(&by_path, cx) {
+                    let p = shell.read(cx).path.clone();
+                    let msg = format!("{}: changed while {verb}; try again", p.file_stem());
+                    return Err((p, SaveError::Conflict, msg));
+                }
+            }
+            Ok(())
+        })
+    })
+}
+
 /// Flush all dirty open windows within a deadline, surface any blocker, then flush the final session and quit.
 pub fn request_quit(cx: &mut App) {
     let shells = live_shells(None, cx);
@@ -202,50 +235,26 @@ pub fn request_quit(cx: &mut App) {
         .map(|(_, s)| s.read(cx).path.clone())
         .collect();
     let st = store(cx);
-    let task = if paths
-        .iter()
-        .all(|p| !st.read(cx).is_leased(p) && st.read(cx).is_clean(p, cx))
+    let has_session = cx
+        .try_global::<Notebooks>()
+        .is_some_and(|n| n.session.is_some());
+    if !has_session
+        && paths
+            .iter()
+            .all(|p| !st.read(cx).is_leased(p) && st.read(cx).is_clean(p, cx))
     {
-        let Some(sess) = flush_final_session(cx) else {
-            return cx.quit();
-        };
-        cx.spawn(async move |cx| {
-            sess.await;
+        return cx.quit();
+    }
+    let leave = flush_for_leave(paths, None, "quitting", Some(QUIT_FLUSH_DEADLINE), cx);
+    let task = cx.spawn(async move |cx| match leave.await {
+        Err((failed, _, msg)) => cx.update(|cx| surface_on(&failed, msg, cx)),
+        Ok(()) => {
+            if let Some(sess) = cx.update(flush_final_session) {
+                sess.await;
+            }
             cx.update(|cx| cx.quit());
-        })
-    } else {
-        let flush = st.update(cx, |s, cx| {
-            s.flush(paths, false, true, Some(QUIT_FLUSH_DEADLINE), cx)
-        });
-        cx.spawn(async move |cx| match flush.await {
-            Err((failed, err)) => {
-                cx.update(|cx| surface_on(&failed, format!("{}: {err}", failed.file_stem()), cx));
-            }
-            Ok(flushed) => {
-                let by_path: HashMap<_, _> = flushed.into_iter().collect();
-                let ready = cx.update(|cx| {
-                    for (_, shell) in live_shells(None, cx) {
-                        if !shell.read(cx).can_quit_with(&by_path, cx) {
-                            let p = shell.read(cx).path.clone();
-                            surface_on(
-                                &p,
-                                format!("{}: changed while quitting; try again", p.file_stem()),
-                                cx,
-                            );
-                            return None;
-                        }
-                    }
-                    Some(flush_final_session(cx))
-                });
-                if let Some(sess) = ready {
-                    if let Some(task) = sess {
-                        task.await;
-                    }
-                    cx.update(|cx| cx.quit());
-                }
-            }
-        })
-    };
+        }
+    });
     if cx.has_global::<Notebooks>() {
         cx.global_mut::<Notebooks>().quit_task = Some(task);
     } else {

@@ -1,11 +1,11 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::registry::{
-    acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, register_shell,
-    store as global_store,
+    acquire_notebook, collect_session, enqueue_session, flush_for_leave, is_open_elsewhere,
+    register_shell, store as global_store,
 };
 use super::reload::remap_caret;
 use super::{Arrival, Miss, Shell, header::Control};
-use gpui::{App, AppContext, Context, Entity, Window};
+use gpui::{App, AppContext, Context, Entity, Task, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place};
 use runtime::{
@@ -29,11 +29,35 @@ fn page_reader(page: &Entity<TextPage>) -> NoteReader {
     )
 }
 
-/// Off-thread read result passed into `Shell::commit_open`.
-pub(super) struct LoadedNote {
+fn disk_text(base: &DiskState) -> String {
+    match base {
+        DiskState::Present { text, .. } => text.to_string(),
+        DiskState::Missing => String::new(),
+    }
+}
+
+/// Off-thread read result passed into `Shell::new` and `Shell::commit_open`.
+pub(crate) struct LoadedNote {
     pub path: CanonicalPath,
     pub root: PathBuf,
     pub base: DiskState,
+}
+
+/// Read `path` and discover its notebook root once off-thread.
+pub(crate) fn load_note(
+    path: CanonicalPath,
+    require_existing: bool,
+    cx: &mut App,
+) -> Task<std::io::Result<LoadedNote>> {
+    runtime::spawn_io(cx, move || {
+        let base = if require_existing {
+            runtime::read_existing(&path)?
+        } else {
+            runtime::read_note(&path)?
+        };
+        let root = notebook::root_for(path.as_path());
+        Ok(LoadedNote { path, root, base })
+    })
 }
 
 impl Shell {
@@ -48,21 +72,14 @@ impl Shell {
     ) -> Self {
         let store = global_store(cx);
         let notebook = acquire_notebook(notebook_root, cx);
-        let text = match &base {
-            DiskState::Present { text, .. } => text.to_string(),
-            DiskState::Missing => String::new(),
-        };
-        let page = Self::new_page(text, cx);
-        let (rev, reader) = (page.read(cx).editor.note.revision(), page_reader(&page));
-        store.update(cx, |s, _| s.register(path.clone(), base, rev, reader));
-        finish_page(&notebook, &path, &page, caret, window, cx);
+        let page = Self::new_page(disk_text(&base), cx);
         register_shell(window.window_handle(), cx.entity().downgrade(), cx);
-        Self {
-            path,
-            _events: cx.subscribe_in(&page, window, Self::on_page),
+        let mut shell = Self {
+            path: path.clone(),
+            _events: None,
             _store_events: cx.subscribe_in(&store, window, Self::on_store),
             _notebook_events: cx.subscribe(&notebook, Self::on_index),
-            page,
+            page: page.clone(),
             store,
             notebook,
             error: None,
@@ -70,6 +87,52 @@ impl Shell {
             pending_close: None,
             history: Default::default(),
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
+        };
+        shell.mount_page(page, path, Some(base), caret, false, window, cx);
+        shell
+    }
+
+    /// Wire a freshly built `TextPage` into store, notebook index, caret, focus, and subscriptions.
+    #[allow(clippy::too_many_arguments)]
+    fn mount_page(
+        &mut self,
+        page: Entity<TextPage>,
+        path: CanonicalPath,
+        register_base: Option<DiskState>,
+        caret: Option<usize>,
+        persist: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let reader = page_reader(&page);
+        match register_base {
+            Some(base) => {
+                let rev = page.read(cx).editor.note.revision();
+                self.store
+                    .update(cx, |s, _| s.register(path.clone(), base, rev, reader));
+            }
+            None => self.store.update(cx, |s, _| s.rebind_reader(&path, reader)),
+        }
+        let doc = page.read(cx).editor.note.doc().clone();
+        self.notebook
+            .update(cx, |nb, cx| nb.update_from_doc(&path, &doc, cx));
+        let snap = self.notebook.read(cx).snapshot();
+        page.update(cx, |p, cx| {
+            offer(p, &snap, path.as_path(), cx);
+            if let Some(at) = caret {
+                p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
+            }
+        });
+        window.focus(&gpui::Focusable::focus_handle(&page, cx), cx);
+        if self.path != path {
+            let old = self.path.clone();
+            self.store.update(cx, |s, cx| s.unregister(&old, cx));
+        }
+        self._events = Some(cx.subscribe_in(&page, window, Self::on_page));
+        (self.page, self.path, self.error) = (page, path, None);
+        if persist {
+            self.save_session(cx);
+            cx.notify();
         }
     }
 
@@ -149,14 +212,8 @@ impl Shell {
             let p = self.page.read(cx);
             remap_caret(p.text(), p.editor.sel.head, text)
         };
-        let page = Self::new_page(text.to_owned(), cx);
-        let (path, reader) = (self.path.clone(), page_reader(&page));
-        self.store.update(cx, |s, _| s.rebind_reader(&path, reader));
-        finish_page(&self.notebook, &path, &page, Some(caret), window, cx);
-        self._events = cx.subscribe_in(&page, window, Self::on_page);
-        (self.page, self.error) = (page, None);
-        self.save_session(cx);
-        cx.notify();
+        let (page, path) = (Self::new_page(text.to_owned(), cx), self.path.clone());
+        self.mount_page(page, path, None, Some(caret), true, window, cx);
     }
 
     pub(super) fn reload_from_disk(&mut self, cx: &mut Context<Self>) {
@@ -209,11 +266,7 @@ impl Shell {
         if is_open_elsewhere(&path, Some(cx.entity_id()), cx) {
             return Err(Miss::AlreadyOpen);
         }
-        let text = match &base {
-            DiskState::Present { text, .. } => text.to_string(),
-            DiskState::Missing => String::new(),
-        };
-        let page = Self::new_page(text, cx);
+        let page = Self::new_page(disk_text(&base), cx);
         let at = match arrival {
             Arrival::Caret(at) => Some(at),
             Arrival::Id(id) => find(&page, path.as_path(), id.as_deref(), cx).map_err(|e| {
@@ -225,18 +278,7 @@ impl Shell {
             self.notebook = acquire_notebook(notebook_root, cx);
             self._notebook_events = cx.subscribe(&self.notebook, Self::on_index);
         }
-        let (rev, reader) = (page.read(cx).editor.note.revision(), page_reader(&page));
-        self.store
-            .update(cx, |s, _| s.register(path.clone(), base, rev, reader));
-        finish_page(&self.notebook, &path, &page, at, window, cx);
-        if self.path != path {
-            let old = self.path.clone();
-            self.store.update(cx, |s, cx| s.unregister(&old, cx));
-        }
-        self._events = cx.subscribe_in(&page, window, Self::on_page);
-        (self.page, self.path, self.error) = (page, path, None);
-        self.save_session(cx);
-        cx.notify();
+        self.mount_page(page, path, Some(base), at, true, window, cx);
         Ok(())
     }
 
@@ -287,31 +329,21 @@ impl Shell {
             self.finish_close(&path, owner, cx);
             return true;
         }
-        let leave = self
-            .store
-            .update(cx, |s, cx| s.flush_one(&path, false, true, cx));
-        self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
-            let rev = match leave.await {
-                Ok(rev) => rev,
-                Err(SaveError::Leased) => return,
-                Err(e) => {
-                    let _ =
-                        this.update(cx, |s, cx| s.fail(format!("{}: {e}", path.file_stem()), cx));
-                    return;
+        let leave = flush_for_leave(vec![path.clone()], Some(owner), "closing", None, cx);
+        self.pending_close = Some(
+            cx.spawn_in(window, async move |this, cx| match leave.await {
+                Ok(()) => {
+                    let _ = this.update_in(cx, |s, window, cx| {
+                        s.finish_close(&path, owner, cx);
+                        window.remove_window();
+                    });
                 }
-            };
-            let _ = this.update_in(cx, |s, window, cx| {
-                if s.still_at(&path, rev, cx) && s.store.read(cx).is_clean(&path, cx) {
-                    s.finish_close(&path, owner, cx);
-                    window.remove_window();
-                } else {
-                    s.fail(
-                        format!("{}: changed while closing; try again", path.file_stem()),
-                        cx,
-                    );
+                Err((_, SaveError::Leased, _)) => {}
+                Err((_, _, msg)) => {
+                    let _ = this.update(cx, |s, cx| s.fail(msg, cx));
                 }
-            });
-        }));
+            }),
+        );
         false
     }
 
@@ -320,31 +352,11 @@ impl Shell {
         cx.defer(super::request_quit);
     }
 
-    pub(super) fn can_quit_with(&self, flushed: &HashMap<CanonicalPath, u64>, cx: &App) -> bool {
+    pub(super) fn can_leave_with(&self, flushed: &HashMap<CanonicalPath, u64>, cx: &App) -> bool {
         !self.store.read(cx).is_leased(&self.path)
             && self.store.read(cx).is_clean(&self.path, cx)
             && flushed.get(&self.path) == Some(&self.page_rev(cx))
     }
-}
-
-fn finish_page(
-    notebook: &Entity<Notebook>,
-    path: &CanonicalPath,
-    page: &Entity<TextPage>,
-    caret: Option<usize>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let doc = page.read(cx).editor.note.doc().clone();
-    notebook.update(cx, |nb, cx| nb.update_from_doc(path, &doc, cx));
-    let snap = notebook.read(cx).snapshot();
-    page.update(cx, |p, cx| {
-        offer(p, &snap, path.as_path(), cx);
-        if let Some(at) = caret {
-            p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
-        }
-    });
-    window.focus(&gpui::Focusable::focus_handle(page, cx), cx);
 }
 
 pub(super) fn find(
