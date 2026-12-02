@@ -3,7 +3,7 @@ use super::registry::focus_open_note;
 use super::{Arrival, Shell};
 use gpui::{Context, Window};
 use notebook::{LinkTarget, parse_link};
-use runtime::CanonicalPath;
+use runtime::{CanonicalPath, LeaveError};
 
 /// A note left, and the caret to put back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,8 +121,15 @@ impl Shell {
         let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, cx));
         let target = target.to_owned();
         self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
-            let Ok(flushed_rev) = leave.await else {
-                return;
+            let flushed_rev = match leave.await {
+                Ok(rev) => rev,
+                Err(LeaveError::Leased) => return,
+                Err(LeaveError::Save(e)) => {
+                    let _ = this.update(cx, |s, cx| {
+                        s.fail(format!("{}: {e}", from_path.file_stem()), cx);
+                    });
+                    return;
+                }
             };
             let dest = this
                 .update(cx, |s, cx| s.resolve_target(&target, cx))
@@ -151,10 +158,16 @@ impl Shell {
             }
             let p = path.clone();
             let read = cx
-                .update(|_, cx| runtime::spawn_io(cx, move || runtime::read_existing(&p)))
+                .update(|_, cx| {
+                    runtime::spawn_io(cx, move || {
+                        let (body, hash) = runtime::read_existing(&p)?;
+                        let root = notebook::root_for(p.as_path());
+                        Ok::<_, std::io::Error>((body, hash, root))
+                    })
+                })
                 .unwrap()
                 .await;
-            let (body, hash) = match read {
+            let (body, hash, root) = match read {
                 Ok(ok) => ok,
                 Err(e) => {
                     let _ = this.update(cx, |s, cx| s.fail(format!("{path}: {e}"), cx));
@@ -165,7 +178,7 @@ impl Shell {
                 if !s.still_at(&from_path, flushed_rev, cx) {
                     return;
                 }
-                if s.commit_open(path, body, hash, Arrival::Id(id), window, cx)
+                if s.commit_open(path, root, body, hash, Arrival::Id(id), window, cx)
                     .is_ok()
                     && s.here(cx) != here
                 {
@@ -189,8 +202,15 @@ impl Shell {
         let store = self.store.clone();
         let leave = store.update(cx, |s, cx| s.prepare_leave(&from_path, cx));
         self.pending_nav = Some(cx.spawn_in(window, async move |this, cx| {
-            let Ok(flushed_rev) = leave.await else {
-                return;
+            let flushed_rev = match leave.await {
+                Ok(rev) => rev,
+                Err(LeaveError::Leased) => return,
+                Err(LeaveError::Save(e)) => {
+                    let _ = this.update(cx, |s, cx| {
+                        s.fail(format!("{}: {e}", from_path.file_stem()), cx);
+                    });
+                    return;
+                }
             };
             if cx
                 .update(|_, cx| {
@@ -202,7 +222,13 @@ impl Shell {
             }
             let p = to.path.clone();
             let read = cx
-                .update(|_, cx| runtime::spawn_io(cx, move || runtime::read_existing(&p)))
+                .update(|_, cx| {
+                    runtime::spawn_io(cx, move || {
+                        let (body, hash) = runtime::read_existing(&p)?;
+                        let root = notebook::root_for(p.as_path());
+                        Ok::<_, std::io::Error>((body, hash, root))
+                    })
+                })
                 .unwrap()
                 .await;
             let _ = this.update_in(cx, |s, window, cx| {
@@ -210,9 +236,17 @@ impl Shell {
                     return;
                 }
                 match read {
-                    Ok((body, hash)) => {
-                        if s.commit_open(to.path, body, hash, Arrival::Caret(to.caret), window, cx)
-                            .is_ok()
+                    Ok((body, hash, root)) => {
+                        if s.commit_open(
+                            to.path,
+                            root,
+                            body,
+                            hash,
+                            Arrival::Caret(to.caret),
+                            window,
+                            cx,
+                        )
+                        .is_ok()
                         {
                             s.history.stepped(step, here);
                         }

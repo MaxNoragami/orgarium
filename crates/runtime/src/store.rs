@@ -213,7 +213,7 @@ impl DocumentStore {
         paths: Vec<CanonicalPath>,
         deadline: Duration,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Vec<(CanonicalPath, u64)>, SaveError>> {
+    ) -> Task<Result<Vec<(CanonicalPath, u64)>, (CanonicalPath, SaveError)>> {
         let tasks: Vec<_> = paths
             .into_iter()
             .map(|p| (p.clone(), self.flush(p, false, cx)))
@@ -223,13 +223,15 @@ impl DocumentStore {
             if count == 0 {
                 return Ok(Vec::new());
             }
+            let mut pending: Vec<CanonicalPath> = tasks.iter().map(|(p, _)| p.clone()).collect();
             let (tx, rx) = async_channel::bounded(count + 1);
             let _w: Vec<_> = tasks
                 .into_iter()
                 .map(|(p, t)| {
                     let tx = tx.clone();
                     cx.spawn(async move |_| {
-                        let _ = tx.send(Some(t.await.map(|r| (p, r)))).await;
+                        let res = t.await;
+                        let _ = tx.send(Some((p, res))).await;
                     })
                 })
                 .collect();
@@ -240,10 +242,21 @@ impl DocumentStore {
             let (mut out, mut err) = (Vec::with_capacity(count), None);
             for _ in 0..count {
                 match rx.recv().await {
-                    Ok(Some(Ok(pair))) => out.push(pair),
-                    Ok(Some(Err(e))) => _ = err.get_or_insert(e),
+                    Ok(Some((p, Ok(rev)))) => {
+                        pending.retain(|x| x != &p);
+                        out.push((p, rev));
+                    }
+                    Ok(Some((p, Err(e)))) => {
+                        pending.retain(|x| x != &p);
+                        _ = err.get_or_insert((p, e));
+                    }
                     _ => {
-                        return Err(err.unwrap_or(SaveError::Io("shutdown flush timed out".into())));
+                        return Err(err.unwrap_or_else(|| {
+                            (
+                                pending.remove(0),
+                                SaveError::Io("shutdown flush timed out".into()),
+                            )
+                        }));
                     }
                 }
             }

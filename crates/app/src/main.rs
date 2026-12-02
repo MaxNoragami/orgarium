@@ -3,8 +3,8 @@ mod licenses;
 mod shell;
 
 use gpui::{
-    App, AppContext, Bounds, Global, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations,
-    WindowOptions, px, size,
+    App, AppContext, Bounds, Global, KeyBinding, Task, TitlebarOptions, WindowBounds,
+    WindowDecorations, WindowOptions, px, size,
 };
 use runtime::{CanonicalPath, InstanceGuard, InstanceRole, SessionEntry, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
@@ -39,39 +39,33 @@ fn command(args: &[std::ffi::OsString]) -> Option<Command> {
     }
 }
 
-fn initial_entries(cmd: Command) -> Vec<SessionEntry> {
+fn initial_entries(cmd: Command) -> (Vec<SessionEntry>, bool) {
     match cmd {
         Command::Licenses => {
             print!("{}", licenses::text());
             std::process::exit(0);
         }
         Command::Open(path) => {
-            if let Err(e) = std::fs::metadata(&path).and_then(|_| std::fs::read_to_string(&path))
-                && e.kind() != std::io::ErrorKind::NotFound
-            {
-                eprintln!("orgarium: {}: {e}", path.display());
-                std::process::exit(1);
-            }
             let canon = CanonicalPath::resolve(&path).unwrap_or_else(|e| {
                 eprintln!("orgarium: {}: {e}", path.display());
                 std::process::exit(1)
             });
-            vec![SessionEntry {
-                path: canon,
-                caret: 0,
-            }]
+            (
+                vec![SessionEntry {
+                    path: canon,
+                    caret: 0,
+                }],
+                false,
+            )
         }
         Command::Resume => {
-            let entries: Vec<SessionEntry> = runtime::default_session_path()
+            let entries = runtime::default_session_path()
                 .and_then(|f| runtime::load_session(&f).ok())
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|e| e.path.as_path().exists())
-                .collect();
+                .unwrap_or_default();
             if entries.is_empty() {
                 fail(USAGE);
             }
-            entries
+            (entries, true)
         }
     }
 }
@@ -79,7 +73,7 @@ fn initial_entries(cmd: Command) -> Vec<SessionEntry> {
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let cmd = command(&args).unwrap_or_else(|| fail(USAGE));
-    let entries = initial_entries(cmd);
+    let (entries, is_resume) = initial_entries(cmd);
     let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
     let primary = if std::env::var_os("ORGARIUM_STANDALONE").is_some() {
         None
@@ -120,72 +114,89 @@ fn main() {
             }
         })
         .detach();
-        let mut opened_any = false;
-        for entry in entries {
-            let caret = (entry.caret > 0).then_some(entry.caret);
-            match open_window(entry.path.into_path_buf(), caret, cx) {
-                Ok(()) => opened_any = true,
-                Err(e) => eprintln!("orgarium: {e}"),
+        cx.spawn(async move |cx| {
+            let mut opened_any = false;
+            for entry in entries {
+                let caret = (entry.caret > 0).then_some(entry.caret);
+                let task = cx.update(|cx| open_or_focus_at(entry.path, caret, is_resume, cx));
+                if task.await {
+                    opened_any = true;
+                }
             }
-        }
-        if !opened_any {
-            cx.quit();
-        } else {
-            shell::persist_session(cx);
-        }
-        cx.activate(true);
+            cx.update(|cx| {
+                if !opened_any {
+                    cx.quit();
+                } else {
+                    shell::persist_session(cx);
+                    cx.activate(true);
+                }
+            });
+        })
+        .detach();
     });
 }
 
-/// Focus an existing window already showing `path`, or read the note off the UI thread and open a new window.
+/// Focus an existing window already showing `path`, or read the note and notebook root off-thread and open a window.
 pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
-    if shell::focus_existing(&path, cx) {
-        return;
-    }
-    let p = path.clone();
-    let read = runtime::spawn_io(cx, move || runtime::read_note(&p));
-    cx.spawn(async move |cx| {
-        let res = read.await;
-        cx.update(|cx| {
-            if shell::focus_existing(&path, cx) {
-                return;
-            }
-            match res {
-                Ok(found) => {
-                    let (text, base_hash) =
-                        found.map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
-                    if let Err(e) = open_window_with(path, text, base_hash, None, cx) {
-                        eprintln!("orgarium: {e}");
-                    } else {
-                        shell::persist_session(cx);
-                    }
-                    cx.activate(true);
-                }
-                Err(e) => eprintln!("orgarium: {path}: {e}"),
-            }
-        });
-    })
-    .detach();
+    open_or_focus_at(path, None, false, cx).detach();
 }
 
-pub(crate) fn open_window(path: PathBuf, caret: Option<usize>, cx: &mut App) -> Result<(), String> {
-    let path = CanonicalPath::resolve(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (text, base_hash) = runtime::read_note(&path)
-        .map_err(|e| format!("{path}: {e}"))?
-        .map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
-    open_window_with(path, text, base_hash, caret, cx)
+/// Unified off-thread opener for launch, resume, IPC, and macOS open-URL events (reads each note once).
+pub(crate) fn open_or_focus_at(
+    path: CanonicalPath,
+    caret: Option<usize>,
+    require_existing: bool,
+    cx: &mut App,
+) -> Task<bool> {
+    if shell::focus_existing(&path, cx) {
+        return Task::ready(true);
+    }
+    let p = path.clone();
+    let load = runtime::spawn_io(cx, move || {
+        let found = if require_existing {
+            runtime::read_existing(&p).map(Some)?
+        } else {
+            runtime::read_note(&p)?
+        };
+        let root = notebook::root_for(p.as_path());
+        Ok::<_, std::io::Error>((found, root))
+    });
+    cx.spawn(async move |cx| match load.await {
+        Ok((found, root)) => cx.update(|cx| {
+            if shell::focus_existing(&path, cx) {
+                return true;
+            }
+            let (text, base_hash) =
+                found.map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
+            match open_window_with(path, root, text, base_hash, caret, cx) {
+                Ok(()) => {
+                    shell::persist_session(cx);
+                    cx.activate(true);
+                    true
+                }
+                Err(e) => {
+                    eprintln!("orgarium: {e}");
+                    false
+                }
+            }
+        }),
+        Err(e) => {
+            if !require_existing || e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("orgarium: {path}: {e}");
+            }
+            false
+        }
+    })
 }
 
 fn open_window_with(
     path: CanonicalPath,
+    notebook_root: PathBuf,
     text: String,
     base_hash: Option<runtime::ContentHash>,
     caret: Option<usize>,
     cx: &mut App,
 ) -> Result<(), String> {
-    if shell::focus_existing(&path, cx) {
-        return Ok(());
-    }
     let bounds = Bounds::centered(None, size(px(980.), px(840.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -200,7 +211,8 @@ fn open_window_with(
         ..Default::default()
     };
     cx.open_window(options, |window, cx| {
-        let shell = cx.new(|cx| Shell::new(path, text, base_hash, caret, window, cx));
+        let shell =
+            cx.new(|cx| Shell::new(path, notebook_root, text, base_hash, caret, window, cx));
         let weak = shell.downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |s, cx| s.request_close(window, cx))

@@ -1,7 +1,6 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::registry::{
-    acquire_notebook, collect_session, enqueue_session, flush_session_with, live_other_shells,
-    register_shell, store as global_store,
+    acquire_notebook, collect_session, enqueue_session, register_shell, store as global_store,
 };
 use super::reload::remap_caret;
 use super::{Arrival, Miss, Shell, header::Control};
@@ -9,15 +8,12 @@ use gpui::{App, AppContext, Context, Entity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place};
 use runtime::{
-    CanonicalPath, ContentHash, DiskState, DocumentStore, IndexEvent, Input, NoteReader, Notebook,
-    Phase, SaveError, SessionEntry, StoreEvent,
+    CanonicalPath, ContentHash, DiskState, DocumentStore, IndexEvent, Input, LeaveError,
+    NoteReader, Notebook, Phase, SaveError, SessionEntry, StoreEvent,
 };
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
-
-const QUIT_FLUSH_DEADLINE: Duration = Duration::from_secs(2);
 
 fn page_reader(page: &Entity<TextPage>) -> NoteReader {
     let rev_weak = page.downgrade();
@@ -51,19 +47,21 @@ impl Shell {
     /// Open `path` in a new shell (used by tests).
     #[cfg(test)]
     pub fn open(
-        path: std::path::PathBuf,
+        path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::io::Result<Self> {
         let path = CanonicalPath::resolve(&path)?;
+        let root = notebook::root_for(path.as_path());
         let (text, base_hash) =
             runtime::read_note(&path)?.map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
-        Ok(Self::new(path, text, base_hash, None, window, cx))
+        Ok(Self::new(path, root, text, base_hash, None, window, cx))
     }
 
-    /// Construct a shell for an already-read note, optionally restoring `caret`.
+    /// Construct a shell for an already-read note and precomputed notebook root, optionally restoring `caret`.
     pub fn new(
         path: CanonicalPath,
+        notebook_root: PathBuf,
         text: String,
         base_hash: Option<ContentHash>,
         caret: Option<usize>,
@@ -71,7 +69,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         let store = global_store(cx);
-        let notebook = acquire_notebook(notebook::root_for(path.as_path()), cx);
+        let notebook = acquire_notebook(notebook_root, cx);
         let base = disk_base(&text, base_hash);
         let page = Self::new_page(text, cx);
         let owner = cx.entity_id();
@@ -227,8 +225,7 @@ impl Shell {
         self.path == *path && self.page_rev(cx) == rev && !self.store.read(cx).is_leased(&self.path)
     }
 
-    fn sync_notebook(&mut self, path: &CanonicalPath, cx: &mut Context<Self>) {
-        let new_root = notebook::root_for(path.as_path());
+    fn sync_notebook(&mut self, new_root: PathBuf, cx: &mut Context<Self>) {
         if self.notebook.read(cx).root(cx) == new_root.as_path() {
             return;
         }
@@ -241,6 +238,7 @@ impl Shell {
     pub(super) fn commit_open(
         &mut self,
         path: CanonicalPath,
+        notebook_root: PathBuf,
         text: String,
         hash: ContentHash,
         arrival: Arrival,
@@ -272,7 +270,7 @@ impl Shell {
             },
         };
         let old_path = self.path.clone();
-        self.sync_notebook(&path, cx);
+        self.sync_notebook(notebook_root, cx);
         let rev = page.read(cx).editor.note.revision();
         let reader = page_reader(&page);
         if self
@@ -298,7 +296,7 @@ impl Shell {
         Ok(())
     }
 
-    fn session_entry(&self, cx: &App) -> SessionEntry {
+    pub(super) fn session_entry(&self, cx: &App) -> SessionEntry {
         SessionEntry {
             path: self.path.clone(),
             caret: self.page.read(cx).editor.sel.head,
@@ -323,7 +321,7 @@ impl Shell {
             .detach();
     }
 
-    /// Close this window immediately if clean, or flush live changes asynchronously and revalidate before closing.
+    /// Close this window immediately if clean, or flush live changes asynchronously and surface any failure.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.store.read(cx).is_leased(&self.path) {
             return false;
@@ -338,8 +336,15 @@ impl Shell {
         }
         let leave = self.store.update(cx, |s, cx| s.prepare_leave(&path, cx));
         self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
-            let Ok(flushed_rev) = leave.await else {
-                return;
+            let flushed_rev = match leave.await {
+                Ok(rev) => rev,
+                Err(LeaveError::Leased) => return,
+                Err(LeaveError::Save(e)) => {
+                    let _ = this.update(cx, |s, cx| {
+                        s.fail(format!("{}: {e}", path.file_stem()), cx);
+                    });
+                    return;
+                }
             };
             let _ = this.update_in(cx, |s, window, cx| {
                 if s.still_at(&path, flushed_rev, cx) && s.store.read(cx).is_clean(&path, cx) {
@@ -347,76 +352,23 @@ impl Shell {
                         .update(cx, |st, cx| st.release_owner(&path, owner, cx));
                     enqueue_session(collect_session(None, Some(owner), cx), cx);
                     window.remove_window();
+                } else {
+                    s.fail(
+                        format!("{}: changed while closing; try again", path.file_stem()),
+                        cx,
+                    );
                 }
             });
         }));
         false
     }
 
-    /// Flush all dirty open windows within a deadline, then snapshot and flush the final session before quitting.
+    /// Flush all open windows and quit through the shared app-level quit coordinator.
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
-        if self.store.read(cx).is_leased(&self.path) {
-            return;
-        }
-        let self_id = cx.entity_id();
-        let mut paths = vec![self.path.clone()];
-        for shell in live_other_shells(Some(self_id), cx) {
-            let s = shell.read(cx);
-            if s.store.read(cx).is_leased(&s.path) {
-                return;
-            }
-            paths.push(s.path.clone());
-        }
-        let all_clean = paths.iter().all(|p| self.store.read(cx).is_clean(p, cx));
-        if all_clean {
-            let Some(sess) = flush_session_with(
-                Some(self.session_entry(cx)),
-                Some(self_id),
-                QUIT_FLUSH_DEADLINE,
-                cx,
-            ) else {
-                cx.quit();
-                return;
-            };
-            self.pending_close = Some(cx.spawn(async move |_, cx| {
-                sess.await;
-                let _ = cx.update(|cx| cx.quit());
-            }));
-            return;
-        }
-        let flush = self
-            .store
-            .update(cx, |s, cx| s.flush_all(paths, QUIT_FLUSH_DEADLINE, cx));
-        self.pending_close = Some(cx.spawn(async move |this, cx| {
-            let Ok(flushed) = flush.await else { return };
-            let by_path: HashMap<_, _> = flushed.into_iter().collect();
-            let sess = this
-                .update(cx, |s, cx| {
-                    if !s.can_quit_with(&by_path, cx)
-                        || live_other_shells(Some(self_id), cx)
-                            .iter()
-                            .any(|o| !o.read(cx).can_quit_with(&by_path, cx))
-                    {
-                        return None;
-                    }
-                    Some(flush_session_with(
-                        Some(s.session_entry(cx)),
-                        Some(self_id),
-                        QUIT_FLUSH_DEADLINE,
-                        cx,
-                    ))
-                })
-                .ok()
-                .flatten();
-            let Some(sess) = sess else { return };
-            if let Some(task) = sess {
-                task.await;
-            }
-            let _ = cx.update(|cx| cx.quit());
-        }));
+        cx.defer(|cx| super::request_quit(cx));
     }
 
-    fn can_quit_with(&self, flushed: &HashMap<CanonicalPath, u64>, cx: &App) -> bool {
+    pub(super) fn can_quit_with(&self, flushed: &HashMap<CanonicalPath, u64>, cx: &App) -> bool {
         !self.store.read(cx).is_leased(&self.path)
             && self.store.read(cx).is_clean(&self.path, cx)
             && flushed.get(&self.path) == Some(&self.page_rev(cx))

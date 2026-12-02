@@ -407,7 +407,7 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.executor().advance_clock(Duration::from_millis(500));
     cx.run_until_parked();
-    assert!(matches!(timed.await, Err(SaveError::Io(_))));
+    assert!(matches!(timed.await, Err((_, SaveError::Io(_)))));
 
     pause.release();
     pause.release();

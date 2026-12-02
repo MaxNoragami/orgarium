@@ -116,3 +116,111 @@ fn quit_captures_final_session_after_flush() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].caret, 0, "quit captured post-flush caret");
 }
+
+#[test]
+fn quit_timeout_surfaces_failing_note_and_reason_in_header() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let path = root.join("blocked.org");
+    fs::write(&path, "start").unwrap();
+
+    let mut app = app();
+    let clock = app.executor();
+    let (shell, cx) = open(&mut app, path.clone());
+
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("!");
+    let pause = IoPause::before();
+    shell.update(cx, |s, cx| s.request_quit(cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started());
+
+    clock.advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+
+    let err = shell.read_with(cx, |s, _| s.error.clone());
+    assert!(
+        err.as_deref()
+            .is_some_and(|e| e.contains("blocked") && e.contains("timed out")),
+        "expected visible timeout error naming note, got: {err:?}"
+    );
+    pause.release();
+    cx.run_until_parked();
+}
+
+#[test]
+fn close_and_multi_window_quit_surface_conflict_with_note_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (a, b) = notes(&root, "#+title: A\n", "#+title: B\n");
+    let ca = CanonicalPath::resolve(&a).unwrap();
+    let cb = CanonicalPath::resolve(&b).unwrap();
+
+    let app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        crate::open_or_focus(ca.clone(), cx);
+        crate::open_or_focus(cb.clone(), cx);
+    });
+    app.run_until_parked();
+
+    let (wa, wb) = app.update(|cx| {
+        let wins: Vec<_> = cx
+            .windows()
+            .into_iter()
+            .filter_map(|w| w.downcast::<Shell>())
+            .collect();
+        let find = |p: &CanonicalPath| {
+            wins.iter()
+                .copied()
+                .find(|w| w.read_with(cx, |s, _| &s.path == p).unwrap_or(false))
+                .unwrap()
+        };
+        (find(&ca), find(&cb))
+    });
+
+    // Edit B and modify B externally so save hits Conflict.
+    app.update(|cx| {
+        let _ = wb.update(cx, |s, _, cx| {
+            s.page.update(cx, |p, cx| {
+                p.editor.type_text("local ");
+                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
+            });
+        });
+    });
+    fs::write(&b, "external change\n").unwrap();
+
+    // Closing B fails with a visible error naming note B.
+    app.update(|cx| {
+        let _ = wb.update(cx, |s, w, cx| assert!(!s.request_close(w, cx)));
+    });
+    app.run_until_parked();
+    let err_b = app.update(|cx| wb.read_with(cx, |s, _| s.error.clone()).unwrap());
+    assert!(
+        err_b
+            .as_deref()
+            .is_some_and(|e| e.contains("b") && e.contains("changed on disk")),
+        "close failure must name note and reason, got: {err_b:?}"
+    );
+
+    // Quitting from window A surfaces B's conflict on window B instead of silently failing.
+    app.update(|cx| {
+        let _ = wb.update(cx, |s, _, _| s.error = None);
+        let _ = wa.update(cx, |s, _, cx| s.request_quit(cx));
+    });
+    app.run_until_parked();
+    let err_b2 = app.update(|cx| wb.read_with(cx, |s, _| s.error.clone()).unwrap());
+    assert!(
+        err_b2
+            .as_deref()
+            .is_some_and(|e| e.contains("b") && e.contains("changed on disk")),
+        "multi-window quit must surface blocking note and reason, got: {err_b2:?}"
+    );
+
+    app.update(|cx| {
+        for w in cx.windows() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+    });
+    app.run_until_parked();
+}

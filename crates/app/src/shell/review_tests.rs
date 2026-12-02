@@ -246,15 +246,16 @@ fn session_resume_deduplicates_and_never_opens_unowned_duplicate_window() {
     .unwrap();
     assert_eq!(load_session(&session_file).unwrap().len(), 1);
 
-    // Even direct duplicate open_window calls must focus the existing window instead of opening a second.
+    // Even concurrent duplicate open_or_focus_at calls must open only one window.
+    let ca = CanonicalPath::resolve(&a).unwrap();
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        crate::open_window(a.clone(), None, cx).unwrap();
-        crate::open_window(a.clone(), Some(2), cx).unwrap();
-        assert_eq!(cx.windows().len(), 1);
+        crate::open_or_focus_at(ca.clone(), None, false, cx).detach();
+        crate::open_or_focus_at(ca.clone(), Some(2), false, cx).detach();
     });
     app.run_until_parked();
+    app.update(|cx| assert_eq!(cx.windows().len(), 1));
     app.update(|cx| {
         let win = cx.windows()[0].downcast::<Shell>().unwrap();
         let _ = win.update(cx, |s, _, cx| {
