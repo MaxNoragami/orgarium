@@ -2,7 +2,7 @@ use gpui::{AppContext, TestAppContext};
 use runtime::test_support::IoPause;
 use runtime::{
     AUTOSAVE_DELAY, CanonicalPath, DiskState, DocumentStore, Input, LeaveError, NoteReader, Phase,
-    SaveError, StoreEvent, WriteCheck, compare_and_write, hash_bytes, read_note,
+    SaveError, StoreEvent, compare_and_write, hash_bytes, read_note,
 };
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,19 +10,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 fn buf_reader(buf: &Arc<Mutex<(u64, String)>>) -> NoteReader {
-    let b1 = Arc::clone(buf);
-    let b2 = Arc::clone(buf);
+    let (b1, b2) = (Arc::clone(buf), Arc::clone(buf));
     NoteReader::new(
         move |_| Some(b1.lock().unwrap().0),
         move |_| Some(b2.lock().unwrap().clone()),
     )
-}
-
-fn present(text: &str, hash: runtime::ContentHash) -> DiskState {
-    DiskState::Present {
-        text: Arc::from(text),
-        hash,
-    }
 }
 
 #[cfg(unix)]
@@ -54,31 +46,23 @@ fn compare_and_write_detects_external_changes_and_leaves_disk_untouched() {
     let dir = tempfile::tempdir().unwrap();
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
 
-    let WriteCheck::Written(h1) = compare_and_write(&path, None, "v1").unwrap() else {
-        panic!("expected Written");
-    };
+    let h1 = compare_and_write(&path, None, "v1").unwrap().unwrap();
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "v1");
 
     fs::write(path.as_path(), "external").unwrap();
     let check = compare_and_write(&path, Some(h1), "v2").unwrap();
     assert_eq!(
         check,
-        WriteCheck::Conflict {
-            disk_text: Some("external".into()),
-            disk_hash: Some(hash_bytes(b"external")),
-        }
+        Err(DiskState::Present {
+            text: Arc::from("external"),
+            hash: hash_bytes(b"external"),
+        })
     );
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "external");
 
     fs::remove_file(path.as_path()).unwrap();
     let deleted = compare_and_write(&path, Some(h1), "v2").unwrap();
-    assert_eq!(
-        deleted,
-        WriteCheck::Conflict {
-            disk_text: None,
-            disk_hash: None,
-        }
-    );
+    assert_eq!(deleted, Err(DiskState::Missing));
 }
 
 #[gpui::test]
@@ -86,21 +70,14 @@ async fn writer_coalesces_edits_while_write_is_in_flight(cx: &mut TestAppContext
     let dir = tempfile::tempdir().unwrap();
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "v0").unwrap();
-    let (_, base) = read_note(&path).unwrap().unwrap();
+    let base = read_note(&path).unwrap();
     let buf = Arc::new(Mutex::new((0, "v0".to_owned())));
 
     let pause = IoPause::before();
     let store = cx.new(|cx| {
         let mut s = DocumentStore::new();
-        s.register(
-            path.clone(),
-            None,
-            present("v0", base),
-            0,
-            buf_reader(&buf),
-            cx,
-        )
-        .unwrap();
+        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
+            .unwrap();
         s
     });
 
@@ -140,21 +117,14 @@ async fn edit_between_disk_commit_and_result_delivery_is_flushed(cx: &mut TestAp
     let dir = tempfile::tempdir().unwrap();
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "v0").unwrap();
-    let (_, base) = read_note(&path).unwrap().unwrap();
+    let base = read_note(&path).unwrap();
     let buf = Arc::new(Mutex::new((1u64, "v1".to_owned())));
 
     let pause = IoPause::after_commit();
     let store = cx.new(|cx| {
         let mut s = DocumentStore::new();
-        s.register(
-            path.clone(),
-            None,
-            present("v0", base),
-            0,
-            buf_reader(&buf),
-            cx,
-        )
-        .unwrap();
+        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
+            .unwrap();
         s
     });
 
@@ -167,7 +137,6 @@ async fn edit_between_disk_commit_and_result_delivery_is_flushed(cx: &mut TestAp
         "v1 already committed to disk before result reached UI thread"
     );
 
-    // User types v2 while result delivery is still in transit.
     *buf.lock().unwrap() = (2, "v2".into());
     store.update(cx, |s, cx| s.send(&path, Input::Edited { rev: 2 }, cx));
     pause.disarm();
@@ -184,21 +153,14 @@ async fn force_save_queues_behind_in_flight_write_without_racing(cx: &mut TestAp
     let dir = tempfile::tempdir().unwrap();
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "base").unwrap();
-    let (_, base) = read_note(&path).unwrap().unwrap();
+    let base = read_note(&path).unwrap();
     let buf = Arc::new(Mutex::new((1, "first".to_owned())));
 
     let pause = IoPause::before();
     let store = cx.new(|cx| {
         let mut s = DocumentStore::new();
-        s.register(
-            path.clone(),
-            None,
-            present("base", base),
-            0,
-            buf_reader(&buf),
-            cx,
-        )
-        .unwrap();
+        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
+            .unwrap();
         s
     });
 
@@ -207,7 +169,6 @@ async fn force_save_queues_behind_in_flight_write_without_racing(cx: &mut TestAp
     assert!(pause.try_take_started());
     assert_eq!(pause.count(), 1);
 
-    // Disk changes externally AND user triggers Keep mine while write #1 is still in flight.
     fs::write(path.as_path(), "external").unwrap();
     *buf.lock().unwrap() = (2, "mine".into());
     let forced = store.update(cx, |s, cx| s.force_save(&path, cx));
@@ -218,7 +179,6 @@ async fn force_save_queues_behind_in_flight_write_without_racing(cx: &mut TestAp
         "forced write must wait for in-flight write"
     );
 
-    // Releasing write #1 hits Conflict and immediately launches the queued forced write.
     pause.release();
     cx.run_until_parked();
     assert_eq!(normal.await, Err(SaveError::Conflict));
@@ -243,20 +203,13 @@ async fn lease_blocks_prepare_leave_until_dropped(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "orig").unwrap();
-    let (_, base) = read_note(&path).unwrap().unwrap();
+    let base = read_note(&path).unwrap();
     let buf = Arc::new(Mutex::new((1, "draft".to_owned())));
 
     let store = cx.new(|cx| {
         let mut s = DocumentStore::new();
-        s.register(
-            path.clone(),
-            None,
-            present("orig", base),
-            0,
-            buf_reader(&buf),
-            cx,
-        )
-        .unwrap();
+        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
+            .unwrap();
         s
     });
 
@@ -281,14 +234,12 @@ async fn autosave_debounces_and_snapshots_text_only_once(cx: &mut TestAppContext
     let dir = tempfile::tempdir().unwrap();
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "a").unwrap();
-    let (_, base) = read_note(&path).unwrap().unwrap();
+    let base = read_note(&path).unwrap();
 
     let buf = Arc::new(Mutex::new((0u64, "a".to_owned())));
     let snapshots = Arc::new(AtomicUsize::new(0));
     let reader = {
-        let b1 = Arc::clone(&buf);
-        let b2 = Arc::clone(&buf);
-        let c = Arc::clone(&snapshots);
+        let (b1, b2, c) = (Arc::clone(&buf), Arc::clone(&buf), Arc::clone(&snapshots));
         NoteReader::new(
             move |_| Some(b1.lock().unwrap().0),
             move |_| {
@@ -299,8 +250,7 @@ async fn autosave_debounces_and_snapshots_text_only_once(cx: &mut TestAppContext
     };
     let store = cx.new(|cx| {
         let mut s = DocumentStore::new();
-        s.register(path.clone(), None, present("a", base), 0, reader, cx)
-            .unwrap();
+        s.register(path.clone(), None, base, 0, reader, cx).unwrap();
         s
     });
 
@@ -324,21 +274,14 @@ async fn external_edit_causes_conflict_status_and_event(cx: &mut TestAppContext)
     let dir = tempfile::tempdir().unwrap();
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     fs::write(path.as_path(), "base").unwrap();
-    let (_, base) = read_note(&path).unwrap().unwrap();
+    let base = read_note(&path).unwrap();
     let buf = Arc::new(Mutex::new((1, "from app".to_owned())));
 
     let events = Arc::new(Mutex::new(Vec::new()));
     let store = cx.new(|cx| {
         let mut s = DocumentStore::new();
-        s.register(
-            path.clone(),
-            None,
-            present("base", base),
-            0,
-            buf_reader(&buf),
-            cx,
-        )
-        .unwrap();
+        s.register(path.clone(), None, base, 0, buf_reader(&buf), cx)
+            .unwrap();
         s
     });
     let log = Arc::clone(&events);
@@ -386,17 +329,16 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
     let b = CanonicalPath::resolve(&dir.path().join("b.org")).unwrap();
     fs::write(a.as_path(), "a0").unwrap();
     fs::write(b.as_path(), "b0").unwrap();
-    let (_, ha) = read_note(&a).unwrap().unwrap();
-    let (_, hb) = read_note(&b).unwrap().unwrap();
+    let (da, db) = (read_note(&a).unwrap(), read_note(&b).unwrap());
     let ba = Arc::new(Mutex::new((1u64, "a1".to_owned())));
     let bb = Arc::new(Mutex::new((1u64, "b1".to_owned())));
 
     let pause = IoPause::before();
     let store = cx.new(|cx| {
         let mut s = DocumentStore::new();
-        s.register(a.clone(), None, present("a0", ha), 0, buf_reader(&ba), cx)
+        s.register(a.clone(), None, da, 0, buf_reader(&ba), cx)
             .unwrap();
-        s.register(b.clone(), None, present("b0", hb), 0, buf_reader(&bb), cx)
+        s.register(b.clone(), None, db, 0, buf_reader(&bb), cx)
             .unwrap();
         s
     });

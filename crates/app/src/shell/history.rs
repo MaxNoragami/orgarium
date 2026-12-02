@@ -177,8 +177,8 @@ impl Shell {
             let read = cx
                 .update(|_, cx| {
                     runtime::spawn_io(cx, move || {
-                        let (body, hash) = runtime::read_existing(&p)?;
-                        Ok::<_, std::io::Error>((body, hash, notebook::root_for(p.as_path())))
+                        let base = runtime::read_existing(&p)?;
+                        Ok::<_, std::io::Error>((base, notebook::root_for(p.as_path())))
                     })
                 })
                 .unwrap()
@@ -188,19 +188,9 @@ impl Shell {
                     return;
                 }
                 match read {
-                    Ok((text, hash, root)) => {
-                        if s.commit_open(
-                            LoadedNote {
-                                path,
-                                root,
-                                text,
-                                hash,
-                            },
-                            arrival,
-                            window,
-                            cx,
-                        )
-                        .is_ok()
+                    Ok((base, root)) => {
+                        if s.commit_open(LoadedNote { path, root, base }, arrival, window, cx)
+                            .is_ok()
                         {
                             match step_dir {
                                 Some(step) => s.history.stepped(step, here),

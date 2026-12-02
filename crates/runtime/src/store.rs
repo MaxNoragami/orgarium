@@ -1,7 +1,5 @@
 //! Thin UI-thread effect driver for per-note [`NoteState`] machines and off-thread I/O.
-use crate::io::{
-    ContentHash, WriteCheck, atomic_write, compare_and_write, hash_bytes, read_note, unblock,
-};
+use crate::io::{ContentHash, read_outcome, unblock, write_outcome};
 use crate::note_state::{
     DiskState, Effect, Input, IoOutcome, NoteState, Phase, SaveError, SaveMode,
 };
@@ -348,15 +346,7 @@ impl DocumentStore {
                 } => self.launch_write(path, op_id, expected_base, mode, cx),
                 Effect::StartRead { op_id } => {
                     let p = path.clone();
-                    self.spawn_io(
-                        path,
-                        op_id,
-                        move || match read_note(&p) {
-                            Ok(found) => IoOutcome::ReadOk(disk_state(found)),
-                            Err(e) => IoOutcome::ReadError(e.to_string()),
-                        },
-                        cx,
-                    );
+                    self.spawn_io(path, op_id, move || read_outcome(&p), cx);
                 }
                 Effect::ApplyReload { text, hash, epoch } => cx.emit(StoreEvent::Reload {
                     path: path.clone(),
@@ -432,7 +422,7 @@ impl DocumentStore {
         self.spawn_io(
             path,
             op_id,
-            move || disk_write(&p, base, mode, rev, text),
+            move || write_outcome(&p, base, mode, rev, text),
             cx,
         );
     }
@@ -454,41 +444,5 @@ impl DocumentStore {
                 s.apply(&done, Input::IoDone { op_id, outcome }, cx)
             });
         }));
-    }
-}
-
-fn disk_state(found: Option<(String, ContentHash)>) -> DiskState {
-    match found {
-        Some((t, hash)) => DiskState::Present {
-            text: Arc::from(t),
-            hash,
-        },
-        None => DiskState::Missing,
-    }
-}
-
-fn disk_write(
-    path: &CanonicalPath,
-    base: Option<ContentHash>,
-    mode: SaveMode,
-    rev: u64,
-    text: String,
-) -> IoOutcome {
-    let res = match mode {
-        SaveMode::Force => atomic_write(path.as_path(), text.as_bytes())
-            .map(|()| WriteCheck::Written(hash_bytes(text.as_bytes()))),
-        SaveMode::Normal => compare_and_write(path, base, &text),
-    };
-    match res {
-        Ok(WriteCheck::Written(hash)) => IoOutcome::WriteOk {
-            rev,
-            hash,
-            text: Arc::from(text),
-        },
-        Ok(WriteCheck::Conflict {
-            disk_text,
-            disk_hash,
-        }) => IoOutcome::WriteConflict(disk_state(disk_text.zip(disk_hash))),
-        Err(e) => IoOutcome::WriteError(e.to_string()),
     }
 }

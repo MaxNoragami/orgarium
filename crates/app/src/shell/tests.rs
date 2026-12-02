@@ -41,10 +41,8 @@ pub(super) fn open(
     let (shell, cx) = app.add_window_view(move |window, cx| {
         let canon = runtime::CanonicalPath::resolve(&path).unwrap();
         let root = notebook::root_for(canon.as_path());
-        let (text, hash) = runtime::read_note(&canon)
-            .unwrap()
-            .map_or_else(|| (String::new(), None), |(t, h)| (t, Some(h)));
-        Shell::new(canon, root, text, hash, None, window, cx)
+        let base = runtime::read_note(&canon).unwrap();
+        Shell::new(canon, root, base, None, window, cx)
     });
     cx.simulate_resize(size(px(900.), px(800.)));
     cx.run_until_parked();

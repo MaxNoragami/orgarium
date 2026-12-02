@@ -8,8 +8,8 @@ use gpui::{App, AppContext, Context, Entity, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place};
 use runtime::{
-    CanonicalPath, ContentHash, DiskState, DocumentStore, IndexEvent, Input, LeaveError,
-    NoteReader, Notebook, Phase, SaveError, SessionEntry, StoreEvent,
+    CanonicalPath, DiskState, DocumentStore, IndexEvent, Input, LeaveError, NoteReader, Notebook,
+    Phase, SaveError, SessionEntry, StoreEvent,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,19 +28,11 @@ fn page_reader(page: &Entity<TextPage>) -> NoteReader {
     )
 }
 
-fn disk_base(text: &str, hash: Option<ContentHash>) -> DiskState {
-    hash.map_or(DiskState::Missing, |hash| DiskState::Present {
-        text: Arc::from(text),
-        hash,
-    })
-}
-
 /// Off-thread read result passed into `Shell::commit_open`.
 pub(super) struct LoadedNote {
     pub path: CanonicalPath,
     pub root: PathBuf,
-    pub text: String,
-    pub hash: ContentHash,
+    pub base: DiskState,
 }
 
 impl Shell {
@@ -48,15 +40,17 @@ impl Shell {
     pub fn new(
         path: CanonicalPath,
         notebook_root: PathBuf,
-        text: String,
-        base_hash: Option<ContentHash>,
+        base: DiskState,
         caret: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let store = global_store(cx);
         let notebook = acquire_notebook(notebook_root, cx);
-        let base = disk_base(&text, base_hash);
+        let text = match &base {
+            DiskState::Present { text, .. } => text.to_string(),
+            DiskState::Missing => String::new(),
+        };
         let page = Self::new_page(text, cx);
         let (owner, rev, reader) = (
             cx.entity_id(),
@@ -214,8 +208,7 @@ impl Shell {
         let LoadedNote {
             path,
             root: notebook_root,
-            text,
-            hash,
+            base,
         } = note;
         let owner = cx.entity_id();
         if self.store.read(cx).is_leased(&self.path) {
@@ -229,7 +222,10 @@ impl Shell {
         {
             return Err(Miss::AlreadyOpen);
         }
-        let base = disk_base(&text, Some(hash));
+        let text = match &base {
+            DiskState::Present { text, .. } => text.to_string(),
+            DiskState::Missing => String::new(),
+        };
         let page = Self::new_page(text, cx);
         let at = match arrival {
             Arrival::Caret(at) => Some(at),

@@ -15,8 +15,8 @@ mod watcher;
 pub use indexer::{INDEX_BATCH_SIZE, IndexEvent, NotebookIndex};
 pub use instance::{InstanceGuard, InstanceRole, SingleInstance};
 pub use io::{
-    ContentHash, WriteCheck, atomic_write, compare_and_write, hash_bytes, read_existing, read_note,
-    spawn_io, unblock,
+    ContentHash, atomic_write, compare_and_write, hash_bytes, read_existing, read_note, spawn_io,
+    unblock,
 };
 pub use note_state::{
     DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,

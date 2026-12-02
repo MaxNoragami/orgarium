@@ -11,10 +11,10 @@ fn compare_and_write_revalidates_after_staging_temp_file() {
     .unwrap();
     assert_eq!(
         res,
-        WriteCheck::Conflict {
-            disk_text: Some("external-mid-write".into()),
-            disk_hash: Some(hash_bytes(b"external-mid-write")),
-        }
+        Err(DiskState::Present {
+            text: Arc::from("external-mid-write"),
+            hash: hash_bytes(b"external-mid-write"),
+        })
     );
     assert_eq!(
         fs::read_to_string(path.as_path()).unwrap(),
@@ -32,10 +32,10 @@ fn create_new_detects_race_after_staging_without_replacing_file() {
     .unwrap();
     assert_eq!(
         res,
-        WriteCheck::Conflict {
-            disk_text: Some("raced".into()),
-            disk_hash: Some(hash_bytes(b"raced")),
-        }
+        Err(DiskState::Present {
+            text: Arc::from("raced"),
+            hash: hash_bytes(b"raced"),
+        })
     );
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "raced");
 }

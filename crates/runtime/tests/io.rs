@@ -1,5 +1,6 @@
-use runtime::{CanonicalPath, WriteCheck, atomic_write, compare_and_write, hash_bytes};
+use runtime::{CanonicalPath, DiskState, atomic_write, compare_and_write, hash_bytes};
 use std::fs;
+use std::sync::Arc;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -26,10 +27,10 @@ fn missing_base_uses_no_replace_semantics_when_file_already_exists() {
     let res = compare_and_write(&path, None, "mine").unwrap();
     assert_eq!(
         res,
-        WriteCheck::Conflict {
-            disk_text: Some("created externally".into()),
-            disk_hash: Some(hash_bytes(b"created externally")),
-        }
+        Err(DiskState::Present {
+            text: Arc::from("created externally"),
+            hash: hash_bytes(b"created externally"),
+        })
     );
     assert_eq!(
         fs::read_to_string(path.as_path()).unwrap(),
@@ -47,7 +48,7 @@ fn save_preserves_unix_permissions() {
     fs::set_permissions(path.as_path(), fs::Permissions::from_mode(0o600)).unwrap();
 
     let res = compare_and_write(&path, Some(hash_bytes(b"v1")), "v2").unwrap();
-    assert!(matches!(res, WriteCheck::Written(_)));
+    assert!(res.is_ok());
     let mode = fs::metadata(path.as_path()).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "compare_and_write must preserve file mode");
 
@@ -69,9 +70,8 @@ fn exclusive_temp_creation_retries_past_existing_temp_files() {
     }
     let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
     let res = compare_and_write(&path, None, "hello").unwrap();
-    assert!(matches!(res, WriteCheck::Written(_)));
+    assert!(res.is_ok());
     assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "hello");
-    // Pre-existing sentinel temp files were NOT overwritten.
     assert_eq!(
         fs::read_to_string(dir.path().join(format!(".orgarium.{pid}.1.tmp"))).unwrap(),
         "busy"
