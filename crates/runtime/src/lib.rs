@@ -7,6 +7,7 @@ mod note_state;
 mod notebook;
 mod path;
 mod session;
+mod signals;
 mod store;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -24,6 +25,7 @@ pub use note_state::{
 pub use notebook::Notebook;
 pub use path::{CanonicalPath, decode_path, encode_path};
 pub use session::{SessionEntry, SessionWriter, default_session_path, load_session, save_session};
+pub use signals::SignalListener;
 pub use store::{AUTOSAVE_DELAY, DocumentStore, LeaveError, NoteReader, StoreEvent};
 pub use watcher::{
     FolderWatcher, RawWatchEvent, WATCH_DEBOUNCE, WatchEvent, is_relevant_org, start_raw_watcher,
