@@ -66,6 +66,9 @@ fn main() {
         Ok(cli::Command::Open(launch)) => launch,
         Ok(cli::Command::Licenses) => return print!("{}", licenses::text()),
         Ok(cli::Command::Help) => return print!("{}", cli::HELP),
+        Ok(cli::Command::Version) => {
+            return println!("orgarium {}", env!("CARGO_PKG_VERSION"));
+        }
         Ok(cli::Command::Quit) if SingleInstance::ask_to_quit() => return,
         Ok(cli::Command::Quit) => {
             report("not running");
