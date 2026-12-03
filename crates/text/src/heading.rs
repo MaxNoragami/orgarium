@@ -168,7 +168,7 @@ impl TextEditor {
 
     /// The heading the caret is under: its own line, its planning line, or the text below it.
     pub fn heading_at_caret(&self) -> Option<usize> {
-        self.heading_of(self.note.block_at(self.sel.head)?)
+        self.heading_of(self.note.block_at_or_before(self.sel.head)?)
     }
 
     /// Heading `h`'s next or previous state, through none, as Org's `org-todo` with `right` or `left`.

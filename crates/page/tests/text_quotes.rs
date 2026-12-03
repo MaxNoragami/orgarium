@@ -211,3 +211,71 @@ fn a_revealed_fence_wider_than_its_row_wraps_within_its_block() {
         );
     }
 }
+
+#[test]
+fn enter_in_a_quote_moves_one_row_down_at_the_quotes_left() {
+    for (org, needle) in [
+        ("#+begin_quote\nHello\n#+end_quote\n", "Hello"),
+        (
+            "#+begin_quote\n#+begin_center\nInner\n#+end_center\n#+end_quote\n",
+            "Inner",
+        ),
+        (
+            "- item\n\n  #+begin_quote\n  Quoted\n  #+end_quote\n",
+            "Quoted",
+        ),
+    ] {
+        let mut cx = app();
+        let (view, cx) = open(&mut cx, org);
+        let start = org.find(needle).unwrap();
+        let end = start + needle.len();
+        put_caret(&view, cx, end);
+        let (before_row, line_x) = view.read_with(cx, |v, _| {
+            (v.caret_row().unwrap(), v.point_of(start).unwrap().x)
+        });
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let (after_row, gap_x, head) = view.read_with(cx, |v, _| {
+            let head = v.editor.sel.head;
+            (v.caret_row().unwrap(), v.point_of(head).unwrap().x, head)
+        });
+        assert_eq!(after_row, before_row + 1, "one row down in {org:?}");
+        assert_eq!(gap_x, line_x, "blank line aligns with text in {org:?}");
+        cx.simulate_input("Next");
+        cx.run_until_parked();
+        let typed_x = view.read_with(cx, |v, _| v.point_of(head).unwrap().x);
+        assert_eq!(typed_x, gap_x, "typing does not jump horizontally");
+    }
+}
+
+#[test]
+fn selection_across_a_blank_line_in_a_nested_quote_stays_inside_its_card() {
+    let org = "#+begin_quote\n#+begin_center\nOne\n\nTwo\n#+end_center\n#+end_quote\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    let from = org.find("One").unwrap();
+    let to = org.find("Two").unwrap() + 3;
+    view.update(cx, |v, cx| {
+        v.select(
+            Selection {
+                anchor: from,
+                head: to,
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let (cards, boxes) = view.read_with(cx, |v, _| (v.quote_cards(), v.selection_boxes()));
+    assert_eq!(
+        boxes.len(),
+        4,
+        "One, its newline sliver, blank line, Two: {boxes:?}"
+    );
+    let inner = cards[1];
+    let gap = boxes[2];
+    assert!(
+        gap[0] == boxes[0][0] && gap[0] >= inner[2] && gap[2] <= inner[3],
+        "blank line selection {gap:?} sits inside inner card {inner:?} aligned with {:?}",
+        boxes[0]
+    );
+}

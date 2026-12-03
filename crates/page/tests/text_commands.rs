@@ -278,3 +278,18 @@ fn a_priority_key_after_any_other_input_starts_from_the_default() {
         "keys between, though the caret is back"
     );
 }
+
+#[test]
+fn date_keys_on_a_blank_line_below_a_heading_insert_a_date_there() {
+    let text = "* Plan\n\n";
+    let blank = "* Plan\n".len();
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, text);
+    caret(&view, cx, blank);
+    cx.simulate_keystrokes("alt-s");
+    assert!(picking(&view, cx));
+    click(cx, "date-done");
+    let after = org(&view, cx);
+    assert!(after.starts_with("* Plan\n<20"), "{after:?}");
+    assert!(!after.contains("SCHEDULED"), "{after:?}");
+}

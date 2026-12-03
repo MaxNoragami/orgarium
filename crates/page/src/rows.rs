@@ -33,7 +33,7 @@ impl TextLayout {
     pub fn caret_at(&self, s: Spot) -> Option<(Point<Pixels>, Pixels)> {
         let g = self.gaps.partition_point(|g| g.source < s.at);
         if let Some(g) = self.gaps.get(g).filter(|g| g.source == s.at) {
-            return Some((point(px(0.), g.top + g.glyph.0), g.glyph.1));
+            return Some((point(g.left, g.top + g.glyph.0), g.glyph.1));
         }
         let b = self.block_holding(s.at).filter(|b| !b.lines.is_empty())?;
         let d = b.to_shown(s.at);
@@ -218,10 +218,10 @@ impl TextLayout {
         for (top, h, row) in rows.take_while(|row| row.0 <= visible.end) {
             let spans = match row {
                 Row::Gap(k) => {
-                    let at = self.gaps[k].source;
-                    let on = r.start <= at && at < r.end;
+                    let g = &self.gaps[k];
+                    let on = r.start <= g.source && g.source < r.end;
                     if on {
-                        vec![(px(0.), px(6.))]
+                        vec![(g.left, g.left + px(6.))]
                     } else {
                         Vec::new()
                     }
