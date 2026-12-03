@@ -8,11 +8,11 @@ use std::io;
 pub enum QuitSignal {
     /// SIGINT, or Ctrl-C in a Windows console.
     Interrupt,
-    /// SIGTERM or SIGHUP.
+    /// SIGTERM.
     Terminate,
 }
 
-/// Holds the handlers while the app listens.
+/// Holds the handlers while the app listens. SIGHUP is caught and dropped, so the app outlives the terminal that started it.
 pub struct QuitSignals(Signals);
 
 impl QuitSignals {
@@ -29,7 +29,7 @@ impl QuitSignals {
         loop {
             match self.0.next().await? {
                 Ok(Signal::Int) => return Some(QuitSignal::Interrupt),
-                Ok(Signal::Term | Signal::Hup) => return Some(QuitSignal::Terminate),
+                Ok(Signal::Term) => return Some(QuitSignal::Terminate),
                 Ok(_) => {}
                 Err(_) => return None,
             }
