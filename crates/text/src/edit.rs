@@ -71,7 +71,7 @@ impl TextEditor {
     }
 
     fn atom_at(&self, offset: usize, from: usize) -> Option<Range<usize>> {
-        let i = self.note.block_at(offset)?;
+        let i = self.note.block_holding(offset)?;
         self.note
             .decorations(i)
             .into_iter()
@@ -237,7 +237,7 @@ impl TextEditor {
     /// takes the item's marker, or one star (and the last star with its
     /// space), as a person means it; not a single hidden character.
     fn delete_marker(&mut self, at: usize) -> bool {
-        let Some(i) = self.note.block_at(at) else {
+        let Some(i) = self.note.block_holding(at) else {
             return false;
         };
         let Some((block, lines)) = self.note.block(i) else {
@@ -276,10 +276,10 @@ impl TextEditor {
 
     /// Enter: a new line that continues what this one is (another list
     /// item, the same indentation in code); on an empty list item, leave
-    /// the list. Between paragraphs Org needs a blank line.
+    /// the list. Anywhere else, including blank lines, a single newline.
     pub fn enter(&mut self) {
         let at = self.sel.range().start;
-        let i = self.note.block_at(at);
+        let i = self.note.block_holding(at);
         let line_start = self.text()[..at].rfind('\n').map_or(0, |n| n + 1);
         let line_end = self.step(at, Dir::Forward, Unit::Line);
         let kind = i
@@ -302,7 +302,6 @@ impl TextEditor {
                     .collect();
                 format!("\n{indent}")
             }
-            Some(BlockKind::Paragraph(_)) if at == line_end => "\n\n".into(),
             _ => "\n".into(),
         };
         self.replace_text(self.sel.range(), &insert, Group::Other);
@@ -434,6 +433,29 @@ mod tests {
         e.set_selection(Selection::caret(4));
         e.enter();
         assert_eq!(e.text(), "3. c\n4. \n");
+    }
+
+    #[test]
+    fn enter_in_paragraphs_and_blank_lines_inserts_one_newline() {
+        let mut e = TextEditor::new("Hello\n");
+        e.set_selection(Selection::caret(5));
+        e.enter();
+        assert_eq!(e.text(), "Hello\n\n");
+        e.type_text("World");
+        assert_eq!(e.text(), "Hello\nWorld\n");
+        e.enter();
+        e.enter();
+        e.type_text("Next");
+        assert_eq!(e.text(), "Hello\nWorld\n\nNext\n");
+
+        let mut e = TextEditor::new("- item\n\n");
+        e.set_selection(Selection::caret(7));
+        e.enter();
+        assert_eq!(
+            e.text(),
+            "- item\n\n\n",
+            "blank line after list stays plain"
+        );
     }
 
     #[test]

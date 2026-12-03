@@ -41,3 +41,24 @@ fn tab_over_several_items_is_one_undo_step() {
     e.undo();
     assert_eq!(e.text(), text);
 }
+
+#[test]
+fn commands_on_a_blank_line_below_an_item_leave_it_alone() {
+    let text = "- [ ] milk\n\n";
+    let blank = "- [ ] milk\n".len();
+    let mut e = TextEditor::new(text);
+    e.set_selection(Selection::caret(blank));
+    assert!(!e.toggle_checkbox_at_caret());
+    assert!(!e.indent_items(false));
+    assert!(!e.indent_items(true));
+    assert_eq!(e.text(), text);
+
+    let text = "\n- one\n- two\n\n";
+    let mut e = TextEditor::new(text);
+    e.set_selection(Selection {
+        anchor: 0,
+        head: text.len(),
+    });
+    assert!(e.indent_items(false));
+    assert_eq!(e.text(), "\n  - one\n  - two\n\n");
+}

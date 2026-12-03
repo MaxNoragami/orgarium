@@ -116,10 +116,26 @@ impl Note {
             .map(|(i, (b, r))| (i, b, r.clone()))
     }
 
-    /// The block whose lines hold `offset`, or the nearest before it (blank lines belong to the block above them).
-    pub fn block_at(&self, offset: usize) -> Option<usize> {
+    /// The block whose lines hold `offset`, its ends included; `None` on a blank line.
+    pub fn block_holding(&self, offset: usize) -> Option<usize> {
+        let i = self.block_at_or_before(offset)?;
+        (offset <= self.lines[i].end).then_some(i)
+    }
+
+    /// The block whose lines hold `offset`, or the nearest before it.
+    pub fn block_at_or_before(&self, offset: usize) -> Option<usize> {
         let n = self.lines.partition_point(|r| r.start <= offset);
         n.checked_sub(1)
+    }
+
+    /// The blocks touched by `range`: for an empty range, the block holding it; for a selection, every block whose lines overlap it.
+    pub fn blocks_in(&self, range: Range<usize>) -> Range<usize> {
+        if range.is_empty() {
+            return self.block_holding(range.start).map_or(0..0, |i| i..i + 1);
+        }
+        let first = self.lines.partition_point(|r| r.end < range.start);
+        let end = self.lines.partition_point(|r| r.start < range.end);
+        first..end.max(first)
     }
 
     /// Replace `range` of the text with `with`, and read again the blocks it touches.
@@ -198,9 +214,13 @@ mod tests {
                 "- item",
             ]
         );
-        assert_eq!(note.block_at(0), None, "the leading blank line");
-        assert_eq!(note.block_at(14), Some(1));
-        assert_eq!(note.block_at(NOTE.len()), Some(5));
+        assert_eq!(note.block_holding(0), None, "the leading blank line");
+        assert_eq!(note.block_at_or_before(0), None, "the leading blank line");
+        assert_eq!(note.block_holding(12), None, "an interior blank line");
+        assert_eq!(note.block_at_or_before(12), Some(0));
+        assert_eq!(note.block_holding(14), Some(1));
+        assert_eq!(note.block_holding(NOTE.len()), None, "the trailing newline");
+        assert_eq!(note.block_at_or_before(NOTE.len()), Some(5));
     }
 
     #[test]

@@ -15,7 +15,7 @@ fn boxes(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Boxes {
 }
 
 fn caret_block(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Option<usize> {
-    view.read_with(cx, |v, _| v.editor.note.block_at(v.editor.sel.head))
+    view.read_with(cx, |v, _| v.editor.note.block_holding(v.editor.sel.head))
 }
 
 fn pill(view: &Entity<TextPage>, cx: &mut VisualTestContext, prefix: &str) -> Point<Pixels> {

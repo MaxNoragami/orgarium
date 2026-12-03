@@ -30,7 +30,7 @@ fn complete_an_org_link_and_cancel_a_second_query() {
     cx.simulate_keystrokes("enter");
     assert_eq!(
         view.read_with(cx, |v, _| v.text().to_owned()),
-        "see [[id:Cave][Cave]] and [[cal\n\n\n\n"
+        "see [[id:Cave][Cave]] and [[cal\n\n\n"
     );
 }
 

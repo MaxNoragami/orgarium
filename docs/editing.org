@@ -28,7 +28,7 @@ These rules define what the caret, keys, and commands do.
 * Keys
 
 - Home and End go to the ends of the row as drawn.
-- Enter continues the line's kind. It adds a list marker, an unticked box in a checklist, the indentation in code, or a blank line after a paragraph.
+- Enter continues the line's kind. It adds a list marker, an unticked box in a checklist, or the indentation in code.
 - Undo takes back one word of typing at a time. A run of typing, Backspace, or Delete is one step until the caret moves, a space starts a new word, or you pause for a second. Every other command is one step.
 - While a menu or the date picker is open, keys that would edit the text do nothing.
 

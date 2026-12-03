@@ -39,7 +39,7 @@ impl TextPage {
         self.layout.looked.get()
     }
 
-    /// Where each row's text starts across the column, top to bottom; blank lines start at the column's edge (for tests and tools).
+    /// Where each row's text starts across the column, top to bottom; blank lines start where text typed on them would (for tests and tools).
     pub fn row_lefts(&self) -> Vec<Pixels> {
         let rows = self.layout.rows().into_iter();
         rows.map(|(_, _, row)| match row {
@@ -48,7 +48,7 @@ impl TextPage {
                 let l = &b.lines[line];
                 b.left + l.x(row, l.rows[row].range.start)
             }
-            super::layout::Row::Gap(_) => px(0.),
+            super::layout::Row::Gap(k) => self.layout.gaps[k].left,
         })
         .collect()
     }

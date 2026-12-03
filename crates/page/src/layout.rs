@@ -24,6 +24,8 @@ pub struct QuoteCard {
     /// The blocks that open and close it.
     pub(crate) begin: usize,
     pub(crate) end: usize,
+    /// List-item indentation holding this quote, if any (ignoring bare spaces outside a list).
+    pub(crate) list_indent: Option<Pixels>,
 }
 
 impl TextLayout {
@@ -38,6 +40,8 @@ impl TextLayout {
 /// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
     pub source: usize,
+    /// Left edge of the row in the column, matching text typed there inside any open quotes.
+    pub left: Pixels,
     /// Where it starts down the page, as drawn: always `down` in pixels.
     pub top: Pixels,
     pub(crate) down: Down,
@@ -108,6 +112,15 @@ pub(crate) fn indent_x(decos: &[Deco]) -> Option<Pixels> {
     }
 }
 
+/// The list-item indentation of a block, ignoring bare leading spaces outside a list.
+pub(crate) fn list_indent_x(decos: &[Deco]) -> Option<Pixels> {
+    let indent = decos.iter().find_map(|d| match d.kind {
+        DecoKind::Indent(n) => Some(n),
+        _ => None,
+    })?;
+    (indent.items > 0).then(|| px(ITEM_INDENT * indent.items as f32))
+}
+
 /// How a block is set, from its block decorations.
 pub(crate) fn look(decos: &[Deco]) -> Look {
     let look = decos.iter().find_map(|d| match d.kind {
@@ -157,7 +170,7 @@ impl TextLayout {
             let k = self.blocks.partition_point(|b| b.source.start <= a);
             Some(self.blocks.get(k.checked_sub(1)?)?.source.end)
         };
-        let new_end = |a: usize| Some(note.block(note.block_at(a)?)?.1.end);
+        let new_end = |a: usize| Some(note.block(note.block_holding(a)?)?.1.end);
         let pass = Pass {
             width,
             today,
@@ -224,7 +237,9 @@ impl TextLayout {
         };
         let ends = |r: &Reveal| r.iter().flat_map(|&(a, b)| [a, b]).collect::<Vec<_>>();
         let olds = ends(&self.revealed).into_iter().filter_map(old_at);
-        let news = ends(reveal).into_iter().filter_map(|a| note.block_at(a));
+        let news = ends(reveal)
+            .into_iter()
+            .filter_map(|a| note.block_holding(a));
         let reached: Vec<usize> = olds.chain(news).collect();
         for k in reached {
             start = start.min(k);
@@ -247,9 +262,13 @@ impl TextLayout {
             None => (Down::of(px(PAD_TOP)), 0),
             Some(b) => (super::relay::below(b), (b.source.end + 1).min(text.len())),
         };
-        let open: Vec<(Down, usize)> = (self.quotes.iter())
+        let open: Vec<super::relay::OpenQuote> = (self.quotes.iter())
             .filter(|q| q.begin < span.start && q.end >= span.start)
-            .map(|q| (q.top, q.begin))
+            .map(|q| super::relay::OpenQuote {
+                top: q.top,
+                begin: q.begin,
+                list_indent: q.list_indent,
+            })
             .collect();
         let mut part = super::relay::Part::new(y0, from, open);
         let olds: Vec<Block> = (self.blocks[span.start..span.old].iter_mut())
@@ -277,7 +296,7 @@ impl TextLayout {
         });
         let eof =
             (next.is_none() && (text.is_empty() || text.ends_with('\n'))).then_some(text.len());
-        part.gaps_until(text, next_start, eof, window);
+        part.gaps_until(text, next_start, eof, pass.width, window);
         self.place(part, span, note, next);
     }
 

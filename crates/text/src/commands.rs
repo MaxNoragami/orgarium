@@ -147,12 +147,9 @@ impl TextEditor {
     }
 
     fn indent_lines(&mut self, outdent: bool) -> bool {
-        let first = self.note.block_at(self.sel.range().start);
-        let last = self.note.block_at(self.sel.range().end);
-        let (Some(a), Some(b)) = (first, last) else {
-            return false;
-        };
-        let items: Vec<usize> = (a..=b)
+        let items: Vec<usize> = self
+            .note
+            .blocks_in(self.sel.range())
             .filter(|&i| matches!(self.note.doc().blocks[i].kind, BlockKind::ListItem(_)))
             .collect();
         if items.is_empty() {
@@ -185,7 +182,7 @@ impl TextEditor {
 
     /// Backspace at the start of the first line in a quote, center, or special block: both fence lines go and the lines between stay, as one step.
     pub(crate) fn unwrap_fence(&mut self, at: usize) -> bool {
-        let Some(i) = self.note.block_at(at) else {
+        let Some(i) = self.note.block_holding(at) else {
             return false;
         };
         let blocks = &self.note.doc().blocks;

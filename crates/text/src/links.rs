@@ -36,7 +36,7 @@ impl TextEditor {
     fn links_near(&self, at: usize) -> Vec<Link> {
         let Some(r) = self
             .note
-            .block_at(at)
+            .block_holding(at)
             .and_then(|i| self.note.inline_source(i))
         else {
             return Vec::new();
@@ -74,7 +74,7 @@ impl TextEditor {
             let within = label.is_some_and(|r| r.start <= sel.start && sel.end <= r.end);
             return (within || link.range == sel).then_some(LinkEdit::Retarget(link));
         }
-        let inline = match self.note.block_at(sel.start) {
+        let inline = match self.note.block_holding(sel.start) {
             Some(i) => self.note.inline_source(i)?,
             None if self.text().trim().is_empty() => 0..self.text().len(),
             None => return None,
@@ -88,7 +88,7 @@ impl TextEditor {
         if !self.sel.is_empty() {
             return None;
         }
-        let r = self.note.inline_source(self.note.block_at(at)?)?;
+        let r = self.note.inline_source(self.note.block_holding(at)?)?;
         let before = self.text().get(r.start..at.min(r.end))?;
         if at > r.end {
             return None;
