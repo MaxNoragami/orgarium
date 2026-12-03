@@ -24,5 +24,5 @@ pub use notebook::{
 };
 pub use path::{CanonicalPath, decode_path, encode_path};
 pub use session::{SessionEntry, SessionWriter, default_session_path, load_session, save_session};
-pub use signals::SignalListener;
+pub use signals::{QuitSignal, QuitSignals};
 pub use store::{AUTOSAVE_DELAY, DocumentStore, FlushResult, NoteReader, StoreEvent};

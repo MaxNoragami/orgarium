@@ -5171,8 +5171,10 @@ name = "runtime"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "async-signal",
  "blocking",
  "futures",
+ "futures-lite",
  "gpui-pre",
  "interprocess",
  "libc",
@@ -5182,7 +5184,6 @@ dependencies = [
  "org-syntax",
  "runtime",
  "sha2",
- "signal-hook-registry",
  "tempfile",
  "testkit",
 ]

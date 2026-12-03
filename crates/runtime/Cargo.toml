@@ -9,7 +9,9 @@ test-support = []
 
 [dependencies]
 async-channel.workspace = true
+async-signal = "0.2"
 blocking.workspace = true
+futures-lite = "2"
 gpui.workspace = true
 interprocess.workspace = true
 notebook.workspace = true
@@ -18,11 +20,8 @@ org-model.workspace = true
 org-syntax.workspace = true
 sha2.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
-signal-hook-registry = "1.4"
-
 [dev-dependencies]
+libc.workspace = true
 futures = "0.3"
 gpui = { workspace = true, features = ["test-support"] }
 runtime = { path = ".", features = ["test-support"] }

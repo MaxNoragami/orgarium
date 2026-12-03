@@ -100,13 +100,15 @@ fn main() {
     });
     app.run(move |cx: &mut App| {
         init(cx);
-        if let Ok(signals) = runtime::SignalListener::register() {
-            cx.spawn(async move |cx| {
-                while signals.rx.recv().await.is_ok() {
-                    cx.update(shell::request_quit);
-                }
-            })
-            .detach();
+        match runtime::QuitSignals::listen() {
+            Ok(mut signals) => cx
+                .spawn(async move |cx| {
+                    while signals.recv().await.is_some() {
+                        cx.update(shell::request_quit);
+                    }
+                })
+                .detach(),
+            Err(e) => report(format_args!("not listening for Ctrl-C: {e}")),
         }
         if let Some((guard, incoming)) = primary {
             cx.set_global(PrimaryLock(guard));

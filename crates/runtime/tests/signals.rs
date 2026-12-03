@@ -1,21 +1,19 @@
+/// SIGINT and SIGTERM reach a listener moved into another thread's task.
 #[cfg(unix)]
 #[test]
-fn sigterm_sigint_and_sighup_deliver_quit_notifications() {
-    use runtime::SignalListener;
-    use std::time::{Duration, Instant};
+fn quit_signals_reach_a_moved_listener() {
+    use futures::executor::block_on;
+    use runtime::{QuitSignal, QuitSignals};
 
-    let listener = SignalListener::register().unwrap();
-    for sig in [libc::SIGHUP, libc::SIGINT, libc::SIGTERM] {
+    let mut signals = QuitSignals::listen().unwrap();
+    let task = std::thread::spawn(move || {
+        block_on(async move { [signals.recv().await, signals.recv().await] })
+    });
+    for sig in [libc::SIGINT, libc::SIGTERM] {
         assert_eq!(unsafe { libc::raise(sig) }, 0);
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut got = false;
-        while Instant::now() < deadline {
-            if listener.rx.try_recv().is_ok() {
-                got = true;
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(got, "signal {sig} must notify listener");
     }
+    assert_eq!(
+        task.join().unwrap(),
+        [Some(QuitSignal::Interrupt), Some(QuitSignal::Terminate)]
+    );
 }
