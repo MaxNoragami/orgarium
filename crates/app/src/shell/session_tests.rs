@@ -345,3 +345,42 @@ fn edit_between_flush_and_close_keeps_window_open_and_edit_intact() {
         "expected close-race message, got: {err:?}"
     );
 }
+
+#[test]
+fn edit_during_final_session_write_cancels_quit_and_keeps_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let path = root.join("note.org");
+    let session_file = root.join("session");
+    fs::write(&path, "start").unwrap();
+
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
+
+    let pause = IoPause::before();
+    shell.update(cx, |s, cx| s.request_quit(cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "final session write paused");
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 0);
+
+    // Edit the note while flush_final_session is still in flight.
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("!");
+
+    pause.disarm();
+    pause.release();
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.update(|_, cx| quit_count_for_test(cx)),
+        0,
+        "quit must be aborted when edited during final session write"
+    );
+    assert_eq!(super::tests::text(&shell, cx), "start!");
+    let err = shell.read_with(cx, |s, _| s.error.clone());
+    assert_eq!(
+        err.as_deref(),
+        Some("note: changed while quitting; try again")
+    );
+}

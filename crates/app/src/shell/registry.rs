@@ -285,11 +285,20 @@ pub fn request_quit(cx: &mut App) {
     let leave = flush_for_leave(paths, None, "quitting", Some(QUIT_FLUSH_DEADLINE), cx);
     let task = cx.spawn(async move |cx| match leave.await {
         Err((failed, _, msg)) => cx.update(|cx| surface_on(&failed, msg, cx)),
-        Ok(_) => {
+        Ok(flushed) => {
             if let Some(sess) = cx.update(flush_final_session) {
                 sess.await;
             }
-            cx.update(finish_quit);
+            cx.update(|cx| {
+                for (_, shell) in live_shells(None, cx) {
+                    if !shell.read(cx).can_leave_with(&flushed, cx) {
+                        let p = shell.read(cx).path.clone();
+                        let msg = format!("{}: changed while quitting; try again", p.file_stem());
+                        return surface_on(&p, msg, cx);
+                    }
+                }
+                finish_quit(cx);
+            });
         }
     });
     if cx.has_global::<Notebooks>() {
