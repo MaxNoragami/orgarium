@@ -32,6 +32,8 @@ pub struct TextPage {
     pub(crate) picker: Option<crate::picker::Picker>,
     /// The chips as the last frame painted them, once asked to record.
     pub(crate) painted_chips: Option<Painted>,
+    /// The text as the last frame painted it, once asked to record: each piece with its color.
+    pub(crate) painted_text: Option<Vec<(SharedString, gpui::Hsla)>>,
     pub(crate) picker_anchor: Point<Pixels>,
     /// The last priority key, up or not, and the input it came at.
     pub(crate) last_priority_key: Option<(bool, u64)>,
@@ -83,6 +85,7 @@ impl TextPage {
             menu: None,
             picker: None,
             painted_chips: None,
+            painted_text: None,
             picker_anchor: Point::default(),
             last_priority_key: None,
             inputs: 0,
@@ -134,6 +137,16 @@ impl TextPage {
     /// with its text and background colours as painted (for tests and tools).
     pub fn chips_painted(&self) -> &[(SharedString, gpui::Hsla, gpui::Hsla)] {
         self.painted_chips.as_deref().unwrap_or_default()
+    }
+
+    /// Record the text each frame paints, for [`Self::text_painted`].
+    pub fn record_text(&mut self) {
+        self.painted_text.get_or_insert_with(Vec::new);
+    }
+
+    /// The text in the last frame since [`Self::record_text`]: each piece of a painted row with the color its run paints it in (for tests and tools).
+    pub fn text_painted(&self) -> &[(SharedString, gpui::Hsla)] {
+        self.painted_text.as_deref().unwrap_or_default()
     }
 
     /// Whether the date picker is open (for tests and tools).

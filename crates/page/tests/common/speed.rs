@@ -107,6 +107,55 @@ pub fn in_paragraph(len: usize) -> Case {
     }
 }
 
+/// Typing at the end of a paragraph of openers that never close.
+pub fn in_openers(len: usize) -> Case {
+    let words = [
+        "the", "{{{m(", "river", "src_sh{", "runs", "[fn::", "past", "call_f(", "[a", "\\(",
+        "*old", "[[mill", "weir",
+    ];
+    let mut para = String::new();
+    for word in words.iter().cycle() {
+        if para.len() >= len {
+            break;
+        }
+        para.push_str(word);
+        para.push(' ');
+    }
+    let text = format!("#+title: Open paragraph\n\n{para}\n\nEnd.\n");
+    let at = text.find("\n\nEnd.").expect("the paragraph's end");
+    let name = format!("{len}-byte paragraph of openers");
+    let elsewhere = end_line(&text);
+    Case {
+        name,
+        text,
+        at,
+        elsewhere,
+    }
+}
+
+/// Typing in the innermost of nested footnotes, or at the end of `[x` or `src_` repeated.
+pub fn in_shape(shape: &str, len: usize) -> Case {
+    let n = len / 6;
+    let para = match shape {
+        "nested" => format!("{}x{}", "[fn::".repeat(n), "]".repeat(n)),
+        "[x" => format!("{}]", "[x ".repeat(2 * n)),
+        _ => "src_".repeat(len / 4),
+    };
+    let text = format!("#+title: Shapes\n\n{para}\n\nEnd.\n");
+    let at = match shape {
+        "nested" => text.find('x').expect("the innermost footnote") + 1,
+        _ => text.find("\n\nEnd.").expect("the paragraph's end"),
+    };
+    let name = format!("{len}-byte paragraph of {shape}");
+    let elsewhere = end_line(&text);
+    Case {
+        name,
+        text,
+        at,
+        elsewhere,
+    }
+}
+
 /// Typing in the middle of a list of one item holding `n` sub-items, every tenth holding one more.
 pub fn in_list(n: usize) -> Case {
     let mut text = String::from("#+title: Nested list\n\n- the parent\n");

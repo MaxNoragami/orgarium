@@ -3,7 +3,7 @@
 use super::day::shades;
 use super::state::CalendarEvent;
 use super::view::{Calendar, FULL_MONTHS};
-use crate::{Palette, look};
+use crate::{Palette, Probed, look};
 use chrono::Datelike;
 use gpui::{
     Div, ElementId, FontWeight, Hsla, InteractiveElement, ParentElement, Role, SharedString,
@@ -31,7 +31,7 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Di
 /// Fill the chosen month or year, named `name`, as a picked day; with the keyboard in use, the cursor is on it.
 fn mark(
     d: Stateful<Div>,
-    name: String,
+    name: impl crate::probe::Name,
     (chosen, keyboard): (bool, bool),
     text: Hsla,
     p: &Palette,
@@ -65,10 +65,16 @@ impl Calendar {
                     FULL_MONTHS[m as usize - 1],
                 )
                 .h(px(40.))
-                .child(crate::probe(format!("month-{m}")))
+                .probe(move || format!("month-{m}").into())
                 .child(MONTHS[m as usize - 1])
                 .on_click(move |_, w, cx| send(w, cx));
-                mark(d, format!("month-{m}"), (m == current, keyboard), p.ink, &p)
+                mark(
+                    d,
+                    move || format!("month-{m}").into(),
+                    (m == current, keyboard),
+                    p.ink,
+                    &p,
+                )
             }))
     }
 
@@ -84,7 +90,7 @@ impl Calendar {
                 let send = self.send(CalendarEvent::Year(y));
                 let d = item(("calendar-pick-year", y as usize), y.to_string())
                     .h(px(36.))
-                    .child(crate::probe(format!("year-{y}")))
+                    .probe(move || format!("year-{y}").into())
                     .child(y.to_string())
                     .on_click(move |_, w, cx| send(w, cx));
                 let text = if y == s.today().year() {
@@ -92,7 +98,13 @@ impl Calendar {
                 } else {
                     p.ink
                 };
-                mark(d, format!("year-{y}"), (y == current, keyboard), text, &p)
+                mark(
+                    d,
+                    move || format!("year-{y}").into(),
+                    (y == current, keyboard),
+                    text,
+                    &p,
+                )
             }))
     }
 }

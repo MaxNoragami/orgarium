@@ -33,6 +33,8 @@ pub enum MarkKind {
     Link(String),
     /// Plain URL; the target is the covered text.
     Url,
+    /// Inline footnote `[fn:label:definition]`; the mark covers the definition.
+    Footnote(String),
 }
 
 impl MarkKind {
@@ -44,7 +46,7 @@ impl MarkKind {
             Self::Strike => '+',
             Self::Code => '~',
             Self::Verbatim => '=',
-            Self::Link(_) | Self::Url => return None,
+            Self::Link(_) | Self::Url | Self::Footnote(_) => return None,
         })
     }
 

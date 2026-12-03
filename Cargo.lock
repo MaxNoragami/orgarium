@@ -182,7 +182,9 @@ dependencies = [
  "note-page",
  "notebook",
  "runtime",
+ "org-text",
  "tempfile",
+ "testkit",
  "ui-kit",
 ]
 
@@ -3662,6 +3664,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "libc",
+ "note-page",
  "org-model",
  "org-syntax",
  "org-text",
@@ -4339,6 +4342,7 @@ dependencies = [
  "chrono",
  "org-model",
  "testkit",
+ "unicode-properties",
  "unicode-width",
 ]
 
@@ -6312,6 +6316,7 @@ dependencies = [
  "chrono",
  "gpui-base",
  "gpui-pre",
+ "ui-kit",
 ]
 
 [[package]]

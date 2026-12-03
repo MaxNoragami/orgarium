@@ -21,4 +21,7 @@ gpui_platform.workspace = true
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 runtime = { path = "../runtime", features = ["test-support"] }
+note-page = { workspace = true, features = ["probes"] }
+org-text.workspace = true
+testkit.workspace = true
 tempfile = "3"

@@ -164,3 +164,23 @@ fn a_draft_changes_nothing_once_the_text_under_it_changed() {
     assert!(!e.apply_link(&draft, "id:new", None));
     assert_eq!(e.text(), after);
 }
+
+#[test]
+fn a_draft_does_not_follow_identical_text_that_slides_into_its_place() {
+    let text = "[[id:a][x]] [[id:a][x]] end\n";
+    let mut e = TextEditor::new(text);
+    e.set_selection(Selection::caret(9));
+    let draft = e.link_draft().unwrap();
+    e.set_selection(Selection {
+        anchor: 0,
+        head: 12,
+    });
+    e.type_text("");
+    assert_eq!(
+        e.text(),
+        "[[id:a][x]] end\n",
+        "the second link now stands where the first was"
+    );
+    assert!(!e.apply_link(&draft, "id:new", None));
+    assert_eq!(e.text(), "[[id:a][x]] end\n");
+}

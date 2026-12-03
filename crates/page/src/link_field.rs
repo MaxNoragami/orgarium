@@ -30,6 +30,9 @@ fn is_query(text: &str) -> bool {
 impl TextPage {
     /// Open the field on the link at the caret, or on the selection to make it a link.
     pub(crate) fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_overlay() {
+            return;
+        }
         let Some(draft) = self.editor.link_draft() else {
             return;
         };

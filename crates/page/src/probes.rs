@@ -290,6 +290,18 @@ impl TextPage {
 }
 
 impl TextPage {
+    /// Where the glyph of text offset `at` is painted across the window: its place in the shaped segment the page paints (for tests and tools).
+    pub fn glyph_x(&self, at: usize) -> Option<Pixels> {
+        let (b, line, r) = self.row_at(at)?;
+        let i = b.to_shown(at) - line.start;
+        let seg = (line.rows[r].segments.iter()).find(|s| s.range.contains(&i))?;
+        let layout: &gpui::LineLayout = &seg.shaped;
+        let glyph = (layout.runs.iter().flat_map(|run| run.glyphs.iter()))
+            .find(|g| g.index == i - seg.range.start)?;
+        let x = b.left + seg.x + glyph.position.x;
+        Some(self.to_window(point(x, px(0.))).x)
+    }
+
     /// Where the grapheme that starts at text offset `at` is drawn, in the window (for tests and tools).
     pub fn grapheme_box(&self, at: usize) -> Option<gpui::Bounds<Pixels>> {
         let (b, line, r) = self.row_at(at)?;
@@ -303,4 +315,49 @@ impl TextPage {
         let origin = self.to_window(point(b.left + c.x, top));
         Some(gpui::Bounds::new(origin, gpui::size(c.w, lh)))
     }
+}
+
+impl TextPage {
+    /// Which overlay holds the keys (for tests and tools).
+    pub fn overlay(&self) -> Option<&'static str> {
+        if self.menu.is_some() {
+            Some("menu")
+        } else if self.picker.is_some() {
+            Some("picker")
+        } else if self.context.is_some() {
+            Some("edit menu")
+        } else {
+            self.has_overlay().then_some("link field")
+        }
+    }
+
+    /// The records of chips and text kept since asked, emptied for the frame about to paint.
+    pub(crate) fn take_records(&mut self) -> (Option<super::view::Painted>, Option<Inks>) {
+        let mut chips = self.painted_chips.take();
+        let mut text = self.painted_text.take();
+        chips.iter_mut().for_each(Vec::clear);
+        text.iter_mut().for_each(Vec::clear);
+        (chips, text)
+    }
+}
+
+/// Painted text: each piece with its color.
+pub(crate) type Inks = Vec<(gpui::SharedString, gpui::Hsla)>;
+
+/// The text `seg` paints, piece by piece in the colors of the runs it was shaped with, added to `out`; nothing in a build without the `probes` feature.
+pub(crate) fn inks(seg: &crate::line::Segment, out: &mut Inks) {
+    #[cfg(feature = "probes")]
+    {
+        let text = &seg.shaped.text;
+        let mut at = 0;
+        for &(len, color) in &seg.inks {
+            let piece = text.get(at..(at + len).min(text.len())).unwrap_or_default();
+            at += len;
+            if !piece.trim().is_empty() {
+                out.push((piece.to_owned().into(), color));
+            }
+        }
+    }
+    #[cfg(not(feature = "probes"))]
+    let _ = (seg, out);
 }

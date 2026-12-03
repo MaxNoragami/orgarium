@@ -1,6 +1,6 @@
 //! A row's segments: shaped a size and a direction at a time where inline code changes the size, placed in visual order from one bidi reading of the whole line, on one baseline; its graphemes as they place them; and the underlines and strikes drawn across them.
 use super::breaker::Wrap;
-use super::line::{Cluster, RowText, Segment, Stroke};
+use super::line::{Cluster, Inks, RowText, Segment, Stroke};
 use super::measure::glyphs;
 use gpui::{Pixels, ShapedLine, TextRun, px};
 use std::cell::Cell;
@@ -62,7 +62,7 @@ pub(super) struct RowIn<'a> {
 pub(super) fn row(
     drawn: &str,
     input: RowIn,
-    shape: &mut impl FnMut(Range<usize>) -> ShapedLine,
+    shape: &mut impl FnMut(Range<usize>) -> (ShapedLine, Inks),
 ) -> RowText {
     let RowIn {
         range,
@@ -83,9 +83,9 @@ pub(super) fn row(
     };
     let mut segments = Vec::new();
     if from == 0 && body > 0 {
-        let shaped = shape(0..body);
+        let (shaped, inks) = shape(0..body);
         let x = -shaped.width().max(reach);
-        segments.push(segment(0..body, x, shaped));
+        segments.push(segment(0..body, x, shaped, inks));
     }
     let text_from = if from == 0 { body } else { from };
     let cuts =
@@ -99,9 +99,9 @@ pub(super) fn row(
     };
     let mut x = start_x;
     for piece in pieces {
-        let shaped = shape(piece.clone());
+        let (shaped, inks) = shape(piece.clone());
         let w = shaped.width();
-        segments.push(segment(piece, x, shaped));
+        segments.push(segment(piece, x, shaped, inks));
         x += w;
     }
     let (ascent, descent) = on_one_baseline(&mut segments);
@@ -122,12 +122,13 @@ pub(super) fn row(
     }
 }
 
-fn segment(range: Range<usize>, x: Pixels, shaped: ShapedLine) -> Segment {
+fn segment(range: Range<usize>, x: Pixels, shaped: ShapedLine, inks: Inks) -> Segment {
     Segment {
         range,
         x,
         drop: px(0.),
         shaped,
+        inks,
     }
 }
 

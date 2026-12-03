@@ -212,7 +212,8 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
             every: tab.every,
         };
         let runs = cursor.take(r.clone());
-        shape_cached(&drawn[r], &runs, tabs, wrap, window)
+        let shaped = shape_cached(&drawn[r], &runs, tabs, wrap, window);
+        (shaped, super::line::inks_of(&runs))
     };
     let sizes = sizes(line.runs, wrap);
     let levels = levels(drawn);

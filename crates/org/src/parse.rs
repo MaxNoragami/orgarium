@@ -93,12 +93,7 @@ pub fn blocks_until(
             && last.is_some_and(|b| matches!(b.kind, BlockKind::Planning(_)))
             && doc.blocks.len() >= 2
             && matches!(doc.blocks[doc.blocks.len() - 2].kind, BlockKind::Heading(_));
-        // Org reads properties right after a heading (and its planning
-        // line) or at the top of the file, before anything but comments.
-        let top = cx.top_level
-            && doc.blocks.iter().all(
-                |b| matches!(&b.kind, BlockKind::Literal(l) if l.kind == LiteralKind::Comment),
-            );
+        let top = cx.top_level && file_properties_may_follow(&doc.blocks);
         let place = Place {
             after_heading,
             properties: after_heading || after_planning || top,
@@ -118,6 +113,15 @@ pub fn blocks_until(
         });
     }
     i
+}
+
+/// Whether the file's property drawer may come after `blocks`, the first of the file: nothing, or one comment, as Org's `top-comment` mode allows.
+pub(crate) fn file_properties_may_follow(blocks: &[Block]) -> bool {
+    match blocks {
+        [] => true,
+        [b] => matches!(&b.kind, BlockKind::Literal(l) if l.kind == LiteralKind::Comment),
+        _ => false,
+    }
 }
 
 const VERBATIM: [&str; 5] = ["src", "example", "export", "comment", "verse"];
@@ -420,13 +424,8 @@ fn list_item(
 /// `[fn:label] text` at column 0, running like a paragraph.
 fn footnote(lines: &[&str], i: usize) -> Option<(BlockKind, usize)> {
     let line = content(lines[i]);
-    let label_end = line.strip_prefix("[fn:")?.find(']')? + 4;
-    let label = &line[4..label_end];
-    let valid = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
-    if label.is_empty() || !label.chars().all(valid) {
-        return None;
-    }
-    let after = &line[label_end + 1..];
+    let label = footnote_label(line)?;
+    let after = &line[4 + label.len() + 1..];
     let text = after.trim_start_matches([' ', '\t']);
     let n = 1 + lines[i + 1..]
         .iter()

@@ -13,10 +13,9 @@
 //! in use. Text on any fill is made dark or light enough to read. Each mark
 //! is recorded as painted, for the tests.
 use crate::Palette;
-use crate::probe::{Mark, Why, mark};
+use crate::probe::{Mark, Probed, Why};
 use gpui::{
-    AbsoluteLength, BoxShadow, Hsla, InteractiveElement, ParentElement, SharedString, Styled,
-    Window, point, px,
+    AbsoluteLength, BoxShadow, Hsla, InteractiveElement, ParentElement, Styled, Window, point, px,
 };
 
 /// The soft small shadow that lifts a chosen item off what it sits on.
@@ -187,6 +186,28 @@ fn corners<E: Styled>(el: &mut E) -> [f32; 4] {
     })
 }
 
+/// The surface `el` is styled as: its fill, its edge on each side, its corners, and its shadow, read from its style.
+pub(crate) fn surface<E: Styled>(el: &mut E) -> crate::probe::Surface {
+    let px_of = |l: Option<AbsoluteLength>| match l {
+        Some(AbsoluteLength::Pixels(p)) => f32::from(p),
+        Some(AbsoluteLength::Rems(r)) => r.0 * 16.,
+        None => 0.,
+    };
+    let corners = corners(el);
+    let s = el.style();
+    let b = &s.border_widths;
+    crate::probe::Surface {
+        bounds: gpui::Bounds::default(),
+        fill: (s.background.as_ref())
+            .and_then(|f| f.color())
+            .and_then(|c| c.as_solid()),
+        edge: s.border_color,
+        widths: [b.top, b.right, b.bottom, b.left].map(px_of),
+        corners,
+        shadow: s.box_shadow.clone().unwrap_or_default(),
+    }
+}
+
 fn has_border<E: Styled>(el: &mut E) -> bool {
     let b = &el.style().border_widths;
     [b.top, b.right, b.bottom, b.left]
@@ -212,7 +233,7 @@ pub fn shown(state: State, fills: Fills, ground: Hsla, p: &Palette) -> Option<(W
 /// takes the hover fill under the pointer; a marked one never does.
 pub fn item<E: Styled + ParentElement + InteractiveElement>(
     mut el: E,
-    name: impl Into<SharedString>,
+    name: impl crate::probe::Name,
     state: State,
     fills: Fills,
     ground: Hsla,
@@ -232,27 +253,30 @@ pub fn item<E: Styled + ParentElement + InteractiveElement>(
         Why::Chosen | Why::ChosenCursor => raise(p),
         _ => Vec::new(),
     };
-    let border = has_border(&mut el);
-    let corners = corners(&mut el);
-    let m = Mark {
+    let drawn = crate::probe::ON.then(|| (has_border(&mut el), corners(&mut el)));
+    let mark = |(border, corners): (bool, [f32; 4]), shadow: Vec<_>| Mark {
         why,
         ring: false,
         color: fill,
         ground,
         text: Some(text),
-        shadow: shadow.clone(),
+        shadow,
         border,
         hover: None,
         corners,
         disabled: state.disabled,
     };
+    let recorded = drawn.map(|d| mark(d, shadow.clone()));
     let el = el.bg(fill).text_color(text).shadow(shadow);
     let el = if state.disabled {
         el.opacity(FADED)
     } else {
         el
     };
-    el.child(mark(name, m))
+    match recorded {
+        Some(m) => el.marked(name, || m),
+        None => el,
+    }
 }
 
 /// How much of a disabled item's mark shows.
@@ -269,30 +293,34 @@ pub fn paint_bar(quad: gpui::PaintQuad, window: &mut Window, cx: &mut gpui::App)
             .as_solid()
             .unwrap_or(gpui::transparent_black()),
     };
-    cx.default_global::<crate::Controls>().band.push(bar);
+    crate::probe::record(cx, |c| c.band.push(bar));
     window.paint_quad(quad);
 }
 
 /// Give the plain button `el`, named `name`, the keyboard's focus ring on `ground`, and record it.
 pub fn ringed<E: Styled + ParentElement>(
     mut el: E,
-    name: impl Into<SharedString>,
+    name: impl crate::probe::Name,
     ground: Hsla,
     p: &Palette,
 ) -> E {
-    let m = Mark {
-        why: Why::Keyboard,
-        ring: true,
-        color: p.ring,
-        ground,
-        text: None,
-        shadow: vec![ring(p)],
-        border: false,
-        hover: None,
-        corners: corners(&mut el),
-        disabled: false,
-    };
-    el.shadow(vec![ring(p)]).child(mark(name, m))
+    let corners = crate::probe::ON.then(|| corners(&mut el));
+    let el = el.shadow(vec![ring(p)]);
+    match corners {
+        Some(corners) => el.marked(name, || Mark {
+            why: Why::Keyboard,
+            ring: true,
+            color: p.ring,
+            ground,
+            text: None,
+            shadow: vec![ring(p)],
+            border: false,
+            hover: None,
+            corners,
+            disabled: false,
+        }),
+        None => el,
+    }
 }
 
 /// Set the pointer's shape over `hitbox`, or over the whole window, and
@@ -308,6 +336,7 @@ pub fn set_pointer(
         Some(h) => window.set_cursor_style(style, h),
         None => window.set_window_cursor_style(style),
     }
-    let c = cx.default_global::<crate::Controls>();
-    c.cursors.insert(name.into(), style);
+    crate::probe::record(cx, |c| {
+        c.cursors.insert(name.into(), style);
+    });
 }

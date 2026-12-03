@@ -22,7 +22,7 @@ lines:
 # Run the opt-in checks over the folders in NOTES_CORPUS.
 corpus:
 	@test -n "$$NOTES_CORPUS" || { echo 'Set NOTES_CORPUS to one or more folders of Org notes.' >&2; exit 1; }
-	cargo test -p org-syntax -p notebook -p note-page --test checks --test corpus \
+	cargo test -p org-syntax -p notebook -p note-page -p app --test checks --test corpus --bin orgarium \
 		--all-features --locked --no-fail-fast -- --ignored corpus_
 
 # The parser checks over the docs as they are now, and random documents

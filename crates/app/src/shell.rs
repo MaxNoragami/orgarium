@@ -1,11 +1,17 @@
 //! Window shell: client-side frame, draggable header, and action bindings.
 #[cfg(test)]
 mod alias_tests;
+#[cfg(test)]
+mod corpus_tests;
 mod doc;
+#[cfg(test)]
+mod guard_matrix_tests;
 #[cfg(test)]
 mod guard_tests;
 pub mod header;
 mod history;
+#[cfg(test)]
+mod labels_tests;
 #[cfg(test)]
 mod nav_tests;
 mod registry;

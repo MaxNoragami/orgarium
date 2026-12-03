@@ -1,5 +1,5 @@
 //! An anchored list of choices; the chosen one takes its tint as a fill.
-use crate::{Palette, button::Button, raised};
+use crate::{Palette, Probed, button::Button, raised};
 use gpui::{
     AnyElement, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Role,
     SharedString, Stateful, StatefulInteractiveElement, Styled, anchored, deferred, px,
@@ -27,7 +27,7 @@ pub fn popover(
         anchored()
             .position(at)
             .snap_to_window_with_margin(px(8.))
-            .child(list.child(crate::probe("menu")).occlude()),
+            .child(list.probe("menu").surfaced().occlude()),
     )
     .into_any_element()
 }

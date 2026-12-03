@@ -1,253 +1,60 @@
 #+title: About the architecture
 
-The note's Org text is the only document. The editor edits that text, and the page draws it, replacing ranges of it with UI. Saving writes the text. Every edit, from typing a letter to picking a date, replaces a range of the text.
+* Principles
 
-* Why the text is the document
+- *The text is the document.* The note's Org text is the only model. The page draws it, every edit replaces a range of it, and a save writes it. The rules for the caret, clicks, and selection exist once, and the app never rewrites a byte you did not change.
+- *One mechanism per job.* Two mechanisms for one job drift apart, and each difference between them is a bug. Fix such a bug by removing one of them, not by making them agree in one more case.
+- *Fix at the cause.* Prefer a structure that the compiler or the data enforces to a convention that each caller must remember.
+- *Decorations are the only way the page draws Org.* The page never reads a block's kind or text to decide what to draw.
+- *The per-key path stays on the UI thread.* Keys, parsing after an edit, layout, and paint run synchronously, so every frame draws the current text. Each step is incremental instead. The note parses again only the blocks an edit touches, and the page lays out again only the blocks that changed.
+- *Ownership instead of locks.* The UI thread owns the open notes. A background job gets a read-only copy and returns a result tagged with a version, and the UI drops a result older than what it holds.
+- *A control with rules keeps one state and one function.* An ~apply~ function on a plain state holds all of the control's rules, and the view only draws the state. The date picker's ~PickState~ works this way.
 
-An earlier design kept a tree of blocks and wrote Org from it. Each kind of block then needed its own rules for the caret, clicks, selection, and copy. Every new kind of block added places the arrows could not reach or keys the mouse could not click.
+* Concept map
 
-With the text as the document, those rules are written once. A new kind of block only adds a way to draw a range of text. Losslessness also comes free: an untouched byte is never rewritten.
+| Concept | Crate | What it does |
+|---+---+---|
+| Parser | ~org-syntax~ (~crates/org~) | Reads Org into blocks and inline objects, each with its byte range. |
+| Model | ~org-model~ (~crates/doc~) | Holds what the parser returns: blocks, rich text, and dates. |
+| Note | ~org-text~ (~crates/text~) | Holds the text and its blocks, and parses again after each edit. |
+| Editor | ~org-text~ | Keeps the selection as byte offsets and turns every command into a text replacement. |
+| Decoration | ~org-text~ (~deco.rs~) | Says what the page shows over a range and how the caret treats it. |
+| Page | ~note-page~ (~crates/page~) | ~TextPage~ lays out and draws the decorations, and maps input back to offsets. |
+| Controls | ~ui-kit~ (~crates/kit~) | Provides every control, the calendar and the clock included. |
+| Notebook | ~notebook~ (~crates/notes~) | Indexes notes by title and ~:ID:~, and resolves links. |
+| Runtime | ~runtime~ (~crates/runtime~) | Saves and reloads notes off the UI thread, keeps the index live, and hands a second launch to the running app. |
+| App | ~app~ (~crates/app~) | Opens a note in a window, saves it, and follows links back and forward. |
 
-* Why each job has one mechanism
+The parser feeds the note, the note feeds the decorations, and the page draws the decorations with kit controls.
 
-When two parts of the code do the same job, they drift apart, and every bug lives in the gap between them. A marker drawn both by a decoration and by the page shows twice or not at all. Two pages that share one picker need every picker fix to work in both.
+A decoration styles a range, hides it until the caret enters, hangs it left of the text, or draws it as a widget. A position is an offset and a side, because the offset at a soft wrap belongs to two rows.
 
-Fix such a bug by removing one of the two mechanisms. Making them agree in one more case leaves the gap open for the next bug.
+* Decisions
 
-* How the parts fit
-
-- ~org-syntax~ (~crates/org~) parses Org into blocks and inline objects, each with its byte range in the source. The same parser reads files and reads the text after an edit. Every block, inline object, and table cell keeps the source it was read from, so writing a note joins its sources. The only Org it writes from structure is a date and an aligned table. It also gives each planning item its place in its line, so a command changes only that item.
-- ~org-model~ (~crates/doc~) is what the parser reads: blocks, rich text, and dates.
-- ~org-text~ (~crates/text~) holds the note as text. ~Note~ keeps the parsed blocks with their line ranges. ~TextEditor~ keeps the selection as byte offsets and turns every command into a text replacement, links included. ~deco.rs~ computes decorations from the parsed blocks.
-- ~note-page~ (~crates/page~) is ~TextPage~. It lays out what each block shows, draws it, maps clicks and arrow keys back to byte offsets, and opens the menus, the date picker, and the link controls.
-- ~notebook~ (~crates/notes~) indexes the notes in a folder by title and ~:ID:~, and resolves link targets.
-- ~runtime~ (~crates/runtime~) owns off-thread file I/O, the per-note sync state machine, the document store, the unified notebook watcher and index, session persistence, Unix termination signals, and single-instance hand-off.
-- ~app~ (~crates/app~) is the window: it opens one note in a ~TextPage~, saves it through ~runtime~, and follows links to other notes and back.
-
-* Saving and following links
-
-The app saves the text exactly as the page holds it, so a note that was not edited is written back byte for byte. It saves half a second after the last edit, on Ctrl+S, before it follows a link or goes back or forward, and when the window closes. A save writes a temporary file and renames it over the note. The app names a note by its file with symbolic links resolved. A link to an alias opens the note the alias points to, and a save writes that note beside it and leaves the alias as it is. The history counts the alias and the note as one note, and the header shows the note's own file name. When a save fails, the app stays on the note and shows why.
-
-A link to a note names a file or an ~:ID:~. The index says which file holds an ID. The app reads that file again and looks for the ID in what it read, so a heading that moved is still found. When the file is gone or no longer holds the ID, the app stays on the current note, keeps its history, and shows why.
-
-** History
-
-The history is two stacks of visits, in ~crates/app/src/shell/history.rs~. A visit is a note's path and the caret in it. It works as a browser's history does.
-
-- The app leaves a note only when the page has nothing open that holds a draft or a choice: a menu, the date picker, the edit menu, or the link field. ~TextPage~ emits ~PageEvent::OverlayChanged~ whenever any overlay opens or closes, and the document store holds a lease on that note while an overlay is open. Navigation, window close, quit, and external reloads all check that single store lease. A side button's press leaves the focus where it is.
-- Following a link to a note pushes the note left onto the back stack and empties the forward stack. A link that opens outside the app, fails, or lands on the same note at the same caret changes neither. A link to another place in the same note is a visit.
-- Back pops the back stack and pushes the note left onto the forward stack. Forward does the opposite.
-- A step reads the note again from its file and puts the caret where it was, moved back to the end if the note got shorter. The page then scrolls the caret into view. The history keeps no scroll position, because the page scrolls to the caret whenever it moves.
-- When reading the note a step goes to finds no file there, the app stays on the current note, drops that visit, and shows why. The next step goes past it. Dropping it keeps Back from failing on the same visit every time.
-- Any other failure to read it, such as a folder the app may not open, keeps the visit and shows why, so a later step can try again. Only the read's own error decides, because a file in a folder the app may not open also looks missing to a check that it exists.
+- The app matches one pinned Org release, as [[file:./org-parity.org][About Org parity]] explains.
+- The parser is our own. We tried orgize. It loses nothing, but it does not parse incrementally, it reads some Org differently from Emacs, and it is an unmaintained alpha.
+- The app saves the text exactly as the page holds it, half a second after the last edit and before it leaves a note. It writes a temporary file and renames it over the note.
+- The app names a note by its path with symbolic links resolved, so an alias and its note are one note.
+- The app does not use Tokio. A second runtime beside GPUI's would need a bridge, and no work needs it.
 
 * The runtime
 
-~crates/runtime~ holds the runtime primitives, and ~crates/app~ drives them from the UI thread. The [[file:./roadmap.org][roadmap]] lists follow-ups still ahead. The design keeps one mechanism per job and puts every sync rule in a pure state machine.
+~crates/runtime~ does the work that touches the disk, and ~crates/app~ drives it from the UI thread.
 
-** What stays on the UI thread
+- *Threads.* The UI thread handles keys, parses after an edit, lays out, and paints. It never calls the disk. File calls run on the ~blocking~ crate's pool, because GPUI's pool cannot grow on Linux. The index parses on GPUI's background pool at low priority. The watcher, the socket listener, and the signal pipe have a thread each. Dropping a task cancels it.
+- *One decider per note.* ~NoteState~ is a pure state machine. It takes an input, such as an edit, a timer, a finished read or write, or a lease, and returns effects. ~DocumentStore~ runs the effects and decides nothing itself.
+- *Leases.* An open menu, date picker, or link field holds a lease on its note. The store does not reload a leased note, and checks the disk again when the lease ends.
+- *Saving.* A save writes a temporary file and renames it over the note, only if the file still has the hash the note was read with. Otherwise the header offers Reload and Keep mine. A deleted note is a state of its own, not an empty file.
+- *The notebook.* One ~Notebook~ per folder owns the watcher, the scan, and a pure ~LiveIndex~. Each file's entry carries a generation, so an older read never replaces a newer one and a deleted note stays deleted. The app reads immutable snapshots.
+- *One process.* The first launch holds a file lock and listens on a local socket. A later launch hands its notes over and exits. A note that is already open gets its window focused.
+- *Leaving.* Close, quit, and Unix signals flush through one path with a 2-second deadline, and check again in the same turn that they act. A session file keeps the open notes and their carets.
 
-The UI thread handles keys, open editors, incremental reparsing after edits, layout, and paint. This work stays synchronous and incremental, with no disk calls on the UI thread at launch, resume, open, navigation, or notebook root discovery. Every frame draws the current structure of the text, and the speed gates keep a key's work small. A parse in the background would leave the page drawing a structure older than the text.
-
-** One process, many windows
-
-The app runs as one process for each user, with as many windows as needed. All open windows share one document store, one index per notebook root, and one folder watcher per notebook root. The primary process holds a kernel file lock beside a local socket (a Unix domain socket or Windows named pipe through ~interprocess~) for its lifetime. Because the operating system releases that lock if the process dies, a stale socket never needs a timeout guess.
-
-A second launch sees the lock held, encodes all requested canonical paths losslessly into one request, and hands them over the socket within a 500 ms deadline. On exit, ~InstanceGuard~ signals shutdown, joins the listener thread, unlinks the socket file, and only then releases the kernel lock. The listener disables socket reclamation on drop so an exiting process can never unlink a new primary's socket.
-
-Opening a note that is already open (from launch hand-off, session resume, macOS ~on_open_urls~, or following a link) focuses its existing window so each canonical path has one live owner. Opening another note opens another window in the same process. When hand-off fails, for example in a sandbox or against a stalled socket, the second process runs standalone and hash checks still prevent silent overwrites.
-
-** Shutting down and signals
-
-On window close, quit, or Unix ~SIGTERM~, ~SIGINT~, or ~SIGHUP~, the app runs the same quit flush through ~shell::request_quit~. A signal listener built on ~signal-hook-registry~ writes one byte to a nonblocking self-pipe and wakes the UI loop without running unsafe work in a signal handler.
-
-Shutdown flushes dirty notes within a 2-second deadline, verifies no note changed or held an overlay during the flush, writes the final session snapshot after the flush completes, and exits. If any note conflicts, fails to save, holds an overlay, or misses the deadline, the app focuses that window and shows the note name and reason in the header. Autosave also writes the session file (notes and carets with lossless path encoding) on every save, so carets survive a crash.
-
-** Where work runs
-
-| Work | Where | How |
-|---+---+---|
-| Keys, editors, reading after an edit, layout, paint | The UI thread | GPUI's foreground executor, ~cx.spawn~ |
-| Opening notes, notebook root lookup, reading, writing, renaming, and flushing files | A pool for blocking calls | The ~blocking~ crate's ~unblock~ |
-| Background index parsing | GPUI's background pool | ~spawn_with_priority~ at ~Priority::Low~ |
-| Folder watcher, IPC socket listener, Unix signal pipe | One thread each | ~notify~, ~interprocess~, and ~signal-hook-registry~ |
-| SQLite (when queries and the agenda arrive) | One dedicated thread | GPUI's ~DedicatedExecutor~ |
-
-GPUI's background pool differs by platform. On Linux it is a fixed pool with one thread per core. A file call that blocks on a slow or network disk would hold one of its threads. File calls therefore go to ~blocking::unblock~, which grows threads as calls block and stops them when idle on every platform. The app does not use Tokio.
-
-** Cancellation
-
-GPUI's ~Task~ ownership gives structured cancellation without a custom context tree. Entities hold their own ~Task~ handles, so dropping a window or replacing a pending navigation cancels old work at the next ~.await~. Background index loops check a shared ~AtomicBool~ flipped by a drop guard. Every I/O operation carries a monotonic operation id, so late completions from replaced work are rejected immediately.
-
-** Per-note state machine and document store
-
-~NoteState~ in ~crates/runtime/src/note_state.rs~ is a pure, synchronous per-note state machine with no GPUI types. ~NoteState::apply~ takes an ~Input~ and returns a list of ~Effect~ values. Each open note has one serialized I/O slot, so at most one disk read or write runs at a time.
-
-~NoteState~ owns the note's base disk state (both base hash and base text as ~Arc<str>~, kept for a future three-way merge), ~DiskState::Missing~ for deleted or uncreated notes, live and saved revisions, phase (~Synced~, ~Dirty~, ~Conflict~, or ~Error~), a pending save mode without storing a text copy, and a recheck flag for disk events that arrive while writing or leased.
-
-~DocumentStore~ in ~crates/runtime/src/store.rs~ is a thin UI-thread driver keyed by ~CanonicalPath~. It executes effects from ~NoteState~, arms the 500 ms debounce timer, snapshots text only when a write actually starts, runs I/O through ~unblock~, and emits ~StoreEvent~ values to windows. ~TextPage~ emits ~PageEvent::OverlayChanged~ whenever any overlay opens or closes, updating the store's lease through ~Input::LeaseChanged~. That single lease gates reloads, navigation, window close, and quit.
-
-** Saving
-
-~compare_and_write~ in ~crates/runtime/src/io.rs~ gives crash-atomic writes and best-effort external conflict detection across a small check-to-rename window, as in Emacs, Vim, VS Code, and Zed.
-
-- When the base state is ~DiskState::Missing~, the writer stages an exclusive temporary file, syncs it, and links it into place with no-replace semantics (~hard_link~, with an ~OpenOptions::create_new~ fallback on filesystems without hard links). If the target already exists, it returns a conflict without replacing the file.
-- When the base state is present, the writer hashes the file once before staging, records its metadata stamp (length, modification time, and Unix device and inode), creates an exclusive temporary file with ~create_new~ and collision retry, copies the file's permissions, writes and calls ~sync_all~, checks the metadata stamp right before rename (re-hashing on any change or doubt), renames into place (with brief retries on Windows sharing errors), and calls ~sync_all~ on the parent directory on Unix.
-- If the file on disk changed, the writer removes the temporary file and reports a conflict without overwriting. New edits while a write is in flight coalesce into one pending save.
-
-** Unified notebook watcher and index
-
-~Notebook~ in ~crates/runtime/src/notebook.rs~ is one entity per notebook root that directly owns its watch source (a notify watcher feeding a channel, or a test channel), its pure ~LiveIndex~, and its debounce, scan, and refresh tasks. It starts the watch source before launching the initial scan so no change between scan start and watch start is missed. Watch events route directly from ~Notebook~ to both ~LiveIndex~ and ~DocumentStore~. The window shell never touches the watcher.
-
-Directory creates, renames, and deletes emit ~WatchEvent::Rescan~. ~LiveIndex~ orders live updates, batched scans, and incremental disk refreshes with monotonic per-path generation numbers so stale background reads cannot overwrite newer live edits. Refresh classifies missing files, invalid UTF-8 files, and unreadable files separately from transient errors so the incremental index matches a fresh ~Index::scan~. Finished batches publish immutable ~Arc<Index>~ snapshots with ~Low~ priority parsing.
-
-** Changes on disk
-
-Comparing the file's SHA-256 hash on disk against the note's base hash suppresses the app's own saves without timers.
-
-- If an open note has no unsaved edits, the app reloads it and remaps the caret through a line and text diff (~crates/app/src/shell/reload.rs~) so the caret stays anchored to the text around it. If an overlay holds the note's lease, reload waits until the overlay closes and then rechecks disk.
-- If an open note has unsaved edits or was deleted on disk, autosave pauses and the header shows Reload and Keep mine actions. If disk later reverts to the base hash, conflict clears and autosave resumes.
-
-** How the runtime is tested
-
-Production structs contain no test seams or fake executors. Tests run against real temporary folders (~tempfile::TempDir~) under GPUI's ~TestAppContext~, with a ~test-support~ hook (~IoPause~) that pauses ~unblock~ calls at pre-I/O or post-commit boundaries.
-
-- ~crates/runtime/tests/note_state.rs~ checks concrete race sequences, and ~crates/runtime/tests/note_state_props.rs~ runs thousands of random interleavings of edits, timers, saves, reloads, leases, and out-of-order I/O completions against an independent reference model.
-- ~crates/runtime/tests/notebook_oracle.rs~ runs seeded random filesystem mutations (creates, edits, invalid UTF-8, ID moves, file and directory renames, and deletes) and checks that the incremental ~Notebook~ index matches a fresh ~Index::scan~ after every step.
-- ~crates/runtime/tests/io.rs~, ~session.rs~, ~instance.rs~, and ~signals.rs~ check NIST SHA-256 vectors, Unix permissions, no-replace creation, lossless path encoding, bounded IPC hand-off, and Unix signals.
-
-* Decorations
-
-A decoration covers a range of the text and says what the page shows there, how the caret treats it, and what a click does.
-
-- *Style.* The range is drawn in a face, such as bold, a heading size, or code.
-- *Conceal.* The range is hidden while the caret is outside its element and shown as text when the caret is in it or beside it. Emphasis delimiters, the title's ~#+title:~, a code block's ~#+begin_src~ line, and a link's brackets and target are concealed. A link's are also styled muted, which shows only while they are open. An element can span several blocks: every line of the settings block has the whole settings block as its element, so the caret on any of its lines opens all of them.
-- *Inline widget.* The range is drawn as one chip or pill: a state, a priority, a tag, a date, a planning item, a checkbox, math, or a collapsed property drawer. The caret steps over it as one unit. A click opens its control. A heading's stars, prefix, and tags, a list item's marker, a setting's key, a property drawer, a date, a planning item, and a link without a label are inline widgets that open as text while the caret is on them. The caret moves through such a widget like text, because arriving in it opens it. A setting's key is drawn as a label in the settings' key column. A heading's or a setting's tags are chips drawn beside its text.
-- *Hang.* The range is drawn left of the text after it while it shows, so showing or hiding it moves nothing. A list item's marker, a setting's ~#+key:~, and a line's indentation hang.
-- *Look.* Over a whole block: how the page sets it. A block is a paragraph, a list item, a heading of its level, the title, a setting, a planning line, a footnote, code on a card, a fence that starts or ends a quote's card, or literal Org text in the code face. The page takes a block's face, its spacing, its card, its quote card, and where its chips go from its look alone. ~crates/text/src/look.rs~ reads the look from the block's kind and from whether it is in the settings block.
-- *Block widget.* A whole block is drawn as a component, such as a table grid, a figure, or a query result. The arrow keys stop on it as one unit. Inside it, its own keys apply, and its edits rewrite its text.
-
-Decorations are the only way the page draws Org. The page draws what the decorations say and never reads a block's kind or its text to decide what to draw. Commands, such as the state menu or the planning keys, still read the blocks they change. A list item's bullet, number, or checkbox is an inline widget over its indent and marker, and a heading's stars are one over the stars. The page draws the widget as a marker in the margin. It opens as the marker's text while the caret is on it, so the page shows either the marker or the text, never both.
-
-Indentation is layout, not text. The leading spaces and tabs of a paragraph's lines, of a list item's continuation lines, and the common indent of a code block, a table, or a drawer are concealed and hang. An indent decoration over each block says how many list items hold its text and how far its first line is indented. The count comes from the lists the note reads as ~org-list-struct~ reads them, in ~crates/text/src/lists.rs~, the same lists the list commands use. A list ends at two blank lines and at text no deeper than its first item. An item counts itself and its parents. Other text counts the items it is indented under, and an item stops holding text at the first line no deeper than the item. The note keeps each block's indent. After an edit it reads them again only when the blocks it read again differ from those they replace in what the lists read: their kinds as lists tell them apart, the indentation of each line the lists count, and whether two blank lines follow each. It then reads them only between the places around the edit where every list ends: a block outside any quote that is no item and not indented, or that two blank lines part from the block above. The page reads a block's place and look only from its block decorations, which do not change with the caret, and places and sets the block from them alone. A bullet's shape comes from the same count, so a child indented with a tab is drawn as a child.
-
-* Positions at a soft wrap
-
-A soft wrap splits one line of text into rows. The offset at a wrap is both the end of the upper row and the start of the lower row. A position is therefore an offset and a side: the row before the wrap or the row after it.
-
-The caret, the arrow keys, the selection, a click or right click, scrolling to the caret, and the bounds the page gives an input method all use the side. A range starts on the side of the row after a wrap and ends on the side of the row before it. ~crates/page/tests/text_side.rs~ checks these. The selection is drawn row by row, each row from its own range of text.
-
-* Controls with rules
-
-Some controls enforce rules across several inputs. The date picker has two ends, limits between them, a calendar, a clock, keys, and clicks. Such a control keeps one plain state and one function that applies an action to it. All of its rules live in that function, and the view only draws the state and sends actions.
-
-The date picker's state is ~PickState~ in ~crates/page/src/picker/state.rs~, and ~PickState::apply~ takes an ~Action~ and returns an ~Outcome~: stay open, close, or write a date. ~limits.rs~ beside it says which days and times each end may take. The card in ~view.rs~ and ~rows.rs~ draws the state, and ~mod.rs~ opens the picker and writes what ~apply~ returns.
-
-The kit's calendar and clock are reusable controls without rules of their own. Each draws a plain state that its owner keeps, ~CalendarState~ or ~ClockState~, with the marks, band, and disabled values the owner gives it. Each sends one event per press, move, release, or key. The kit's ~apply~ on that state only moves through months or between the hour and the minute and reads typed digits. The owner decides what a day or a time picks.
-
-A property test runs random sequences of actions and checks every rule after every step. [[file:./testing.org][About the tests]] explains why.
-
-* Planning lines
-
-~SCHEDULED:~, ~DEADLINE:~, and ~CLOSED:~ stay on their own line under the headline, as Org requires. The page draws that line as date pills, and the caret moves into it like any other line.
+The live index must equal one read fresh after random file changes, and ~NoteState~ must match a reference model over random interleavings. Merging external changes ([[https://github.com/andyp1xe1/orgarium/issues/56][#56]]) and caching the index in SQLite ([[https://github.com/andyp1xe1/orgarium/issues/57][#57]]) come next.
 
 * Speed
 
-A key, from input to the painted page, takes less than a frame (16 ms at 60 Hz) and leaves room for the renderer. Two kinds of test hold this.
+A key, from input to the painted page, fits in a frame and leaves room for the renderer. Two gates hold this.
 
-- ~make check~ runs ~crates/page/tests/text_speed.rs~ in a debug build, beside Clippy and the other tests. It checks how the cost of a key grows. Typing in a 5,000-line note may cost at most twice what it costs in a 250-line note of the same sections, at the start, the middle, and the end. A list of 5,000 sub-items may cost at most three times one of 1,250, where linear growth costs four times. A paragraph of 20,000 bytes may cost at most six times one of 5,000 bytes, and a code block of 2,000 lines six times one of 500. Each long case also has a ceiling a key: one frame in the 5,000-line note and the list, ten frames in the paragraph, and four in the code block.
-- ~make bench~ runs ~crates/page/tests/text_bench.rs~ in a release build and prints a table of the same cases. It fails when a case takes more than half a frame a key on average in its least disturbed run, or its slowest key in any run takes more than a frame. In the paragraph, the list, and the code block, it also types a key below the block after each run, which lays the page out and leaves the block alone. It then puts the caret back and times the next key, which must also fit in a frame. Before a dropped block gave its rows back to the cache, that key took 72 ms in the 2,000-line code block in a release build. The other half of the frame is left for the renderer, which the tests leave out.
-
-Each test opens its notes in GPUI's headless test window. Text is shaped by the real platform text system, but no GPU renderer draws the frame and nothing is presented to a screen. The tests do not measure the real latency of a frame on a display.
-
-CPU time a key, the least disturbed run of each case, on an 8-core machine with no build running:
-
-| Case                          | Debug            | Release            |
-|-------------------------------+------------------+--------------------|
-| 250-line note                 | 0.50 to 0.81 ms  | 0.20 to 0.31 ms    |
-| 5,000-line note               | 0.52 to 0.90 ms  | 0.23 to 0.37 ms    |
-| Paragraph of 5,000 bytes      | 10 ms            | 1.8 ms             |
-| Paragraph of 20,000 bytes     | 40 ms            | 6.0 ms             |
-| List of 1,250 sub-items       | 0.66 ms          | 0.30 ms            |
-| List of 5,000 sub-items       | 0.96 ms          | 0.44 ms            |
-| Code block of 500 lines       | 3.9 ms           | 1.1 ms             |
-| Code block of 2,000 lines     | 13 ms            | 3.1 ms             |
-
-Each range runs over the three places in the note. The paragraph's words include inline code, which is shaped apart from the words around it at its own size, so each of its rows is shaped in several pieces, placed in visual order from one bidi reading of the line, with its underlines and strikes drawn by the page. That costs about 1.4 ms a key in the 20,000-byte paragraph in a release build. Dependencies are built with ~opt-level = 1~ in a debug build, so the debug times are mostly the page's own code.
-
-** How the speed tests measure
-
-Each case types 40 letters at one place. Each key is timed from input to the painted page on the test thread's ~CLOCK_THREAD_CPUTIME_ID~ clock: the text is edited, laid out, and painted again. The check that the page drew the key runs between keys, outside the timed part. Each case types three runs of 40 keys into one open page, five in the bench, and counts the run with the lowest mean.
-
-- The thread's time covers the page's work, because GPUI's test dispatcher runs its tasks on the calling thread and text shaping on Linux is synchronous.
-- Wall-clock time measures the scheduler as much as the page. The tests print the wall-clock median and 90th percentile as diagnostics only.
-- When the clock is missing or does not move, the tests use the wall-clock median instead.
-
-** Why make check holds ratios
-
-The CPU time of the same work still grows with the load on the machine. Other threads share a core's hyperthreads and caches, and the clock speed changes. In the same debug build, the 20,000-byte paragraph measured 33 ms a key alone and 45 ms with eight busy loops on eight cores. A bound set within a few milliseconds of the measured cost fails on a busy machine.
-
-- A ratio cancels most of the load. The short and the long note are open side by side and typed in turns, so a change in load reaches both. With eight busy loops, the ratios of the notes stayed between 1.04 and 1.28, and that of the list at 1.5.
-- The ratios catch a cost that grows with the note. Parsing the whole note again on every key makes the 5,000-line note cost eight times the 250-line note, and the test fails.
-- The ceilings catch a slowdown that reaches short and long alike. Each lies at least twice above the cost measured with eight busy loops.
-- The frame budgets need a quiet machine and a release build, so ~make bench~ holds them and ~make check~ does not.
-
-** How a note is read
-
-Block structure does not depend on the TODO states, but every heading's state does. A full parse reads the blocks first and leaves heading lines unread. It then collects the ~#+TODO:~ style declarations with ~org_syntax::todo_declarations~ and reads each heading line once with the states they give. Reading an edit again already knows the states, so it reads heading lines as it meets them.
-
-** How an edit is read again
-
-~Note::replace~ parses again only the blocks an edit touches, and gives the same blocks as a full parse.
-
-1. It drops the part of the edit that leaves the text alone at either end.
-2. It starts at the last block that starts above the edited line. When that block is inside a quote, center, or special block, it starts at the block's opener. When a block between the last heading above and that block opens a fence that found no closer, it starts at the first such block, or at the opener that holds it.
-3. It stops at the first top-level block after the edit that starts where an old block started, moved by the change in length. The two blocks above it and whether every block so far is a comment must match the old parse. From there on, it keeps the old blocks and moves their ranges.
-4. It parses the whole note instead when the blocks it read again hold other ~#+TODO:~ style keywords than the blocks they replace, counting those inside dynamic blocks and drawers. ~org_syntax::todo_declarations~ collects them, for this check and for a full parse alike. Those keywords give the states that every heading reads with. A ~#+TODO:~ line inside a source or example block is not a keyword, as in Emacs, so editing it changes no heading.
-
-After it reads the blocks, the note checks the settings block. Finding it reads from the top of the note to the first block that ends it, each block once, and the note keeps how far that went. When the edit starts below that block, or leaves what each block up to it is to the settings block alone, such as typing in a value, the settings block is where it was. Otherwise the note finds it again. A keyword that the edit took into or out of the settings block, and a ~#+title:~ line that became the page title or stopped being it, gets a new id, as a block that moved among the lists does. ~crates/text/tests/settings.rs~ counts the blocks it reads.
-
-~org_syntax::parse_from~ splits the text into lines a section at a time, up to the next heading, because no block reads past a heading. An edit in a long note therefore splits only the sections it reads, not every line to the end of the note. The note keeps whether each block opens a fence and finds no closer, so step 2 walks back over the blocks without reading them.
-
-Undo puts back what the edits of a step replaced, the last edit first, and redo makes the edits again in order. They are edits like any other and are read again the same way. A step keeps the text each edit replaced and the text it put in, not a copy of the whole note.
-
-This gives the same blocks because of how far the parser looks:
-
-- A block reads its own lines and the first line of the block after it, which tells it where it ends. Only an opener looks further: ~#+begin_~, ~#+begin:~, ~\begin{~, and a drawer's ~:NAME:~ look ahead for their closer. ~org_syntax::open_ended~ says whether a block opened such a fence and found no closer. An opener that found its closer keeps it, because a fence closes at the first closer.
-- A heading ends the section above it. A block cannot look past the next heading for a closing fence, even when its opener is on the line directly above that heading.
-- An edit below a heading cannot change the blocks above it unless it changes the note's TODO declarations.
-- An edit cannot change a block that ends before the block that starts above the edited line, unless an opener above it still looks for its closer. A long list or section without headings is therefore read again from the edited item, not from its top.
-- A block reads only the two blocks above it and whether every block so far is a comment, which decides where property drawers count.
-
-~crates/text/tests/reparse.rs~ applies thousands of random edits of Org snippets and compares each result with a full parse. Some edits put an opener at a line's start and its closer a few lines below. Others check that adding a closer below a heading cannot close a block above it, and that closing an opener far above an edit in a list reads the opener again.
-
-** What the page does per key
-
-Each block has an id that it keeps while edits leave it, the blank lines after it, where it sits among the lists, and whether it is in the settings block alone. A layout compares the ids with those it last laid out, from either end, a run at a time. The blocks between, and those the reveal opened or closes, are laid out again. A revealed range that spans several blocks, as the settings block's does, lays out every block from its first to its last. Those before stay as they were, and those after move by the change in the text's length and the change in height. A move of the caret that changes only what is revealed lays out only the blocks the old and the new reveal touch, and the blocks after them are not looked at unless a height changed. ~crates/page/tests/text_link_reveal.rs~ counts the blocks (~note_page::block_work~).
-
-- Moving a block changes its place down the page and its range in the text, and nothing else. What it shows, its chips, and its rows are kept relative to its start.
-- Places down the page are whole sixteenths of a pixel, kept as integers in ~crates/page/src/down.rs~. A layout rounds each block's height and the space above and below it to sixteenths once and adds them as integers. Moving a block adds an integer, so a page laid out again puts every row where a page opened fresh on the same text puts it, bit for bit.
-- The page keeps no list of rows. It finds a row from the blocks and blank lines by their places, and the rows of a block by halving, since they lie in order down the page. A row below or above another comes from its block, and what to paint from the rows in view, so a key above a long block looks at the rows in view, not every row of the block.
-- The blocks and blank lines below an edit still move, two numbers each, and the text after it moves in its string. On 5,000 lines this takes under a tenth of a millisecond of a debug key.
-
-A block is laid out again on every key that changes it, so its cost grows with its size. The page keeps between layouts the measured pieces of each line, the shaped rows, and each line's rows, so a key lays out again only the line it edits.
-
-- A line's rows are kept under a key of everything they depend on. When the page drops a block, because it changed or shows differently, it gives the block's rows back to that cache, so the block that replaces it finds them. Without this, a block that a layout left alone loses its rows, and the next key in it shapes every line of it again.
-- A row's shape is kept under its text and style. Its place in the line counts only when it holds a tab, whose stops depend on where the row starts. Typing near the start of a long line moves every row after it, and those rows are found again where their text did not change.
-- A paragraph is one line, so typing in it still measures, breaks, and places every row of the paragraph again. That is most of the 40 ms a key in the 20,000-byte paragraph in a debug build.
-
-* Why the parser is our own
-
-orgize 0.10 was measured as a replacement for ~org-syntax~. It is not worth the switch.
-
-- It is lossless. It gives back every Org file in the repository and 100,000 random documents byte for byte, with no panic.
-- It gives a byte range for every element and object, from its rowan syntax tree.
-- It is a little faster. A full parse of the benchmark note takes 6.0 ms, and 6.9 ms with ~org-syntax~. That 0.9 ms does not change what typing needs.
-- It does not parse incrementally while you type. ~Org::replace_range~ parses one headline again only when the inserted text holds a headline. Typing a letter parses the whole note again, in 7.8 ms. Inserting the letter and parsing with ~org-syntax~ takes 8.1 ms.
-- It reads Org differently from Emacs where ~org-syntax~ matches Emacs. It ignores ~#+TODO:~ lines, so ~* NEXT [#A] x~ gets no keyword and no priority. It reads no diary sexp line, such as ~%%(diary-anniversary 1 1 2000)~, and no repeater with a habit interval, such as ~.+2d/3d~. It reads ~#+TBLFM:~ as a keyword, not as part of the table.
-- Its API is a concrete syntax tree. The text core, the decorations, and the Emacs oracle tests read the flat block list and ~spans~, so a switch needs an adapter on top.
-- It is an alpha. 0.10.0-alpha.10 is from June 2024, and the last commit is from July 2024. The last stable release, 0.9.0, is from 2021. The licence is MIT.
-
-Its rowan tree is the model to follow if the parser ever needs a range for every node.
-
-The benchmark note is the ~SAMPLE~ note in ~crates/org/tests/fixtures.rs~, with each heading numbered and a paragraph after it, repeated to 5,016 lines and 136 KB. Each time is the median of 51 runs in a release build, with orgize 0.10.0-alpha.10, measured in a scratch crate outside the workspace. The letter goes in at the middle of the note.
+- ~make check~ holds ratios. A key in a long case may cost a bounded multiple of a key in a short case of the same shape, under a generous ceiling. The test types into both in turns, so load on the machine affects both and cancels out.
+- ~make bench~ holds budgets. In a release build on a quiet machine, a key takes at most half a frame on average and never more than a frame.
+- A unit test in ~crates/org/src/closers.rs~ holds the parser's look-ahead linear. It counts the bytes every look-ahead reads and fails when the count grows faster than the text.

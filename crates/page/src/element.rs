@@ -14,6 +14,15 @@ pub struct TextElement {
     view: Entity<TextPage>,
 }
 
+thread_local! {
+    static PREPAINTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many frames this thread's pages have laid out (for tests and tools).
+pub fn prepaints() -> usize {
+    PREPAINTS.with(std::cell::Cell::get)
+}
+
 /// The widest the text column grows.
 const COLUMN: f32 = 700.;
 
@@ -75,23 +84,29 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepaint {
+        PREPAINTS.with(|n| n.set(n.get() + 1));
         let (width, left) = column(bounds.size.width);
         let moved = self.view.update(cx, |v, _| {
             let scrolled = v.scroll;
+            v.bounds = bounds;
+            v.column = left;
             if !v.layout.matches_source(&v.editor.note) {
                 v.mouse_selection = None;
             }
-            let mut seen = Vec::new();
-            for _ in 0..4 {
+            let lay_out = |v: &mut TextPage, window: &mut Window| {
                 let reveal = match &v.mouse_selection {
                     Some(mouse) => mouse.reveal.clone(),
                     None => v.editor.note.reveal_at(v.editor.sel.head),
                 };
                 v.layout.update(&v.editor.note, &reveal, width, window);
-                if !v.settle_drag(&mut seen) {
-                    break;
-                }
+                let max = (v.layout.height - bounds.size.height).max(px(0.));
+                v.scroll = v.scroll.clamp(px(0.), max);
+            };
+            lay_out(v, window);
+            if v.settle_drag() {
+                lay_out(v, window);
             }
+            let again = v.drag_unsettled();
             let max = (v.layout.height - bounds.size.height).max(px(0.));
             if v.follow
                 && let Some((p, h)) = v.layout.caret_at(v.head())
@@ -105,10 +120,7 @@ impl Element for TextElement {
             }
             v.follow = false;
             v.scroll = v.scroll.clamp(px(0.), max);
-            let moved = v.scroll != scrolled;
-            v.bounds = bounds;
-            v.column = left;
-            moved
+            v.scroll != scrolled || again
         });
         if moved {
             let view = self.view.clone();
@@ -181,10 +193,7 @@ fn paint(
         });
         window.paint_quad(fill(r + origin, tint));
     }
-    let mut painted = view.update(cx, |v, _| v.painted_chips.take());
-    if let Some(p) = painted.as_mut() {
-        p.clear();
-    }
+    let (mut painted, mut texts) = view.update(cx, |v, _| v.take_records());
     for b in layout.blocks_in(&visible) {
         let at = origin + point(b.left, b.top);
         for (range, bg) in &b.pills {
@@ -207,6 +216,9 @@ fn paint(
                     let _ = seg
                         .shaped
                         .paint(origin, lh, TextAlign::Left, None, window, cx);
+                    if let Some(t) = texts.as_mut() {
+                        crate::probes::inks(seg, t);
+                    }
                 }
                 paint_strokes(row, top, lh, window);
             }
@@ -230,6 +242,7 @@ fn paint(
     view.update(cx, |v, _| {
         v.layout = layout;
         v.painted_chips = painted;
+        v.painted_text = texts;
     });
 }
 
