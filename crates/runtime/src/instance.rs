@@ -12,11 +12,18 @@ use std::time::{Duration, Instant};
 const HANDOFF_TIMEOUT: Duration = Duration::from_millis(500);
 const POLL_STEP: Duration = Duration::from_millis(10);
 
+/// What a later launch asks the running app to do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    Open(CanonicalPath),
+    Quit,
+}
+
 /// Result of attempting to become (or hand off to) the single running Orgarium process.
 pub enum InstanceRole {
     Primary {
         guard: InstanceGuard,
-        incoming: async_channel::Receiver<CanonicalPath>,
+        incoming: async_channel::Receiver<Request>,
     },
     HandedOff,
     Standalone,
@@ -76,12 +83,25 @@ impl SingleInstance {
             .is_ok_and(|mut stream| send_open(&mut stream, paths, deadline).is_ok())
     }
 
+    /// Ask the running app to quit as its Quit action does. False when no app answers.
+    pub fn ask_to_quit() -> bool {
+        Self::ask_to_quit_in(&default_runtime_dir())
+    }
+
+    pub fn ask_to_quit_in(dir: &Path) -> bool {
+        Self::ask(dir, b"quit\n", "ok")
+    }
+
     /// Whether a running app answers that it is up.
     pub fn is_ready() -> bool {
         Self::is_ready_in(&default_runtime_dir())
     }
 
     pub fn is_ready_in(dir: &Path) -> bool {
+        Self::ask(dir, b"ready\n", "yes")
+    }
+
+    fn ask(dir: &Path, request: &[u8], want: &str) -> bool {
         let Ok((sock_name, _)) = socket_name(dir) else {
             return false;
         };
@@ -90,8 +110,8 @@ impl SingleInstance {
             return false;
         };
         stream.set_nonblocking(true).is_ok()
-            && write_all_until(&mut stream, b"ready\n", deadline).is_ok()
-            && read_line_until(&mut stream, deadline).is_ok_and(|l| l.trim() == "yes")
+            && write_all_until(&mut stream, request, deadline).is_ok()
+            && read_line_until(&mut stream, deadline).is_ok_and(|l| l.trim() == want)
     }
 
     pub fn acquire_in(dir: &Path, paths: &[CanonicalPath]) -> InstanceRole {
@@ -155,7 +175,7 @@ fn start_primary(dir: &Path, lock: File) -> InstanceRole {
 
 fn serve_loop(
     listener: LocalSocketListener,
-    tx: async_channel::Sender<CanonicalPath>,
+    tx: async_channel::Sender<Request>,
     ready: &AtomicBool,
 ) {
     for mut conn in listener.incoming().flatten() {
@@ -182,9 +202,13 @@ fn serve_loop(
                 if let Some(decoded) = decode_path(raw)
                     && let Ok(canon) = CanonicalPath::resolve(&decoded)
                 {
-                    let _ = tx.try_send(canon);
+                    let _ = tx.try_send(Request::Open(canon));
                 }
             }
+            let _ = write_all_until(&mut conn, b"ok\n", deadline);
+        }
+        if trimmed == "quit" {
+            let _ = tx.try_send(Request::Quit);
             let _ = write_all_until(&mut conn, b"ok\n", deadline);
         }
     }

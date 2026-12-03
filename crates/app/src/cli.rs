@@ -2,11 +2,11 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-pub const USAGE: &str = "usage: orgarium [-df] [NOTE.org...] | --licenses | --help";
+pub const USAGE: &str = "usage: orgarium [-df] [NOTE.org...] | --quit | --licenses | --help";
 
 pub const HELP: &str = "\
 usage: orgarium [-df] [NOTE.org...]
-       orgarium --licenses | --help
+       orgarium --quit | --licenses | --help
 
 Open the notes in the running app. If it is not running, start it in the background.
 With no notes, open the notes that were open when the app last quit, unless -d is given.
@@ -14,6 +14,7 @@ In the background, the app writes its log to $XDG_STATE_HOME/orgarium/log.
 
   -d, --daemon      keep the app running with no windows open
   -f, --foreground  run the app in this terminal and print its log here
+      --quit        ask the running app to quit, as Ctrl-Q does
       --licenses    print the licenses of the code the app is built from
   -h, --help        print this help
 ";
@@ -21,6 +22,7 @@ In the background, the app writes its log to $XDG_STATE_HOME/orgarium/log.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Open(Launch),
+    Quit,
     Licenses,
     Help,
 }
@@ -36,6 +38,7 @@ pub struct Launch {
 #[derive(Default)]
 struct Flags {
     help: bool,
+    quit: bool,
     licenses: bool,
     daemon: bool,
     foreground: bool,
@@ -63,10 +66,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
         foreground: flags.foreground,
         notes,
     };
-    match (flags.licenses, launch == Launch::default()) {
-        (true, true) => Ok(Command::Licenses),
-        (true, false) => Err("--licenses takes no other arguments".into()),
-        (false, _) => Ok(Command::Open(launch)),
+    let alone = launch == Launch::default();
+    match (flags.quit, flags.licenses) {
+        (true, false) if alone => Ok(Command::Quit),
+        (false, true) if alone => Ok(Command::Licenses),
+        (true, _) => Err("--quit takes no other arguments".into()),
+        (_, true) => Err("--licenses takes no other arguments".into()),
+        (false, false) => Ok(Command::Open(launch)),
     }
 }
 
@@ -74,6 +80,7 @@ impl Flags {
     fn long(&mut self, name: &str) -> Result<(), String> {
         match name {
             "help" => self.help = true,
+            "quit" => self.quit = true,
             "licenses" => self.licenses = true,
             "daemon" => self.daemon = true,
             "foreground" => self.foreground = true,

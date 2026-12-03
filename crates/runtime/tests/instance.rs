@@ -1,16 +1,23 @@
-use runtime::{CanonicalPath, InstanceRole, SingleInstance};
+use runtime::{CanonicalPath, InstanceRole, Request, SingleInstance};
 use std::fs;
 use std::time::{Duration, Instant};
 
-fn recv_path(rx: &async_channel::Receiver<CanonicalPath>) -> CanonicalPath {
+fn recv(rx: &async_channel::Receiver<Request>) -> Request {
     let deadline = Instant::now() + Duration::from_secs(2);
     while Instant::now() < deadline {
-        if let Ok(p) = rx.try_recv() {
-            return p;
+        if let Ok(r) = rx.try_recv() {
+            return r;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    panic!("timed out waiting for handed-off path");
+    panic!("timed out waiting for a request");
+}
+
+fn recv_path(rx: &async_channel::Receiver<Request>) -> CanonicalPath {
+    match recv(rx) {
+        Request::Open(path) => path,
+        other => panic!("expected a note to open, got {other:?}"),
+    }
 }
 
 #[test]
@@ -193,4 +200,18 @@ fn the_app_answers_ready_only_once_marked() {
     );
     guard.mark_ready();
     assert!(SingleInstance::is_ready_in(&root));
+}
+
+#[test]
+fn quit_reaches_the_running_app_and_fails_with_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    assert!(!SingleInstance::ask_to_quit_in(&root), "no app");
+
+    let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
+        InstanceRole::Primary { guard, incoming } => (guard, incoming),
+        _ => panic!("must become primary"),
+    };
+    assert!(SingleInstance::ask_to_quit_in(&root));
+    assert_eq!(recv(&incoming), Request::Quit);
 }

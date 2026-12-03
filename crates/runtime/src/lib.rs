@@ -11,7 +11,7 @@ mod store;
 #[path = "../tests/support/mod.rs"]
 pub mod test_support;
 
-pub use instance::{InstanceGuard, InstanceRole, SingleInstance};
+pub use instance::{InstanceGuard, InstanceRole, Request, SingleInstance};
 pub use io::{
     ContentHash, atomic_write, compare_and_write, hash_bytes, read_existing, read_note, spawn_io,
     unblock,

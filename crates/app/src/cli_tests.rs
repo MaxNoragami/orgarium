@@ -127,3 +127,16 @@ fn report_prefixes_the_binary_name() {
     crate::report_to(&mut out, "note.org: not found");
     assert_eq!(out, b"orgarium: note.org: not found\n");
 }
+
+#[test]
+fn quit_stands_alone() {
+    assert_eq!(run(&["--quit"]), Ok(Command::Quit));
+    for args in [
+        &["--quit", "a.org"][..],
+        &["--quit", "-d"],
+        &["--quit", "--licenses"],
+    ] {
+        let want = Err("--quit takes no other arguments".into());
+        assert_eq!(run(args), want, "{args:?}");
+    }
+}

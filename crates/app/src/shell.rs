@@ -29,7 +29,7 @@ pub(crate) use doc::{LoadedNote, load_note};
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{
-    focus_existing, init_store, persist_session, quit_on_signal, watch_exit_status,
+    focus_existing, init_store, persist_session, quit_on_signal, request_quit, watch_exit_status,
 };
 
 use gpui::{

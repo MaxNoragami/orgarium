@@ -10,7 +10,7 @@ use gpui::{
     App, AppContext, Bounds, Global, KeyBinding, QuitMode, Task, TitlebarOptions, WindowBounds,
     WindowDecorations, WindowOptions, px, size,
 };
-use runtime::{CanonicalPath, InstanceGuard, InstanceRole, SessionEntry, SingleInstance};
+use runtime::{CanonicalPath, InstanceGuard, InstanceRole, Request, SessionEntry, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
@@ -66,6 +66,11 @@ fn main() {
         Ok(cli::Command::Open(launch)) => launch,
         Ok(cli::Command::Licenses) => return print!("{}", licenses::text()),
         Ok(cli::Command::Help) => return print!("{}", cli::HELP),
+        Ok(cli::Command::Quit) if SingleInstance::ask_to_quit() => return,
+        Ok(cli::Command::Quit) => {
+            report("not running");
+            std::process::exit(1)
+        }
         Err(e) => fail(format_args!("{e}\n{}", cli::USAGE)),
     };
     let (entries, is_resume) = initial_entries(launch.notes, launch.daemon);
@@ -114,8 +119,11 @@ fn main() {
         if let Some((guard, incoming)) = primary {
             cx.set_global(PrimaryLock(guard));
             cx.spawn(async move |cx| {
-                while let Ok(next) = incoming.recv().await {
-                    cx.update(|cx| open_or_focus(next, cx));
+                while let Ok(request) = incoming.recv().await {
+                    cx.update(|cx| match request {
+                        Request::Open(path) => open_or_focus(path, cx),
+                        Request::Quit => shell::request_quit(cx),
+                    });
                 }
             })
             .detach();
