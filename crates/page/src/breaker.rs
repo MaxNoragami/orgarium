@@ -7,6 +7,9 @@ use gpui::{Pixels, TextRun, Window, px};
 use std::ops::Range;
 use std::sync::Arc;
 
+/// Chip-styled pill sizing: `(font_size, vertical_drop, only_label_weights)`.
+pub type ChipFace = (Pixels, Pixels, bool);
+
 /// How a block's text is broken into rows.
 pub struct Wrap<'a> {
     pub width: Pixels,
@@ -20,8 +23,8 @@ pub struct Wrap<'a> {
     pub hangs: &'a [Range<usize>],
     /// The size of code set in text of another face.
     pub code_size: Option<Pixels>,
-    /// The size of a date set as a chip, in the label face, and how far below a row's top it is drawn, so it is centred where the chips are.
-    pub chip: Option<(Pixels, Pixels)>,
+    /// The size of a chip-styled pill in the label face, how far below a row's top it is drawn, and whether only label weights (medium/semibold) take that size (for blocks already set in sans).
+    pub chip: Option<ChipFace>,
     /// How far left of the text a hung prefix starts at least: a setting's key starts at the key column's left edge, and one wider than the column ends at the value.
     pub reach: Pixels,
     /// Where a line starts after hidden indentation, and how wide it is, in order.
@@ -35,12 +38,22 @@ pub struct Wrap<'a> {
 }
 
 impl Wrap<'_> {
-    /// The size run `r` is set at: code among text of another face at the code size, a date set as a chip at the chips' size, and everything else at the block's.
+    /// The size run `r` is set at: code among text of another face at the code size, a chip-styled pill at the chips' size, and everything else at the block's.
     pub(super) fn size_of(&self, r: Option<&TextRun>) -> Pixels {
         let family = r.map(|r| r.font.family.as_ref());
+        let label_weight = r.is_some_and(|r| {
+            matches!(
+                r.font.weight,
+                gpui::FontWeight::MEDIUM | gpui::FontWeight::SEMIBOLD
+            )
+        });
         match (self.code_size, self.chip, family) {
             (Some(c), _, Some(crate::style::MONO)) => c,
-            (_, Some((c, _)), Some(crate::style::SANS)) => c,
+            (_, Some((c, _, only_label)), Some(crate::style::SANS))
+                if !only_label || label_weight =>
+            {
+                c
+            }
             _ => self.size,
         }
     }
@@ -75,7 +88,7 @@ impl LineIn<'_> {
         wrap.code_size.map(|c| f32::from(c).to_bits()).hash(&mut h);
         (wrap
             .chip
-            .map(|(s, d)| (f32::from(s).to_bits(), f32::from(d).to_bits())))
+            .map(|(s, d, m)| (f32::from(s).to_bits(), f32::from(d).to_bits(), m)))
         .hash(&mut h);
         let first_indent = if self.start == 0 {
             wrap.first_indent
@@ -227,7 +240,7 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
             sizes: &sizes,
             levels: &levels,
             runs: line.runs,
-            chip: wrap.chip,
+            chip: wrap.chip.map(|(s, d, _)| (s, d)),
             start_x: if from == 0 { first_indent } else { px(0.) },
         };
         rows.push(row(drawn, row_in, &mut shape));

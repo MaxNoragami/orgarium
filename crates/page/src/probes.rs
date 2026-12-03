@@ -1,5 +1,5 @@
 //! What the page draws, read back for tests and tools: rows, blocks, chips, pastels, quote cards, and the points to press.
-use super::pills::{pill_rects, pill_rects_padded};
+use super::pills::pill_rects_sized;
 use super::view::TextPage;
 use gpui::{Bounds, Hsla, Pixels, Point, point, px};
 
@@ -81,30 +81,32 @@ impl TextPage {
         let rects = blocks.flat_map(|b| {
             b.pills
                 .iter()
-                .flat_map(move |p| pill_rects_padded(b, p.range.clone(), p.pad))
+                .flat_map(move |p| pill_rects_sized(b, p.range.clone(), p.chip_sized, p.pad))
         });
         rects
             .map(|r| Bounds::new(self.to_window(r.origin), r.size))
             .collect()
     }
 
-    /// Each pill's head rect and background color, plus its optional inverted tail rect and color, in window coordinates (for tests and tools).
+    /// Each drawn pill segment's head rect and background color, plus its optional inverted tail rect and color, in window coordinates (for tests and tools).
     pub fn pill_parts(&self) -> Vec<(PillPart, Option<PillPart>)> {
         let mut out = Vec::new();
         for b in &self.layout.blocks {
             for p in &b.pills {
                 let win = |r: Bounds<Pixels>| Bounds::new(self.to_window(r.origin), r.size);
-                match &p.tail {
-                    Some((tail, tail_bg)) => {
-                        let head = pill_rects(b, p.range.start..tail.start);
-                        let tail = pill_rects(b, tail.clone());
-                        if let (Some(h), Some(t)) = (head.first(), tail.first()) {
-                            out.push(((win(*h), p.bg), Some((win(*t), *tail_bg))));
+                for seg in &p.segments {
+                    match &seg.tail {
+                        Some(tail) => {
+                            let head = pill_rects_sized(b, seg.head.clone(), p.chip_sized, px(0.));
+                            let tail = pill_rects_sized(b, tail.clone(), p.chip_sized, px(0.));
+                            if let (Some(h), Some(t)) = (head.first(), tail.first()) {
+                                out.push(((win(*h), p.bg), Some((win(*t), p.fg))));
+                            }
                         }
-                    }
-                    None => {
-                        for r in pill_rects_padded(b, p.range.clone(), p.pad) {
-                            out.push(((win(r), p.bg), None));
+                        None => {
+                            for r in pill_rects_sized(b, seg.head.clone(), p.chip_sized, p.pad) {
+                                out.push(((win(r), p.bg), None));
+                            }
                         }
                     }
                 }

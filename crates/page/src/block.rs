@@ -1,5 +1,5 @@
 //! A block shaped from its shown text: lines wrapped to the column, chips beside a heading, its gutter marker, and the caret's metrics.
-use super::breaker::{self, Caches, Wrap};
+use super::breaker::{self, Caches, ChipFace, Wrap};
 use super::gutter::{Gutter, optical_middle};
 use super::layout::QUOTE_INDENT;
 use super::line::Line;
@@ -120,18 +120,22 @@ pub(super) fn shape(
     let first_indent = left_chips_end.map_or(px(0.), |end| (end - style.indent).max(px(0.)));
     let runs = super::runs::runs(&shown, &style, &ctx);
     let wrap = (width - inset - left - px(8.)).max(px(40.));
-    let (chip, chip_top) = if style::chip_dates(&style) {
-        (
-            Some((px(chips::LABEL), middle - style.line_height / 2.)),
-            Some(middle - px(chips::HEIGHT) / 2.),
-        )
-    } else if ctx.code_block {
-        (
-            Some((px(chips::LABEL), px(0.))),
+    let (chip, chip_top) = match place.look {
+        Look::Planning | Look::Properties => {
+            (None, Some((style.line_height - px(chips::HEIGHT)) / 2.))
+        }
+        Look::Code => (
+            Some((px(chips::LABEL), px(0.), false)),
             Some((style.line_height - px(chips::HEIGHT)) / 2.),
-        )
-    } else {
-        (None, None)
+        ),
+        Look::Setting => (
+            Some((px(chips::LABEL), middle - style.line_height / 2., true)),
+            Some(middle - px(chips::HEIGHT) / 2.),
+        ),
+        _ => (
+            Some((px(chips::LABEL), middle - style.line_height / 2., false)),
+            Some(middle - px(chips::HEIGHT) / 2.),
+        ),
     };
     let (lines, top) = shape_lines(
         note.text(),
@@ -270,13 +274,7 @@ fn shape_lines(
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
-    (wrap, first_indent, caches, look, chip): (
-        Pixels,
-        Pixels,
-        &Caches,
-        Look,
-        Option<(Pixels, Pixels)>,
-    ),
+    (wrap, first_indent, caches, look, chip): (Pixels, Pixels, &Caches, Look, Option<ChipFace>),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
     if shown.text.is_empty() && !keeps_row(look) {

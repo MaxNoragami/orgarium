@@ -178,3 +178,59 @@ fn revealed_org_syntax_is_muted() {
     put_caret(&view, cx, org.find("#+begin_src").unwrap());
     assert!(has_muted(cx, "#+begin_src"), "revealed code fence is muted");
 }
+
+#[test]
+fn all_pills_share_one_sans_face_and_chip_height_and_ranges_pair_with_en_dash() {
+    let org = "#+title: Uniform\n#+date: <2026-12-03 Thu 09:30>\n\n\
+               * TODO Plan <2026-12-08 Tue 16:00> :work:\n\
+               SCHEDULED: <2026-12-07 Mon 10:00>\n\
+               :PROPERTIES:\n:ID: 1\n:END:\n\
+               Plain <2026-12-10 Thu>, range <2026-12-12 Sat>--<2026-12-14 Mon>, \
+               timed <2026-12-15 Tue 09:00>--<2026-12-16 Wed 17:00>.\n\n\
+               #+begin_src rust\nfn f() {}\n#+end_src\n\nEnd.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    put_caret(&view, cx, org.len());
+    // chip_boxes[0] is the `date` setting key (row-tall, no box); chip_boxes[1] is the `TODO` chip.
+    let todo = view.read_with(cx, |v, _| v.chip_boxes()[1]);
+    assert_eq!(todo.size.height, px(chips::HEIGHT));
+    let parts = view.read_with(cx, |v, _| v.pill_parts());
+    // setting date + heading date + planning + props + plain + 2 range segs + 2 timed range segs + code lang = 10 segments
+    assert_eq!(parts.len(), 10, "{parts:?}");
+    for ((head, _), tail) in &parts {
+        assert_eq!(
+            head.size.height, todo.size.height,
+            "every pill matches chip height ({:?}): {head:?}",
+            todo.size.height
+        );
+        if let Some((t, _)) = tail {
+            assert_eq!(t.size.height, todo.size.height);
+        }
+    }
+    // Check both timed range segments carry inverted tails.
+    assert!(parts[7].1.is_some() && parts[8].1.is_some());
+    // Every date pill and property pill uses Noto Sans 12 px, even inline in prose and in settings.
+    for needle in [
+        "2026-12-03",
+        "2026-12-08",
+        "2026-12-07",
+        ":PROPERTIES:",
+        "2026-12-10",
+        "2026-12-12",
+        "2026-12-15",
+        "rust",
+    ] {
+        let at = org.find(needle).unwrap();
+        let face = view.read_with(cx, |v, _| v.face_at(at)).unwrap();
+        assert_eq!(face, (style::SANS.to_owned(), px(chips::LABEL)), "{needle}");
+    }
+    // No unicode arrow in shown text for multi-day ranges.
+    let body = view.read_with(cx, |v, _| v.shown_at(org.find("Plain").unwrap()));
+    assert!(!body.contains('→'), "no unicode arrow: {body:?}");
+    assert!(body.contains(" – "), "en-dash separator: {body:?}");
+    // Clicking the second half of a multi-day range still opens the picker.
+    cx.simulate_click(parts[6].0.0.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.is_picking()));
+    cx.simulate_keystrokes("escape");
+}

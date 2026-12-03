@@ -128,29 +128,31 @@ pub(super) fn paint_code_bg(
     }
 }
 
-/// Paint a block's pills: single rounded quads, or two-part org-modern pills with an inverted tail.
+/// Paint a block's pills: single rounded quads, two-part org-modern pills with an inverted tail, or paired range pills.
 pub(super) fn paint_pills(b: &Block, origin: Point<Pixels>, window: &mut Window) {
     let rad = px(5.);
     for p in &b.pills {
-        let Some((tail, tail_bg)) = &p.tail else {
-            for r in pill_rects_padded(b, p.range.clone(), p.pad) {
-                window.paint_quad(fill(r + origin, p.bg).corner_radii(rad));
-            }
-            continue;
-        };
-        let head_rects = pill_rects(b, p.range.start..tail.start);
-        let tail_rects = pill_rects(b, tail.clone());
-        if head_rects.len() == 1 && tail_rects.len() == 1 {
-            let (hr, tr) = (head_rects[0], tail_rects[0]);
-            let (hc, tc) = split_corners(rad, hr.left() <= tr.left());
-            window.paint_quad(fill(hr + origin, p.bg).corner_radii(hc));
-            window.paint_quad(fill(tr + origin, *tail_bg).corner_radii(tc));
-        } else {
-            for r in head_rects {
-                window.paint_quad(fill(r + origin, p.bg).corner_radii(rad));
-            }
-            for r in tail_rects {
-                window.paint_quad(fill(r + origin, *tail_bg).corner_radii(rad));
+        for seg in &p.segments {
+            let Some(tail) = &seg.tail else {
+                for r in pill_rects_sized(b, seg.head.clone(), p.chip_sized, p.pad) {
+                    window.paint_quad(fill(r + origin, p.bg).corner_radii(rad));
+                }
+                continue;
+            };
+            let head_rects = pill_rects_sized(b, seg.head.clone(), p.chip_sized, px(0.));
+            let tail_rects = pill_rects_sized(b, tail.clone(), p.chip_sized, px(0.));
+            if head_rects.len() == 1 && tail_rects.len() == 1 {
+                let (hr, tr) = (head_rects[0], tail_rects[0]);
+                let (hc, tc) = split_corners(rad, hr.left() <= tr.left());
+                window.paint_quad(fill(hr + origin, p.bg).corner_radii(hc));
+                window.paint_quad(fill(tr + origin, p.fg).corner_radii(tc));
+            } else {
+                for r in head_rects {
+                    window.paint_quad(fill(r + origin, p.bg).corner_radii(rad));
+                }
+                for r in tail_rects {
+                    window.paint_quad(fill(r + origin, p.fg).corner_radii(rad));
+                }
             }
         }
     }
@@ -207,13 +209,18 @@ fn span_rects(b: &Block, r: Range<usize>, pad: Pixels) -> Vec<Bounds<Pixels>> {
     out
 }
 
-/// A widget's pastel: its shown range, a little taller than its text.
+/// A widget's pastel: its shown range, at chip height.
 pub(super) fn pill_rects(b: &Block, r: Range<usize>) -> Vec<Bounds<Pixels>> {
-    pill_rects_padded(b, r, px(0.))
+    pill_rects_sized(b, r, true, px(0.))
 }
 
-/// A pill's pastel with `pad` pixels added on either side.
-pub(super) fn pill_rects_padded(b: &Block, r: Range<usize>, pad: Pixels) -> Vec<Bounds<Pixels>> {
+/// A pill's pastel with `pad` pixels added on either side, at chip height when `chip_sized` is true.
+pub(super) fn pill_rects_sized(
+    b: &Block,
+    r: Range<usize>,
+    chip_sized: bool,
+    pad: Pixels,
+) -> Vec<Bounds<Pixels>> {
     let lh = b.style.line_height;
     let Some(l) = b.lines.iter().rfind(|l| l.start <= r.start) else {
         return Vec::new();
@@ -221,7 +228,7 @@ pub(super) fn pill_rects_padded(b: &Block, r: Range<usize>, pad: Pixels) -> Vec<
     let (a, z) = (r.start - l.start, (r.end - l.start).min(l.len));
     let row = l.row_of(a, false);
     let top = b.top + l.top + lh * row as f32;
-    let (y0, y1) = match b.chip_top {
+    let (y0, y1) = match b.chip_top.filter(|_| chip_sized) {
         Some(t) => (top + t, top + t + px(crate::chips::HEIGHT)),
         None => (top + lh * 0.14, top + lh * 0.86),
     };

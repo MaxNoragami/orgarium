@@ -17,18 +17,35 @@ pub struct PillCtx<'a> {
     pub code_block: bool,
 }
 
-/// A pastel drawn behind a widget or a code block's language, with an optional inverted tail for two-part org-modern date pills.
+/// One painted pill segment: its light head and optional inverted dark tail.
+#[derive(Clone, Debug)]
+pub struct PillSegment {
+    pub head: Range<usize>,
+    pub tail: Option<Range<usize>>,
+}
+
+/// A pastel drawn behind a widget or a code block's language (one segment, or two for a multi-day range).
 #[derive(Clone, Debug)]
 pub struct Pill {
     pub range: Range<usize>,
+    pub fg: Hsla,
     pub bg: Hsla,
-    pub tail: Option<(Range<usize>, Hsla)>,
+    pub segments: Vec<PillSegment>,
+    /// Whether this pill uses the uniform chip height (`chips::HEIGHT`) rather than prose line height.
+    pub chip_sized: bool,
     /// Extra horizontal padding around the text for unpadded labels such as a code block's language.
     pub pad: Pixels,
 }
 
-/// The head and optional inverted tail of a date or planning widget, each padded with a space on both sides.
-pub fn date_parts(w: &Widget, today: NaiveDate) -> Option<(String, String)> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DatePart {
+    Head,
+    Tail,
+    Sep,
+}
+
+/// Shown text and relative `PillSegment` ranges of a date or planning widget.
+fn date_layout(w: &Widget, today: NaiveDate) -> Option<(String, Vec<PillSegment>)> {
     let (prefix, stamp) = match w {
         Widget::Date(t) => ("", t),
         Widget::Planning(kind, t) => {
@@ -41,26 +58,54 @@ pub fn date_parts(w: &Widget, today: NaiveDate) -> Option<(String, String)> {
         }
         _ => return None,
     };
-    let (head, tail) = crate::dates::parts(stamp, today);
-    let head = format!(" {prefix}{head} ");
-    let tail = if tail.is_empty() {
-        String::new()
-    } else {
-        format!(" {tail} ")
-    };
-    Some((head, tail))
+    let parts = crate::dates::pill_parts(stamp, today);
+    let mut text = String::new();
+    let mut segs = Vec::with_capacity(parts.len());
+    for (n, (head, tail)) in parts.into_iter().enumerate() {
+        if n > 0 {
+            text.push_str(" – ");
+        }
+        let h_start = text.len();
+        text.push(' ');
+        if n == 0 {
+            text.push_str(prefix);
+        }
+        text.push_str(&head);
+        text.push(' ');
+        let h_end = text.len();
+        let tail = if tail.is_empty() {
+            None
+        } else {
+            text.push(' ');
+            text.push_str(&tail);
+            text.push(' ');
+            Some(h_end..text.len())
+        };
+        segs.push(PillSegment {
+            head: h_start..h_end,
+            tail,
+        });
+    }
+    Some((text, segs))
 }
 
-/// Byte offset inside `shown` where a date pill's inverted tail begins, if it has one.
-fn tail_split(w: &Widget, shown: &Range<usize>, today: NaiveDate) -> Option<usize> {
-    let (head, tail) = date_parts(w, today)?;
-    (!tail.is_empty()).then_some(shown.start + head.len())
+/// Which part of a date pill byte `offset` (relative to the widget's `shown.start`) falls in.
+fn date_part_at(segs: &[PillSegment], offset: usize) -> DatePart {
+    for s in segs {
+        if s.head.contains(&offset) {
+            return DatePart::Head;
+        }
+        if s.tail.as_ref().is_some_and(|t| t.contains(&offset)) {
+            return DatePart::Tail;
+        }
+    }
+    DatePart::Sep
 }
 
 /// What a widget says on the page. The chips of a heading or a setting (state, priority, tags) are drawn beside its text, so they say nothing in the text.
 pub fn label(w: &Widget, beside: bool, today: NaiveDate) -> String {
-    if let Some((head, tail)) = date_parts(w, today) {
-        return format!("{head}{tail}");
+    if let Some((text, _)) = date_layout(w, today) {
+        return text;
     }
     match w {
         Widget::Todo(_) | Widget::Priority(_) | Widget::Tag(_) if beside => String::new(),
@@ -124,13 +169,20 @@ pub fn runs(shown: &Shown, base: &BlockStyle, ctx: &PillCtx) -> Vec<TextRun> {
     for (r, _) in &shown.faces {
         cuts.extend([r.start, r.end]);
     }
-    for p in &shown.pieces {
+    let mut date_segs: Vec<(usize, Vec<PillSegment>)> = Vec::new();
+    for (idx, p) in shown.pieces.iter().enumerate() {
         let r = p.shown();
         cuts.extend([r.start, r.end]);
         if let Piece::Widget { widget, .. } = p
-            && let Some(split) = tail_split(widget, &r, ctx.today)
+            && let Some((_, segs)) = date_layout(widget, ctx.today)
         {
-            cuts.push(split);
+            for s in &segs {
+                cuts.extend([r.start + s.head.start, r.start + s.head.end]);
+                if let Some(t) = &s.tail {
+                    cuts.extend([r.start + t.start, r.start + t.end]);
+                }
+            }
+            date_segs.push((idx, segs));
         }
     }
     cuts.retain(|c| *c <= len);
@@ -152,14 +204,12 @@ pub fn runs(shown: &Shown, base: &BlockStyle, ctx: &PillCtx) -> Vec<TextRun> {
             piece += 1;
         }
         let over = shown.pieces.get(piece).filter(|p| p.shown().start <= a);
-        let tail = match over {
-            Some(Piece::Widget { shown, widget, .. }) => {
-                tail_split(widget, shown, ctx.today).is_some_and(|s| a >= s)
-            }
-            _ => false,
-        };
+        let date_part = over.and_then(|p| {
+            let segs = date_segs.iter().find(|(i, _)| *i == piece)?;
+            Some(date_part_at(&segs.1, a - p.shown().start))
+        });
         let here: Vec<&Face> = active.iter().map(|(_, f)| f).collect();
-        out.push(run(base, b - a, &here, over, tail, ctx));
+        out.push(run(base, b - a, &here, over, date_part, ctx));
     }
     out
 }
@@ -169,7 +219,7 @@ fn run(
     len: usize,
     faces: &[&Face],
     piece: Option<&Piece>,
-    tail: bool,
+    date_part: Option<DatePart>,
     ctx: &PillCtx,
 ) -> TextRun {
     let has = |k: &MarkKind| faces.iter().any(|f| matches!(f, Face::Mark(m) if m == k));
@@ -185,29 +235,28 @@ fn run(
         has(&MarkKind::Code) || has(&MarkKind::Verbatim) || faces.iter().any(|f| **f == Face::Code);
     let hidden_label = matches!(piece, Some(Piece::Hidden { .. }));
     let lang = ctx.code_block && hidden_label;
-    let is_date = matches!(widget, Some(Widget::Date(_) | Widget::Planning(..)));
-    let chip = (style::chip_dates(base) && is_date) || lang;
-    let weight = match (
-        tail,
-        chip || (is_date && base.family == style::SANS),
-        has(&MarkKind::Bold),
-    ) {
-        (true, _, _) => FontWeight::SEMIBOLD,
-        (false, true, _) => FontWeight::MEDIUM,
-        (false, false, true) => FontWeight::BOLD,
-        (false, false, false) => base.weight,
+    let is_chip = matches!(
+        widget,
+        Some(Widget::Date(_) | Widget::Planning(..) | Widget::Properties(_))
+    ) || lang;
+    let weight = match (date_part, is_chip, has(&MarkKind::Bold)) {
+        (Some(DatePart::Tail), _, _) => FontWeight::SEMIBOLD,
+        (_, true, _) => FontWeight::MEDIUM,
+        (_, false, true) => FontWeight::BOLD,
+        (_, false, false) => base.weight,
     };
-    let family = match (chip, code && widget.is_none()) {
+    let family = match (is_chip, code && widget.is_none()) {
         (true, _) => style::SANS,
         (false, true) => style::MONO,
         (false, false) => base.family,
     };
     let muted = hidden_label || faces.iter().any(|f| **f == Face::Muted);
-    let color = match (tail, widget, link, muted) {
-        (true, _, _, _) => style::paper(),
-        (false, Some(w), _, _) => colors(w, ctx).0,
-        (false, _, true, _) => style::accent(),
-        (false, _, _, true) => style::muted(),
+    let color = match (date_part, widget, link, muted) {
+        (Some(DatePart::Tail), _, _, _) => style::paper(),
+        (Some(DatePart::Sep), _, _, _) => style::muted(),
+        (_, Some(w), _, _) => colors(w, ctx).0,
+        (_, _, true, _) => style::accent(),
+        (_, _, _, true) => style::muted(),
         _ => base.color,
     };
     TextRun {
@@ -266,7 +315,7 @@ pub fn code_at(code: &[Range<usize>], d: usize) -> bool {
     code.get(k).is_some_and(|r| r.start < d && d <= r.end)
 }
 
-/// The shown ranges drawn on a pastel, with its color and optional inverted tail.
+/// The shown ranges drawn on a pastel, with their colours and segments.
 pub fn pills(shown: &Shown, ctx: &PillCtx) -> Vec<Pill> {
     shown
         .pieces
@@ -276,18 +325,41 @@ pub fn pills(shown: &Shown, ctx: &PillCtx) -> Vec<Pill> {
                 if !shown.is_empty() && *widget != Widget::Space =>
             {
                 let (fg, bg) = colors(widget, ctx);
-                let tail = tail_split(widget, shown, ctx.today).map(|s| (s..shown.end, fg));
+                let chip_sized = matches!(
+                    widget,
+                    Widget::Date(_) | Widget::Planning(..) | Widget::Properties(_)
+                );
+                let segments = match date_layout(widget, ctx.today) {
+                    Some((_, segs)) => segs
+                        .into_iter()
+                        .map(|s| PillSegment {
+                            head: shown.start + s.head.start..shown.start + s.head.end,
+                            tail: s.tail.map(|t| shown.start + t.start..shown.start + t.end),
+                        })
+                        .collect(),
+                    None => vec![PillSegment {
+                        head: shown.clone(),
+                        tail: None,
+                    }],
+                };
                 Some(Pill {
                     range: shown.clone(),
+                    fg,
                     bg,
-                    tail,
+                    segments,
+                    chip_sized,
                     pad: px(0.),
                 })
             }
             Piece::Hidden { shown, .. } if ctx.code_block && !shown.is_empty() => Some(Pill {
                 range: shown.clone(),
+                fg: style::muted(),
                 bg: style::chip(),
-                tail: None,
+                segments: vec![PillSegment {
+                    head: shown.clone(),
+                    tail: None,
+                }],
+                chip_sized: true,
                 pad: px(6.),
             }),
             _ => None,
