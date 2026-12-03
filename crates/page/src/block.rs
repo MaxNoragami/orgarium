@@ -3,9 +3,11 @@ use super::breaker::{self, Caches, Wrap};
 use super::gutter::{Gutter, optical_middle};
 use super::layout::QUOTE_INDENT;
 use super::line::Line;
+use super::runs::{Pill, PillCtx};
 use crate::chips::{self, Chip, ChipKind};
 use crate::style::{self, BlockStyle};
-use gpui::{Hsla, Pixels, SharedString, Window, point, px};
+use gpui::{Pixels, SharedString, Window, point, px};
+use org_syntax::TodoKeywords;
 use org_text::{Look, Note, Piece, Reveal, Shown, Widget};
 use std::ops::Range;
 
@@ -20,21 +22,23 @@ impl Place {
     }
 }
 
-/// What every block of one layout is shaped with: the column's width, today, and what earlier layouts measured and shaped.
+/// What every block of one layout is shaped with: the column's width, today, the note's TODO states, and what earlier layouts measured and shaped.
 pub struct Pass<'a> {
     pub width: Pixels,
     pub today: chrono::NaiveDate,
+    pub todo: &'a TodoKeywords,
     pub caches: &'a Caches,
     /// The revealed ranges, as last laid out and now, that reach past the block they start in.
     pub wide: (Wide, Wide),
 }
 
-/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, and its look. A setting or the title takes its column from its look alone, not from its indentation.
+/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, its look, and whether a planning block's heading is done. A setting or the title takes its column from its look alone, not from its indentation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub depth: usize,
     pub indent: Option<Pixels>,
     pub look: Look,
+    pub done: bool,
 }
 
 pub struct Block {
@@ -49,7 +53,9 @@ pub struct Block {
     /// What the block shows, its text offsets counted from the block's start.
     pub shown: Shown,
     pub lines: Vec<Line>,
-    pub pills: Vec<(Range<usize>, Hsla)>,
+    pub pills: Vec<Pill>,
+    /// Shown ranges of inline `~code~` and `=verbatim=` drawn on a subtle chip fill behind the text.
+    pub code_bg: Vec<Range<usize>>,
     /// Where a pill set as a chip starts below its row's top, as the chips beside the text do.
     pub chip_top: Option<Pixels>,
     /// The chips, each standing for text counted from the block's start.
@@ -100,16 +106,33 @@ pub(super) fn shape(
     let (_, source) = note.block(i).expect("block to shape");
     let heading = matches!(place.look, Look::Heading(_));
     let beside = heading || place.look == Look::Setting;
+    let ctx = PillCtx {
+        todo: pass.todo,
+        today,
+        done: place.done,
+        code_block: place.look == Look::Code,
+    };
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, beside, today));
     let (style, inset) = block_style(place, width);
     let middle = optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
-    let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, window);
+    let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, &ctx, window);
     let left = style.indent;
     let first_indent = left_chips_end.map_or(px(0.), |end| (end - style.indent).max(px(0.)));
-    let runs = super::runs::runs(&shown, &style);
+    let runs = super::runs::runs(&shown, &style, &ctx);
     let wrap = (width - inset - left - px(8.)).max(px(40.));
-    let chip =
-        style::chip_dates(&style).then(|| (px(chips::LABEL), middle - style.line_height / 2.));
+    let (chip, chip_top) = if style::chip_dates(&style) {
+        (
+            Some((px(chips::LABEL), middle - style.line_height / 2.)),
+            Some(middle - px(chips::HEIGHT) / 2.),
+        )
+    } else if ctx.code_block {
+        (
+            Some((px(chips::LABEL), px(0.))),
+            Some((style.line_height - px(chips::HEIGHT)) / 2.),
+        )
+    } else {
+        (None, None)
+    };
     let (lines, top) = shape_lines(
         note.text(),
         &shown,
@@ -132,7 +155,8 @@ pub(super) fn shape(
     let height = text + style.line_height * tag_rows as f32;
     let gutter = super::gutter::gutter(&shown, &style, middle, window);
     let glyph = glyph(&style, style.line_height, window);
-    let pills = super::runs::pills(&shown);
+    let pills = super::runs::pills(&shown, &ctx);
+    let code_bg = super::runs::inline_code_ranges(&shown);
     let (shown, chips) = from_start(shown, chips, source.start);
     Block {
         source,
@@ -146,7 +170,8 @@ pub(super) fn shape(
         shown,
         lines,
         pills,
-        chip_top: chip.map(|_| middle - px(chips::HEIGHT) / 2.),
+        code_bg,
+        chip_top,
         chips,
         gutter,
     }
@@ -182,6 +207,7 @@ impl Block {
             shown: Shown::default(),
             lines: Vec::new(),
             pills: Vec::new(),
+            code_bg: Vec::new(),
             chip_top: None,
             chips: Vec::new(),
             gutter: None,
@@ -189,6 +215,7 @@ impl Block {
                 depth: 0,
                 indent: None,
                 look: Look::Paragraph,
+                done: false,
             },
             glyph: (px(0.), px(0.)),
         }
@@ -335,6 +362,7 @@ fn side_chips(
     shown: &Shown,
     style: &BlockStyle,
     middle: Pixels,
+    ctx: &PillCtx,
     window: &Window,
 ) -> (Vec<Chip>, Option<Pixels>) {
     let y = middle - px(chips::HEIGHT) / 2.;
@@ -363,7 +391,7 @@ fn side_chips(
             }
             _ => continue,
         };
-        let colors = super::runs::colors(widget);
+        let colors = super::runs::colors(widget, ctx);
         let chip = Chip::new(window, text, kind, colors)
             .at(x, y)
             .of(source.clone());

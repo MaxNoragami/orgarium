@@ -49,6 +49,7 @@ pub struct Note {
     settings_reach: usize,
     settings_title: Option<usize>,
     cx: org_syntax::Context,
+    todo: org_syntax::TodoKeywords,
 }
 
 /// A new block id, never given before.
@@ -70,6 +71,7 @@ impl Note {
             settings_reach: 0,
             settings_title: None,
             cx: org_syntax::Context::of(&Default::default()),
+            todo: org_syntax::TodoKeywords::of(&Default::default()),
         };
         note.read();
         note
@@ -87,6 +89,11 @@ impl Note {
     /// The blocks as read from the text.
     pub fn doc(&self) -> &Document {
         &self.doc
+    }
+
+    /// The note's TODO states, as declared by `#+TODO:` lines or the defaults.
+    pub fn todo(&self) -> &org_syntax::TodoKeywords {
+        &self.todo
     }
 
     /// Each block's id: a block keeps its id while edits leave it, the blank lines after it, and where it sits among the lists alone.
@@ -136,6 +143,7 @@ impl Note {
         self.revision = next_id();
         let old = std::mem::replace(&mut self.doc, Arc::new(org_syntax::parse(&self.text)));
         self.cx = org_syntax::Context::of(&self.doc);
+        self.todo = org_syntax::TodoKeywords::of(&self.doc);
         self.lines.clear();
         block_lines(
             &self.text,

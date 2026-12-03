@@ -1,7 +1,10 @@
 //! What the page draws, read back for tests and tools: rows, blocks, chips, pastels, quote cards, and the points to press.
-use super::element::pill_rects;
+use super::pills::{pill_rects, pill_rects_padded};
 use super::view::TextPage;
-use gpui::{Bounds, Pixels, Point, point, px};
+use gpui::{Bounds, Hsla, Pixels, Point, point, px};
+
+/// One drawn part of a pill: its window bounds and background colour.
+pub type PillPart = (Bounds<Pixels>, Hsla);
 
 impl TextPage {
     /// Rows as drawn: top and height in the page (for tests and tools).
@@ -78,11 +81,41 @@ impl TextPage {
         let rects = blocks.flat_map(|b| {
             b.pills
                 .iter()
-                .flat_map(move |(r, _)| pill_rects(b, r.clone()))
+                .flat_map(move |p| pill_rects_padded(b, p.range.clone(), p.pad))
         });
         rects
             .map(|r| Bounds::new(self.to_window(r.origin), r.size))
             .collect()
+    }
+
+    /// Each pill's head rect and background color, plus its optional inverted tail rect and color, in window coordinates (for tests and tools).
+    pub fn pill_parts(&self) -> Vec<(PillPart, Option<PillPart>)> {
+        let mut out = Vec::new();
+        for b in &self.layout.blocks {
+            for p in &b.pills {
+                let win = |r: Bounds<Pixels>| Bounds::new(self.to_window(r.origin), r.size);
+                match &p.tail {
+                    Some((tail, tail_bg)) => {
+                        let head = pill_rects(b, p.range.start..tail.start);
+                        let tail = pill_rects(b, tail.clone());
+                        if let (Some(h), Some(t)) = (head.first(), tail.first()) {
+                            out.push(((win(*h), p.bg), Some((win(*t), *tail_bg))));
+                        }
+                    }
+                    None => {
+                        for r in pill_rects_padded(b, p.range.clone(), p.pad) {
+                            out.push(((win(r), p.bg), None));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Inline `~code~` and `=verbatim=` background ranges laid out on the page (for tests and tools).
+    pub fn inline_code_pills(&self) -> usize {
+        self.layout.blocks.iter().map(|b| b.code_bg.len()).sum()
     }
 
     /// Each quote card's top, bottom, left and right in the page, as painted, top to bottom (for tests and tools).
@@ -162,7 +195,13 @@ impl TextPage {
     pub fn face_at(&self, at: usize) -> Option<(String, Pixels)> {
         let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
         let d = b.to_shown(at);
-        let runs = crate::runs::runs(&b.shown, &b.style);
+        let ctx = crate::runs::PillCtx {
+            todo: self.editor.note.todo(),
+            today: self.layout.today,
+            done: b.place.done,
+            code_block: b.place.look == org_text::Look::Code,
+        };
+        let runs = crate::runs::runs(&b.shown, &b.style, &ctx);
         let mut end = 0;
         let run = runs.iter().find(|r| {
             end += r.len;

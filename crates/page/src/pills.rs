@@ -1,11 +1,13 @@
-//! A click on a date pill opens the picker and leaves the caret where it is; the picked date goes back into its Org source.
-use super::element::pill_rects;
+//! Pill geometry, two-part org-modern pill painting, inline code tints, and date pill clicks that open the picker.
+use super::layout::{Block, TextLayout};
 use super::view::TextPage;
 use crate::picker::PickTarget;
+use crate::style;
 use chrono::NaiveDate;
-use gpui::{Context, Pixels, Point, Window, point, px};
+use gpui::{Bounds, Context, Corners, Pixels, Point, Window, fill, point, px};
 use org_model::{Moment, Timestamp, When};
 use org_text::{Piece, Widget};
+use std::ops::Range;
 
 impl TextPage {
     pub(crate) fn date_press(
@@ -107,4 +109,125 @@ impl TextPage {
     pub(crate) fn picker_at(&self) -> Option<Point<Pixels>> {
         Some(self.to_window(self.picker_anchor))
     }
+}
+
+/// Subtle rounded backgrounds behind inline `~code~` and `=verbatim=`, painted below selection highlights.
+pub(super) fn paint_code_bg(
+    layout: &TextLayout,
+    origin: Point<Pixels>,
+    visible: &Range<Pixels>,
+    window: &mut Window,
+) {
+    let bg = style::chip();
+    for b in layout.blocks_in(visible) {
+        for r in &b.code_bg {
+            for rect in span_rects(b, r.clone(), px(1.5)) {
+                window.paint_quad(fill(rect + origin, bg).corner_radii(px(4.)));
+            }
+        }
+    }
+}
+
+/// Paint a block's pills: single rounded quads, or two-part org-modern pills with an inverted tail.
+pub(super) fn paint_pills(b: &Block, origin: Point<Pixels>, window: &mut Window) {
+    let rad = px(5.);
+    for p in &b.pills {
+        let Some((tail, tail_bg)) = &p.tail else {
+            for r in pill_rects_padded(b, p.range.clone(), p.pad) {
+                window.paint_quad(fill(r + origin, p.bg).corner_radii(rad));
+            }
+            continue;
+        };
+        let head_rects = pill_rects(b, p.range.start..tail.start);
+        let tail_rects = pill_rects(b, tail.clone());
+        if head_rects.len() == 1 && tail_rects.len() == 1 {
+            let (hr, tr) = (head_rects[0], tail_rects[0]);
+            let (hc, tc) = split_corners(rad, hr.left() <= tr.left());
+            window.paint_quad(fill(hr + origin, p.bg).corner_radii(hc));
+            window.paint_quad(fill(tr + origin, *tail_bg).corner_radii(tc));
+        } else {
+            for r in head_rects {
+                window.paint_quad(fill(r + origin, p.bg).corner_radii(rad));
+            }
+            for r in tail_rects {
+                window.paint_quad(fill(r + origin, *tail_bg).corner_radii(rad));
+            }
+        }
+    }
+}
+
+/// Outer rounded corners and sharp inner seam for a two-part pill.
+fn split_corners(r: Pixels, head_left: bool) -> (Corners<Pixels>, Corners<Pixels>) {
+    let left = Corners {
+        top_left: r,
+        top_right: px(0.),
+        bottom_right: px(0.),
+        bottom_left: r,
+    };
+    let right = Corners {
+        top_left: px(0.),
+        top_right: r,
+        bottom_right: r,
+        bottom_left: px(0.),
+    };
+    if head_left {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
+/// Rectangles covering `r` across every row it touches, padded horizontally by `pad`.
+fn span_rects(b: &Block, r: Range<usize>, pad: Pixels) -> Vec<Bounds<Pixels>> {
+    let lh = b.style.line_height;
+    let mut out = Vec::new();
+    for l in &b.lines {
+        if l.start + l.len <= r.start || l.start >= r.end {
+            continue;
+        }
+        let (a, z) = (
+            r.start.saturating_sub(l.start),
+            (r.end - l.start).min(l.len),
+        );
+        for (row, rt) in l.rows.iter().enumerate() {
+            let (ra, rz) = (a.max(rt.range.start), z.min(rt.range.end));
+            if ra >= rz {
+                continue;
+            }
+            let top = b.top + l.top + lh * row as f32;
+            let (y0, y1) = (top + lh * 0.14, top + lh * 0.86);
+            for (x0, x1) in l.spans(row, ra, rz) {
+                out.push(Bounds::from_corners(
+                    point(b.left + x0 - pad, y0),
+                    point(b.left + x1 + pad, y1),
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// A widget's pastel: its shown range, a little taller than its text.
+pub(super) fn pill_rects(b: &Block, r: Range<usize>) -> Vec<Bounds<Pixels>> {
+    pill_rects_padded(b, r, px(0.))
+}
+
+/// A pill's pastel with `pad` pixels added on either side.
+pub(super) fn pill_rects_padded(b: &Block, r: Range<usize>, pad: Pixels) -> Vec<Bounds<Pixels>> {
+    let lh = b.style.line_height;
+    let Some(l) = b.lines.iter().rfind(|l| l.start <= r.start) else {
+        return Vec::new();
+    };
+    let (a, z) = (r.start - l.start, (r.end - l.start).min(l.len));
+    let row = l.row_of(a, false);
+    let top = b.top + l.top + lh * row as f32;
+    let (y0, y1) = match b.chip_top {
+        Some(t) => (top + t, top + t + px(crate::chips::HEIGHT)),
+        None => (top + lh * 0.14, top + lh * 0.86),
+    };
+    (l.spans(row, a, z).into_iter())
+        .map(|(x0, x1)| {
+            Bounds::from_corners(point(b.left + x0 - pad, y0), point(b.left + x1 + pad, y1))
+        })
+        .collect()
 }

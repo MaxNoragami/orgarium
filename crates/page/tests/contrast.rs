@@ -144,6 +144,7 @@ fn text_meets_four_and_a_half_to_one() {
         let (fg2, bg2) = (chips::selected_fg(fg), chips::selected_bg(bg));
         check(format!("{name} selected"), fg2, solid(bg2));
         check(format!("{name} on its tint"), fg, solid(bg));
+        check(format!("{name} inverted tail"), style::paper(), solid(fg));
         check(format!("{name} on the menu"), fg, solid(style::paper()));
         check(
             format!("{name} pointed in the menu"),

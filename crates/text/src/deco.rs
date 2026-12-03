@@ -164,7 +164,9 @@ impl Note {
                     let common = text.len() - text.trim_start_matches([' ', '\t']).len();
                     let body = 1..text[..close].matches('\n').count() + 1;
                     indents(text, at, body, common, &mut out);
+                    out.push(style(at + close + 1..at + text.len(), Face::Muted));
                 }
+                out.push(style(at..at + open, Face::Muted));
             }
             BlockKind::Drawer(d) if d.is_properties() => {
                 let all = at..at + text.len();
@@ -244,7 +246,8 @@ fn list_item(at: usize, item: &org_model::ListItem, indent: Indent, out: &mut Ve
         Widget::Bullet(bullet),
         marker.clone(),
     ));
-    out.push(hang(marker));
+    out.push(hang(marker.clone()));
+    out.push(style(marker, Face::Muted));
 }
 
 /// The leading spaces and tabs, at most `limit` bytes, of each line in `lines`: layout, not text. Hidden until the caret is on them, and then hanging left of the line.
@@ -319,8 +322,10 @@ fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
     for g in gaps.into_iter().filter(|g| !g.is_empty()) {
         out.push(conceal(at + g.start..at + g.end, prefix.clone(), None));
     }
+    out.push(style(prefix, Face::Muted));
     if let Some(tags) = &p.tags {
         tag_chips(at + tags.start, &h.tags, out);
+        out.push(style(at + tags.start..at + tags.end, Face::Muted));
     }
     out.push(style(at + i..at + p.title.end, Face::Heading(h.level)));
 }

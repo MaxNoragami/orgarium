@@ -1,0 +1,180 @@
+//! PageView UI parity: two-part org-modern date pills, overdue/due-today/done tints, custom TODO states, bare link accent, inline code pills, muted revealed syntax, and code language pills.
+mod common;
+use chrono::{Duration, Local, NaiveDate};
+use common::{app, open, put_caret};
+use gpui::{Modifiers, px};
+use note_page::{chips, style};
+
+fn org_date(d: NaiveDate, time: Option<&str>) -> String {
+    let day = d.format("%Y-%m-%d %a");
+    match time {
+        Some(t) => format!("<{day} {t}>"),
+        None => format!("<{day}>"),
+    }
+}
+
+#[test]
+fn date_pills_split_into_two_org_modern_parts_when_timed_or_repeating() {
+    let today = Local::now().date_naive();
+    let future = org_date(today + Duration::days(5), Some("09:00-10:30 +1w"));
+    let plain = org_date(today + Duration::days(6), None);
+    let org = format!("* Plan\nSCHEDULED: {future}\nMeet on {plain} and {future}.\n\nEnd.\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    view.update(cx, |v, _| v.record_text());
+    put_caret(&view, cx, org.len());
+    let parts = view.read_with(cx, |v, _| v.pill_parts());
+    assert_eq!(parts.len(), 3, "planning, plain inline, timed inline");
+    let ((head, head_bg), tail) = parts[0];
+    let (tail_box, tail_bg) = tail.expect("timed planning pill has inverted tail");
+    assert_eq!(head_bg, chips::date().1);
+    assert_eq!(tail_bg, chips::date().0);
+    assert!(
+        (head.right() - tail_box.left()).abs() < px(0.5),
+        "seamless seam: {head:?} {tail_box:?}"
+    );
+    assert_eq!(head.size.height, tail_box.size.height);
+    assert!(parts[1].1.is_none(), "date without time is single-part");
+    assert!(parts[2].1.is_some(), "timed inline date is two-part");
+    let painted = view.read_with(cx, |v, _| v.text_painted().to_vec());
+    assert!(
+        painted
+            .iter()
+            .any(|(t, c)| t.contains("09:00") && *c == style::paper()),
+        "tail text painted in paper color: {painted:?}"
+    );
+    // Clicking the inverted tail opens the picker just like clicking the head.
+    cx.simulate_click(tail_box.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.is_picking()));
+    cx.simulate_keystrokes("escape");
+}
+
+#[test]
+fn planning_dates_tint_overdue_due_today_closed_and_update_when_marked_done() {
+    let today = Local::now().date_naive();
+    let past = org_date(today - Duration::days(2), Some("14:00"));
+    let now = org_date(today, Some("18:00"));
+    let future = org_date(today + Duration::days(3), None);
+    let closed = format!(
+        "[{} 10:00]",
+        (today - Duration::days(1)).format("%Y-%m-%d %a")
+    );
+    let org = format!(
+        "#+TODO: TODO NEXT | DONE CANCELLED\n\
+         * TODO Late\nDEADLINE: {past}\n\
+         * NEXT Today\nSCHEDULED: {now}\n\
+         * TODO Later\nSCHEDULED: {future}\n\
+         * CANCELLED Dropped\nCLOSED: {closed} DEADLINE: {past}\n\nEnd.\n"
+    );
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    view.update(cx, |v, _| v.record_chips());
+    put_caret(&view, cx, org.len());
+    let parts = view.read_with(cx, |v, _| v.pill_parts());
+    assert_eq!(parts.len(), 5, "{parts:?}");
+    // 0: overdue open deadline -> overdue tint + overdue inverted tail
+    assert_eq!(parts[0].0.1, chips::overdue().1, "overdue head");
+    assert_eq!(parts[0].1.unwrap().1, chips::overdue().0, "overdue tail");
+    // 1: due today open scheduled -> due_today tint + due_today inverted tail
+    assert_eq!(parts[1].0.1, chips::due_today().1, "due today head");
+    assert_eq!(
+        parts[1].1.unwrap().1,
+        chips::due_today().0,
+        "due today tail"
+    );
+    // 2: future open scheduled -> calm date tint
+    assert_eq!(parts[2].0.1, chips::date().1, "future head");
+    // 3: CLOSED -> neutral tint
+    assert_eq!(parts[3].0.1, chips::neutral().1, "closed head");
+    assert_eq!(parts[3].1.unwrap().1, chips::neutral().0, "closed tail");
+    // 4: past deadline under CANCELLED (custom done keyword) -> calm date tint, NOT overdue!
+    assert_eq!(parts[4].0.1, chips::date().1, "done heading not overdue");
+    let painted_chips = view.read_with(cx, |v, _| v.chips_painted().to_vec());
+    let cancelled = painted_chips
+        .iter()
+        .find(|(t, ..)| t.as_ref() == "CANCELLED")
+        .expect("CANCELLED chip");
+    assert_eq!(
+        (cancelled.1, cancelled.2),
+        chips::todo("CANCELLED", true),
+        "custom done keyword takes done colours"
+    );
+    // Toggling the first heading from TODO to DONE clears the overdue tint without full reload.
+    let late = org.find("Late").unwrap();
+    put_caret(&view, cx, late);
+    view.update(cx, |v, cx| {
+        let now = org_model::Moment {
+            date: today,
+            time: None,
+            until: None,
+        };
+        v.editor.set_todo(1, Some("DONE"), now);
+        cx.notify();
+    });
+    put_caret(&view, cx, view.read_with(cx, |v, _| v.text().len()));
+    let after = view.read_with(cx, |v, _| v.pill_parts());
+    // Now block 2 has CLOSED + DEADLINE (both non-overdue!).
+    assert_eq!(after[0].0.1, chips::neutral().1, "added CLOSED is neutral");
+    assert_eq!(
+        after[1].0.1,
+        chips::date().1,
+        "deadline cleared from overdue once DONE"
+    );
+}
+
+#[test]
+fn bare_links_use_accent_and_inline_code_and_code_lang_get_pills() {
+    let org = "See [[https://example.org/docs]] and ~inline~ and =verb=.\n\n#+begin_src rust\nfn main() {}\n#+end_src\n\nEnd.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    view.update(cx, |v, _| v.record_text());
+    put_caret(&view, cx, org.len());
+    let painted = view.read_with(cx, |v, _| v.text_painted().to_vec());
+    assert!(
+        painted
+            .iter()
+            .any(|(t, c)| t.contains("https://example.org/docs") && *c == style::accent()),
+        "closed bare link uses accent: {painted:?}"
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.inline_code_pills()),
+        2,
+        "~inline~ and =verb= each get an inline code background"
+    );
+    let lang_at = org.find("rust").unwrap();
+    let lang_face = view.read_with(cx, |v, _| v.face_at(lang_at)).unwrap();
+    assert_eq!(
+        lang_face,
+        (style::SANS.to_owned(), px(chips::LABEL)),
+        "code block language uses label sans chip face"
+    );
+    let parts = view.read_with(cx, |v, _| v.pill_parts());
+    assert_eq!(parts.len(), 2, "bare link pill + code language pill");
+    assert_eq!(parts[1].0.1, style::chip(), "code language pill fill");
+}
+
+#[test]
+fn revealed_org_syntax_is_muted() {
+    let org =
+        "* TODO Title :tag:\n- item\nA *bold* and ~code~ word.\n\n#+begin_src sh\nls\n#+end_src\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    view.update(cx, |v, _| v.record_text());
+    let has_muted = |cx: &mut gpui::VisualTestContext, needle: &str| {
+        let painted = view.read_with(cx, |v, _| v.text_painted().to_vec());
+        painted
+            .iter()
+            .any(|(t, c)| t.contains(needle) && *c == style::muted())
+    };
+    put_caret(&view, cx, org.find("bold").unwrap());
+    assert!(has_muted(cx, "*"), "revealed bold delimiters are muted");
+    put_caret(&view, cx, org.find("code").unwrap());
+    assert!(has_muted(cx, "~"), "revealed code delimiters are muted");
+    put_caret(&view, cx, 0);
+    assert!(has_muted(cx, "* TODO"), "revealed heading prefix is muted");
+    put_caret(&view, cx, org.find("- item").unwrap());
+    assert!(has_muted(cx, "-"), "revealed list marker is muted");
+    put_caret(&view, cx, org.find("#+begin_src").unwrap());
+    assert!(has_muted(cx, "#+begin_src"), "revealed code fence is muted");
+}
