@@ -104,7 +104,8 @@ pub(super) fn shape(
     let (style, inset) = block_style(place, width);
     let middle = optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
     let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, window);
-    let left = left_chips_end.unwrap_or(style.indent);
+    let left = style.indent;
+    let first_indent = left_chips_end.map_or(px(0.), |end| (end - style.indent).max(px(0.)));
     let runs = super::runs::runs(&shown, &style);
     let wrap = (width - inset - left - px(8.)).max(px(40.));
     let chip =
@@ -114,10 +115,15 @@ pub(super) fn shape(
         &shown,
         &runs,
         &style,
-        (wrap, pass.caches, place.look, chip),
+        (wrap, first_indent, pass.caches, place.look, chip),
         window,
     );
-    let tag_rows = place_tags(&mut chips, &lines, (left, width, heading), &style);
+    let tag_rows = place_tags(
+        &mut chips,
+        &lines,
+        (left, first_indent, width, heading),
+        &style,
+    );
     let text = if lines.is_empty() {
         style.line_height
     } else {
@@ -237,7 +243,13 @@ fn shape_lines(
     shown: &Shown,
     runs: &[gpui::TextRun],
     style: &BlockStyle,
-    (wrap, caches, look, chip): (Pixels, &Caches, Look, Option<(Pixels, Pixels)>),
+    (wrap, first_indent, caches, look, chip): (
+        Pixels,
+        Pixels,
+        &Caches,
+        Look,
+        Option<(Pixels, Pixels)>,
+    ),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
     if shown.text.is_empty() && !keeps_row(look) {
@@ -256,6 +268,7 @@ fn shape_lines(
         .collect();
     let wrap = Wrap {
         width: wrap,
+        first_indent,
         size: style.size,
         line_height: style.line_height,
         code: &code,
@@ -369,7 +382,7 @@ fn side_chips(
 fn place_tags(
     chips: &mut [Chip],
     lines: &[Line],
-    (left, width, column): (Pixels, Pixels, bool),
+    (left, first_indent, width, column): (Pixels, Pixels, Pixels, bool),
     style: &BlockStyle,
 ) -> usize {
     let tags: Vec<usize> = (0..chips.len())
@@ -399,7 +412,7 @@ fn place_tags(
             let row_top = l.top + style.line_height * r as f32;
             (left + l.drawn_right(r) + px(10.), row_top)
         }
-        _ => (left, px(0.)),
+        _ => (left + first_indent, px(0.)),
     };
     let totals: Vec<Pixels> = rows.iter().map(|r| total(r)).collect();
     let beside = bare || end + totals[0] <= width;

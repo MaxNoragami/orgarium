@@ -22,6 +22,7 @@
 | Page | ~note-page~ (~crates/page~) | ~TextPage~ lays out and draws the decorations, and maps input back to offsets. |
 | Controls | ~ui-kit~ (~crates/kit~) | Provides every control, the calendar and the clock included. |
 | Notebook | ~notebook~ (~crates/notes~) | Indexes notes by title and ~:ID:~, and resolves links. |
+| Runtime | ~runtime~ (~crates/runtime~) | Saves and reloads notes off the UI thread, keeps the index live, and hands a second launch to the running app. |
 | App | ~app~ (~crates/app~) | Opens a note in a window, saves it, and follows links back and forward. |
 
 The parser feeds the note, the note feeds the decorations, and the page draws the decorations with kit controls.
@@ -36,20 +37,19 @@ A decoration styles a range, hides it until the caret enters, hangs it left of t
 - The app names a note by its path with symbolic links resolved, so an alias and its note are one note.
 - The app does not use Tokio. A second runtime beside GPUI's would need a bridge, and no work needs it.
 
-* Direction: the runtime
+* The runtime
 
-The next work replaces several mechanisms in ~crates/app~ with one runtime and leaves the code smaller. Build its parts in this order:
+~crates/runtime~ does the work that touches the disk, and ~crates/app~ drives it from the UI thread.
 
-1. *Threads.* Parsing and the index run on GPUI's background pool. File calls run on the ~blocking~ crate's pool, because GPUI's pool cannot grow on Linux.
-2. *Contexts and scopes.* Work takes a ~Ctx~ that says whether to go on. Scopes own tasks in a tree, so closing a window stops its work.
-3. *The document store.* The store holds each open note once, keyed by its resolved path, with its base text and a version. Every view edits that one document. An open menu, date picker, or link field holds a lease, and the store does not replace a leased document. No route can then lose a draft.
-4. *Saving.* One writer per note checks that the file still holds the base text, merges if it does not, and then writes.
-5. *The index.* The app builds it beside the open window and publishes read-only snapshots. It caches the index in SQLite in its cache folder, never in the notebook, so deleting the cache is safe.
-6. *One process.* A second launch hands its note to the first over a local socket and exits. If the hand-off fails, the check before each save still protects the notes.
-7. *Recovery.* The app writes changed notes on quit, and to a recovery folder on a panic. A session file reopens the notes.
-8. *Changes on disk.* One watcher feeds the open notes and the index. A note with no local changes takes the text from disk. Otherwise the app merges line by line against the base and asks you only about a conflict.
+- *Threads.* The UI thread handles keys, parses after an edit, lays out, and paints. It never calls the disk. File calls run on the ~blocking~ crate's pool, because GPUI's pool cannot grow on Linux. The index parses on GPUI's background pool at low priority. The watcher, the socket listener, and the signal pipe have a thread each. Dropping a task cancels it.
+- *One decider per note.* ~NoteState~ is a pure state machine. It takes an input, such as an edit, a timer, a finished read or write, or a lease, and returns effects. ~DocumentStore~ runs the effects and decides nothing itself.
+- *Leases.* An open menu, date picker, or link field holds a lease on its note. The store does not reload a leased note, and checks the disk again when the lease ends.
+- *Saving.* A save writes a temporary file and renames it over the note, only if the file still has the hash the note was read with. Otherwise the header offers Reload and Keep mine. A deleted note is a state of its own, not an empty file.
+- *The notebook.* One ~Notebook~ per folder owns the watcher, the scan, and a pure ~LiveIndex~. Each file's entry carries a generation, so an older read never replaces a newer one and a deleted note stays deleted. The app reads immutable snapshots.
+- *One process.* The first launch holds a file lock and listens on a local socket. A later launch hands its notes over and exits. A note that is already open gets its window focused.
+- *Leaving.* Close, quit, and Unix signals flush through one path with a 2-second deadline, and check again in the same turn that they act. A session file keeps the open notes and their carets.
 
-Test each part against a reference. The live index must equal one read fresh, and a merge must equal a plain three-way merge.
+The live index must equal one read fresh after random file changes, and ~NoteState~ must match a reference model over random interleavings. Merging external changes ([[https://github.com/andyp1xe1/orgarium/issues/56][#56]]) and caching the index in SQLite ([[https://github.com/andyp1xe1/orgarium/issues/57][#57]]) come next.
 
 * Speed
 

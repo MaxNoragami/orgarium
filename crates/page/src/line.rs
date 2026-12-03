@@ -79,6 +79,8 @@ pub struct RowText {
     pub strokes: Vec<Stroke>,
     /// The ascent and descent its segments sit on, one baseline for all.
     pub metrics: (Pixels, Pixels),
+    /// Left edge where this row's text starts, from the block's text column (non-zero on row 0 after TODO/priority chips).
+    pub start_x: Pixels,
 }
 
 impl RowText {
@@ -126,7 +128,7 @@ impl RowText {
             (Some(c), _) if c.range.start == i => c.before(),
             (_, Some(p)) => p.after(),
             (Some(c), None) => c.before(),
-            (None, None) => px(0.),
+            (None, None) => self.start_x,
         }
     }
 

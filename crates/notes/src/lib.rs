@@ -1,5 +1,6 @@
-//! Notes in a folder tree: titles, Org IDs, and link resolution.
+//! Notes in a folder tree: titles, Org IDs, in-memory link resolution, and incremental index state.
 use org_model::{BlockKind, Document, DrawerBody};
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 /// A link destination: a whole note or a heading with an ID.
@@ -12,16 +13,20 @@ pub struct Note {
     pub heading: bool,
 }
 
+/// Read-only, O(1)-indexed snapshot of a notebook with zero disk I/O on lookup.
 #[derive(Clone, Debug, Default)]
 pub struct Index {
-    pub root: PathBuf,
-    pub notes: Vec<Note>,
+    root: PathBuf,
+    notes: Vec<Note>,
+    by_id: HashMap<String, usize>,
+    ready: bool,
 }
 
-/// Where a link leads: a note, with the ID to find in it once it is read again, or anything else.
+/// Parsed link target before consulting the index or disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Destination {
-    Note { path: PathBuf, id: Option<String> },
+pub enum LinkTarget {
+    Id(String),
+    File(PathBuf),
     External(String),
 }
 
@@ -34,14 +39,66 @@ pub enum Place {
     Heading(usize),
 }
 
-/// The notes folder for `file`: the nearest ancestor holding `.git` or
-/// `.orgarium`, else the file's own folder.
+/// The notes folder for `file`: the nearest ancestor holding `.git` or `.orgarium`, else the file's own folder.
 pub fn root_for(file: &Path) -> PathBuf {
     let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
     dir.ancestors()
         .find(|d| d.join(".git").exists() || d.join(".orgarium").exists())
         .map(Path::to_path_buf)
         .unwrap_or(dir)
+}
+
+/// Parse `target` relative to `from` without touching the filesystem.
+pub fn parse_link(target: &str, from: &Path) -> Option<LinkTarget> {
+    if let Some(id) = target.strip_prefix("id:") {
+        let id = id.split("::").next().unwrap_or(id);
+        return Some(LinkTarget::Id(id.to_owned()));
+    }
+    let file = target.strip_prefix("file:").or_else(|| {
+        let looks_local = target.ends_with(".org") && !target.contains("://");
+        looks_local.then_some(target)
+    });
+    if let Some(file) = file {
+        let file = file.split("::").next().unwrap_or(file);
+        let base = from.parent().unwrap_or(Path::new("."));
+        return Some(LinkTarget::File(normalize(&base.join(expand(file)))));
+    }
+    target
+        .contains(':')
+        .then(|| LinkTarget::External(target.to_owned()))
+}
+
+/// Walk `.org` files under `root`, skipping hidden folders and symlinked directories.
+pub fn walk_org_files(root: &Path, mut cancelled: impl FnMut() -> bool) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if cancelled() {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            {
+                continue;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_dir() && !ft.is_symlink() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "org") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
 }
 
 fn id_of(drawer: &BlockKind) -> Option<String> {
@@ -58,23 +115,24 @@ fn id_of(drawer: &BlockKind) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Note title: the values of its `#+title:` lines joined with a space, as Org joins them, else the first heading, else the file name.
+/// Note title: the values of its `#+title:` lines joined with a space, else the first heading, else the file name.
 pub fn title(doc: &Document, path: &Path) -> String {
-    let titles: Vec<String> = (doc.blocks.iter())
+    let titles: Vec<String> = doc
+        .blocks
+        .iter()
         .filter_map(|b| match &b.kind {
             BlockKind::Title(t) => Some(plain(&t.text)),
             _ => None,
         })
         .filter(|t| !t.is_empty())
         .collect();
-    let keyword = Some(titles.join(" "));
     let heading = || {
         doc.blocks.iter().find_map(|b| match &b.kind {
             BlockKind::Heading(h) => Some(plain(&h.title)),
             _ => None,
         })
     };
-    keyword
+    Some(titles.join(" "))
         .filter(|t| !t.is_empty())
         .or_else(heading)
         .unwrap_or_else(|| {
@@ -110,14 +168,13 @@ pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
     out
 }
 
-/// Where `id` is defined in `doc`, matched as Org matches IDs, without case.
+/// Where `id` is defined in `doc`, matched without ASCII case.
 pub fn locate(doc: &Document, id: &str) -> Option<Place> {
     ids(doc)
         .into_iter()
         .find_map(|(place, x)| x.eq_ignore_ascii_case(id).then_some(place))
 }
 
-/// Each `:ID:` property in `doc` with the note or heading it belongs to.
 fn ids(doc: &Document) -> Vec<(Place, String)> {
     let mut place = Place::Note;
     let mut out = Vec::new();
@@ -139,90 +196,71 @@ fn heading_title(doc: &Document, i: usize) -> String {
 }
 
 impl Index {
-    /// Read every `.org` file under `root`, skipping hidden folders.
-    pub fn scan(root: &Path) -> Self {
-        let mut notes = Vec::new();
-        let mut stack = vec![root.to_path_buf()];
-        while let Some(dir) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-            for path in entries.flatten().map(|e| e.path()) {
-                let hidden = path
-                    .file_name()
-                    .is_some_and(|n| n.to_string_lossy().starts_with('.'));
-                if hidden {
-                    continue;
-                }
-                if path.is_dir() {
-                    stack.push(path);
-                } else if path.extension().is_some_and(|e| e == "org")
-                    && let Ok(src) = std::fs::read_to_string(&path)
-                {
-                    notes.extend(notes_in(&org_syntax::parse(&src), &path));
-                }
+    /// Build an indexed snapshot from `notes`, constructing an O(1) ID lookup table.
+    pub fn from_notes(root: PathBuf, mut notes: Vec<Note>, ready: bool) -> Self {
+        notes.sort_by(|a, b| a.path.cmp(&b.path));
+        let mut by_id = HashMap::new();
+        for (i, n) in notes.iter().enumerate() {
+            if let Some(id) = &n.id {
+                by_id.entry(id.to_ascii_lowercase()).or_insert(i);
             }
         }
-        notes.sort_by(|a, b| a.path.cmp(&b.path));
         Self {
-            root: root.to_path_buf(),
+            root,
             notes,
+            by_id,
+            ready,
         }
     }
 
-    /// Replace the destinations of the note at `path` with those `doc` defines.
-    pub fn update(&mut self, path: &Path, doc: &Document) {
-        self.notes.retain(|n| n.path != path);
-        let at = self.notes.partition_point(|n| n.path.as_path() < path);
-        self.notes.splice(at..at, notes_in(doc, path));
+    /// Synchronously read every `.org` file under `root` (used by tests and reference checks).
+    pub fn scan(root: &Path) -> Self {
+        let mut notes = Vec::new();
+        for path in walk_org_files(root, || false) {
+            if let Ok(src) = std::fs::read_to_string(&path) {
+                notes.extend(notes_in(&org_syntax::parse(&src), &path));
+            }
+        }
+        Self::from_notes(root.to_path_buf(), notes, true)
     }
 
-    /// Where `target` leads, relative to the note at `from`.
-    pub fn resolve(&self, target: &str, from: &Path) -> Option<Destination> {
-        if let Some(id) = target.strip_prefix("id:") {
-            let id = id.split("::").next().unwrap_or(id);
-            return self
-                .notes
-                .iter()
-                .find(|n| n.id.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(id)))
-                .map(|n| Destination::Note {
-                    path: n.path.clone(),
-                    id: Some(id.to_owned()),
-                });
-        }
-        let file = target.strip_prefix("file:").or_else(|| {
-            let looks_local = target.ends_with(".org") && !target.contains("://");
-            looks_local.then_some(target)
-        });
-        if let Some(file) = file {
-            let file = file.split("::").next().unwrap_or(file);
-            let base = from.parent().unwrap_or(Path::new("."));
-            let path = normalize(&base.join(expand(file)));
-            return path
-                .exists()
-                .then_some(Destination::Note { path, id: None });
-        }
-        target
-            .contains(':')
-            .then(|| Destination::External(target.to_owned()))
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
-    /// The title of the note `target` leads to from the note at `from`, found by [`Self::resolve`], as following the link finds it: the heading with its ID, or the whole note.
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
+
+    /// Look up the note path holding `id` (case-insensitive) in O(1).
+    pub fn lookup_id(&self, id: &str) -> Option<&Path> {
+        let &i = self.by_id.get(&id.to_ascii_lowercase())?;
+        Some(self.notes[i].path.as_path())
+    }
+
+    /// Title of the note or heading `target` leads to, strictly in memory (zero disk I/O).
     pub fn title_of(&self, target: &str, from: &Path) -> Option<String> {
-        let Destination::Note { path, id } = self.resolve(target, from)? else {
-            return None;
-        };
-        let here = self.notes.iter().filter(|n| n.path == path);
-        let mut here = here.collect::<Vec<_>>().into_iter();
-        let by_id = |n: &&Note| {
-            (id.as_deref())
-                .is_some_and(|id| n.id.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(id)))
-        };
-        let note = here
-            .clone()
-            .find(by_id)
-            .or_else(|| here.find(|n| !n.heading))?;
-        Some(note.title.clone())
+        match parse_link(target, from)? {
+            LinkTarget::Id(id) => {
+                let &i = self.by_id.get(&id.to_ascii_lowercase())?;
+                Some(self.notes[i].title.clone())
+            }
+            LinkTarget::File(path) => {
+                let start = self
+                    .notes
+                    .partition_point(|n| n.path.as_path() < path.as_path());
+                self.notes[start..]
+                    .iter()
+                    .take_while(|n| n.path == path)
+                    .find(|n| !n.heading)
+                    .map(|n| n.title.clone())
+            }
+            LinkTarget::External(_) => None,
+        }
     }
 
     /// The link target to write for `note` from the note at `from`.
@@ -248,9 +286,7 @@ fn normalize(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
-            Component::ParentDir => {
-                out.pop();
-            }
+            Component::ParentDir => _ = out.pop(),
             Component::CurDir => {}
             c => out.push(c),
         }
@@ -258,88 +294,11 @@ fn normalize(p: &Path) -> PathBuf {
     out
 }
 
-/// `path` relative to the folder `base`.
 fn relative(path: &Path, base: &Path) -> PathBuf {
     let (p, b): (Vec<_>, Vec<_>) = (path.components().collect(), base.components().collect());
     let common = p.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let mut out = PathBuf::new();
-    for _ in common..b.len() {
-        out.push("..");
-    }
-    for c in &p[common..] {
-        out.push(c);
-    }
+    out.extend(std::iter::repeat_n("..", b.len() - common));
+    out.extend(&p[common..]);
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_title_on_several_lines_is_their_values_joined_with_a_space() {
-        let doc = org_syntax::parse("#+title: A\n#+author: x\n#+title: B\n* H\n#+title: C\n");
-        assert_eq!(title(&doc, Path::new("n.org")), "A B C");
-    }
-
-    #[test]
-    fn indexes_titles_ids_and_resolves_links() {
-        let dir = std::env::temp_dir().join(format!("notes-{}", std::process::id()));
-        let sub = dir.join("zettel");
-        std::fs::create_dir_all(&sub).unwrap();
-        std::fs::create_dir_all(dir.join(".git")).unwrap();
-        let a = sub.join("a.org");
-        let b = dir.join("b.org");
-        std::fs::write(&a, ":PROPERTIES:\n:ID: AAA\n:END:\n#+title: Alpha\n* Part\n:PROPERTIES:\n:ID: PPP\n:END:\n").unwrap();
-        std::fs::write(&b, "* Beta heading\n").unwrap();
-        let index = Index::scan(&root_for(&a));
-        let titles: Vec<_> = index
-            .notes
-            .iter()
-            .map(|n| (n.title.as_str(), n.id.as_deref()))
-            .collect();
-        assert_eq!(
-            titles,
-            [
-                ("Beta heading", None),
-                ("Alpha", Some("AAA")),
-                ("Part", Some("PPP"))
-            ]
-        );
-        assert_eq!(
-            index.resolve("id:PPP", &b),
-            Some(Destination::Note {
-                path: a.clone(),
-                id: Some("PPP".into())
-            })
-        );
-        let doc = org_syntax::parse(&std::fs::read_to_string(&a).unwrap());
-        assert_eq!(locate(&doc, "ppp"), Some(Place::Heading(2)));
-        assert_eq!(locate(&doc, "AAA"), Some(Place::Note));
-        assert_eq!(locate(&doc, "BBB"), None);
-        assert_eq!(
-            index.resolve("file:../b.org", &a),
-            Some(Destination::Note {
-                path: b.clone(),
-                id: None
-            })
-        );
-        assert_eq!(Index::target(&index.notes[0], &a), "file:../b.org");
-        assert!(matches!(
-            index.resolve("https://x.org", &a),
-            Some(Destination::External(_))
-        ));
-        for (target, from, title) in [
-            ("id:aaa", &a, Some("Alpha")),
-            ("id:AAA", &a, Some("Alpha")),
-            ("id:ppp", &b, Some("Part")),
-            ("file:a.org", &a, Some("Alpha")),
-            ("file:../b.org", &a, Some("Beta heading")),
-            ("id:none", &a, None),
-            ("https://x.org", &a, None),
-        ] {
-            assert_eq!(index.title_of(target, from).as_deref(), title, "{target}");
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
 }

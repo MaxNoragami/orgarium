@@ -4,19 +4,15 @@ use org_model::{AtomKind, BlockKind, MarkKind};
 #[test]
 #[ignore = "real notes; make corpus"]
 fn corpus_id_links_resolve() {
-    let mut index = notebook::Index {
-        notes: testkit::corpus_roots()
-            .iter()
-            .flat_map(|root| notebook::Index::scan(root).notes)
-            .collect(),
-        ..Default::default()
-    };
-    index
-        .notes
-        .sort_by(|a, b| (&a.path, a.heading, &a.id).cmp(&(&b.path, b.heading, &b.id)));
-    index.notes.dedup();
+    let mut notes: Vec<_> = testkit::corpus_roots()
+        .iter()
+        .flat_map(|root| notebook::Index::scan(root).notes().to_vec())
+        .collect();
+    notes.sort_by(|a, b| (&a.path, a.heading, &a.id).cmp(&(&b.path, b.heading, &b.id)));
+    notes.dedup();
+    let index = notebook::Index::from_notes(Default::default(), notes, true);
     let (mut total, mut missing) = (0, 0);
-    for note in index.notes.iter().filter(|n| !n.heading) {
+    for note in index.notes().iter().filter(|n| !n.heading) {
         let doc = org_syntax::parse(&std::fs::read_to_string(&note.path).unwrap());
         for b in &doc.blocks {
             let rich = match &b.kind {
@@ -35,7 +31,10 @@ fn corpus_id_links_resolve() {
             });
             for target in marks.chain(atoms).filter(|t| t.starts_with("id:")) {
                 total += 1;
-                if index.resolve(&target, &note.path).is_none() {
+                if !matches!(
+                    notebook::parse_link(&target, &note.path),
+                    Some(notebook::LinkTarget::Id(id)) if index.lookup_id(&id).is_some()
+                ) {
                     missing += 1;
                 }
             }
@@ -43,7 +42,7 @@ fn corpus_id_links_resolve() {
     }
     eprintln!(
         "{} notes, {total} id links, {missing} unresolved",
-        index.notes.len()
+        index.notes().len()
     );
     assert!(
         total == 0 || missing * 10 < total,

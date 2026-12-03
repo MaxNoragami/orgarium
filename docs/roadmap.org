@@ -4,7 +4,7 @@ This page gives the direction. Open work is tracked as [[https://github.com/andy
 
 * Next steps
 
-1. Build the runtime that [[file:./architecture.org][About the architecture]] describes, in the order it gives. Its follow-ups are the issues labelled [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aruntime][runtime]].
+1. Finish the runtime that [[file:./architecture.org][About the architecture]] describes. Its follow-ups are the issues labelled [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Aruntime][runtime]].
 2. Make bug classes 1, 2, and 8 below impossible, then the others.
 3. Close the open [[https://github.com/andyp1xe1/orgarium/issues?q=is%3Aopen+label%3Abug][bugs]], then the other open issues.
 4. Build notebooks, then the calendar, as the requirements describe.

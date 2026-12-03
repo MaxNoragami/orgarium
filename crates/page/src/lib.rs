@@ -48,6 +48,8 @@ pub enum PageEvent {
     Changed(u64),
     /// Follow a link target.
     Open(String),
+    /// An overlay (menu, picker, context menu, or link field) opened or closed.
+    OverlayChanged(bool),
 }
 
 use gpui::{App, KeyBinding, actions};

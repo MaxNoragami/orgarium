@@ -163,6 +163,7 @@ impl TextPage {
             window,
             cx,
         );
+        self.sync_overlay(cx);
         cx.notify();
         true
     }
@@ -192,6 +193,7 @@ impl TextPage {
 
     fn choose(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu.take() else { return };
+        self.sync_overlay(cx);
         if menu.revision != self.editor.note.revision() {
             return self.close_menu(window, cx);
         }
@@ -211,6 +213,7 @@ impl TextPage {
 
     pub(crate) fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
+        self.sync_overlay(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }

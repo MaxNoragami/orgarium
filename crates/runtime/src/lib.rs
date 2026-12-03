@@ -1,0 +1,28 @@
+//! Runtime primitives: resolved paths, off-thread file I/O, per-note state machine, document store, unified notebook watcher/index, session persistence, and single-instance hand-off.
+mod instance;
+mod io;
+mod note_state;
+mod notebook;
+mod path;
+mod session;
+mod signals;
+mod store;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../tests/support/mod.rs"]
+pub mod test_support;
+
+pub use instance::{InstanceGuard, InstanceRole, SingleInstance};
+pub use io::{
+    ContentHash, atomic_write, compare_and_write, hash_bytes, read_existing, read_note, spawn_io,
+    unblock,
+};
+pub use note_state::{
+    DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
+};
+pub use notebook::{
+    LiveIndex, Notebook, WATCH_DEBOUNCE, WatchEvent, WatchSource, start_os_watcher,
+};
+pub use path::{CanonicalPath, decode_path, encode_path};
+pub use session::{SessionEntry, SessionWriter, default_session_path, load_session, save_session};
+pub use signals::SignalListener;
+pub use store::{AUTOSAVE_DELAY, DocumentStore, FlushResult, NoteReader, StoreEvent};

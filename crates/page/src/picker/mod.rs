@@ -99,6 +99,7 @@ impl TextPage {
             done: cx.focus_handle(),
             _watch: watch,
         });
+        self.sync_overlay(cx);
         cx.notify();
     }
 
@@ -155,6 +156,7 @@ impl TextPage {
         cx: &mut Context<Self>,
     ) {
         let Some(p) = self.picker.take() else { return };
+        self.sync_overlay(cx);
         window.focus(&self.focus, cx);
         let Some(stamp) = write.filter(|_| p.revision == self.editor.note.revision()) else {
             return cx.notify();

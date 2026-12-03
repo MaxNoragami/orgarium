@@ -1,0 +1,306 @@
+use gpui::{AppContext, TestAppContext};
+use notebook::{Index, notes_in};
+use runtime::test_support::IoPause;
+use runtime::{CanonicalPath, DocumentStore, LiveIndex, Notebook, WatchEvent, WatchSource};
+use std::collections::HashSet;
+use std::fs;
+use std::sync::{Arc, Mutex};
+
+#[test]
+fn live_index_pure_generation_ordering_and_pruning() {
+    let root = std::path::PathBuf::from("/nb");
+    let a = root.join("a.org");
+    let b = root.join("b.org");
+    let mut idx = LiveIndex::new(root);
+
+    let scan_gen = idx.next_gen();
+    assert!(idx.upsert(
+        a.clone(),
+        notes_in(&org_syntax::parse("#+title: Live A\n"), &a)
+    ));
+    // Identical live edit returns false (no rebuild).
+    assert!(!idx.upsert(
+        a.clone(),
+        notes_in(&org_syntax::parse("#+title: Live A\n"), &a)
+    ));
+
+    // Older scan_gen batch cannot overwrite newer live edit on `a`, but adds `b`.
+    assert!(idx.apply_changes(
+        scan_gen,
+        vec![
+            (
+                a.clone(),
+                notes_in(&org_syntax::parse("#+title: Stale A\n"), &a)
+            ),
+            (b.clone(), notes_in(&org_syntax::parse("#+title: B\n"), &b)),
+        ],
+        vec![],
+    ));
+    let snap = idx.snapshot();
+    assert_eq!(snap.title_of("file:a.org", &a).as_deref(), Some("Live A"));
+    assert_eq!(snap.title_of("file:b.org", &a).as_deref(), Some("B"));
+
+    // Finish scan with only `b` in seen: `a` has newer gen > scan_gen so it is preserved.
+    let seen: HashSet<_> = [b.clone()].into_iter().collect();
+    assert!(idx.finish_scan(scan_gen, &seen));
+    let snap = idx.snapshot();
+    assert!(snap.is_ready());
+    assert_eq!(snap.notes().len(), 2);
+
+    // Removing `b` at a fresh gen clears it.
+    assert!(idx.remove(b.clone()));
+    assert!(!idx.remove(b));
+    assert_eq!(idx.snapshot().notes().len(), 1);
+}
+
+#[test]
+fn deleted_note_stays_gone_when_older_refresh_arrives_after_scan() {
+    let root = std::path::PathBuf::from("/nb");
+    let a = root.join("a.org");
+    let b = root.join("b.org");
+    let mut idx = LiveIndex::new(root);
+
+    let notes_a = notes_in(&org_syntax::parse("#+title: A\n"), &a);
+    let notes_b = notes_in(&org_syntax::parse("#+title: B\n"), &b);
+    assert!(idx.upsert(a.clone(), notes_a.clone()));
+    assert!(idx.upsert(b.clone(), notes_b));
+
+    let old_refresh_gen = idx.next_gen();
+    let scan_gen = idx.next_gen();
+
+    assert!(idx.apply_changes(scan_gen, vec![], vec![a.clone()]));
+    let seen: HashSet<_> = [b.clone()].into_iter().collect();
+    assert!(idx.finish_scan(scan_gen, &seen));
+    assert_eq!(idx.snapshot().title_of("file:a.org", &b), None);
+
+    assert!(!idx.apply_changes(old_refresh_gen, vec![(a.clone(), notes_a)], vec![]));
+    assert_eq!(idx.snapshot().title_of("file:a.org", &b), None);
+    assert_eq!(idx.snapshot().notes().len(), 1);
+}
+
+#[gpui::test]
+async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for i in 0..5 {
+        let path = root.join(format!("n{i}.org"));
+        fs::write(
+            &path,
+            format!(":PROPERTIES:\n:ID: id-{i}\n:END:\n#+title: Note {i}\n"),
+        )
+        .unwrap();
+    }
+
+    let pause = IoPause::before();
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    nb.update(cx, |n, _| n.set_batch_size(2));
+    let updates = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&updates);
+    let _sub = cx.update(|cx| {
+        cx.subscribe(&nb, move |_, snap: &Arc<Index>, _| {
+            log.lock()
+                .unwrap()
+                .push((snap.notes().len(), snap.is_ready()));
+        })
+    });
+
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "directory walk paused");
+    pause.release();
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "batch 1 paused");
+    assert!(!nb.read_with(cx, |n, _| n.snapshot().is_ready()));
+
+    for expected in [2, 4, 5] {
+        pause.release();
+        cx.run_until_parked();
+        assert_eq!(
+            nb.read_with(cx, |n, _| n.snapshot().notes().len()),
+            expected
+        );
+    }
+
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
+    assert!(snap.is_ready());
+    let reference = Index::scan(&root);
+    assert_eq!(snap.notes(), reference.notes());
+    assert_eq!(snap.lookup_id("ID-3"), Some(root.join("n3.org").as_path()));
+    assert_eq!(
+        snap.title_of("file:n2.org", &root.join("n0.org"))
+            .as_deref(),
+        Some("Note 2")
+    );
+    assert!(updates.lock().unwrap().len() >= 3);
+}
+
+#[gpui::test]
+async fn update_from_doc_skips_republish_on_body_only_edit(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let path = CanonicalPath::resolve(&root.join("a.org")).unwrap();
+
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root, store, WatchSource::Channel(rx), cx));
+    cx.run_until_parked();
+
+    let publishes = Arc::new(Mutex::new(0usize));
+    let count = Arc::clone(&publishes);
+    let _sub = cx.update(|cx| {
+        cx.subscribe(&nb, move |_, _: &Arc<Index>, _| {
+            *count.lock().unwrap() += 1;
+        })
+    });
+
+    let doc1 = org_syntax::parse("#+title: Alpha\n\nFirst body.\n");
+    assert!(nb.update(cx, |n, cx| n.update_from_doc(&path, &doc1, cx)));
+    let snap1 = nb.read_with(cx, |n, _| n.snapshot());
+    assert_eq!(*publishes.lock().unwrap(), 1);
+
+    let doc2 = org_syntax::parse("#+title: Alpha\n\nSecond body with more prose.\n");
+    assert!(!nb.update(cx, |n, cx| n.update_from_doc(&path, &doc2, cx)));
+    let snap2 = nb.read_with(cx, |n, _| n.snapshot());
+    assert_eq!(
+        *publishes.lock().unwrap(),
+        1,
+        "body-only edit must not republish"
+    );
+    assert!(Arc::ptr_eq(&snap1, &snap2));
+
+    let doc3 = org_syntax::parse("#+title: Alpha Renamed\n\nSecond body.\n");
+    assert!(nb.update(cx, |n, cx| n.update_from_doc(&path, &doc3, cx)));
+    let snap3 = nb.read_with(cx, |n, _| n.snapshot());
+    assert_eq!(*publishes.lock().unwrap(), 2);
+    assert_eq!(
+        snap3.title_of("file:a.org", path.as_path()).as_deref(),
+        Some("Alpha Renamed")
+    );
+}
+
+#[gpui::test]
+async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let file = root.join("a.org");
+    fs::write(&file, "#+title: Old\n").unwrap();
+    let path = CanonicalPath::resolve(&file).unwrap();
+
+    let pause = IoPause::before();
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root, store, WatchSource::Channel(rx), cx));
+    nb.update(cx, |n, _| n.set_batch_size(1));
+
+    cx.run_until_parked();
+    assert!(pause.try_take_started());
+    pause.release();
+    cx.run_until_parked();
+    assert!(pause.try_take_started());
+
+    let live_doc = org_syntax::parse("#+title: Live New\n");
+    nb.update(cx, |n, cx| n.update_from_doc(&path, &live_doc, cx));
+
+    pause.release();
+    cx.run_until_parked();
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
+    assert!(snap.is_ready());
+    assert_eq!(
+        snap.title_of("file:a.org", path.as_path()).as_deref(),
+        Some("Live New")
+    );
+}
+
+#[gpui::test]
+async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("a.org");
+    let b = root.join("b.org");
+    fs::write(&a, ":PROPERTIES:\n:ID: gone-id\n:END:\n#+title: A\n").unwrap();
+    fs::write(&b, ":PROPERTIES:\n:ID: keep-id\n:END:\n#+title: B\n").unwrap();
+
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    nb.update(cx, |n, _| n.set_batch_size(1));
+    cx.run_until_parked();
+    assert_eq!(
+        nb.read_with(cx, |n, _| n
+            .snapshot()
+            .lookup_id("gone-id")
+            .map(ToOwned::to_owned)),
+        Some(a.clone())
+    );
+
+    fs::remove_file(&a).unwrap();
+    let pause = IoPause::before();
+    nb.update(cx, |n, cx| n.dispatch_watch_event(&WatchEvent::Rescan, cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "walk paused");
+    pause.release();
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "scan batch paused after walk");
+    pause.disarm();
+
+    let new_note = root.join("new.org");
+    fs::write(
+        &new_note,
+        ":PROPERTIES:\n:ID: new-id\n:END:\n#+title: New\n",
+    )
+    .unwrap();
+    nb.update(cx, |n, cx| {
+        n.dispatch_watch_event(&WatchEvent::Changed(vec![new_note.clone()]), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        nb.read_with(cx, |n, _| n
+            .snapshot()
+            .lookup_id("new-id")
+            .map(ToOwned::to_owned)),
+        Some(new_note.clone()),
+        "watcher-added note must be visible before scan finishes"
+    );
+
+    pause.release();
+    cx.run_until_parked();
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
+    assert!(snap.is_ready());
+    assert_eq!(snap.lookup_id("gone-id"), None);
+    assert_eq!(snap.lookup_id("keep-id"), Some(b.as_path()));
+    assert_eq!(snap.lookup_id("new-id"), Some(new_note.as_path()));
+}
+
+#[gpui::test]
+async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("a.org");
+    fs::write(&a, ":PROPERTIES:\n:ID: bad-utf8\n:END:\n#+title: Valid\n").unwrap();
+
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        nb.read_with(cx, |n, _| n
+            .snapshot()
+            .lookup_id("bad-utf8")
+            .map(ToOwned::to_owned)),
+        Some(a.clone())
+    );
+
+    fs::write(&a, [0xff, 0xfe, 0x00]).unwrap();
+    nb.update(cx, |n, cx| {
+        n.dispatch_watch_event(&WatchEvent::Changed(vec![a.clone()]), cx)
+    });
+    cx.run_until_parked();
+
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
+    let reference = Index::scan(&root);
+    assert_eq!(snap.notes(), reference.notes());
+    assert_eq!(snap.lookup_id("bad-utf8"), None);
+}

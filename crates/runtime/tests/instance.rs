@@ -1,0 +1,138 @@
+use runtime::{CanonicalPath, InstanceRole, SingleInstance};
+use std::fs;
+use std::time::{Duration, Instant};
+
+fn recv_path(rx: &async_channel::Receiver<CanonicalPath>) -> CanonicalPath {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if let Ok(p) = rx.try_recv() {
+            return p;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("timed out waiting for handed-off path");
+}
+
+#[test]
+fn secondary_launch_hands_off_all_paths_in_one_request_and_releases_lock_on_drop() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("a.org");
+    let b = root.join("b.org");
+    let c = root.join("c.org");
+    fs::write(&a, "a").unwrap();
+    fs::write(&b, "b").unwrap();
+    fs::write(&c, "c").unwrap();
+    let pa = CanonicalPath::resolve(&a).unwrap();
+    let pb = CanonicalPath::resolve(&b).unwrap();
+    let pc = CanonicalPath::resolve(&c).unwrap();
+
+    let (guard, incoming) = match SingleInstance::acquire_in(&root, std::slice::from_ref(&pa)) {
+        InstanceRole::Primary { guard, incoming } => (guard, incoming),
+        _ => panic!("first launch must become primary"),
+    };
+
+    // One secondary launch hands off multiple paths in a single IPC request.
+    assert!(matches!(
+        SingleInstance::acquire_in(&root, &[pb.clone(), pc.clone()]),
+        InstanceRole::HandedOff
+    ));
+    assert_eq!(recv_path(&incoming), pb);
+    assert_eq!(recv_path(&incoming), pc);
+
+    // Dropping the guard joins the listener and releases the lock so the next launch becomes primary.
+    drop(guard);
+    assert!(matches!(
+        SingleInstance::acquire_in(&root, &[pa]),
+        InstanceRole::Primary { .. }
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn ipc_hands_off_paths_with_newlines_tabs_and_non_utf8() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let p1 = root.join("line1\nline2\t%20.org");
+    let p2 = root.join(OsStr::from_bytes(b"raw_\xff\xfe.org"));
+    fs::write(&p1, "1").unwrap();
+    fs::write(&p2, "2").unwrap();
+    let c1 = CanonicalPath::resolve(&p1).unwrap();
+    let c2 = CanonicalPath::resolve(&p2).unwrap();
+
+    let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
+        InstanceRole::Primary { guard, incoming } => (guard, incoming),
+        _ => panic!("must become primary"),
+    };
+    assert!(matches!(
+        SingleInstance::acquire_in(&root, &[c1.clone(), c2.clone()]),
+        InstanceRole::HandedOff
+    ));
+    assert_eq!(recv_path(&incoming), c1);
+    assert_eq!(recv_path(&incoming), c2);
+}
+
+#[test]
+fn drop_joins_listener_before_releasing_lock_so_next_primary_keeps_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let note = root.join("note.org");
+    fs::write(&note, "hi").unwrap();
+    let p = CanonicalPath::resolve(&note).unwrap();
+
+    for _ in 0..20 {
+        let (guard, incoming) = match SingleInstance::acquire_in(&root, std::slice::from_ref(&p)) {
+            InstanceRole::Primary { guard, incoming } => (guard, incoming),
+            _ => panic!("must become primary after prior guard dropped"),
+        };
+        assert!(matches!(
+            SingleInstance::acquire_in(&root, std::slice::from_ref(&p)),
+            InstanceRole::HandedOff
+        ));
+        assert_eq!(recv_path(&incoming), p);
+        drop(guard);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn stalled_ipc_server_times_out_within_deadline() {
+    use std::fs::OpenOptions;
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let note = root.join("note.org");
+    fs::write(&note, "hi").unwrap();
+    let p = CanonicalPath::resolve(&note).unwrap();
+
+    let lock = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(root.join("orgarium.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    let listener = UnixListener::bind(root.join("orgarium.sock")).unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let _conn = listener.accept();
+        let _ = done_rx.recv_timeout(Duration::from_secs(3));
+    });
+
+    let (res_tx, res_rx) = std::sync::mpsc::channel();
+    let root_c = root.clone();
+    std::thread::spawn(move || {
+        let role = SingleInstance::acquire_in(&root_c, &[p]);
+        let _ = res_tx.send(matches!(role, InstanceRole::Standalone));
+    });
+
+    let got = res_rx.recv_timeout(Duration::from_millis(1200));
+    let _ = done_tx.send(());
+    let _ = server.join();
+    drop(lock);
+    assert_eq!(got, Ok(true), "stalled server must time out to Standalone");
+}
