@@ -318,3 +318,45 @@ fn edit_during_final_session_write_cancels_quit_and_keeps_edit() {
         Some("note: changed while quitting; try again")
     );
 }
+
+#[test]
+fn close_with_open_picker_dismisses_it_saves_and_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("!");
+    cx.simulate_keystrokes(super::guard_tests::date_key());
+    cx.run_until_parked();
+    assert!(shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay()));
+
+    shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
+    assert_eq!(
+        cx.windows().len(),
+        0,
+        "the picker does not keep the window open"
+    );
+}
+
+#[test]
+fn quit_with_open_picker_dismisses_it_saves_and_quits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("!");
+    cx.simulate_keystrokes(super::guard_tests::date_key());
+    cx.run_until_parked();
+
+    shell.update(cx, |s, cx| s.request_quit(cx));
+    cx.run_until_parked();
+    assert!(!shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay()));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+}

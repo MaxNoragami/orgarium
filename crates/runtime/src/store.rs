@@ -140,7 +140,7 @@ impl DocumentStore {
     pub fn unregister(&mut self, path: &CanonicalPath, cx: &App) {
         let remove = self.docs.get_mut(path).is_some_and(|d| {
             (d.reader, d.debounce) = (None, None);
-            d.is_clean(cx) && !d.state.leased
+            d.is_clean(cx)
         });
         if remove {
             self.docs.remove(path);

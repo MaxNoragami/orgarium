@@ -325,9 +325,7 @@ impl Shell {
 
     /// Close this window immediately if clean, or flush live changes asynchronously and surface any failure.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.store.read(cx).is_leased(&self.path) {
-            return false;
-        }
+        self.page.update(cx, |p, cx| p.dismiss_overlays(window, cx));
         let (owner, path) = (cx.entity_id(), self.path.clone());
         if self.store.read(cx).is_clean(&path, cx) {
             self.finish_close(&path, owner, cx);
@@ -349,7 +347,6 @@ impl Shell {
                         }
                     });
                 }
-                Err((_, SaveError::Leased, _)) => {}
                 Err((_, _, msg)) => {
                     let _ = this.update(cx, |s, cx| s.fail(msg, cx));
                 }
@@ -364,8 +361,7 @@ impl Shell {
     }
 
     pub(super) fn can_leave_with(&self, flushed: &HashMap<CanonicalPath, u64>, cx: &App) -> bool {
-        !self.store.read(cx).is_leased(&self.path)
-            && self.store.read(cx).is_clean(&self.path, cx)
+        self.store.read(cx).is_clean(&self.path, cx)
             && flushed.get(&self.path) == Some(&self.page_rev(cx))
     }
 }

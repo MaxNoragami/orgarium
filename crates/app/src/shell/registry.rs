@@ -205,14 +205,14 @@ fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
 
 type LeaveResult = Result<HashMap<CanonicalPath, u64>, (CanonicalPath, SaveError, String)>;
 
-/// Flush `paths` with lease enforcement, then verify target shells stayed clean.
+/// Flush `paths`, then verify target shells stayed clean.
 pub(super) fn flush_for_leave(
     paths: Vec<CanonicalPath>,
     only: Option<EntityId>,
     verb: &'static str,
     cx: &mut App,
 ) -> Task<LeaveResult> {
-    let flush = store(cx).update(cx, |s, cx| s.flush(paths, false, true, cx));
+    let flush = store(cx).update(cx, |s, cx| s.flush(paths, false, false, cx));
     cx.spawn(async move |cx| {
         let by_path: HashMap<_, _> = match flush.await {
             Ok(pairs) => pairs.into_iter().collect(),
@@ -248,6 +248,12 @@ fn finish_quit(cx: &mut App) {
 /// Flush all dirty open windows within a deadline, surface any blocker, then flush the final session and quit.
 pub fn request_quit(cx: &mut App) {
     let shells = live_shells(None, cx);
+    for (handle, shell) in &shells {
+        let page = shell.read(cx).page.clone();
+        let _ = handle.update(cx, |_, window, cx| {
+            page.update(cx, |p, cx| p.dismiss_overlays(window, cx));
+        });
+    }
     if shells.is_empty() {
         return finish_quit(cx);
     }
@@ -259,11 +265,7 @@ pub fn request_quit(cx: &mut App) {
     let has_session = cx
         .try_global::<Notebooks>()
         .is_some_and(|n| n.session.is_some());
-    if !has_session
-        && paths
-            .iter()
-            .all(|p| !st.read(cx).is_leased(p) && st.read(cx).is_clean(p, cx))
-    {
+    if !has_session && paths.iter().all(|p| st.read(cx).is_clean(p, cx)) {
         return finish_quit(cx);
     }
     let leave = flush_for_leave(paths, None, "quitting", cx);

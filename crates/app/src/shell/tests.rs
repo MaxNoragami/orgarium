@@ -283,7 +283,7 @@ fn external_conflict_blocks_overwrite_and_stays_on_note() {
 }
 
 #[test]
-fn document_lease_blocks_navigation_and_close_until_dropped() {
+fn document_lease_blocks_navigation_but_not_close() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = notes(
         &real(&dir),
@@ -295,12 +295,13 @@ fn document_lease_blocks_navigation_and_close_until_dropped() {
     set_leased(&shell, cx, true);
     follow(&shell, cx, "target");
     shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
-    let can_close = shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
-    assert!(!can_close, "a leased document cannot close");
 
     set_leased(&shell, cx, false);
     follow(&shell, cx, "target");
     shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), b));
+
+    set_leased(&shell, cx, true);
+    assert!(shell.update_in(cx, |s, w, cx| s.request_close(w, cx)));
 }
 
 #[test]
