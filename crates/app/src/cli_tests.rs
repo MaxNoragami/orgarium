@@ -9,11 +9,12 @@ fn run(args: &[&str]) -> Result<Command, String> {
 }
 
 fn open(notes: &[&str]) -> Command {
-    launch(false, notes)
+    launch(false, false, notes)
 }
 
-fn launch(foreground: bool, notes: &[&str]) -> Command {
+fn launch(daemon: bool, foreground: bool, notes: &[&str]) -> Command {
     Command::Open(Launch {
+        daemon,
         foreground,
         notes: notes.iter().map(PathBuf::from).collect(),
     })
@@ -27,8 +28,25 @@ fn foreground_in_any_form() {
             .copied()
             .filter(|a| !a.starts_with('-'))
             .collect();
-        assert_eq!(run(args), Ok(launch(true, &notes)), "{args:?}");
+        assert_eq!(run(args), Ok(launch(false, true, &notes)), "{args:?}");
     }
+}
+
+#[test]
+fn daemon_and_foreground_combine_in_any_order_and_form() {
+    let both = [
+        &["-df"][..],
+        &["-fd"],
+        &["-d", "-f"],
+        &["-f", "-d"],
+        &["--daemon", "--foreground"],
+        &["-d", "--foreground"],
+    ];
+    for args in both {
+        assert_eq!(run(args), Ok(launch(true, true, &[])), "{args:?}");
+    }
+    assert_eq!(run(&["-d", "a.org"]), Ok(launch(true, false, &["a.org"])));
+    assert_eq!(run(&["--daemon"]), Ok(launch(true, false, &[])));
 }
 
 #[test]

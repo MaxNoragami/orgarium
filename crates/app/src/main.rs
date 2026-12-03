@@ -7,7 +7,7 @@ mod licenses;
 mod shell;
 
 use gpui::{
-    App, AppContext, Bounds, Global, KeyBinding, Task, TitlebarOptions, WindowBounds,
+    App, AppContext, Bounds, Global, KeyBinding, QuitMode, Task, TitlebarOptions, WindowBounds,
     WindowDecorations, WindowOptions, px, size,
 };
 use runtime::{CanonicalPath, InstanceGuard, InstanceRole, SessionEntry, SingleInstance};
@@ -32,7 +32,10 @@ fn fail(msg: impl std::fmt::Display) -> ! {
 }
 
 /// The notes to open at launch, and whether they come from the last session.
-fn initial_entries(notes: Vec<PathBuf>) -> (Vec<SessionEntry>, bool) {
+fn initial_entries(notes: Vec<PathBuf>, daemon: bool) -> (Vec<SessionEntry>, bool) {
+    if notes.is_empty() && daemon {
+        return (Vec::new(), false);
+    }
     if notes.is_empty() {
         let entries = runtime::default_session_path()
             .and_then(|f| runtime::load_session(&f).ok())
@@ -65,12 +68,14 @@ fn main() {
         Ok(cli::Command::Help) => return print!("{}", cli::HELP),
         Err(e) => fail(format_args!("{e}\n{}", cli::USAGE)),
     };
-    let (entries, is_resume) = initial_entries(launch.notes);
+    let (entries, is_resume) = initial_entries(launch.notes, launch.daemon);
+    let daemon = launch.daemon;
     let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
     let standalone = std::env::var_os("ORGARIUM_STANDALONE").is_some();
     if !launch.foreground && !standalone {
         let notes = if is_resume { &[][..] } else { &paths[..] };
-        std::process::exit(launch::in_background(&[], notes, &paths));
+        let flags: &[&str] = if daemon { &["-d"] } else { &[] };
+        std::process::exit(launch::in_background(flags, notes, &paths));
     }
     let primary = if standalone {
         None
@@ -93,6 +98,9 @@ fn main() {
     app.run(move |cx: &mut App| {
         init(cx);
         shell::watch_exit_status(watched, cx);
+        if daemon {
+            cx.set_quit_mode(QuitMode::Explicit);
+        }
         match runtime::QuitSignals::listen() {
             Ok(mut signals) => cx
                 .spawn(async move |cx| {
@@ -131,15 +139,16 @@ fn main() {
                     .await;
             }
             cx.update(|cx| {
-                if !opened {
+                if !opened && !daemon {
                     failed.set(1);
-                    cx.quit();
-                } else {
+                    return cx.quit();
+                }
+                if opened {
                     shell::persist_session(cx);
                     cx.activate(true);
-                    if let Some(lock) = cx.try_global::<PrimaryLock>() {
-                        lock.0.mark_ready();
-                    }
+                }
+                if let Some(lock) = cx.try_global::<PrimaryLock>() {
+                    lock.0.mark_ready();
                 }
             });
         })

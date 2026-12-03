@@ -2,16 +2,17 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-pub const USAGE: &str = "usage: orgarium [-f] [NOTE.org...] | --licenses | --help";
+pub const USAGE: &str = "usage: orgarium [-df] [NOTE.org...] | --licenses | --help";
 
 pub const HELP: &str = "\
-usage: orgarium [-f] [NOTE.org...]
+usage: orgarium [-df] [NOTE.org...]
        orgarium --licenses | --help
 
 Open the notes in the running app. If it is not running, start it in the background.
-With no notes, open the notes that were open when the app last quit.
+With no notes, open the notes that were open when the app last quit, unless -d is given.
 In the background, the app writes its log to $XDG_STATE_HOME/orgarium/log.
 
+  -d, --daemon      keep the app running with no windows open
   -f, --foreground  run the app in this terminal and print its log here
       --licenses    print the licenses of the code the app is built from
   -h, --help        print this help
@@ -27,6 +28,7 @@ pub enum Command {
 /// Open these notes, or the last session when there are none.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Launch {
+    pub daemon: bool,
     pub foreground: bool,
     pub notes: Vec<PathBuf>,
 }
@@ -35,6 +37,7 @@ pub struct Launch {
 struct Flags {
     help: bool,
     licenses: bool,
+    daemon: bool,
     foreground: bool,
 }
 
@@ -56,6 +59,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
         return Ok(Command::Help);
     }
     let launch = Launch {
+        daemon: flags.daemon,
         foreground: flags.foreground,
         notes,
     };
@@ -71,6 +75,7 @@ impl Flags {
         match name {
             "help" => self.help = true,
             "licenses" => self.licenses = true,
+            "daemon" => self.daemon = true,
             "foreground" => self.foreground = true,
             _ => return Err(format!("unknown option --{name}")),
         }
@@ -80,6 +85,7 @@ impl Flags {
     fn short(&mut self, c: char) -> Result<(), String> {
         match c {
             'h' => self.help = true,
+            'd' => self.daemon = true,
             'f' => self.foreground = true,
             _ => return Err(format!("unknown option -{c}")),
         }
