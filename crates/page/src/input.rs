@@ -51,6 +51,7 @@ impl TextPage {
             self.editor.type_text(text);
         }
         self.changed(false, cx);
+        self.follow = true;
         start
     }
 }

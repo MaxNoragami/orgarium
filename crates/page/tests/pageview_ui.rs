@@ -256,3 +256,66 @@ fn all_pills_share_one_sans_face_and_chip_height_and_ranges_pair_with_en_dash() 
     assert!(view.read_with(cx, |v, _| v.is_picking()));
     cx.simulate_keystrokes("escape");
 }
+
+#[test]
+fn clicking_decorations_while_scrolled_away_from_the_caret_keeps_scroll() {
+    let mut org = String::from("Top line where the caret stays.\n\n");
+    for n in 0..80 {
+        org.push_str(&format!("Filler line {n}.\n\n"));
+    }
+    org.push_str("* TODO Bottom task\n- [ ] Check me\nDate <2026-12-10 Thu>\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    put_caret(&view, cx, 0);
+    // Scroll down to the bottom section while the caret remains at offset 0.
+    view.update(cx, |v, cx| v.scroll_to(px(10_000.), cx));
+    cx.run_until_parked();
+    let scrolled = view.read_with(cx, |v, _| v.scrolled());
+    assert!(
+        scrolled > px(1000.),
+        "scrolled far below caret: {scrolled:?}"
+    );
+    // 1. Toggle checkbox by click -> text changes, scroll stays.
+    let check_at = org.find("- [ ] Check me").unwrap();
+    let check_pt = view.read_with(cx, |v, _| v.margin_marker(check_at).unwrap().1);
+    cx.simulate_click(check_pt, Modifiers::none());
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.text().contains("- [X] Check me")));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.scrolled()),
+        scrolled,
+        "checkbox click must not jump back to caret"
+    );
+    // 2. Pick DONE from the TODO chip menu -> text changes, scroll stays.
+    let heading_block = view.read_with(cx, |v, _| {
+        let at = v.text().find("* TODO Bottom task").unwrap();
+        v.editor.note.block_at(at).unwrap()
+    });
+    let todo_pt = view.read_with(cx, |v, _| v.chip_point(heading_block, 0).unwrap());
+    cx.simulate_click(todo_pt, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.text().contains("* DONE Bottom task")));
+    assert!(
+        (view.read_with(cx, |v, _| v.scrolled()) - scrolled).abs() < px(40.),
+        "TODO menu click must not jump back to caret"
+    );
+    // 3. Edit date pill via picker -> scroll stays.
+    let pill_pt = view.read_with(cx, |v, _| v.pills_drawn().last().unwrap().center());
+    cx.simulate_click(pill_pt, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("right enter");
+    cx.run_until_parked();
+    assert!(
+        (view.read_with(cx, |v, _| v.scrolled()) - scrolled).abs() < px(40.),
+        "date picker edit must not jump back to caret"
+    );
+    // 4. Typing on the keyboard DOES bring the off-screen caret back into view.
+    cx.simulate_input("A");
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.scrolled()) < px(100.),
+        "typing at the caret scrolls back to it"
+    );
+}

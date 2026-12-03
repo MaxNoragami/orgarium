@@ -31,7 +31,6 @@ impl TextPage {
         if self.editor.sel.is_empty() || spot.at < r.start || spot.at > r.end {
             self.editor.set_selection(Selection::caret(spot.at));
             self.changed(false, cx);
-            self.follow = false;
             self.affinity = spot.end && self.editor.sel.head == spot.at;
         }
         let some = !self.editor.sel.is_empty();

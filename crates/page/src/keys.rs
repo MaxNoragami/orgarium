@@ -54,7 +54,7 @@ impl TextPage {
         let el = bind::<DeadlineDate>(el, cx, |v, w, c| v.pick_planning(Deadline, w, c));
         let el = bind::<InsertDate>(el, cx, |v, w, c| v.insert_date(w, c));
         let el = bind::<ToggleCheckbox>(el, cx, |v, _, c| {
-            v.edit(c, |e| _ = e.toggle_checkbox_at_caret())
+            v.edit_at_caret(c, |e| _ = e.toggle_checkbox_at_caret())
         });
         let el = bind::<DemoteSubtree>(el, cx, |v, _, c| _ = v.shift_level(true, true, c));
         let el = bind::<PromoteSubtree>(el, cx, |v, _, c| _ = v.shift_level(false, true, c));
@@ -67,7 +67,7 @@ impl TextPage {
     /// Run `f` on the heading the caret is under, as one edit.
     fn on_heading(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut TextEditor, usize)) {
         if let Some(h) = self.editor.heading_at_caret() {
-            self.edit(cx, |e| f(e, h));
+            self.edit_at_caret(cx, |e| f(e, h));
         }
     }
 
@@ -90,7 +90,7 @@ impl TextPage {
         let Some(h) = self.editor.heading_line_at_caret() else {
             return false;
         };
-        self.edit(cx, |e| _ = e.shift_level(h, demote, subtree));
+        self.edit_at_caret(cx, |e| _ = e.shift_level(h, demote, subtree));
         true
     }
 
