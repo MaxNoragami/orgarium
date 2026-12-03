@@ -333,7 +333,7 @@ impl Shell {
             self.finish_close(&path, owner, cx);
             return true;
         }
-        let leave = flush_for_leave(vec![path.clone()], Some(owner), "closing", None, cx);
+        let leave = flush_for_leave(vec![path.clone()], Some(owner), "closing", cx);
         self.pending_close = Some(
             cx.spawn_in(window, async move |this, cx| match leave.await {
                 Ok(flushed) => {

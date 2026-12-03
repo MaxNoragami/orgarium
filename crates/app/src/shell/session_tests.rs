@@ -110,37 +110,6 @@ fn quit_captures_final_session_after_flush() {
 }
 
 #[test]
-fn quit_timeout_surfaces_failing_note_and_reason_in_header() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let path = root.join("blocked.org");
-    fs::write(&path, "start").unwrap();
-
-    let mut app = app();
-    let clock = app.executor();
-    let (shell, cx) = open(&mut app, path.clone());
-
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("!");
-    let pause = IoPause::before();
-    shell.update(cx, |s, cx| s.request_quit(cx));
-    cx.run_until_parked();
-    assert!(pause.try_take_started());
-
-    clock.advance_clock(std::time::Duration::from_secs(3));
-    cx.run_until_parked();
-
-    let err = shell.read_with(cx, |s, _| s.error.clone());
-    assert!(
-        err.as_deref()
-            .is_some_and(|e| e.contains("blocked") && e.contains("timed out")),
-        "expected visible timeout error naming note, got: {err:?}"
-    );
-    pause.release();
-    cx.run_until_parked();
-}
-
-#[test]
 fn close_and_multi_window_quit_surface_conflict_with_note_name() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
@@ -234,41 +203,6 @@ fn parses_file_urls_and_raw_paths_and_ignores_other_schemes() {
     );
     assert_eq!(crate::parse_open_url("https://example.com/a.org"), None);
     assert_eq!(crate::parse_open_url(""), None);
-}
-
-#[test]
-fn stalled_session_write_does_not_block_quit_past_deadline() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let path = root.join("note.org");
-    let session_file = root.join("session");
-    fs::write(&path, "clean note\n").unwrap();
-
-    let mut app = app();
-    let clock = app.executor();
-    let (shell, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
-
-    let pause = IoPause::before();
-    shell.update(cx, |s, cx| s.request_quit(cx));
-    cx.run_until_parked();
-    assert!(pause.try_take_started(), "final session write paused");
-    assert_eq!(
-        cx.update(|_, cx| quit_count_for_test(cx)),
-        0,
-        "quit waits for session write before deadline"
-    );
-
-    clock.advance_clock(std::time::Duration::from_secs(3));
-    cx.run_until_parked();
-    assert_eq!(
-        cx.update(|_, cx| quit_count_for_test(cx)),
-        1,
-        "stalled session write must not block quit past deadline"
-    );
-
-    pause.release();
-    cx.run_until_parked();
 }
 
 #[test]

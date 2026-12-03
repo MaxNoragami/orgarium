@@ -57,7 +57,7 @@ pub enum StoreEvent {
 type Waiter = (
     u64,
     bool,
-    async_channel::Sender<Option<(CanonicalPath, Result<u64, SaveError>)>>,
+    async_channel::Sender<(CanonicalPath, Result<u64, SaveError>)>,
 );
 
 struct OpenDoc {
@@ -168,20 +168,19 @@ impl DocumentStore {
         check_lease: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<u64, SaveError>> {
-        let task = self.flush(vec![path.clone()], force, check_lease, None, cx);
+        let task = self.flush(vec![path.clone()], force, check_lease, cx);
         cx.spawn(async move |_, _| match task.await {
             Ok(pairs) => Ok(pairs.into_iter().next().map_or(0, |(_, r)| r)),
             Err((_, e)) => Err(e),
         })
     }
 
-    /// Flush all listed notes concurrently, enforcing leases if `check_lease` and optional `deadline`.
+    /// Flush all listed notes concurrently, enforcing leases if `check_lease`.
     pub fn flush(
         &mut self,
         paths: Vec<CanonicalPath>,
         force: bool,
         check_lease: bool,
-        deadline: Option<Duration>,
         cx: &mut Context<Self>,
     ) -> Task<FlushResult> {
         if check_lease && let Some(p) = paths.iter().find(|p| self.is_leased(p)) {
@@ -195,20 +194,13 @@ impl DocumentStore {
         for path in &paths {
             self.enqueue_waiter(path, force, tx.clone(), cx);
         }
-        let mut pending = paths;
         cx.spawn(async move |this, cx| {
-            let _timer = deadline.map(|d| {
-                let tx = tx.clone();
-                cx.spawn(async move |cx| {
-                    cx.background_executor().timer(d).await;
-                    let _ = tx.send(None).await;
-                })
-            });
             let (mut out, mut err, mut remaining) = (Vec::with_capacity(count), None, count);
             while remaining > 0 {
-                match rx.recv().await {
-                    Ok(Some((p, Ok(rev)))) => {
-                        let res = this.update(cx, |s, cx| {
+                let Ok((p, res)) = rx.recv().await else { break };
+                let res = match res {
+                    Ok(rev) => this
+                        .update(cx, |s, cx| {
                             let Some(d) = s.docs.get(&p) else {
                                 return Ok(Some(rev));
                             };
@@ -220,40 +212,16 @@ impl DocumentStore {
                             }
                             s.enqueue_waiter(&p, false, tx.clone(), cx);
                             Ok(None)
-                        });
-                        match res {
-                            Ok(Ok(Some(saved))) => {
-                                pending.retain(|x| x != &p);
-                                out.push((p, saved));
-                                remaining -= 1;
-                            }
-                            Ok(Ok(None)) => {}
-                            Ok(Err(e)) => {
-                                pending.retain(|x| x != &p);
-                                _ = err.get_or_insert((p, e));
-                                remaining -= 1;
-                            }
-                            Err(_) => {
-                                pending.retain(|x| x != &p);
-                                out.push((p, rev));
-                                remaining -= 1;
-                            }
-                        }
-                    }
-                    Ok(Some((p, Err(e)))) => {
-                        pending.retain(|x| x != &p);
-                        _ = err.get_or_insert((p, e));
-                        remaining -= 1;
-                    }
-                    _ => {
-                        return Err(err.unwrap_or_else(|| {
-                            (
-                                pending.remove(0),
-                                SaveError::Io("shutdown flush timed out".into()),
-                            )
-                        }));
-                    }
+                        })
+                        .unwrap_or(Ok(Some(rev))),
+                    Err(e) => Err(e),
+                };
+                match res {
+                    Ok(None) => continue,
+                    Ok(Some(saved)) => out.push((p, saved)),
+                    Err(e) => _ = err.get_or_insert((p, e)),
                 }
+                remaining -= 1;
             }
             err.map_or(Ok(out), Err)
         })
@@ -263,7 +231,7 @@ impl DocumentStore {
         &mut self,
         path: &CanonicalPath,
         force: bool,
-        tx: async_channel::Sender<Option<(CanonicalPath, Result<u64, SaveError>)>>,
+        tx: async_channel::Sender<(CanonicalPath, Result<u64, SaveError>)>,
         cx: &mut Context<Self>,
     ) {
         if let Some(doc) = self.docs.get_mut(path) {
@@ -271,7 +239,7 @@ impl DocumentStore {
             doc.waiters.push((rev, force, tx));
             self.apply(path, Input::Flush { rev, force }, cx);
         } else {
-            let _ = tx.try_send(Some((path.clone(), Ok(0))));
+            let _ = tx.try_send((path.clone(), Ok(0)));
         }
     }
 
@@ -375,7 +343,7 @@ impl DocumentStore {
         if let Some(d) = self.docs.get_mut(path) {
             d.waiters.retain(|(t, f, tx)| {
                 if pred(*t, *f) {
-                    let _ = tx.try_send(Some((path.clone(), res.clone())));
+                    let _ = tx.try_send((path.clone(), res.clone()));
                     false
                 } else {
                     true

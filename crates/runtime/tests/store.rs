@@ -318,7 +318,7 @@ fn blocking_pool_executes_off_the_calling_thread() {
 }
 
 #[gpui::test]
-async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppContext) {
+async fn flush_all_saves_multiple_notes(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let a = CanonicalPath::resolve(&dir.path().join("a.org")).unwrap();
     let b = CanonicalPath::resolve(&dir.path().join("b.org")).unwrap();
@@ -336,44 +336,16 @@ async fn flush_all_saves_multiple_notes_and_respects_deadline(cx: &mut TestAppCo
         s
     });
 
-    let timed = store.update(cx, |s, cx| {
-        s.flush(
-            vec![a.clone(), b.clone()],
-            false,
-            false,
-            Some(Duration::from_millis(500)),
-            cx,
-        )
-    });
-    cx.run_until_parked();
-    cx.executor().advance_clock(Duration::from_millis(500));
-    cx.run_until_parked();
-    assert!(matches!(timed.await, Err((_, SaveError::Io(_)))));
-
-    pause.release();
-    pause.release();
-    cx.run_until_parked();
-    assert_eq!(fs::read_to_string(a.as_path()).unwrap(), "a1");
-    assert_eq!(fs::read_to_string(b.as_path()).unwrap(), "b1");
-
-    *ba.lock().unwrap() = (2, "a2".into());
-    *bb.lock().unwrap() = (2, "b2".into());
     let ok = store.update(cx, |s, cx| {
-        s.flush(
-            vec![a.clone(), b.clone()],
-            false,
-            false,
-            Some(Duration::from_secs(2)),
-            cx,
-        )
+        s.flush(vec![a.clone(), b.clone()], false, false, cx)
     });
     cx.run_until_parked();
     pause.release();
     pause.release();
     cx.run_until_parked();
     assert!(ok.await.is_ok());
-    assert_eq!(fs::read_to_string(a.as_path()).unwrap(), "a2");
-    assert_eq!(fs::read_to_string(b.as_path()).unwrap(), "b2");
+    assert_eq!(fs::read_to_string(a.as_path()).unwrap(), "a1");
+    assert_eq!(fs::read_to_string(b.as_path()).unwrap(), "b1");
 }
 
 #[gpui::test]

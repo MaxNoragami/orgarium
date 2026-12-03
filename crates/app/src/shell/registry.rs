@@ -4,9 +4,6 @@ use gpui::{AnyWindowHandle, App, AppContext, Entity, EntityId, Global, Task, Wea
 use runtime::{CanonicalPath, DocumentStore, Notebook, SaveError, SessionEntry, SessionWriter};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::time::Duration;
-
-const QUIT_FLUSH_DEADLINE: Duration = Duration::from_secs(2);
 
 struct Store(Entity<DocumentStore>);
 impl Global for Store {}
@@ -198,37 +195,24 @@ fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
     }
     let entries = collect_session(None, None, cx);
     let bg = cx.background_executor().clone();
-    let flush = cx
-        .global_mut::<Notebooks>()
-        .session
-        .as_mut()?
-        .flush(entries, &bg);
-    Some(cx.spawn(async move |cx| {
-        let (tx, rx) = async_channel::bounded(1);
-        let done = tx.clone();
-        let _wait = cx.spawn(async move |_| {
-            flush.await;
-            let _ = done.try_send(());
-        });
-        let _timer = cx.spawn(async move |cx| {
-            cx.background_executor().timer(QUIT_FLUSH_DEADLINE).await;
-            let _ = tx.try_send(());
-        });
-        let _ = rx.recv().await;
-    }))
+    Some(
+        cx.global_mut::<Notebooks>()
+            .session
+            .as_mut()?
+            .flush(entries, &bg),
+    )
 }
 
 type LeaveResult = Result<HashMap<CanonicalPath, u64>, (CanonicalPath, SaveError, String)>;
 
-/// Flush `paths` with lease enforcement and optional `deadline`, then verify target shells stayed clean.
+/// Flush `paths` with lease enforcement, then verify target shells stayed clean.
 pub(super) fn flush_for_leave(
     paths: Vec<CanonicalPath>,
     only: Option<EntityId>,
     verb: &'static str,
-    deadline: Option<Duration>,
     cx: &mut App,
 ) -> Task<LeaveResult> {
-    let flush = store(cx).update(cx, |s, cx| s.flush(paths, false, true, deadline, cx));
+    let flush = store(cx).update(cx, |s, cx| s.flush(paths, false, true, cx));
     cx.spawn(async move |cx| {
         let by_path: HashMap<_, _> = match flush.await {
             Ok(pairs) => pairs.into_iter().collect(),
@@ -282,7 +266,7 @@ pub fn request_quit(cx: &mut App) {
     {
         return finish_quit(cx);
     }
-    let leave = flush_for_leave(paths, None, "quitting", Some(QUIT_FLUSH_DEADLINE), cx);
+    let leave = flush_for_leave(paths, None, "quitting", cx);
     let task = cx.spawn(async move |cx| match leave.await {
         Err((failed, _, msg)) => cx.update(|cx| surface_on(&failed, msg, cx)),
         Ok(flushed) => {
