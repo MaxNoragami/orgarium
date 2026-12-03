@@ -119,8 +119,10 @@ pub fn decode_path(raw: &str) -> Option<PathBuf> {
             return None;
         }
         let wide: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
             .collect();
         return Some(PathBuf::from(
             <std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(&wide),
