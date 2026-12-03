@@ -1,6 +1,6 @@
 //! Start the app in the background and give the terminal back.
 use runtime::{CanonicalPath, SingleInstance};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -67,7 +67,7 @@ fn spawn(
         std::fs::create_dir_all(dir)?;
     }
     let out = std::fs::File::create(log)?;
-    let mut cmd = Command::new(std::env::current_exe()?);
+    let mut cmd = Command::new(app_exe()?);
     cmd.arg("-f")
         .args(flags)
         .arg("--")
@@ -88,6 +88,22 @@ fn spawn(
         );
     }
     cmd.spawn()
+}
+
+/// The program that runs the app: on Windows, the GUI build that the installer puts one folder above this console
+/// build in `bin`, so the app opens no console window. Anywhere else, or when there is none, this program.
+fn app_exe() -> std::io::Result<PathBuf> {
+    let me = std::env::current_exe()?;
+    #[cfg(windows)]
+    if let Some(gui) = me
+        .parent()
+        .and_then(Path::parent)
+        .map(|dir| dir.join("Orgarium.exe"))
+        .filter(|gui| gui.is_file())
+    {
+        return Ok(gui);
+    }
+    Ok(me)
 }
 
 /// Poll until the started app is up, exits, or `timeout` passes. `exited` gives whether the exit was a success.

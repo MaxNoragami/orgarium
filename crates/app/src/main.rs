@@ -1,4 +1,9 @@
 //! Orgarium: open an Org note and edit it.
+// The Windows GUI build opens no console. The console build, on the PATH, starts it.
+#![cfg_attr(
+    all(windows, feature = "windows-gui", not(test)),
+    windows_subsystem = "windows"
+)]
 mod cli;
 #[cfg(test)]
 mod cli_tests;
@@ -80,7 +85,9 @@ fn main() {
     let daemon = launch.daemon;
     let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
     let standalone = std::env::var_os("ORGARIUM_STANDALONE").is_some();
-    if !launch.foreground && !standalone {
+    // The GUI build has no terminal to give back, so it always runs in the foreground.
+    let foreground = launch.foreground || cfg!(all(windows, feature = "windows-gui"));
+    if !foreground && !standalone {
         let notes = if is_resume { &[][..] } else { &paths[..] };
         let flags: &[&str] = if daemon { &["-d"] } else { &[] };
         std::process::exit(launch::in_background(flags, notes, &paths));
