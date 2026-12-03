@@ -12,6 +12,7 @@ cargo run --bin orgarium -- path/to/note.org
 * Run the checks
 
 - ~make check~ runs formatting, Clippy, tests, and the file length check.
+- ~make windows~ runs Clippy for Windows, so code for one platform is checked on the other. It needs ~rustup target add x86_64-pc-windows-msvc~ and LLVM's ~llvm-rc~.
 - ~make docs-fuzz~ runs the parser checks over the docs as they are now.
 - ~NOTES_CORPUS=/path/to/notes make corpus~ runs the checks over real notes. Separate multiple folders with colons.
 - ~make bench~ times typing in a release build and fails when a key goes over its budget. Run it on a quiet machine.
