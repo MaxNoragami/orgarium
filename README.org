@@ -4,6 +4,8 @@
 
 Orgarium is a native Org-mode notes app built with Rust and GPUI. It renders plain ~.org~ files as a clean page with chips, date pickers, and toggles, while saving the exact Org text you would get from Emacs.
 
+#+html: <p align="center"><img src="assets/screenshots/picker-deadline.png" alt="The date picker open on a deadline with a time" width="49%"/> <img src="assets/screenshots/picker-range.png" alt="The date picker open on a date range" width="49%"/></p>
+
 It is in early development. See [[file:./docs/vision.org][vision]] for what is planned.
 
 * Build and run
