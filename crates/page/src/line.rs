@@ -106,6 +106,12 @@ impl RowText {
         out
     }
 
+    /// Baseline of this row from its top, as GPUI paints its segments in `line_height`.
+    pub fn baseline(&self, line_height: Pixels) -> Pixels {
+        let (ascent, descent) = self.metrics;
+        (line_height - ascent - descent) / 2. + ascent
+    }
+
     /// How far below the row's top an underline, or else a strike, is drawn in a row `line_height` tall, as GPUI places them for one shaped line.
     pub fn stroke_y(&self, line_height: Pixels, underline: bool) -> Pixels {
         let (ascent, descent) = self.metrics;

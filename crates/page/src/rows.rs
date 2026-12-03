@@ -269,7 +269,7 @@ fn chip_source(b: &Block, p: Point<Pixels>) -> Option<Range<usize>> {
         _ => None,
     });
     match chip.kind {
-        ChipKind::Todo => widgets.find_map(|(r, w)| matches!(w, Widget::Todo(_)).then_some(r)),
+        ChipKind::Todo => widgets.find_map(|(r, w)| matches!(w, Widget::Todo(..)).then_some(r)),
         ChipKind::Priority => {
             widgets.find_map(|(r, w)| matches!(w, Widget::Priority(_)).then_some(r))
         }
@@ -277,6 +277,5 @@ fn chip_source(b: &Block, p: Point<Pixels>) -> Option<Range<usize>> {
             .filter_map(|(r, w)| matches!(w, Widget::Tag(_)).then_some(r))
             .nth(n),
         ChipKind::Key => widgets.find_map(|(r, w)| matches!(w, Widget::Key(_)).then_some(r)),
-        _ => None,
     }
 }

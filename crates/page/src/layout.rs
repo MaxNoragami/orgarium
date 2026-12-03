@@ -66,7 +66,7 @@ pub struct TextLayout {
     len: usize,
     leading: String,
     final_newline: bool,
-    today: chrono::NaiveDate,
+    pub(crate) today: chrono::NaiveDate,
     caches: Caches,
     /// How many rows the page has looked at, to find one or to paint, so far.
     pub(crate) looked: std::cell::Cell<usize>,

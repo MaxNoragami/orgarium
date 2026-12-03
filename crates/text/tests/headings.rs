@@ -29,7 +29,7 @@ fn empty_todo_heading_has_its_state_chip() {
     ] {
         assert_eq!(
             widgets(text),
-            [("TODO".to_owned(), Widget::Todo("TODO".into()))],
+            [("TODO".to_owned(), Widget::Todo("TODO".into(), false))],
             "{text:?}"
         );
     }
@@ -76,5 +76,5 @@ fn chips_follow_the_parser_across_tabs_and_spaces() {
     assert_eq!(texts, ["TODO", "[#A]"]);
 
     let found = widgets("*  TODO \t[#字]\tx\n");
-    assert_eq!(found, [("TODO".into(), Widget::Todo("TODO".into()))]);
+    assert_eq!(found, [("TODO".into(), Widget::Todo("TODO".into(), false))]);
 }

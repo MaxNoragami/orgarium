@@ -51,19 +51,14 @@ pub(crate) fn span(sp: Span, at: usize, text: &str, out: &mut Vec<Deco>) {
             children,
         } => {
             let inner = at + inner.start..at + inner.end;
-            let link = matches!(kind, MarkKind::Link(_));
             out.push(conceal(range.start..inner.start, range.clone(), None));
-            if link {
-                out.push(style(range.start..inner.start, Face::Muted));
-            }
+            out.push(style(range.start..inner.start, Face::Muted));
             out.push(style(inner.clone(), Face::Mark(kind)));
             for c in children {
                 span(c, at, text, out);
             }
             out.push(conceal(inner.end..range.end, range.clone(), None));
-            if link {
-                out.push(style(inner.end..range.end, Face::Muted));
-            }
+            out.push(style(inner.end..range.end, Face::Muted));
         }
     }
 }

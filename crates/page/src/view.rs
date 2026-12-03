@@ -174,15 +174,16 @@ impl TextPage {
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
         self.editor.set_selection(sel);
         self.changed(false, cx);
+        self.follow = true;
     }
 
-    /// After a key or edit: reveal at the caret again, keep it in view and redraw.
+    /// After a change: reveal at the caret again, emit changes, reset blink, and redraw.
+    /// Does not scroll the viewport; keyboard/caret actions opt into `self.follow = true`.
     pub(crate) fn changed(&mut self, keep_goal: bool, cx: &mut Context<Self>) {
         self.mouse_selection = None;
         if !keep_goal {
             self.goal_x = None;
         }
-        self.follow = true;
         self.affinity = false;
         self.unit = None;
         self.update_links();
@@ -227,6 +228,7 @@ impl TextPage {
             head: to.at,
         });
         self.changed(keep_goal, cx);
+        self.follow = true;
         self.affinity = to.end && self.editor.sel.head == to.at;
     }
 
@@ -251,6 +253,7 @@ impl TextPage {
             head: len,
         });
         self.changed(false, cx);
+        self.follow = true;
     }
 
     /// Typing after a pause starts a new undo step.
@@ -262,7 +265,7 @@ impl TextPage {
         self.edited_at = Some(now);
     }
 
-    /// Run `f` on the editor as one edit, unless a popover is open.
+    /// Run `f` on the editor as one edit, unless a popover is open. Keeps the current scroll position.
     pub(crate) fn edit(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut TextEditor)) {
         if self.has_overlay() {
             return;
@@ -273,6 +276,19 @@ impl TextPage {
         self.changed(false, cx);
     }
 
+    /// Run `f` as a keyboard edit at the caret, bringing the caret back into view.
+    pub(crate) fn edit_at_caret(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut TextEditor),
+    ) {
+        if self.has_overlay() {
+            return;
+        }
+        self.edit(cx, f);
+        self.follow = true;
+    }
+
     pub(crate) fn copy(&mut self, cut: bool, cx: &mut Context<Self>) {
         let r = self.editor.sel.range();
         if r.is_empty() {
@@ -280,13 +296,13 @@ impl TextPage {
         }
         cx.write_to_clipboard(ClipboardItem::new_string(self.text()[r].to_owned()));
         if cut {
-            self.edit(cx, |e| e.delete(Dir::Back, Unit::Grapheme));
+            self.edit_at_caret(cx, |e| e.delete(Dir::Back, Unit::Grapheme));
         }
     }
 
     pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
-            self.edit(cx, |e| e.type_text(&text));
+            self.edit_at_caret(cx, |e| e.type_text(&text));
         }
     }
 
@@ -343,6 +359,7 @@ fn bind<A: gpui::Action>(el: gpui::Div, cx: &mut Context<TextPage>, f: Handler) 
 fn go(v: &mut TextPage, c: &mut Context<TextPage>, dir: Dir, unit: Unit, extend: bool) {
     v.editor.move_caret(dir, unit, extend);
     v.changed(false, c);
+    v.follow = true;
 }
 
 impl TextPage {
@@ -384,25 +401,30 @@ impl TextPage {
     /// Keys that change the text.
     fn edits(el: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         use Dir::{Back, Forward};
-        let el = bind::<Backspace>(el, cx, |v, c| v.edit(c, |e| e.delete(Back, Unit::Grapheme)));
-        let el = bind::<Delete>(el, cx, |v, c| {
-            v.edit(c, |e| e.delete(Forward, Unit::Grapheme))
+        let el = bind::<Backspace>(el, cx, |v, c| {
+            v.edit_at_caret(c, |e| e.delete(Back, Unit::Grapheme))
         });
-        let el = bind::<DeleteWordBack>(el, cx, |v, c| v.edit(c, |e| e.delete(Back, Unit::Word)));
-        let el =
-            bind::<DeleteWordForward>(el, cx, |v, c| v.edit(c, |e| e.delete(Forward, Unit::Word)));
+        let el = bind::<Delete>(el, cx, |v, c| {
+            v.edit_at_caret(c, |e| e.delete(Forward, Unit::Grapheme))
+        });
+        let el = bind::<DeleteWordBack>(el, cx, |v, c| {
+            v.edit_at_caret(c, |e| e.delete(Back, Unit::Word))
+        });
+        let el = bind::<DeleteWordForward>(el, cx, |v, c| {
+            v.edit_at_caret(c, |e| e.delete(Forward, Unit::Word))
+        });
         let el = bind::<Enter>(el, cx, |v, c| {
             if !v.completion_accept(c) {
-                v.edit(c, TextEditor::enter);
+                v.edit_at_caret(c, TextEditor::enter);
             }
         });
-        let el = bind::<LineBreak>(el, cx, |v, c| v.edit(c, |e| e.type_text("\n")));
+        let el = bind::<LineBreak>(el, cx, |v, c| v.edit_at_caret(c, |e| e.type_text("\n")));
         let el = bind::<Indent>(el, cx, |v, c| {
             if v.completion_accept(c) {
                 return;
             }
             if !v.shift_level(true, false, c) {
-                v.edit(c, |e| {
+                v.edit_at_caret(c, |e| {
                     if !e.indent_items(false) {
                         e.type_text("  ");
                     }
@@ -411,16 +433,16 @@ impl TextPage {
         });
         let el = bind::<Outdent>(el, cx, |v, c| {
             if !v.shift_level(false, false, c) {
-                v.edit(c, |e| _ = e.indent_items(true))
+                v.edit_at_caret(c, |e| _ = e.indent_items(true))
             }
         });
-        let el = bind::<Undo>(el, cx, |v, c| v.edit(c, |e| _ = e.undo()));
-        let el = bind::<Redo>(el, cx, |v, c| v.edit(c, |e| _ = e.redo()));
-        let el = bind::<Bold>(el, cx, |v, c| v.edit(c, |e| e.toggle_mark('*')));
-        let el = bind::<Italic>(el, cx, |v, c| v.edit(c, |e| e.toggle_mark('/')));
-        let el = bind::<Underline>(el, cx, |v, c| v.edit(c, |e| e.toggle_mark('_')));
-        let el = bind::<Code>(el, cx, |v, c| v.edit(c, |e| e.toggle_mark('~')));
-        let el = bind::<Strike>(el, cx, |v, c| v.edit(c, |e| e.toggle_mark('+')));
+        let el = bind::<Undo>(el, cx, |v, c| v.edit_at_caret(c, |e| _ = e.undo()));
+        let el = bind::<Redo>(el, cx, |v, c| v.edit_at_caret(c, |e| _ = e.redo()));
+        let el = bind::<Bold>(el, cx, |v, c| v.edit_at_caret(c, |e| e.toggle_mark('*')));
+        let el = bind::<Italic>(el, cx, |v, c| v.edit_at_caret(c, |e| e.toggle_mark('/')));
+        let el = bind::<Underline>(el, cx, |v, c| v.edit_at_caret(c, |e| e.toggle_mark('_')));
+        let el = bind::<Code>(el, cx, |v, c| v.edit_at_caret(c, |e| e.toggle_mark('~')));
+        let el = bind::<Strike>(el, cx, |v, c| v.edit_at_caret(c, |e| e.toggle_mark('+')));
         let el = bind::<Copy>(el, cx, |v, c| v.copy(false, c));
         let el = bind::<Cut>(el, cx, |v, c| v.copy(true, c));
         bind::<Paste>(el, cx, |v, c| v.paste(c))

@@ -125,7 +125,7 @@ impl TextPage {
             return false;
         };
         let note = self.links.notes[i].clone();
-        self.edit(cx, |e| e.insert_link(range, &note.target, &note.title));
+        self.edit_at_caret(cx, |e| e.insert_link(range, &note.target, &note.title));
         true
     }
 
@@ -166,7 +166,9 @@ impl TextPage {
             .on_action(cx.listener(|v, _: &OpenLink, _, cx| v.open_link(cx)))
             .on_action(cx.listener(|v, _: &EditLink, w, cx| v.edit_link(w, cx)))
             .on_action(cx.listener(|v, _: &CopyLink, _, cx| v.copy_link(cx)))
-            .on_action(cx.listener(|v, _: &RemoveLink, _, cx| v.edit(cx, |e| e.remove_link())))
+            .on_action(
+                cx.listener(|v, _: &RemoveLink, _, cx| v.edit_at_caret(cx, |e| e.remove_link())),
+            )
     }
 
     pub(crate) fn link_overlay(

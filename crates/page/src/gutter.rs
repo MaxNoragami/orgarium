@@ -78,7 +78,7 @@ fn number(n: &str, style: &BlockStyle, window: &Window) -> ShapedLine {
         .shape_line(text, style.size, &[run], None)
 }
 
-/// Height above the baseline at `fraction` of the font size, from the block top: about 0.21 is the middle of lowercase letters, 0.34 of capitals. Margin markers and chips are centred there. The baseline comes from the block's own font, so it holds still while text changes.
+/// Height above the baseline at `fraction` of the font size, from the block top (e.g. `x_height / 2` for lowercase optical middle). List markers are centred there. The baseline comes from the block's own font, so it holds still while text changes.
 pub(super) fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels {
     let font = style::face(style.family, style.weight, false);
     let ts = window.text_system();

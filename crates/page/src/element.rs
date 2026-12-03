@@ -186,6 +186,7 @@ fn paint(
         window.paint_quad(fill(r + origin, style::hover()).corner_radii(px(6.)));
     }
     paint_backdrops(&layout, origin, &visible, window);
+    super::pills::paint_code_bg(&layout, origin, &visible, window);
     for r in rects {
         let on = layout.quote_under(r.center());
         let tint = on.map_or_else(style::selection, |q| {
@@ -196,11 +197,7 @@ fn paint(
     let (mut painted, mut texts) = view.update(cx, |v, _| v.take_records());
     for b in layout.blocks_in(&visible) {
         let at = origin + point(b.left, b.top);
-        for (range, bg) in &b.pills {
-            for r in pill_rects(b, range.clone()) {
-                window.paint_quad(fill(r + origin, *bg).corner_radii(px(5.)));
-            }
-        }
+        super::pills::paint_pills(b, origin, window);
         if let Some(g) = &b.gutter {
             let c = origin + point(g.center.x, b.top + g.center.y);
             crate::markers::paint(&g.marker, c, g.size, b.style.line_height, window, cx);
@@ -309,24 +306,6 @@ fn paint_chips(
     }
 }
 
-/// A widget's pastel: its shown range, a little taller than its text.
-pub(super) fn pill_rects(b: &super::layout::Block, r: Range<usize>) -> Vec<Bounds<Pixels>> {
-    let lh = b.style.line_height;
-    let Some(l) = b.lines.iter().rfind(|l| l.start <= r.start) else {
-        return Vec::new();
-    };
-    let (a, z) = (r.start - l.start, (r.end - l.start).min(l.len));
-    let row = l.row_of(a, false);
-    let top = b.top + l.top + lh * row as f32;
-    let (y0, y1) = match b.chip_top {
-        Some(t) => (top + t, top + t + px(crate::chips::HEIGHT)),
-        None => (top + lh * 0.14, top + lh * 0.86),
-    };
-    (l.spans(row, a, z).into_iter())
-        .map(|(x0, x1)| Bounds::from_corners(point(b.left + x0, y0), point(b.left + x1, y1)))
-        .collect()
-}
-
 /// A press on the page: a side button is the app's and leaves the focus where it is; a right press opens the edit menu; a first press closes what is open or works a control; then it selects.
 fn press(
     v: &mut TextPage,
@@ -359,14 +338,14 @@ fn press(
             return;
         }
     }
-    if !first && v.menu.is_some() {
+    if v.menu.is_some() {
         v.close_menu(window, cx);
+        if first {
+            return;
+        }
     }
     let shift = e.modifiers.shift;
-    if first && (v.menu.is_some() || !shift) && v.menu_press(e.position, window, cx) {
-        return;
-    }
-    if first && !shift && (v.date_press(e.position, window, cx) || v.marker_press(e.position, cx)) {
+    if first && !shift && v.target_press(e.position, window, cx) {
         return;
     }
     if first && e.modifiers.secondary() && v.follow_link_at(e.position, cx) {

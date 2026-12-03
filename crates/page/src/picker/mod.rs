@@ -170,7 +170,6 @@ impl TextPage {
             },
             _ => {}
         });
-        self.follow = false;
     }
 
     /// Give the keyboard to the tab's control.
