@@ -201,6 +201,7 @@ pub fn in_code(n: usize) -> Case {
 }
 
 /// Time this thread has run on a CPU, from `CLOCK_THREAD_CPUTIME_ID`.
+#[cfg(unix)]
 fn on_cpu() -> Option<Duration> {
     let mut t = libc::timespec {
         tv_sec: 0,
@@ -211,6 +212,12 @@ fn on_cpu() -> Option<Duration> {
     let secs = u64::try_from(t.tv_sec).ok()?;
     let nanos = u32::try_from(t.tv_nsec).ok()?;
     ok.then(|| Duration::new(secs, nanos))
+}
+
+/// No per-thread CPU clock here, so the keys are held to the wall clock.
+#[cfg(not(unix))]
+fn on_cpu() -> Option<Duration> {
+    None
 }
 
 /// What each key of one run took: on the CPU, when the clock moved, and on the wall clock.

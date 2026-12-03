@@ -1,4 +1,4 @@
-use runtime::{CanonicalPath, DiskState, atomic_write, compare_and_write, hash_bytes};
+use runtime::{CanonicalPath, DiskState, compare_and_write, hash_bytes};
 use std::fs;
 use std::sync::Arc;
 
@@ -52,7 +52,7 @@ fn save_preserves_unix_permissions() {
     let mode = fs::metadata(path.as_path()).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "compare_and_write must preserve file mode");
 
-    atomic_write(path.as_path(), b"v3").unwrap();
+    runtime::atomic_write(path.as_path(), b"v3").unwrap();
     let mode2 = fs::metadata(path.as_path()).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode2, 0o600, "atomic_write must preserve file mode");
 }

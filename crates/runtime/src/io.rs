@@ -3,7 +3,7 @@ use crate::CanonicalPath;
 use crate::note_state::{DiskState, IoOutcome, SaveMode};
 use gpui::{App, BackgroundExecutor, Task};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -280,7 +280,7 @@ fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
 fn sync_parent_dir(path: &Path) {
     #[cfg(unix)]
     if let Some(dir) = path.parent()
-        && let Ok(f) = File::open(dir)
+        && let Ok(f) = fs::File::open(dir)
     {
         let _ = f.sync_all();
     }
