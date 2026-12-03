@@ -12,6 +12,16 @@ pub enum QuitSignal {
     Terminate,
 }
 
+impl QuitSignal {
+    /// The conventional exit status of a process this signal stopped: 128 plus its number.
+    pub fn exit_status(self) -> i32 {
+        match self {
+            Self::Interrupt => 130,
+            Self::Terminate => 143,
+        }
+    }
+}
+
 /// Holds the handlers while the app listens. SIGHUP is caught and dropped, so the app outlives the terminal that started it.
 pub struct QuitSignals(Signals);
 

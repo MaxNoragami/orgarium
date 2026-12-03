@@ -1,6 +1,8 @@
 //! Session snapshot tests: autosave caret updates, window close removal, and post-flush quit capture.
 use super::Shell;
-use super::registry::{quit_count_for_test, quit_on_signal, set_session_writer_for_test};
+use super::registry::{
+    quit_count_for_test, quit_on_signal, set_session_writer_for_test, watch_exit_status,
+};
 use super::tests::{app, cmd, notes, open, real};
 use runtime::test_support::IoPause;
 use runtime::{AUTOSAVE_DELAY, CanonicalPath, QuitSignal, load_session};
@@ -290,4 +292,20 @@ fn sigterm_saves_what_it_can_and_quits_without_asking() {
     assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
     assert_eq!(fs::read_to_string(&a).unwrap(), "theirs");
     assert_eq!(fs::read_to_string(&b).unwrap(), "b!");
+}
+
+#[test]
+fn signal_quits_exit_with_128_plus_the_signal() {
+    for (signal, status) in [(QuitSignal::Interrupt, 130), (QuitSignal::Terminate, 143)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = real(&dir).join("note.org");
+        fs::write(&path, "start").unwrap();
+        let mut app = app();
+        let (_, cx) = open(&mut app, path);
+        let cell = std::rc::Rc::new(std::cell::Cell::new(0));
+        cx.update(|_, cx| watch_exit_status(cell.clone(), cx));
+        cx.update(|_, cx| quit_on_signal(signal, cx));
+        cx.run_until_parked();
+        assert_eq!(cell.get(), status, "{signal:?}");
+    }
 }

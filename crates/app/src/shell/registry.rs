@@ -7,8 +7,10 @@ use gpui::{
 use runtime::{
     CanonicalPath, DocumentStore, Notebook, QuitSignal, SaveError, SessionEntry, SessionWriter,
 };
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 struct Store(Entity<DocumentStore>);
 impl Global for Store {}
@@ -286,34 +288,47 @@ async fn choose(path: &CanonicalPath, err: &SaveError, ask: Ask, cx: &mut AsyncA
     }
 }
 
+/// Where a quit leaves the status to exit with: 128 plus the signal that quit the app, else 0.
+struct ExitStatus(Rc<Cell<i32>>);
+impl Global for ExitStatus {}
+
+/// Report the exit status into `cell`, which `main` reads once the app stops running.
+pub fn watch_exit_status(cell: Rc<Cell<i32>>, cx: &mut App) {
+    cx.set_global(ExitStatus(cell));
+}
+
 fn quitting(cx: &App) -> bool {
     cx.try_global::<Notebooks>()
         .is_some_and(|n| n.quit_task.is_some())
 }
 
-fn finish_quit(cx: &mut App) {
+fn finish_quit(status: i32, cx: &mut App) {
     #[cfg(test)]
     if cx.has_global::<Notebooks>() {
         cx.global_mut::<Notebooks>().quit_count += 1;
+    }
+    if let Some(cell) = cx.try_global::<ExitStatus>() {
+        cell.0.set(status);
     }
     cx.quit();
 }
 
 /// Quit: close overlays, save every open note (asking about any that does not save), write the session, and exit.
 pub fn request_quit(cx: &mut App) {
-    start_quit(Ask::Window, cx);
+    start_quit(Ask::Window, 0, cx);
 }
 
 /// Quit for a signal. Ctrl-C asks like Quit and a second Ctrl-C exits at once. SIGTERM never asks.
 pub fn quit_on_signal(signal: QuitSignal, cx: &mut App) {
+    let status = signal.exit_status();
     match signal {
-        QuitSignal::Interrupt if quitting(cx) => finish_quit(cx),
-        QuitSignal::Interrupt => start_quit(Ask::WindowAndTerminal, cx),
-        QuitSignal::Terminate => start_quit(Ask::Nobody, cx),
+        QuitSignal::Interrupt if quitting(cx) => finish_quit(status, cx),
+        QuitSignal::Interrupt => start_quit(Ask::WindowAndTerminal, status, cx),
+        QuitSignal::Terminate => start_quit(Ask::Nobody, status, cx),
     }
 }
 
-fn start_quit(ask: Ask, cx: &mut App) {
+fn start_quit(ask: Ask, status: i32, cx: &mut App) {
     if ask != Ask::Nobody && quitting(cx) {
         return;
     }
@@ -343,7 +358,7 @@ fn start_quit(ask: Ask, cx: &mut App) {
         if let Some(session) = cx.update(flush_final_session) {
             session.await;
         }
-        cx.update(finish_quit);
+        cx.update(|cx| finish_quit(status, cx));
     });
     match notebooks_mut(cx) {
         Some(n) => n.quit_task = Some(task),

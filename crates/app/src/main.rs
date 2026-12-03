@@ -92,14 +92,17 @@ fn main() {
         }
     };
     let (url_tx, url_rx) = async_channel::unbounded::<PathBuf>();
+    let status = std::rc::Rc::new(std::cell::Cell::new(0));
     let app = gpui_platform::application();
     app.on_open_urls(move |urls| {
         for path in urls.iter().filter_map(|u| parse_open_url(u)) {
             let _ = url_tx.try_send(path);
         }
     });
+    let watched = status.clone();
     app.run(move |cx: &mut App| {
         init(cx);
+        shell::watch_exit_status(watched, cx);
         match runtime::QuitSignals::listen() {
             Ok(mut signals) => cx
                 .spawn(async move |cx| {
@@ -148,6 +151,10 @@ fn main() {
         })
         .detach();
     });
+    match status.get() {
+        0 => {}
+        status => std::process::exit(status),
+    }
 }
 
 /// Focus an existing window already showing `path`, or read the note and notebook root off-thread and open a window.
