@@ -1,4 +1,6 @@
 //! Orgarium: open an Org note and edit it.
+#[cfg(test)]
+mod cli_tests;
 mod licenses;
 mod shell;
 
@@ -14,6 +16,15 @@ const USAGE: &str = "usage: orgarium [NOTE.org] | orgarium --licenses";
 
 struct PrimaryLock(#[allow(dead_code)] InstanceGuard);
 impl Global for PrimaryLock {}
+
+/// Print a message on stderr. Unlike `eprintln!`, it cannot panic once the terminal that started the app is gone.
+pub(crate) fn report(msg: impl std::fmt::Display) {
+    report_to(std::io::stderr(), msg);
+}
+
+fn report_to(mut out: impl std::io::Write, msg: impl std::fmt::Display) {
+    let _ = writeln!(out, "orgarium: {msg}");
+}
 
 fn fail(msg: impl std::fmt::Display) -> ! {
     eprintln!("orgarium: {msg}");
@@ -165,14 +176,14 @@ pub(crate) fn open_or_focus_at(
                     true
                 }
                 Err(e) => {
-                    eprintln!("orgarium: {e}");
+                    report(e);
                     false
                 }
             }
         }),
         Err(e) => {
             if !require_existing || e.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("orgarium: {path}: {e}");
+                report(format_args!("{path}: {e}"));
             }
             false
         }
