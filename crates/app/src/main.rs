@@ -1,4 +1,5 @@
 //! Orgarium: open an Org note and edit it.
+mod cli;
 #[cfg(test)]
 mod cli_tests;
 mod licenses;
@@ -11,8 +12,6 @@ use gpui::{
 use runtime::{CanonicalPath, InstanceGuard, InstanceRole, SessionEntry, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
-
-const USAGE: &str = "usage: orgarium [NOTE.org] | orgarium --licenses";
 
 struct PrimaryLock(#[allow(dead_code)] InstanceGuard);
 impl Global for PrimaryLock {}
@@ -31,56 +30,41 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(2);
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Command {
-    Open(PathBuf),
-    Resume,
-    Licenses,
-}
-
-fn command(args: &[std::ffi::OsString]) -> Option<Command> {
-    match args {
-        [] => Some(Command::Resume),
-        [flag] if flag == "--licenses" => Some(Command::Licenses),
-        [note] => Some(Command::Open(PathBuf::from(note))),
-        _ => None,
-    }
-}
-
-fn initial_entries(cmd: Command) -> (Vec<SessionEntry>, bool) {
-    match cmd {
-        Command::Licenses => {
-            print!("{}", licenses::text());
-            std::process::exit(0);
+/// The notes to open at launch, and whether they come from the last session.
+fn initial_entries(notes: Vec<PathBuf>) -> (Vec<SessionEntry>, bool) {
+    if notes.is_empty() {
+        let entries = runtime::default_session_path()
+            .and_then(|f| runtime::load_session(&f).ok())
+            .unwrap_or_default();
+        if entries.is_empty() {
+            fail(cli::USAGE);
         }
-        Command::Open(path) => {
-            let canon = CanonicalPath::resolve(&path).unwrap_or_else(|e| {
+        return (entries, true);
+    }
+    let entries = notes
+        .iter()
+        .map(|path| {
+            let canon = CanonicalPath::resolve(path).unwrap_or_else(|e| {
                 eprintln!("orgarium: {}: {e}", path.display());
                 std::process::exit(1)
             });
-            (
-                vec![SessionEntry {
-                    path: canon,
-                    caret: 0,
-                }],
-                false,
-            )
-        }
-        Command::Resume => {
-            let entries = runtime::default_session_path()
-                .and_then(|f| runtime::load_session(&f).ok())
-                .unwrap_or_default();
-            if entries.is_empty() {
-                fail(USAGE);
+            SessionEntry {
+                path: canon,
+                caret: 0,
             }
-            (entries, true)
-        }
-    }
+        })
+        .collect();
+    (entries, false)
 }
 
 fn main() {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let (entries, is_resume) = initial_entries(command(&args).unwrap_or_else(|| fail(USAGE)));
+    let notes = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(cli::Command::Open(notes)) => notes,
+        Ok(cli::Command::Licenses) => return print!("{}", licenses::text()),
+        Ok(cli::Command::Help) => return print!("{}", cli::HELP),
+        Err(e) => fail(format_args!("{e}\n{}", cli::USAGE)),
+    };
+    let (entries, is_resume) = initial_entries(notes);
     let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
     let primary = if std::env::var_os("ORGARIUM_STANDALONE").is_some() {
         None

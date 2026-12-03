@@ -35,7 +35,7 @@ fn every_license_and_notice_in_the_sources_ships_in_full() {
 #[test]
 fn the_flag_prints_them() {
     assert_eq!(
-        crate::command(&["--licenses".into()]),
-        Some(crate::Command::Licenses)
+        crate::cli::parse(["--licenses".into()]),
+        Ok(crate::cli::Command::Licenses)
     );
 }
