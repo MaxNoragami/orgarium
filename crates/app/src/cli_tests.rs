@@ -1,5 +1,6 @@
 //! Command-line parsing and terminal output.
-use crate::cli::{Command, parse};
+use crate::cli::{Command, Launch, parse};
+use crate::launch::{Started, wait_for};
 use std::io;
 use std::path::PathBuf;
 
@@ -8,7 +9,46 @@ fn run(args: &[&str]) -> Result<Command, String> {
 }
 
 fn open(notes: &[&str]) -> Command {
-    Command::Open(notes.iter().map(PathBuf::from).collect())
+    launch(false, notes)
+}
+
+fn launch(foreground: bool, notes: &[&str]) -> Command {
+    Command::Open(Launch {
+        foreground,
+        notes: notes.iter().map(PathBuf::from).collect(),
+    })
+}
+
+#[test]
+fn foreground_in_any_form() {
+    for args in [&["-f"][..], &["--foreground"], &["a.org", "-f"]] {
+        let notes: Vec<_> = args
+            .iter()
+            .copied()
+            .filter(|a| !a.starts_with('-'))
+            .collect();
+        assert_eq!(run(args), Ok(launch(true, &notes)), "{args:?}");
+    }
+}
+
+#[test]
+fn a_started_app_counts_as_running_once_it_answers_or_hands_off() {
+    let ms = std::time::Duration::from_millis;
+    let mut polls = 0;
+    let answers_third = || {
+        polls += 1;
+        polls == 3
+    };
+    assert_eq!(wait_for(|| None, answers_third, ms(5000)), Started::Running);
+    assert_eq!(
+        wait_for(|| Some(true), || false, ms(5000)),
+        Started::Running
+    );
+    assert_eq!(
+        wait_for(|| Some(false), || false, ms(5000)),
+        Started::Failed
+    );
+    assert_eq!(wait_for(|| None, || false, ms(120)), Started::TimedOut);
 }
 
 #[test]
@@ -36,14 +76,14 @@ fn double_dash_ends_the_flags() {
 }
 
 #[test]
-fn unknown_flags_and_licenses_with_notes_are_errors() {
+fn unknown_flags_and_licenses_with_other_arguments_are_errors() {
     assert_eq!(run(&["-x"]), Err("unknown option -x".into()));
     assert_eq!(run(&["-hx"]), Err("unknown option -x".into()));
     assert_eq!(run(&["--bogus"]), Err("unknown option --bogus".into()));
-    assert_eq!(
-        run(&["--licenses", "a.org"]),
-        Err("--licenses takes no notes".into())
-    );
+    for args in [&["--licenses", "a.org"][..], &["--licenses", "-f"]] {
+        let want = Err("--licenses takes no other arguments".into());
+        assert_eq!(run(args), want, "{args:?}");
+    }
 }
 
 /// A stderr whose terminal is gone: every write fails.

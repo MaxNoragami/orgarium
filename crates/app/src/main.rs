@@ -2,6 +2,7 @@
 mod cli;
 #[cfg(test)]
 mod cli_tests;
+mod launch;
 mod licenses;
 mod shell;
 
@@ -13,7 +14,7 @@ use runtime::{CanonicalPath, InstanceGuard, InstanceRole, SessionEntry, SingleIn
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
-struct PrimaryLock(#[allow(dead_code)] InstanceGuard);
+struct PrimaryLock(InstanceGuard);
 impl Global for PrimaryLock {}
 
 /// Print a message on stderr. Unlike `eprintln!`, it cannot panic once the terminal that started the app is gone.
@@ -58,19 +59,24 @@ fn initial_entries(notes: Vec<PathBuf>) -> (Vec<SessionEntry>, bool) {
 }
 
 fn main() {
-    let notes = match cli::parse(std::env::args_os().skip(1)) {
-        Ok(cli::Command::Open(notes)) => notes,
+    let launch = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(cli::Command::Open(launch)) => launch,
         Ok(cli::Command::Licenses) => return print!("{}", licenses::text()),
         Ok(cli::Command::Help) => return print!("{}", cli::HELP),
         Err(e) => fail(format_args!("{e}\n{}", cli::USAGE)),
     };
-    let (entries, is_resume) = initial_entries(notes);
+    let (entries, is_resume) = initial_entries(launch.notes);
     let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
-    let primary = if std::env::var_os("ORGARIUM_STANDALONE").is_some() {
+    let standalone = std::env::var_os("ORGARIUM_STANDALONE").is_some();
+    if !launch.foreground && !standalone {
+        let notes = if is_resume { &[][..] } else { &paths[..] };
+        std::process::exit(launch::in_background(&[], notes, &paths));
+    }
+    let primary = if standalone {
         None
     } else {
         match SingleInstance::acquire(&paths) {
-            InstanceRole::HandedOff => return,
+            InstanceRole::HandedOff => return report("already running, opened the notes there"),
             InstanceRole::Primary { guard, incoming } => Some((guard, incoming)),
             InstanceRole::Standalone => None,
         }
@@ -83,7 +89,7 @@ fn main() {
             let _ = url_tx.try_send(path);
         }
     });
-    let watched = status.clone();
+    let (watched, failed) = (status.clone(), status.clone());
     app.run(move |cx: &mut App| {
         init(cx);
         shell::watch_exit_status(watched, cx);
@@ -126,10 +132,14 @@ fn main() {
             }
             cx.update(|cx| {
                 if !opened {
+                    failed.set(1);
                     cx.quit();
                 } else {
                     shell::persist_session(cx);
                     cx.activate(true);
+                    if let Some(lock) = cx.try_global::<PrimaryLock>() {
+                        lock.0.mark_ready();
+                    }
                 }
             });
         })
