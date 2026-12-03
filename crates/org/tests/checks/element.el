@@ -48,7 +48,7 @@
         ((memq type elements)
          (unless (org-element-lineage o opaque)
            (format "%s\n" type)))
-        ;; Radio links are implicit references that Folio does not support yet.
+        ;; Radio links are implicit references that Orgarium does not support yet.
         ((and (eq type 'link) (equal (org-element-property :type o) "radio")) nil)
         ((not (org-element-lineage o no-objects))
         (let ((begin (org-element-property :begin o))

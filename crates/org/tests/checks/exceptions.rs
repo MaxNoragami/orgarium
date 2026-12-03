@@ -1,6 +1,6 @@
 //! Where we read Org differently from Emacs on purpose: each exception rewrites only the odd construct, before both sides read the text.
 //!
-//! `docs/org-rules.org` gives the reading behind each one, and `docs/roadmap.org` lists the known gaps.
+//! `docs/org-rules.org` gives the reading behind each one.
 use org_model::{Block, BlockKind, LiteralKind};
 
 /// An exception: its name, and how it rewrites one block's source given the block before it.

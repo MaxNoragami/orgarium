@@ -227,19 +227,3 @@ fn emacs_reads_the_cases_as_expected() {
         assert_eq!(ours(src), theirs, "where objects start and end in {name}");
     }
 }
-
-#[test]
-#[ignore = "manual oracle inspection; set CASES to a file of NUL-separated examples"]
-fn zz_dump() {
-    let emacs = Emacs::find().unwrap();
-    let text = std::fs::read_to_string(std::env::var("CASES").unwrap()).unwrap();
-    let docs: Vec<&str> = text.split('\0').collect();
-    let (_, theirs) = emacs.run(&script("element.el"), &docs);
-    for (src, theirs) in docs.iter().zip(theirs) {
-        let o = ours(src);
-        eprintln!(
-            "{} {src:?}\n  emacs {theirs:?}\n  ours  {o:?}",
-            if o == theirs { "SAME" } else { "DIFF" }
-        );
-    }
-}
