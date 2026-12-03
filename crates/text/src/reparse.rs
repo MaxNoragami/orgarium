@@ -176,6 +176,11 @@ impl Note {
         {
             let was_done = old_blocks
                 .last()
+                .or_else(|| {
+                    new.start
+                        .checked_sub(1)
+                        .and_then(|j| self.doc.blocks.get(j))
+                })
                 .is_some_and(|b| crate::heading_done(b, &self.todo));
             let now_done = new
                 .end

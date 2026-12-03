@@ -338,14 +338,13 @@ fn press(
             return;
         }
     }
-    if !first && v.menu.is_some() {
+    if v.menu.is_some() {
         v.close_menu(window, cx);
+        if first {
+            return;
+        }
     }
     let shift = e.modifiers.shift;
-    if first && v.menu.is_some() {
-        v.close_menu(window, cx);
-        return;
-    }
     if first && !shift && v.target_press(e.position, window, cx) {
         return;
     }

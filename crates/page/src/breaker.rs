@@ -7,8 +7,8 @@ use gpui::{Pixels, TextRun, Window, px};
 use std::ops::Range;
 use std::sync::Arc;
 
-/// Chip-styled pill sizing: `(font_size, vertical_drop, only_label_weights)`.
-pub type ChipFace = (Pixels, Pixels, bool);
+/// Chip-styled pill sizing: `(font_size, only_label_weights)`.
+pub type ChipFace = (Pixels, bool);
 
 /// How a block's text is broken into rows.
 pub struct Wrap<'a> {
@@ -23,7 +23,6 @@ pub struct Wrap<'a> {
     pub hangs: &'a [Range<usize>],
     /// The size of code set in text of another face.
     pub code_size: Option<Pixels>,
-    /// The size of a chip-styled pill in the label face, how far below a row's top it is drawn, and whether only label weights (medium/semibold) take that size (for blocks already set in sans).
     pub chip: Option<ChipFace>,
     /// How far left of the text a hung prefix starts at least: a setting's key starts at the key column's left edge, and one wider than the column ends at the value.
     pub reach: Pixels,
@@ -49,9 +48,7 @@ impl Wrap<'_> {
         });
         match (self.code_size, self.chip, family) {
             (Some(c), _, Some(crate::style::MONO)) => c,
-            (_, Some((c, _, only_label)), Some(crate::style::SANS))
-                if !only_label || label_weight =>
-            {
+            (_, Some((c, only_label)), Some(crate::style::SANS)) if !only_label || label_weight => {
                 c
             }
             _ => self.size,
@@ -86,10 +83,9 @@ impl LineIn<'_> {
         (self.body, f32::from(self.hidden).to_bits()).hash(&mut h);
         f32::from(wrap.reach).to_bits().hash(&mut h);
         wrap.code_size.map(|c| f32::from(c).to_bits()).hash(&mut h);
-        (wrap
-            .chip
-            .map(|(s, d, m)| (f32::from(s).to_bits(), f32::from(d).to_bits(), m)))
-        .hash(&mut h);
+        wrap.chip
+            .map(|(s, m)| (f32::from(s).to_bits(), m))
+            .hash(&mut h);
         let first_indent = if self.start == 0 {
             wrap.first_indent
         } else {
@@ -240,7 +236,7 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
             sizes: &sizes,
             levels: &levels,
             runs: line.runs,
-            chip: wrap.chip.map(|(s, d, _)| (s, d)),
+            chip: wrap.chip.map(|(s, _)| s),
             start_x: if from == 0 { first_indent } else { px(0.) },
         };
         rows.push(row(drawn, row_in, &mut shape));

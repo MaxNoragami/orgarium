@@ -1,4 +1,4 @@
-//! PageView UI parity: two-part org-modern date pills, overdue/due-today/done tints, custom TODO states, bare link accent, inline code pills, muted revealed syntax, and code language pills.
+//! Date pills, overdue and done tints, bare links, inline code backgrounds, muted syntax, and code language pills.
 mod common;
 use chrono::{Duration, Local, NaiveDate};
 use common::{app, open, put_caret};
@@ -14,7 +14,7 @@ fn org_date(d: NaiveDate, time: Option<&str>) -> String {
 }
 
 #[test]
-fn date_pills_split_into_two_org_modern_parts_when_timed_or_repeating() {
+fn date_pills_split_when_timed_or_repeating() {
     let today = Local::now().date_naive();
     let future = org_date(today + Duration::days(5), Some("09:00-10:30 +1w"));
     let plain = org_date(today + Duration::days(6), None);
@@ -43,7 +43,6 @@ fn date_pills_split_into_two_org_modern_parts_when_timed_or_repeating() {
             .any(|(t, c)| t.contains("09:00") && *c == style::paper()),
         "tail text painted in paper color: {painted:?}"
     );
-    // Clicking the inverted tail opens the picker just like clicking the head.
     cx.simulate_click(tail_box.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.is_picking()));
@@ -73,22 +72,17 @@ fn planning_dates_tint_overdue_due_today_closed_and_update_when_marked_done() {
     put_caret(&view, cx, org.len());
     let parts = view.read_with(cx, |v, _| v.pill_parts());
     assert_eq!(parts.len(), 5, "{parts:?}");
-    // 0: overdue open deadline -> overdue tint + overdue inverted tail
     assert_eq!(parts[0].0.1, chips::overdue().1, "overdue head");
     assert_eq!(parts[0].1.unwrap().1, chips::overdue().0, "overdue tail");
-    // 1: due today open scheduled -> due_today tint + due_today inverted tail
     assert_eq!(parts[1].0.1, chips::due_today().1, "due today head");
     assert_eq!(
         parts[1].1.unwrap().1,
         chips::due_today().0,
         "due today tail"
     );
-    // 2: future open scheduled -> calm date tint
     assert_eq!(parts[2].0.1, chips::date().1, "future head");
-    // 3: CLOSED -> neutral tint
     assert_eq!(parts[3].0.1, chips::neutral().1, "closed head");
     assert_eq!(parts[3].1.unwrap().1, chips::neutral().0, "closed tail");
-    // 4: past deadline under CANCELLED (custom done keyword) -> calm date tint, NOT overdue!
     assert_eq!(parts[4].0.1, chips::date().1, "done heading not overdue");
     let painted_chips = view.read_with(cx, |v, _| v.chips_painted().to_vec());
     let cancelled = painted_chips
@@ -100,7 +94,6 @@ fn planning_dates_tint_overdue_due_today_closed_and_update_when_marked_done() {
         chips::todo("CANCELLED", true),
         "custom done keyword takes done colours"
     );
-    // Toggling the first heading from TODO to DONE clears the overdue tint without full reload.
     let late = org.find("Late").unwrap();
     put_caret(&view, cx, late);
     view.update(cx, |v, cx| {
@@ -114,7 +107,6 @@ fn planning_dates_tint_overdue_due_today_closed_and_update_when_marked_done() {
     });
     put_caret(&view, cx, view.read_with(cx, |v, _| v.text().len()));
     let after = view.read_with(cx, |v, _| v.pill_parts());
-    // Now block 2 has CLOSED + DEADLINE (both non-overdue!).
     assert_eq!(after[0].0.1, chips::neutral().1, "added CLOSED is neutral");
     assert_eq!(
         after[1].0.1,
@@ -138,7 +130,7 @@ fn bare_links_use_accent_and_inline_code_and_code_lang_get_pills() {
         "closed bare link uses accent: {painted:?}"
     );
     assert_eq!(
-        view.read_with(cx, |v, _| v.inline_code_pills()),
+        view.read_with(cx, |v, _| v.inline_code_boxes().len()),
         2,
         "~inline~ and =verb= each get an inline code background"
     );
@@ -191,7 +183,6 @@ fn all_pills_share_one_sans_face_and_chip_height_and_ranges_pair_with_en_dash() 
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
     put_caret(&view, cx, org.len());
-    // chip_boxes[0] is the `date` setting key (row-tall, no box); chip_boxes[1] is `TODO`; chip_boxes[2] is `:work:`.
     let (key, todo, tag) = view.read_with(cx, |v, _| {
         let c = v.chip_boxes();
         (c[0], c[1], c[2])
@@ -200,24 +191,21 @@ fn all_pills_share_one_sans_face_and_chip_height_and_ranges_pair_with_en_dash() 
     assert_eq!(
         todo.center().y,
         tag.center().y,
-        "heading TODO and tag share one optical middle"
+        "heading TODO and tag share one row middle"
     );
     let parts = view.read_with(cx, |v, _| v.pill_parts());
-    // Setting date pill is centred on the exact same row middle as its `date` key label.
     let setting_date = view.read_with(cx, |v, _| v.to_page_point(parts[0].0.0.center()));
     assert!(
         (setting_date.y - key.center().y).abs() < px(0.5),
         "setting date pill aligns with its key: {setting_date:?} vs {:?}",
         key.center()
     );
-    // Heading inline date pill aligns with TODO and tag on the heading's optical middle.
     let heading_date = view.read_with(cx, |v, _| v.to_page_point(parts[1].0.0.center()));
     assert!(
         (heading_date.y - todo.center().y).abs() < px(0.5),
         "heading date pill aligns with TODO: {heading_date:?} vs {:?}",
         todo.center()
     );
-    // setting date + heading date + planning + props + plain + 2 range segs + 2 timed range segs + code lang = 10 segments
     assert_eq!(parts.len(), 10, "{parts:?}");
     for ((head, _), tail) in &parts {
         assert_eq!(
@@ -229,9 +217,7 @@ fn all_pills_share_one_sans_face_and_chip_height_and_ranges_pair_with_en_dash() 
             assert_eq!(t.size.height, todo.size.height);
         }
     }
-    // Check both timed range segments carry inverted tails.
     assert!(parts[7].1.is_some() && parts[8].1.is_some());
-    // Every date pill and property pill uses Noto Sans 12 px, even inline in prose and in settings.
     for needle in [
         "2026-12-03",
         "2026-12-08",
@@ -246,11 +232,9 @@ fn all_pills_share_one_sans_face_and_chip_height_and_ranges_pair_with_en_dash() 
         let face = view.read_with(cx, |v, _| v.face_at(at)).unwrap();
         assert_eq!(face, (style::SANS.to_owned(), px(chips::LABEL)), "{needle}");
     }
-    // No unicode arrow in shown text for multi-day ranges.
     let body = view.read_with(cx, |v, _| v.shown_at(org.find("Plain").unwrap()));
     assert!(!body.contains('→'), "no unicode arrow: {body:?}");
     assert!(body.contains(" – "), "en-dash separator: {body:?}");
-    // Clicking the second half of a multi-day range still opens the picker.
     cx.simulate_click(parts[6].0.0.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.is_picking()));
@@ -267,7 +251,6 @@ fn clicking_decorations_while_scrolled_away_from_the_caret_keeps_scroll() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, &org);
     put_caret(&view, cx, 0);
-    // Scroll down to the bottom section while the caret remains at offset 0.
     view.update(cx, |v, cx| v.scroll_to(px(10_000.), cx));
     cx.run_until_parked();
     let scrolled = view.read_with(cx, |v, _| v.scrolled());
@@ -275,7 +258,6 @@ fn clicking_decorations_while_scrolled_away_from_the_caret_keeps_scroll() {
         scrolled > px(1000.),
         "scrolled far below caret: {scrolled:?}"
     );
-    // 1. Toggle checkbox by click -> text changes, scroll stays.
     let check_at = org.find("- [ ] Check me").unwrap();
     let check_pt = view.read_with(cx, |v, _| v.margin_marker(check_at).unwrap().1);
     cx.simulate_click(check_pt, Modifiers::none());
@@ -286,7 +268,6 @@ fn clicking_decorations_while_scrolled_away_from_the_caret_keeps_scroll() {
         scrolled,
         "checkbox click must not jump back to caret"
     );
-    // 2. Pick DONE from the TODO chip menu -> text changes, scroll stays.
     let heading_block = view.read_with(cx, |v, _| {
         let at = v.text().find("* TODO Bottom task").unwrap();
         v.editor.note.block_at(at).unwrap()
@@ -301,7 +282,6 @@ fn clicking_decorations_while_scrolled_away_from_the_caret_keeps_scroll() {
         (view.read_with(cx, |v, _| v.scrolled()) - scrolled).abs() < px(40.),
         "TODO menu click must not jump back to caret"
     );
-    // 3. Edit date pill via picker -> scroll stays.
     let pill_pt = view.read_with(cx, |v, _| v.pills_drawn().last().unwrap().center());
     cx.simulate_click(pill_pt, Modifiers::none());
     cx.run_until_parked();
@@ -311,7 +291,6 @@ fn clicking_decorations_while_scrolled_away_from_the_caret_keeps_scroll() {
         (view.read_with(cx, |v, _| v.scrolled()) - scrolled).abs() < px(40.),
         "date picker edit must not jump back to caret"
     );
-    // 4. Typing on the keyboard DOES bring the off-screen caret back into view.
     cx.simulate_input("A");
     cx.run_until_parked();
     assert!(
@@ -328,7 +307,6 @@ fn inline_date_pills_sit_on_row_middle_and_code_and_links_hug_ink() {
     put_caret(&view, cx, org.len());
     let rows = view.read_with(cx, |v, _| v.rows());
     let parts = view.read_with(cx, |v, _| v.pill_parts());
-    // Inline timed date pill (row 0) sits centred on the row's vertical middle, not sagging below it.
     let (date_top, date_h) = rows[0];
     let date_mid = date_top + date_h / 2.;
     let pill_center = view.read_with(cx, |v, _| v.to_page_point(parts[0].0.0.center()));
@@ -337,7 +315,6 @@ fn inline_date_pills_sit_on_row_middle_and_code_and_links_hug_ink() {
         "inline date pill must sit on row middle ({date_mid:?}), got {:?}",
         pill_center.y
     );
-    // Bare link pill and inline code boxes (row 2) hug glyph ink tightly with balanced padding.
     let (code_top, code_h) = rows[2];
     let link_win = parts[1].0.0;
     let link_top = view
@@ -373,7 +350,6 @@ fn editing_todo_setting_updates_done_chips_and_planning_overdue_tint() {
     let (view, cx) = open(&mut cx, &org);
     view.update(cx, |v, _| v.record_chips());
     put_caret(&view, cx, org.len());
-    // HOLD is active: chip uses active colours and past deadline is overdue.
     let before_parts = view.read_with(cx, |v, _| v.pill_parts());
     assert_eq!(before_parts[0].0.1, chips::overdue().1);
     let before_hold = view
@@ -382,7 +358,6 @@ fn editing_todo_setting_updates_done_chips_and_planning_overdue_tint() {
         .find(|(t, ..)| t.as_ref() == "HOLD")
         .expect("HOLD chip");
     assert_eq!((before_hold.1, before_hold.2), chips::todo("HOLD", false));
-    // Move HOLD past the pipe in #+TODO: without reopening the page.
     let from = org.find("TODO HOLD | DONE").unwrap();
     let to = from + "TODO HOLD | DONE".len();
     view.update(cx, |v, cx| {

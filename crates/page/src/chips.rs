@@ -31,7 +31,6 @@ pub struct Chip {
 pub const HEIGHT: f32 = 21.;
 /// The size of a chip's label.
 pub const LABEL: f32 = 12.;
-/// Corner radius shared by chips and inline pills.
 pub const RADIUS: f32 = 5.;
 const PAD: f32 = 7.;
 pub const GAP: f32 = 6.;
@@ -143,14 +142,12 @@ impl Chip {
     }
 }
 
-/// Paint one rounded pill background when `bg` is visible.
 pub(crate) fn paint_pill(bounds: Bounds<Pixels>, bg: Hsla, window: &mut Window) {
     if bg.a > 0. {
         window.paint_quad(fill(bounds, bg).corner_radii(px(RADIUS)));
     }
 }
 
-/// Paint a two-part org-modern pill background: light `head` and inverted dark `tail` meeting at a sharp inner seam.
 pub(crate) fn paint_split_pill(
     head: Bounds<Pixels>,
     tail: Bounds<Pixels>,

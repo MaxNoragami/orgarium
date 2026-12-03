@@ -1,4 +1,4 @@
-//! Unified O(log N) hit-test and dispatch for interactive chips, pills, and gutter checkboxes.
+//! Click targets on the page: chips, date pills, gutter checkboxes, and setting keys.
 use super::pills::pill_rects_sized;
 use super::runs::PillAction;
 use super::view::TextPage;
@@ -24,7 +24,6 @@ enum Target {
 }
 
 impl TextPage {
-    /// Hit-test interactive targets (chips, date pills, checkboxes, setting keys) in one O(log N) block lookup.
     pub(crate) fn target_press(
         &mut self,
         p: Point<Pixels>,
@@ -61,7 +60,6 @@ impl TextPage {
             return None;
         }
         let local = p - point(px(0.), b.top);
-        // 1. Out-of-line chips: TODO/priority menus, tags, and setting keys.
         for c in &b.chips {
             if !c.bounds.contains(&local) {
                 continue;
@@ -86,7 +84,6 @@ impl TextPage {
                 _ => {}
             }
         }
-        // 2. Inline date / planning pills (same rects that paint them).
         for pill in &b.pills {
             let Some(action) = &pill.action else {
                 continue;
@@ -119,7 +116,6 @@ impl TextPage {
                 anchor: point(r.left(), r.bottom() + px(4.)),
             });
         }
-        // 3. Margin checkbox.
         if let Some(g) = &b.gutter
             && g.checkbox
             && (local.x - g.center.x).abs() <= px(12.)
@@ -127,7 +123,6 @@ impl TextPage {
         {
             return Some(Target::Checkbox(i));
         }
-        // 4. Empty setting row (click beside key/filetags opens the value).
         if b.shown.text.is_empty()
             && let Some(k) = b.chips.iter().find(|c| c.kind == ChipKind::Key)
         {

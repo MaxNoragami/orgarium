@@ -52,8 +52,8 @@ pub(super) struct RowIn<'a> {
     pub sizes: &'a [usize],
     pub levels: &'a [Level],
     pub runs: &'a [TextRun],
-    /// The size of a date set as a chip, and how far below the row's top it is drawn.
-    pub chip: Option<(Pixels, Pixels)>,
+    /// Font size of chip-styled pills, centred in the row rather than baseline-aligned.
+    pub chip: Option<Pixels>,
     /// Left edge where this row's text starts, from the block's text column.
     pub start_x: Pixels,
 }
@@ -105,9 +105,9 @@ pub(super) fn row(
         x += w;
     }
     let (ascent, descent) = on_one_baseline(&mut segments);
-    if let Some((size, drop)) = chip {
+    if let Some(size) = chip {
         let chips = segments.iter_mut().filter(|s| s.shaped.font_size == size);
-        chips.for_each(|s| s.drop = drop);
+        chips.for_each(|s| s.drop = px(0.));
     }
     let line_levels = split.then_some(levels);
     let clusters = clusters(drawn, &segments, ink..stop, line_levels);

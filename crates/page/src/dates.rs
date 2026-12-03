@@ -56,7 +56,7 @@ pub fn repeat(r: &Repeater) -> String {
     format!("↻ {every}{from}")
 }
 
-/// One or two `(head, tail)` parts of a timestamp for org-modern pills: a single date or same-day range returns one pair; a multi-day range returns two pairs joined by an en-dash.
+/// One `(head, tail)` pair for a single date or same-day range, or two for a multi-day range.
 pub fn pill_parts(t: &Timestamp, today: NaiveDate) -> Vec<(String, String)> {
     let time = |m: &Moment| {
         m.time.map_or_else(String::new, |t| {

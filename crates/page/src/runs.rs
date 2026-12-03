@@ -6,28 +6,24 @@ use org_model::{AtomKind, MarkKind, PlanningKind, Timestamp, When};
 use org_text::{Face, Piece, Shown, Widget};
 use std::ops::Range;
 
-/// Context needed to colour a block's widgets and pills.
 #[derive(Clone, Copy)]
 pub struct PillCtx {
     pub today: NaiveDate,
     pub code_block: bool,
 }
 
-/// What clicking an inline pill opens, if anything.
 #[derive(Clone, Debug)]
 pub enum PillAction {
     Date(Timestamp),
     Planning(PlanningKind, Timestamp),
 }
 
-/// One painted pill segment: its light head and optional inverted dark tail.
 #[derive(Clone, Debug)]
 pub struct PillSegment {
     pub head: Range<usize>,
     pub tail: Option<Range<usize>>,
 }
 
-/// A pastel drawn behind a widget or a code block's language (one segment, or two for a multi-day range).
 #[derive(Clone, Debug)]
 pub struct Pill {
     pub range: Range<usize>,
@@ -36,11 +32,16 @@ pub struct Pill {
     pub fg: Hsla,
     pub bg: Hsla,
     pub segments: Vec<PillSegment>,
-    /// Whether this pill uses the uniform chip height (`chips::HEIGHT`) rather than prose line height.
     pub chip_sized: bool,
-    /// Extra horizontal padding around the text for unpadded labels such as a code block's language.
     pub pad: Pixels,
     pub action: Option<PillAction>,
+}
+
+fn is_chip_widget(w: &Widget) -> bool {
+    matches!(
+        w,
+        Widget::Date(_) | Widget::Planning(..) | Widget::Properties(_)
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,7 +51,6 @@ enum DatePart {
     Sep,
 }
 
-/// Shown text and relative `PillSegment` ranges of a date or planning widget.
 fn date_layout(w: &Widget, today: NaiveDate) -> Option<(String, Vec<PillSegment>)> {
     let (prefix, stamp) = match w {
         Widget::Date(t) => ("", t),
@@ -95,7 +95,6 @@ fn date_layout(w: &Widget, today: NaiveDate) -> Option<(String, Vec<PillSegment>
     Some((text, segs))
 }
 
-/// Which part of a date pill byte `offset` (relative to the widget's `shown.start`) falls in.
 fn date_part_at(segs: &[PillSegment], offset: usize) -> DatePart {
     for s in segs {
         if s.head.contains(&offset) {
@@ -241,10 +240,7 @@ fn run(
         has(&MarkKind::Code) || has(&MarkKind::Verbatim) || faces.iter().any(|f| **f == Face::Code);
     let hidden_label = matches!(piece, Some(Piece::Hidden { .. }));
     let lang = ctx.code_block && hidden_label;
-    let is_chip = matches!(
-        widget,
-        Some(Widget::Date(_) | Widget::Planning(..) | Widget::Properties(_))
-    ) || lang;
+    let is_chip = widget.is_some_and(is_chip_widget) || lang;
     let weight = match (date_part, is_chip, has(&MarkKind::Bold)) {
         (Some(DatePart::Tail), _, _) => FontWeight::SEMIBOLD,
         (_, true, _) => FontWeight::MEDIUM,
@@ -292,7 +288,6 @@ pub fn code_ranges(shown: &Shown) -> Vec<Range<usize>> {
     })
 }
 
-/// The shown ranges of inline `~code~` and `=verbatim=` marks, in order and merged.
 pub fn inline_code_ranges(shown: &Shown) -> Vec<Range<usize>> {
     merged_faces(shown, |f| {
         matches!(f, Face::Mark(MarkKind::Code | MarkKind::Verbatim))
@@ -333,10 +328,7 @@ pub fn pills(shown: &Shown, ctx: PillCtx) -> Vec<Pill> {
                 widget,
             } if !shown.is_empty() && *widget != Widget::Space => {
                 let (fg, bg) = colors(widget, ctx.today);
-                let chip_sized = matches!(
-                    widget,
-                    Widget::Date(_) | Widget::Planning(..) | Widget::Properties(_)
-                );
+                let chip_sized = is_chip_widget(widget);
                 let action = match widget {
                     Widget::Date(stamp) => Some(PillAction::Date(stamp.clone())),
                     Widget::Planning(kind, stamp, _) => {

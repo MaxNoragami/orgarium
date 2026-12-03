@@ -99,11 +99,6 @@ impl Note {
         &self.doc
     }
 
-    /// The note's TODO states, as declared by `#+TODO:` lines or the defaults.
-    pub fn todo(&self) -> &org_syntax::TodoKeywords {
-        &self.todo
-    }
-
     /// Each block's id: a block keeps its id while edits leave it, the blank lines after it, and where it sits among the lists alone.
     pub fn ids(&self) -> &[u64] {
         &self.ids

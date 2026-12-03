@@ -115,18 +115,13 @@ impl TextPage {
         out
     }
 
-    /// Inline `~code~` and `=verbatim=` background ranges laid out on the page (for tests and tools).
-    pub fn inline_code_pills(&self) -> usize {
-        self.layout.blocks.iter().map(|b| b.code_bg.len()).sum()
-    }
-
     /// Drawn inline `~code~` and `=verbatim=` background rectangles, in page coordinates (for tests and tools).
     pub fn inline_code_boxes(&self) -> Vec<Bounds<Pixels>> {
         let mut out = Vec::new();
         for b in &self.layout.blocks {
             let sz = crate::style::code_size(b.style.family, b.style.size);
             for r in &b.code_bg {
-                out.extend(span_rects(b, r.clone(), sz, px(2.5)));
+                out.extend(span_rects(b, r.clone(), sz, px(super::pills::CODE_PAD)));
             }
         }
         out

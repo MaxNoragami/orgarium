@@ -51,10 +51,7 @@ pub struct Block {
     pub shown: Shown,
     pub lines: Vec<Line>,
     pub pills: Vec<Pill>,
-    /// Shown ranges of inline `~code~` and `=verbatim=` drawn on a subtle chip fill behind the text.
     pub code_bg: Vec<Range<usize>>,
-    /// Where a pill set as a chip starts below its row's top, as the chips beside the text do.
-    pub chip_top: Option<Pixels>,
     /// The chips, each standing for text counted from the block's start.
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
@@ -122,10 +119,9 @@ pub(super) fn shape(
     let wrap = (width - inset - left - px(8.)).max(px(40.));
     let chip = match place.look {
         Look::Planning | Look::Properties => None,
-        Look::Setting => Some((px(chips::LABEL), px(0.), true)),
-        _ => Some((px(chips::LABEL), px(0.), false)),
+        Look::Setting => Some((px(chips::LABEL), true)),
+        _ => Some((px(chips::LABEL), false)),
     };
-    let chip_top = Some(mid - px(chips::HEIGHT) / 2.);
     let (lines, top) = shape_lines(
         note.text(),
         &shown,
@@ -164,7 +160,6 @@ pub(super) fn shape(
         lines,
         pills,
         code_bg,
-        chip_top,
         chips,
         gutter,
     }
@@ -207,7 +202,6 @@ impl Block {
             lines: Vec::new(),
             pills: Vec::new(),
             code_bg: Vec::new(),
-            chip_top: None,
             chips: Vec::new(),
             gutter: None,
             place: Place {

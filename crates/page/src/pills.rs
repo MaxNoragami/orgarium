@@ -1,4 +1,4 @@
-//! Pill geometry, shared org-modern pill painting, inline code tints, and date picker helpers.
+//! Pill geometry, pill and inline-code painting, and date picker helpers.
 use super::layout::{Block, TextLayout};
 use super::view::TextPage;
 use crate::chips;
@@ -62,7 +62,8 @@ impl TextPage {
     }
 }
 
-/// Subtle rounded backgrounds behind inline `~code~` and `=verbatim=`, painted below selection highlights.
+pub(super) const CODE_PAD: f32 = 2.5;
+
 pub(super) fn paint_code_bg(
     layout: &TextLayout,
     origin: Point<Pixels>,
@@ -73,14 +74,13 @@ pub(super) fn paint_code_bg(
     for b in layout.blocks_in(visible) {
         let sz = style::code_size(b.style.family, b.style.size);
         for r in &b.code_bg {
-            for rect in span_rects(b, r.clone(), sz, px(2.5)) {
+            for rect in span_rects(b, r.clone(), sz, px(CODE_PAD)) {
                 window.paint_quad(fill(rect + origin, bg).corner_radii(px(4.)));
             }
         }
     }
 }
 
-/// Paint a block's pills through the shared `chips` pill primitives.
 pub(super) fn paint_pills(b: &Block, origin: Point<Pixels>, window: &mut Window) {
     for p in &b.pills {
         for seg in &p.segments {
@@ -111,14 +111,12 @@ pub(super) fn paint_pills(b: &Block, origin: Point<Pixels>, window: &mut Window)
     }
 }
 
-/// Vertical band snugly hugging glyphs of size `sz` around a row's `baseline`, with balanced top and bottom padding.
 fn ink_band(baseline: Pixels, lh: Pixels, sz: Pixels, pad: Pixels) -> (Pixels, Pixels) {
     let y0 = (baseline - sz * 0.72 - pad).max(px(0.));
     let y1 = (baseline + sz * 0.25 + pad).min(lh);
     (y0, y1)
 }
 
-/// Rectangles covering `r` across every row it touches, snugly hugging `sz` glyphs with horizontal `pad`.
 pub(super) fn span_rects(
     b: &Block,
     r: Range<usize>,
@@ -154,7 +152,6 @@ pub(super) fn span_rects(
     out
 }
 
-/// A pill's pastel with `pad` pixels added on either side, at chip height when `chip_sized` is true.
 pub(super) fn pill_rects_sized(
     b: &Block,
     r: Range<usize>,
@@ -168,12 +165,12 @@ pub(super) fn pill_rects_sized(
     let (a, z) = (r.start - l.start, (r.end - l.start).min(l.len));
     let row = l.row_of(a, false);
     let top = b.top + l.top + lh * row as f32;
-    let (y0, y1) = match b.chip_top.filter(|_| chip_sized) {
-        Some(t) => (top + t, top + t + px(chips::HEIGHT)),
-        None => {
-            let (b0, b1) = ink_band(l.rows[row].baseline(lh), lh, b.style.size, px(2.));
-            (top + b0, top + b1)
-        }
+    let (y0, y1) = if chip_sized {
+        let t = (lh - px(chips::HEIGHT)) / 2.;
+        (top + t, top + t + px(chips::HEIGHT))
+    } else {
+        let (b0, b1) = ink_band(l.rows[row].baseline(lh), lh, b.style.size, px(2.));
+        (top + b0, top + b1)
     };
     (l.spans(row, a, z).into_iter())
         .map(|(x0, x1)| {
