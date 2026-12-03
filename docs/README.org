@@ -1,12 +1,10 @@
 #+title: Documentation
 
-- [[file:./architecture.org][About the architecture]]: principles, the main concepts, decisions, and the next work.
-- [[file:./editing.org][Editing behavior]]: the caret, keys, and commands.
-- [[file:./rendering.org][Rendering and UI rules]]: how the page looks, and the test for each UI rule.
-- [[file:./org-parity.org][About Org parity]]: how closely the app follows Org.
-- [[file:./org-rules.org][Org rules]]: where the app reads or writes Org differently.
-- [[file:./testing.org][About the tests]]: references, inputs, and private notes.
-- [[file:./development.org][Set up a development machine]]: build, run, and test.
-- [[file:./requirements/README.org][Requirements]]: what the app needs and does not have yet.
-- [[file:./roadmap.org][Roadmap]]: the direction, with links to the open issues.
-- [[file:./writing.org][Writing rules]]: how to write these docs.
+- [[file:./development.org][Development setup]] — build, test, and Emacs parity checks.
+- [[file:./architecture.org][Architecture]] — crate layout, design principles, runtime, and performance.
+- [[file:./editing.org][Editing]] — keyboard shortcuts, selection, links, and date picker behavior.
+- [[file:./rendering.org][Rendering]] — layout, blocks, fonts, and UI controls.
+- [[file:./org-parity.org][Org parity]] — how closely Orgarium matches Emacs Org.
+- [[file:./org-rules.org][Org rules]] — documented differences from Emacs Org.
+- [[file:./testing.org][Testing]] — reference checks, fuzzing, and private note corpora.
+- [[file:./vision.org][Vision]] — planned features for a complete product.

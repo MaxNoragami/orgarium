@@ -1,30 +1,25 @@
 #+title: Contributing
 
-These rules apply to every change, by a person or a tool.
+* Checks
 
-* Before you commit
+Run ~make check~ before opening a pull request. It runs ~rustfmt~, ~clippy~ (~-D warnings~), all workspace tests, and the 500-line file limit check.
 
-Run ~make check~. It checks formatting, runs clippy with warnings as errors, runs all tests, and checks the file length limit. A commit lands only when it passes. If your change touches how real notes are read or written, also run ~make corpus~.
+If your change affects Org parsing or writing, also run ~make corpus~ against a folder of real notes if you have one. See [[file:./docs/development.org][Development setup]].
 
 * Code
 
-- Fix a bug at its cause. When two mechanisms do one job, remove one. [[file:./docs/architecture.org][About the architecture]] explains why.
-- A new kind of block is a new decoration in ~crates/text/src/deco.rs~, never new caret code.
-- Build controls from ~ui-kit~. Page code builds no clickable element of its own.
-- Let the code say how it works. Keep doc comments to one line. A comment that explains a workaround means the design needs fixing.
-- Keep functions under 80 lines and files under 500. Split by concept.
-- Use plain names in code, such as ~org-text~ and ~note-page~. The product name appears only in the binary and the window title.
+- Keep functions under 80 lines and source files under 500 lines.
+- Fix bugs at the root cause rather than adding parallel code paths.
+- New block visuals belong in ~crates/text/src/deco.rs~, not in caret/input handling.
+- Build interactive controls from ~ui-kit~ (~crates/kit~) rather than ad-hoc clickable elements in ~note-page~ or ~app~.
+- Use plain crate/module names in code (~org-text~, ~note-page~); keep the product name to the binary and window title.
 
 * Tests
 
-Add a test for every behavior you add or fix. Prefer a check against a reference to a hand-written expectation, as [[file:./docs/testing.org][About the tests]] explains. Page tests drive a real window through ~crates/page/tests/common~.
+Add a test for every behavior you add or fix. Prefer property or reference checks over hand-written cases where a reference exists (see [[file:./docs/testing.org][Testing]]).
 
 * Commits
 
-- Make small commits with plain messages that say what changed.
+- Keep commits small with clear messages.
 - Leave out co-author lines and notes about the tools that helped write the change.
 - Never commit private notes.
-
-* Documentation
-
-Follow the [[file:./docs/writing.org][writing rules]]. Docs hold direction, principles, and decisions. The code shows how things work. The [[file:./docs/roadmap.org][roadmap]] gives the direction, and open work lives in GitHub issues, so a pull request that finishes one says "Fixes #N".

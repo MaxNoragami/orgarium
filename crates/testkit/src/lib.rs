@@ -13,5 +13,5 @@ pub use run::{Check, Each, run, shrink};
 pub use skip::skipped;
 pub use sources::{
     Input, corpus_roots, docs, docs_seeds, fixed, notes, random_documents, random_documents_from,
-    root, seeds, sources,
+    root, seeds,
 };

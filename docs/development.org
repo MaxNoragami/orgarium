@@ -1,32 +1,31 @@
-#+title: Set up a development machine
+#+title: Development setup
 
-* Run the app
+* Run
+
+You need Rust and the graphics/font libraries GPUI uses. On Nix, ~nix-shell~ (via ~shell.nix~) provides everything.
 
 #+begin_src sh
 cargo run --bin orgarium -- path/to/note.org
 #+end_src
 
-- Run ~cargo run -p note-page --example text_page -- path/to/note.org~ to open the page on its own.
-- Use ~make look~ to render the notes listed in ~crates/page/look/shots~ to ~target/look/~, or to the folder ~LOOK_OUT~ names.
+* Checks
 
-* Run the checks
+- ~make check~ — formatting, Clippy, tests, and the 500-line file limit.
+- ~make windows~ — cross-check Clippy for ~x86_64-pc-windows-msvc~ (needs the Rust target and LLVM's ~llvm-rc~).
+- ~make docs-fuzz~ — parser checks against the current ~docs/~ files.
+- ~NOTES_CORPUS=/path/to/notes make corpus~ — run checks over real Org notes (colon-separated folders).
+- ~make bench~ — typing latency benchmark in release mode.
+- ~make look~ — render visual check fixtures in ~crates/page/look/shots~ to ~target/look/~ (Linux, needs ~Xvfb~ and ~ffmpeg~).
 
-- ~make check~ runs formatting, Clippy, tests, and the file length check.
-- ~make windows~ runs Clippy for Windows, so code for one platform is checked on the other. It needs ~rustup target add x86_64-pc-windows-msvc~ and LLVM's ~llvm-rc~.
-- ~make docs-fuzz~ runs the parser checks over the docs as they are now.
-- ~NOTES_CORPUS=/path/to/notes make corpus~ runs the checks over real notes. Separate multiple folders with colons.
-- ~make bench~ times typing in a release build and fails when a key goes over its budget. Run it on a quiet machine.
-- ~FUZZ_CASES~ sets the number of cases. ~FUZZ_SEED~ changes the inputs. ~FUZZ_ALL=1~ lists failures, and ~FUZZ_SHRINK=1~ reduces Emacs failures to smaller examples.
+Fuzzing tests accept ~FUZZ_CASES~, ~FUZZ_SEED~, ~FUZZ_ALL=1~, and ~FUZZ_SHRINK=1~:
 
 #+begin_src sh
 FUZZ_CASES=1000000 cargo test --release -p org-syntax --test checks random_documents_pass_the_parser_checks
 #+end_src
 
-[[file:./testing.org][About the tests]] explains what the checks cover.
+* Emacs parity tests
 
-* Run the Emacs comparisons
-
-Check out the pinned Org release outside this repository:
+To run the Emacs Org comparisons, check out the pinned Org release outside this repo:
 
 #+begin_src sh
 git clone --depth 1 --branch release_9.8.13 https://git.savannah.gnu.org/git/emacs/org-mode.git
@@ -34,4 +33,4 @@ make -C org-mode autoloads
 export ORG_LISP="$PWD/org-mode/lisp"
 #+end_src
 
-If Emacs or ~ORG_LISP~ is missing, the comparisons report a skip. A version mismatch fails the check. Set ~ORG_RAW=1~ to compare element output without applying the named input exceptions.
+If Emacs or ~ORG_LISP~ is missing, those tests report ~SKIPPED~. Set ~ORG_RAW=1~ to compare without the documented exceptions in [[file:./org-rules.org][Org rules]].

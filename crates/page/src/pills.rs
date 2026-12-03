@@ -111,8 +111,13 @@ pub(super) fn paint_pills(b: &Block, origin: Point<Pixels>, window: &mut Window)
     }
 }
 
-fn ink_band(baseline: Pixels, lh: Pixels, sz: Pixels, pad: Pixels) -> (Pixels, Pixels) {
-    let y0 = (baseline - sz * 0.72 - pad).max(px(0.));
+/// How far above the baseline a pill's band reaches, in ems.
+const PILL_TOP: f32 = 0.72;
+/// How far above the baseline a code box reaches, in ems: past IBM Plex Mono's capitals, at 0.698, with room to spare.
+const CODE_TOP: f32 = 0.8;
+
+fn ink_band(baseline: Pixels, lh: Pixels, sz: Pixels, top: f32, pad: Pixels) -> (Pixels, Pixels) {
+    let y0 = (baseline - sz * top - pad).max(px(0.));
     let y1 = (baseline + sz * 0.25 + pad).min(lh);
     (y0, y1)
 }
@@ -139,7 +144,7 @@ pub(super) fn span_rects(
                 continue;
             }
             let top = b.top + l.top + lh * row as f32;
-            let (band0, band1) = ink_band(rt.baseline(lh), lh, sz, px(2.));
+            let (band0, band1) = ink_band(rt.baseline(lh), lh, sz, CODE_TOP, px(2.));
             let (y0, y1) = (top + band0, top + band1);
             for (x0, x1) in l.spans(row, ra, rz) {
                 out.push(Bounds::from_corners(
@@ -169,7 +174,7 @@ pub(super) fn pill_rects_sized(
         let t = (lh - px(chips::HEIGHT)) / 2.;
         (top + t, top + t + px(chips::HEIGHT))
     } else {
-        let (b0, b1) = ink_band(l.rows[row].baseline(lh), lh, b.style.size, px(2.));
+        let (b0, b1) = ink_band(l.rows[row].baseline(lh), lh, b.style.size, PILL_TOP, px(2.));
         (top + b0, top + b1)
     };
     (l.spans(row, a, z).into_iter())

@@ -23,12 +23,12 @@ const EXCEPTIONS: [(&str, &str, &str); 2] = [
     (
         "page/src/dates.rs",
         "↻ {every}{from}",
-        "date pill text, not a control: a repeat in a pill (known gap in docs/roadmap.org)",
+        "date pill text, not a control: a repeat in a pill (a known gap)",
     ),
     (
         "page/src/dates.rs",
         "↻ {}",
-        "date pill text, not a control: a diary date in a pill (known gap in docs/roadmap.org)",
+        "date pill text, not a control: a diary date in a pill (a known gap)",
     ),
 ];
 

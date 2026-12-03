@@ -1,50 +1,26 @@
-#+title: About the tests
+#+title: Testing
 
-The tests check properties that hold for every note, not a list of cases.
+Orgarium's test suite focuses on invariants and reference comparisons rather than isolated snapshots.
 
-* Compare with a reference
-
-A hand-written expectation covers one case. A reference covers every input, so use one wherever it exists.
+* Reference checks
 
 | Property | Reference |
 |---+---|
-| Writing loses nothing | The input itself |
-| Parsing again after an edit | A full parse of the same text |
-| Undo and redo | A history of whole-text snapshots |
-| Laying out again after an edit | A page opened fresh on the same text |
-| Org syntax and commands | Emacs, at the pinned Org release |
-| Table alignment | ~org-table-align~ |
-| Copy and paste | The note itself, and a page opened fresh on it |
-| Saving | The note's bytes |
-| Contrast | The colors as painted |
-| Date picker rules | An oracle that reads dates through ~org_model~ |
+| Lossless serialization | Input bytes |
+| Incremental reparse | Full parse of the same text |
+| Undo / redo | Whole-text snapshot history |
+| Incremental relayout | Freshly laid-out page |
+| Org syntax, commands, table alignment | Emacs (pinned Org release) |
+| Copy / paste | Source span and freshly opened page |
+| Date picker rules | Independent oracle over ~org_model~ |
 
-A reference never reads the code under test. It takes no step count, selection, return value, or probe from the system it checks, because a check that copies its answer passes whatever the answer is. Record what a test inspects at the moment the code paints or writes it.
+* Inputs and privacy
 
-* Inputs
+- ~make check~ runs parser checks over ~crates/testkit/fixed~ and seeded random documents cut from them.
+- ~make corpus~ runs checks over private notes from ~NOTES_CORPUS~. Failures report note numbers only—never file names or note contents.
+- Tests that require Emacs or ~NOTES_CORPUS~ print ~SKIPPED~ with a reason rather than passing silently.
+- Random tests print their seed and are reproducible via ~FUZZ_SEED~.
 
-The parser checks run over fixed examples in ~crates/testkit/fixed~, a frozen copy of the docs in ~crates/testkit/sources~, and random documents built from both. Editing the docs therefore never changes what ~make check~ tests. Change the frozen copy on purpose, in a commit of its own.
+* UI probes
 
-~make docs-fuzz~ runs the same checks over the docs as they are now. ~make corpus~ runs them over real notes, and saves each note through the app after an edit and after its undo.
-
-* Tests read what was painted
-
-GPUI gives a test no picture of a frame, so the page and the kit record what they paint, in the frame that paints it. A check reads these records, never values computed again in the test.
-
-Only a build with the ~probes~ feature of ~ui-kit~ and ~note-page~ records. The tests turn it on, and the app never does. A record takes no room.
-
-* Real notes stay private
-
-Never commit real notes. The corpus tests read them at run time from the folders that ~NOTES_CORPUS~ names, and report a failure by note number, without file names or text.
-
-* Random tests are reproducible
-
-A random test reports its seed, and the same seed gives the same inputs. A control with rules gets random sequences of actions, and the test checks every rule after every action.
-
-* A test that cannot run says so
-
-A test that needs Emacs or the corpus reports SKIPPED and the reason. It never passes silently.
-
-* People check the looks
-
-The tests do not check how the page looks. After a visual change, run ~make look~ and put screenshots in the review.
+Because GPUI's test windows do not expose rendered pixels, ~ui-kit~ and ~note-page~ have a ~probes~ Cargo feature (enabled only in tests, never in the app binary) that records painted geometry, contrast, focus marks, and controls for assertions.

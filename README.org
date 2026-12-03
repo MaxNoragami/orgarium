@@ -1,26 +1,26 @@
 #+title: Orgarium
 
-#+html: <p align="center"><img src="crates/app/logo/seal-orange.svg" alt="Orgarium logo" width="160"/></p>
+#+html: <p align="center"><img src="crates/app/logo/tile-orange.svg" alt="Orgarium logo" width="160"/></p>
 
-Orgarium is a native notes app that edits plain Org files. It draws Org as a page with chips, pickers, and toggles, and saves exactly the text you would get from Emacs.
+Orgarium is a native Org-mode notes app built with Rust and GPUI. It renders plain ~.org~ files as a clean page with chips, date pickers, and toggles, while saving the exact Org text you would get from Emacs.
 
-The app is in development. The [[file:./docs/roadmap.org][roadmap]] says where the work stands.
+It is in early development. See [[file:./docs/vision.org][vision]] for what is planned.
 
-* Run it
+* Build and run
 
-You need Rust and the system libraries that GPUI uses. ~shell.nix~ provides them. [[file:./docs/development.org][Set up a development machine]] covers the checks.
+You need Rust and the system libraries GPUI expects (see ~shell.nix~ for the full list on Linux).
 
 #+begin_src sh
 cargo run --bin orgarium -- path/to/note.org
 #+end_src
 
-* Read more
+* Documentation
 
-- [[file:./docs/README.org][Documentation index]]
+- [[file:./docs/README.org][Docs]]
 - [[file:./CONTRIBUTING.org][Contributing]]
 
 * License
 
-Orgarium is free software under the GNU General Public License, version 3 or any later version. See [[file:./LICENSE][LICENSE]].
+Orgarium is licensed under the GNU General Public License v3 or later. See [[file:./LICENSE][LICENSE]].
 
-~ui-kit~ (~crates/kit~) is under the Apache License 2.0, because parts of it come from GPUI Kit. Bundled fonts carry their own licenses next to the font files.
+~ui-kit~ (~crates/kit~) is licensed under Apache-2.0. Bundled fonts and icons carry their own licenses alongside the assets and are printed by ~orgarium --licenses~.

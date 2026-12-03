@@ -1,7 +1,7 @@
 # `make check` runs its parts side by side; clippy builds in its own
 # target dir so it doesn't wait on the tests' build.
 MAKEFLAGS += -j
-.PHONY: check fmt clippy test lines corpus docs-fuzz all env look bench windows
+.PHONY: check fmt clippy test lines corpus docs-fuzz all look bench windows
 
 check: lines fmt clippy test
 
@@ -37,8 +37,7 @@ corpus:
 		--all-features --locked --no-fail-fast -- --ignored corpus_
 
 # The parser checks over the docs as they are now, and random documents
-# cut from them. `make check` cuts from the frozen copy in
-# crates/testkit/sources, so editing the docs never changes its inputs.
+# cut from them.
 docs-fuzz:
 	cargo test -p org-syntax --test checks --all-features --locked --no-fail-fast -- --ignored docs_
 
@@ -54,11 +53,3 @@ all: check corpus docs-fuzz
 # private Xvfb display, for a person to look at.
 look:
 	crates/page/look/look.sh
-
-# The nix-shell environment, captured once to target/devenv.sh, so tools
-# run as `source target/devenv.sh && cargo …` without a nix-shell (and its
-# temp dir) per command. Temp files go to the big disk.
-env:
-	mkdir -p /mnt/shared/tmp
-	TMPDIR=/mnt/shared/tmp nix-shell --run 'export -p | grep -v -E "^declare -x (PWD|OLDPWD|SHLVL|_|TMPDIR|TMP|TEMP|TEMPDIR|NIX_BUILD_TOP)=" > target/devenv.sh'
-	echo 'export TMPDIR=/mnt/shared/tmp' >> target/devenv.sh

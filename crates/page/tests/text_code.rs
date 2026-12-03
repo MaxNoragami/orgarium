@@ -146,3 +146,19 @@ fn a_key_in_a_paragraph_of_code_looks_at_each_row_and_size_change_once() {
         "grows with the paragraph, not faster: {short} then {long}"
     );
 }
+
+#[test]
+fn a_code_box_leaves_room_above_capitals() {
+    let org = "Once marked ~DONE~, it stays.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    put_caret(&view, cx, org.len());
+    let boxes = view.read_with(cx, |v, _| v.inline_code_boxes());
+    let baseline = view.read_with(cx, |v, _| {
+        let y = v.baselines_at(org.find("DONE").unwrap())[0];
+        v.to_page_point(gpui::point(px(0.), y)).y
+    });
+    let caps = style::code_size(SERIF, px(style::BODY)) * 0.698;
+    let room = baseline - caps - boxes[0].top();
+    assert!(room >= px(3.), "room above the capitals: {room:?}");
+}

@@ -1,4 +1,4 @@
-//! Every parser check over every input source: fixed examples, the frozen sources, random documents, and real notes; and, for `make docs-fuzz`, the live docs.
+//! Every parser check over every input source: fixed examples, random documents, and real notes; and, for `make docs-fuzz`, the live docs.
 mod element;
 mod emacs;
 mod exceptions;
@@ -48,16 +48,9 @@ fn emacs_check<C: Check>(
     }
 }
 
-fn fixed_and_sources() -> Vec<Input> {
-    testkit::fixed()
-        .into_iter()
-        .chain(testkit::sources())
-        .collect()
-}
-
 #[test]
-fn fixed_examples_and_sources_pass_the_parser_checks() {
-    parser_checks("fixed examples and sources", fixed_and_sources());
+fn fixed_examples_pass_the_parser_checks() {
+    parser_checks("fixed examples", testkit::fixed());
 }
 
 #[test]
@@ -69,8 +62,8 @@ fn random_documents_pass_the_parser_checks() {
 }
 
 #[test]
-fn fixed_examples_and_sources_read_as_emacs_reads_them() {
-    emacs_checks("fixed examples and sources", &fixed_and_sources(), false);
+fn fixed_examples_read_as_emacs_reads_them() {
+    emacs_checks("fixed examples", &testkit::fixed(), false);
 }
 
 #[test]

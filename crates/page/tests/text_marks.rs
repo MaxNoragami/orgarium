@@ -110,7 +110,7 @@ fn typing_at_a_marks_inner_edges_stays_inside() {
 }
 
 #[test]
-#[ignore = "known gap in the roadmap: typing at the outer edge of a mark is not kept inside it"]
+#[ignore = "planned in docs/vision.org: typing at the outer edge of a mark is not kept inside it"]
 fn typing_at_a_marks_outer_edge_stays_inside() {
     for (key, d) in MARKS {
         let org = format!("A {d}bold{d} word\n");

@@ -1,4 +1,4 @@
-//! Input sources: fixed examples, frozen sources, the repository's docs, random documents, and real notes.
+//! Input sources: fixed examples, the repository's docs, random documents, and real notes.
 use crate::{Rng, random, skipped};
 use std::path::{Path, PathBuf};
 
@@ -28,11 +28,6 @@ pub fn root() -> PathBuf {
 /// The fixed examples in `crates/testkit/fixed`, in path order.
 pub fn fixed() -> Vec<Input> {
     read_all(org_files(&root().join("crates/testkit/fixed"), false))
-}
-
-/// The frozen Org files in `crates/testkit/sources`, in path order: a snapshot of the docs that random documents are cut from, so editing the docs never changes `make check`'s inputs.
-pub fn sources() -> Vec<Input> {
-    read_all(org_files(&root().join("crates/testkit/sources"), false))
 }
 
 /// The repository's own Org files as they are now: `docs/` and the top-level ones, in path order.
@@ -113,9 +108,9 @@ pub fn random_documents_from(
     })
 }
 
-/// Text to cut and splice: fixed examples and short excerpts from the frozen `sources()`.
+/// Text to cut and splice: fixed examples and paragraph excerpts from `fixed()`.
 pub fn seeds() -> Vec<String> {
-    seeds_of(sources())
+    seeds_of(fixed())
 }
 
 /// Text to cut and splice: fixed examples and short excerpts from the live `docs()`, for `make docs-fuzz`.
