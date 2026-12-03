@@ -114,29 +114,23 @@ pub(super) fn shape(
     };
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, beside, today));
     let (style, inset) = block_style(place, width);
-    let middle = optical_middle(window, &style, if heading { 0.34 } else { 0.21 });
+    let half = px(chips::HEIGHT) / 2.;
+    let raw_middle = match place.look {
+        Look::Setting | Look::Planning | Look::Properties | Look::Code => style.line_height / 2.,
+        _ => optical_middle(window, &style, style::x_height(style.family) / 2.),
+    };
+    let middle = raw_middle.clamp(half, (style.line_height - half).max(half));
     let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, &ctx, window);
     let left = style.indent;
     let first_indent = left_chips_end.map_or(px(0.), |end| (end - style.indent).max(px(0.)));
     let runs = super::runs::runs(&shown, &style, &ctx);
     let wrap = (width - inset - left - px(8.)).max(px(40.));
-    let (chip, chip_top) = match place.look {
-        Look::Planning | Look::Properties => {
-            (None, Some((style.line_height - px(chips::HEIGHT)) / 2.))
-        }
-        Look::Code => (
-            Some((px(chips::LABEL), px(0.), false)),
-            Some((style.line_height - px(chips::HEIGHT)) / 2.),
-        ),
-        Look::Setting => (
-            Some((px(chips::LABEL), middle - style.line_height / 2., true)),
-            Some(middle - px(chips::HEIGHT) / 2.),
-        ),
-        _ => (
-            Some((px(chips::LABEL), middle - style.line_height / 2., false)),
-            Some(middle - px(chips::HEIGHT) / 2.),
-        ),
+    let chip = match place.look {
+        Look::Planning | Look::Properties => None,
+        Look::Setting => Some((px(chips::LABEL), middle - style.line_height / 2., true)),
+        _ => Some((px(chips::LABEL), middle - style.line_height / 2., false)),
     };
+    let chip_top = Some(middle - half);
     let (lines, top) = shape_lines(
         note.text(),
         &shown,

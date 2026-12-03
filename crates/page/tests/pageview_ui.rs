@@ -191,10 +191,32 @@ fn all_pills_share_one_sans_face_and_chip_height_and_ranges_pair_with_en_dash() 
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
     put_caret(&view, cx, org.len());
-    // chip_boxes[0] is the `date` setting key (row-tall, no box); chip_boxes[1] is the `TODO` chip.
-    let todo = view.read_with(cx, |v, _| v.chip_boxes()[1]);
+    // chip_boxes[0] is the `date` setting key (row-tall, no box); chip_boxes[1] is `TODO`; chip_boxes[2] is `:work:`.
+    let (key, todo, tag) = view.read_with(cx, |v, _| {
+        let c = v.chip_boxes();
+        (c[0], c[1], c[2])
+    });
     assert_eq!(todo.size.height, px(chips::HEIGHT));
+    assert_eq!(
+        todo.center().y,
+        tag.center().y,
+        "heading TODO and tag share one optical middle"
+    );
     let parts = view.read_with(cx, |v, _| v.pill_parts());
+    // Setting date pill is centred on the exact same row middle as its `date` key label.
+    let setting_date = view.read_with(cx, |v, _| v.to_page_point(parts[0].0.0.center()));
+    assert!(
+        (setting_date.y - key.center().y).abs() < px(0.5),
+        "setting date pill aligns with its key: {setting_date:?} vs {:?}",
+        key.center()
+    );
+    // Heading inline date pill aligns with TODO and tag on the heading's optical middle.
+    let heading_date = view.read_with(cx, |v, _| v.to_page_point(parts[1].0.0.center()));
+    assert!(
+        (heading_date.y - todo.center().y).abs() < px(0.5),
+        "heading date pill aligns with TODO: {heading_date:?} vs {:?}",
+        todo.center()
+    );
     // setting date + heading date + planning + props + plain + 2 range segs + 2 timed range segs + code lang = 10 segments
     assert_eq!(parts.len(), 10, "{parts:?}");
     for ((head, _), tail) in &parts {
