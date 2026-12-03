@@ -1,6 +1,6 @@
 #+title: Orgarium
 
-#+html: <p align="center"><img src="crates/app/logo/tile-orange.svg" alt="Orgarium logo" width="160"/></p>
+#+html: <p align="center"><img src="assets/logo/tile-orange.svg" alt="Orgarium logo" width="160"/></p>
 
 Orgarium is a native Org-mode notes app built with Rust and GPUI. It renders plain ~.org~ files as a clean page with chips, date pickers, and toggles, while saving the exact Org text you would get from Emacs.
 

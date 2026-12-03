@@ -8,7 +8,7 @@ Run from the repository root:
 
     python3 -m venv /tmp/logo-venv
     /tmp/logo-venv/bin/pip install fonttools
-    /tmp/logo-venv/bin/python crates/app/logo/draw.py
+    /tmp/logo-venv/bin/python assets/logo/draw.py
 """
 import math
 import os
@@ -19,7 +19,7 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONTS = os.path.join(HERE, "..", "..", "page", "fonts")
+FONTS = os.path.join(HERE, "..", "..", "crates", "page", "fonts")
 
 CREAM = "#f3e6c8"
 RUST = "#9b4a2c"
