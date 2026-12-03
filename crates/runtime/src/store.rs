@@ -147,6 +147,11 @@ impl DocumentStore {
         }
     }
 
+    /// Forget `path` and its unsaved changes, leaving the file as it is on disk.
+    pub fn discard(&mut self, path: &CanonicalPath) {
+        self.docs.remove(path);
+    }
+
     pub fn notify_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
         let targets: Vec<_> = match event {
             WatchEvent::Rescan => self.docs.keys().cloned().collect(),

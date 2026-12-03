@@ -1,7 +1,7 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::registry::{
-    acquire_notebook, collect_session, enqueue_session, flush_for_leave, is_open_elsewhere,
-    register_shell, store as global_store,
+    acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, register_shell,
+    save_or_ask, store as global_store,
 };
 use super::reload::remap_caret;
 use super::{Arrival, Miss, Shell, header::Control};
@@ -12,7 +12,6 @@ use runtime::{
     CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Notebook, Phase, SaveError,
     SessionEntry, StoreEvent,
 };
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -317,52 +316,42 @@ impl Shell {
         &mut self,
         path: &CanonicalPath,
         owner: gpui::EntityId,
+        discard: bool,
         cx: &mut Context<Self>,
     ) {
-        self.store.update(cx, |st, cx| st.unregister(path, cx));
+        self.store.update(cx, |st, cx| {
+            if discard {
+                st.discard(path);
+            } else {
+                st.unregister(path, cx);
+            }
+        });
         enqueue_session(collect_session(None, Some(owner), cx), cx);
     }
 
-    /// Close this window immediately if clean, or flush live changes asynchronously and surface any failure.
+    /// Close this window: close overlays and save the note, asking in a dialog if it does not save. True if it closes now.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.page.update(cx, |p, cx| p.dismiss_overlays(window, cx));
         let (owner, path) = (cx.entity_id(), self.path.clone());
         if self.store.read(cx).is_clean(&path, cx) {
-            self.finish_close(&path, owner, cx);
+            self.finish_close(&path, owner, false, cx);
             return true;
         }
-        let leave = flush_for_leave(vec![path.clone()], Some(owner), "closing", cx);
-        self.pending_close = Some(
-            cx.spawn_in(window, async move |this, cx| match leave.await {
-                Ok(flushed) => {
-                    let _ = this.update_in(cx, |s, window, cx| {
-                        if s.can_leave_with(&flushed, cx) {
-                            s.finish_close(&path, owner, cx);
-                            window.remove_window();
-                        } else {
-                            s.fail(
-                                format!("{}: changed while closing; try again", path.file_stem()),
-                                cx,
-                            );
-                        }
-                    });
-                }
-                Err((_, _, msg)) => {
-                    let _ = this.update(cx, |s, cx| s.fail(msg, cx));
-                }
-            }),
-        );
+        self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
+            let Some(unsaved) = save_or_ask(vec![path.clone()], cx).await else {
+                return;
+            };
+            let _ = this.update_in(cx, |s, window, cx| {
+                s.finish_close(&path, owner, !unsaved.is_empty(), cx);
+                window.remove_window();
+            });
+        }));
         false
     }
 
-    /// Flush all open windows and quit through the shared app-level quit coordinator.
+    /// Quit through the shared app-level quit.
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
-        cx.defer(super::request_quit);
-    }
-
-    pub(super) fn can_leave_with(&self, flushed: &HashMap<CanonicalPath, u64>, cx: &App) -> bool {
-        self.store.read(cx).is_clean(&self.path, cx)
-            && flushed.get(&self.path) == Some(&self.page_rev(cx))
+        cx.defer(super::registry::request_quit);
     }
 }
 
