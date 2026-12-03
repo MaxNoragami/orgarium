@@ -110,20 +110,25 @@ impl SessionWriter {
 
 /// Default per-user session file (`$XDG_STATE_HOME/orgarium/session` on Unix).
 pub fn default_session_path() -> Option<PathBuf> {
+    state_dir().map(|d| d.join("session"))
+}
+
+/// Default per-user log file of an app started in the background (`$XDG_STATE_HOME/orgarium/log` on Unix).
+pub fn default_log_path() -> Option<PathBuf> {
+    state_dir().map(|d| d.join("log"))
+}
+
+fn state_dir() -> Option<PathBuf> {
     #[cfg(unix)]
     if let Some(dir) = std::env::var_os("XDG_STATE_HOME")
         && !dir.is_empty()
     {
-        return Some(PathBuf::from(dir).join("orgarium/session"));
+        return Some(PathBuf::from(dir).join("orgarium"));
     }
     #[cfg(unix)]
-    return Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state/orgarium/session"));
+    return Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state/orgarium"));
     #[cfg(windows)]
-    return Some(
-        PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-            .join("orgarium")
-            .join("session"),
-    );
+    return Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("orgarium"));
     #[cfg(not(any(unix, windows)))]
     None
 }

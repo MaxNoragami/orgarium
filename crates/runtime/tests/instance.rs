@@ -136,3 +136,61 @@ fn stalled_ipc_server_times_out_within_deadline() {
     drop(lock);
     assert_eq!(got, Ok(true), "stalled server must time out to Standalone");
 }
+
+#[test]
+fn open_in_running_hands_off_without_taking_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("a.org");
+    fs::write(&a, "a").unwrap();
+    let pa = CanonicalPath::resolve(&a).unwrap();
+
+    let started = Instant::now();
+    assert!(!SingleInstance::open_in_running_in(
+        &root,
+        std::slice::from_ref(&pa)
+    ));
+    assert!(
+        started.elapsed() < Duration::from_millis(400),
+        "no app: fail at once"
+    );
+    assert!(
+        matches!(
+            SingleInstance::acquire_in(&root, &[]),
+            InstanceRole::Primary { .. }
+        ),
+        "a failed hand-off leaves the lock free"
+    );
+
+    let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
+        InstanceRole::Primary { guard, incoming } => (guard, incoming),
+        _ => panic!("must become primary"),
+    };
+    assert!(
+        SingleInstance::open_in_running_in(&root, &[]),
+        "an empty hand-off checks the app answers"
+    );
+    assert!(SingleInstance::open_in_running_in(
+        &root,
+        std::slice::from_ref(&pa)
+    ));
+    assert_eq!(recv_path(&incoming), pa);
+}
+
+#[test]
+fn the_app_answers_ready_only_once_marked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    assert!(!SingleInstance::is_ready_in(&root), "no app");
+
+    let (guard, _incoming) = match SingleInstance::acquire_in(&root, &[]) {
+        InstanceRole::Primary { guard, incoming } => (guard, incoming),
+        _ => panic!("must become primary"),
+    };
+    assert!(
+        !SingleInstance::is_ready_in(&root),
+        "listening but still starting"
+    );
+    guard.mark_ready();
+    assert!(SingleInstance::is_ready_in(&root));
+}
