@@ -7,7 +7,6 @@ use super::runs::{Pill, PillCtx};
 use crate::chips::{self, Chip, ChipKind};
 use crate::style::{self, BlockStyle};
 use gpui::{Pixels, SharedString, Window, point, px};
-use org_syntax::TodoKeywords;
 use org_text::{Look, Note, Piece, Reveal, Shown, Widget};
 use std::ops::Range;
 
@@ -22,23 +21,21 @@ impl Place {
     }
 }
 
-/// What every block of one layout is shaped with: the column's width, today, the note's TODO states, and what earlier layouts measured and shaped.
+/// What every block of one layout is shaped with: the column's width, today, and what earlier layouts measured and shaped.
 pub struct Pass<'a> {
     pub width: Pixels,
     pub today: chrono::NaiveDate,
-    pub todo: &'a TodoKeywords,
     pub caches: &'a Caches,
     /// The revealed ranges, as last laid out and now, that reach past the block they start in.
     pub wide: (Wide, Wide),
 }
 
-/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, its look, and whether a planning block's heading is done. A setting or the title takes its column from its look alone, not from its indentation.
+/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, and its look. A setting or the title takes its column from its look alone, not from its indentation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub depth: usize,
     pub indent: Option<Pixels>,
     pub look: Look,
-    pub done: bool,
 }
 
 pub struct Block {
@@ -66,7 +63,7 @@ pub struct Block {
     pub glyph: (Pixels, Pixels),
 }
 
-/// Where the caret stands in a row of `style` that is `line_height` tall: its top offset and its height, from the font's metrics.
+/// Where the caret stands in a row of `style` that is `line_height` tall: its top offset and height, from the font's metrics.
 pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) -> (Pixels, Pixels) {
     let font = style::face(style.family, style.weight, false);
     let ts = window.text_system();
@@ -107,30 +104,28 @@ pub(super) fn shape(
     let heading = matches!(place.look, Look::Heading(_));
     let beside = heading || place.look == Look::Setting;
     let ctx = PillCtx {
-        todo: pass.todo,
         today,
-        done: place.done,
         code_block: place.look == Look::Code,
     };
     let shown = note.shown(i, reveal, &|w| super::runs::label(w, beside, today));
     let (style, inset) = block_style(place, width);
-    let half = px(chips::HEIGHT) / 2.;
-    let raw_middle = match place.look {
-        Look::Setting | Look::Planning | Look::Properties | Look::Code => style.line_height / 2.,
-        _ => optical_middle(window, &style, style::x_height(style.family) / 2.),
+    let mid = style.line_height / 2.;
+    let gutter_mid = if heading {
+        mid
+    } else {
+        optical_middle(window, &style, style::x_height(style.family) / 2.)
     };
-    let middle = raw_middle.clamp(half, (style.line_height - half).max(half));
-    let (mut chips, left_chips_end) = side_chips(&shown, &style, middle, &ctx, window);
+    let (mut chips, left_chips_end) = side_chips(&shown, &style, mid, today, window);
     let left = style.indent;
     let first_indent = left_chips_end.map_or(px(0.), |end| (end - style.indent).max(px(0.)));
-    let runs = super::runs::runs(&shown, &style, &ctx);
+    let runs = super::runs::runs(&shown, &style, ctx);
     let wrap = (width - inset - left - px(8.)).max(px(40.));
     let chip = match place.look {
         Look::Planning | Look::Properties => None,
-        Look::Setting => Some((px(chips::LABEL), middle - style.line_height / 2., true)),
-        _ => Some((px(chips::LABEL), middle - style.line_height / 2., false)),
+        Look::Setting => Some((px(chips::LABEL), px(0.), true)),
+        _ => Some((px(chips::LABEL), px(0.), false)),
     };
-    let chip_top = Some(middle - half);
+    let chip_top = Some(mid - px(chips::HEIGHT) / 2.);
     let (lines, top) = shape_lines(
         note.text(),
         &shown,
@@ -151,11 +146,11 @@ pub(super) fn shape(
         top
     };
     let height = text + style.line_height * tag_rows as f32;
-    let gutter = super::gutter::gutter(&shown, &style, middle, window);
+    let gutter = super::gutter::gutter(&shown, &style, gutter_mid, window);
     let glyph = glyph(&style, style.line_height, window);
-    let pills = super::runs::pills(&shown, &ctx);
+    let pills = super::runs::pills(&shown, ctx);
     let code_bg = super::runs::inline_code_ranges(&shown);
-    let (shown, chips) = from_start(shown, chips, source.start);
+    let (shown, chips, pills) = from_start(shown, chips, pills, source.start);
     Block {
         source,
         top: px(0.),
@@ -175,8 +170,13 @@ pub(super) fn shape(
     }
 }
 
-/// What `shown` and `chips` stand for, as offsets from `start`, so a block that moves keeps them.
-fn from_start(mut shown: Shown, mut chips: Vec<Chip>, start: usize) -> (Shown, Vec<Chip>) {
+/// What `shown`, `chips`, and `pills` stand for, as offsets from `start`, so a block that moves keeps them.
+fn from_start(
+    mut shown: Shown,
+    mut chips: Vec<Chip>,
+    mut pills: Vec<Pill>,
+    start: usize,
+) -> (Shown, Vec<Chip>, Vec<Pill>) {
     let local = |r: &mut Range<usize>| *r = r.start - start..r.end - start;
     for piece in &mut shown.pieces {
         match piece {
@@ -189,7 +189,8 @@ fn from_start(mut shown: Shown, mut chips: Vec<Chip>, start: usize) -> (Shown, V
         .iter_mut()
         .filter_map(|c| c.source.as_mut())
         .for_each(local);
-    (shown, chips)
+    pills.iter_mut().for_each(|p| local(&mut p.source));
+    (shown, chips, pills)
 }
 
 impl Block {
@@ -213,7 +214,6 @@ impl Block {
                 depth: 0,
                 indent: None,
                 look: Look::Paragraph,
-                done: false,
             },
             glyph: (px(0.), px(0.)),
         }
@@ -354,7 +354,7 @@ fn side_chips(
     shown: &Shown,
     style: &BlockStyle,
     middle: Pixels,
-    ctx: &PillCtx,
+    today: chrono::NaiveDate,
     window: &Window,
 ) -> (Vec<Chip>, Option<Pixels>) {
     let y = middle - px(chips::HEIGHT) / 2.;
@@ -366,7 +366,7 @@ fn side_chips(
             continue;
         };
         let (text, kind) = match widget {
-            Widget::Todo(k) => (k.clone(), ChipKind::Todo),
+            Widget::Todo(k, _) => (k.clone(), ChipKind::Todo),
             Widget::Priority(c) => (c.to_string(), ChipKind::Priority),
             Widget::Tag(t) => {
                 tags.push((t.clone(), source.clone()));
@@ -383,7 +383,7 @@ fn side_chips(
             }
             _ => continue,
         };
-        let colors = super::runs::colors(widget, ctx);
+        let colors = super::runs::colors(widget, today);
         let chip = Chip::new(window, text, kind, colors)
             .at(x, y)
             .of(source.clone());

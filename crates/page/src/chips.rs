@@ -1,8 +1,8 @@
-//! Chips: TODO state, priority, tags, planning dates, folded drawers.
+//! Chips and shared pill drawing primitives: TODO state, priority, tags, setting keys, and inline/range pills.
 use crate::style;
 use gpui::{
-    Bounds, FontWeight, Hsla, Pixels, ShapedLine, SharedString, TextRun, Window, hsla, point, px,
-    size,
+    Bounds, Corners, FontWeight, Hsla, Pixels, ShapedLine, SharedString, TextRun, Window, fill,
+    hsla, point, px, size,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,12 +11,8 @@ pub enum ChipKind {
     Priority,
     /// The `n`th tag.
     Tags(usize),
-    /// Index of the item in the planning line.
-    Planning(usize),
     /// A setting's key: a click puts the caret on it.
     Key,
-    /// A code block's language: opens its `#+begin_src` line.
-    Lang,
 }
 
 pub struct Chip {
@@ -35,6 +31,8 @@ pub struct Chip {
 pub const HEIGHT: f32 = 21.;
 /// The size of a chip's label.
 pub const LABEL: f32 = 12.;
+/// Corner radius shared by chips and inline pills.
+pub const RADIUS: f32 = 5.;
 const PAD: f32 = 7.;
 pub const GAP: f32 = 6.;
 
@@ -119,12 +117,9 @@ impl Chip {
         window: &mut Window,
         cx: &mut gpui::App,
     ) -> (Hsla, Hsla) {
-        use gpui::{TextAlign, fill};
-        let r = px(5.);
+        use gpui::TextAlign;
         let (fg, bg) = self.colors(selected);
-        if bg.a > 0. {
-            window.paint_quad(fill(bounds, bg).corner_radii(r));
-        }
+        paint_pill(bounds, bg, window);
         let h = bounds.size.height;
         let text = bounds.origin + point(px(PAD), px(0.));
         let label = if selected { &self.marked } else { &self.label };
@@ -146,6 +141,42 @@ impl Chip {
     pub fn width(&self) -> Pixels {
         self.bounds.size.width
     }
+}
+
+/// Paint one rounded pill background when `bg` is visible.
+pub(crate) fn paint_pill(bounds: Bounds<Pixels>, bg: Hsla, window: &mut Window) {
+    if bg.a > 0. {
+        window.paint_quad(fill(bounds, bg).corner_radii(px(RADIUS)));
+    }
+}
+
+/// Paint a two-part org-modern pill background: light `head` and inverted dark `tail` meeting at a sharp inner seam.
+pub(crate) fn paint_split_pill(
+    head: Bounds<Pixels>,
+    tail: Bounds<Pixels>,
+    (fg, bg): (Hsla, Hsla),
+    window: &mut Window,
+) {
+    let r = px(RADIUS);
+    let left = Corners {
+        top_left: r,
+        top_right: px(0.),
+        bottom_right: px(0.),
+        bottom_left: r,
+    };
+    let right = Corners {
+        top_left: px(0.),
+        top_right: r,
+        bottom_right: r,
+        bottom_left: px(0.),
+    };
+    let (hc, tc) = if head.left() <= tail.left() {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    window.paint_quad(fill(head, bg).corner_radii(hc));
+    window.paint_quad(fill(tail, fg).corner_radii(tc));
 }
 
 fn shape(window: &Window, text: SharedString, color: Hsla, weight: FontWeight) -> ShapedLine {

@@ -67,19 +67,10 @@ impl Part {
         let closes = (look == Look::QuoteClose)
             .then(|| self.open.pop())
             .flatten();
-        let done = look == Look::Planning
-            && i > 0
-            && match &note.doc().blocks[i - 1].kind {
-                org_model::BlockKind::Heading(h) => {
-                    h.keyword.as_deref().is_some_and(|k| pass.todo.is_done(k))
-                }
-                _ => false,
-            };
         let place = Place {
             depth: self.open.len(),
             indent: indent_x(&decos),
             look,
-            done,
         };
         let mut b = block_at(note, i, old, place, reveals, pass, window);
         self.y = self.y + Down::of(b.style.above);

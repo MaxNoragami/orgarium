@@ -52,6 +52,14 @@ pub struct Note {
     todo: org_syntax::TodoKeywords,
 }
 
+/// Whether `block` is a heading in one of `todo`'s done states.
+pub(crate) fn heading_done(block: &Block, todo: &org_syntax::TodoKeywords) -> bool {
+    match &block.kind {
+        org_model::BlockKind::Heading(h) => h.keyword.as_deref().is_some_and(|k| todo.is_done(k)),
+        _ => false,
+    }
+}
+
 /// A new block id, never given before.
 fn next_id() -> u64 {
     NEXT_REVISION.fetch_add(1, Ordering::Relaxed)
@@ -143,7 +151,7 @@ impl Note {
         self.revision = next_id();
         let old = std::mem::replace(&mut self.doc, Arc::new(org_syntax::parse(&self.text)));
         self.cx = org_syntax::Context::of(&self.doc);
-        self.todo = org_syntax::TodoKeywords::of(&self.doc);
+        let was_todo = std::mem::replace(&mut self.todo, org_syntax::TodoKeywords::of(&self.doc));
         self.lines.clear();
         block_lines(
             &self.text,
@@ -163,11 +171,15 @@ impl Note {
         self.settings_reach = found.reach;
         let was = std::mem::replace(&mut self.settings, found.run);
         let n = self.doc.blocks.len();
-        self.ids = self.same_ids(
-            (&old.blocks, &old_indents, &old_ids),
-            (was, was_title),
-            0..n,
-        );
+        self.ids = if was_todo == self.todo {
+            self.same_ids(
+                (&old.blocks, &old_indents, &old_ids),
+                (was, was_title),
+                0..n,
+            )
+        } else {
+            (0..n).map(|_| next_id()).collect()
+        };
     }
 }
 

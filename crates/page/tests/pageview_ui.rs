@@ -319,3 +319,92 @@ fn clicking_decorations_while_scrolled_away_from_the_caret_keeps_scroll() {
         "typing at the caret scrolls back to it"
     );
 }
+
+#[test]
+fn inline_date_pills_sit_on_row_middle_and_code_and_links_hug_ink() {
+    let org = "Meet <2026-12-05 Sat 15:30> inside.\n\nSee [[https://example.org/docs]] and ~code~ and =verb=.\n\nEnd.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    put_caret(&view, cx, org.len());
+    let rows = view.read_with(cx, |v, _| v.rows());
+    let parts = view.read_with(cx, |v, _| v.pill_parts());
+    // Inline timed date pill (row 0) sits centred on the row's vertical middle, not sagging below it.
+    let (date_top, date_h) = rows[0];
+    let date_mid = date_top + date_h / 2.;
+    let pill_center = view.read_with(cx, |v, _| v.to_page_point(parts[0].0.0.center()));
+    assert!(
+        (pill_center.y - date_mid).abs() < px(0.5),
+        "inline date pill must sit on row middle ({date_mid:?}), got {:?}",
+        pill_center.y
+    );
+    // Bare link pill and inline code boxes (row 2) hug glyph ink tightly with balanced padding.
+    let (code_top, code_h) = rows[2];
+    let link_win = parts[1].0.0;
+    let link_top = view
+        .read_with(cx, |v, _| v.to_page_point(link_win.origin))
+        .y;
+    let link_bottom = link_top + link_win.size.height;
+    assert!(
+        link_top > code_top + px(3.) && link_bottom < code_top + code_h - px(1.),
+        "bare link pill hugs body ink inside row {code_top:?}..{:?}: {link_top:?}..{link_bottom:?}",
+        code_top + code_h
+    );
+    let code_boxes = view.read_with(cx, |v, _| v.inline_code_boxes());
+    assert_eq!(code_boxes.len(), 2);
+    for b in code_boxes {
+        assert!(
+            b.size.height < px(chips::HEIGHT),
+            "inline code box hugs mono ink tighter than chip height: {b:?}"
+        );
+        assert!(
+            b.top() > code_top + px(4.5) && b.bottom() < code_top + code_h - px(1.5),
+            "inline code box avoids excess top headroom: {b:?} in {code_top:?}..{:?}",
+            code_top + code_h
+        );
+    }
+}
+
+#[test]
+fn editing_todo_setting_updates_done_chips_and_planning_overdue_tint() {
+    let today = Local::now().date_naive();
+    let past = org_date(today - Duration::days(3), Some("10:00"));
+    let org = format!("#+TODO: TODO HOLD | DONE\n* HOLD Wait\nDEADLINE: {past}\n\nEnd.\n");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    view.update(cx, |v, _| v.record_chips());
+    put_caret(&view, cx, org.len());
+    // HOLD is active: chip uses active colours and past deadline is overdue.
+    let before_parts = view.read_with(cx, |v, _| v.pill_parts());
+    assert_eq!(before_parts[0].0.1, chips::overdue().1);
+    let before_hold = view
+        .read_with(cx, |v, _| v.chips_painted().to_vec())
+        .into_iter()
+        .find(|(t, ..)| t.as_ref() == "HOLD")
+        .expect("HOLD chip");
+    assert_eq!((before_hold.1, before_hold.2), chips::todo("HOLD", false));
+    // Move HOLD past the pipe in #+TODO: without reopening the page.
+    let from = org.find("TODO HOLD | DONE").unwrap();
+    let to = from + "TODO HOLD | DONE".len();
+    view.update(cx, |v, cx| {
+        v.editor.sel = org_text::Selection {
+            anchor: from,
+            head: to,
+        };
+        cx.notify();
+    });
+    cx.simulate_input("TODO | DONE HOLD");
+    cx.run_until_parked();
+    put_caret(&view, cx, view.read_with(cx, |v, _| v.text().len()));
+    let after_parts = view.read_with(cx, |v, _| v.pill_parts());
+    assert_eq!(
+        after_parts[0].0.1,
+        chips::date().1,
+        "moving HOLD to done clears overdue tint on following planning line"
+    );
+    let after_hold = view
+        .read_with(cx, |v, _| v.chips_painted().to_vec())
+        .into_iter()
+        .find(|(t, ..)| t.as_ref() == "HOLD")
+        .expect("HOLD chip after edit");
+    assert_eq!((after_hold.1, after_hold.2), chips::todo("HOLD", true));
+}

@@ -195,7 +195,7 @@ mod tests {
 
     fn label(w: &Widget) -> String {
         match w {
-            Widget::Todo(k) => k.clone(),
+            Widget::Todo(k, _) => k.clone(),
             Widget::Tag(t) => t.clone(),
             Widget::Date(_) => "Sat 28".into(),
             Widget::Bullet(_) => String::new(),

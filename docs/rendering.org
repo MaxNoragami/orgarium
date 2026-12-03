@@ -46,6 +46,8 @@ These rules define how the page looks.
 - A quote, center, or special block is a tinted card, like a code block. Its fences are the card's padding. One function in ~crates/page/src/quotes.rs~ places both the text and the card, so text never leaves its card.
 - A heading's tags end in one column at the right edge of the text.
 - A property drawer is a pill that counts its properties. Other drawers show as Org text.
+- Every chip and date/property/code-language pill uses the label face (Noto Sans 12 px) at one height (21 px), centred mid-line. Timed or repeating dates split into a light head and an inverted dark tail; multi-day ranges pair two pills with an en-dash. Overdue and due-today planning dates under open headings take red and amber tints.
+- Inline ~code~ and ~=verbatim=~ sit on subtle rounded pills; bare links use the accent colour; revealed Org syntax (emphasis delimiters, heading prefixes/tags, list markers, code fences) is muted.
 
 * Rows
 

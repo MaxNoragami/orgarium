@@ -68,11 +68,11 @@ pub enum Face {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Widget {
-    Todo(String),
+    Todo(String, bool),
     Priority(org_model::Priority),
     Tag(String),
     Date(Timestamp),
-    Planning(PlanningKind, Timestamp),
+    Planning(PlanningKind, Timestamp, bool),
     /// A heading's stars or a list item's marker, drawn in the margin.
     Bullet(Bullet),
     /// A setting's key as written, drawn as a label in the settings' key column.
@@ -126,7 +126,7 @@ impl Note {
         let mut out = self.block_decorations(i);
         match &block.kind {
             BlockKind::Heading(h) => {
-                heading(text, at, h, &mut out);
+                heading(text, at, h, &self.todo, &mut out);
                 self.inline(i, &mut out);
             }
             BlockKind::Paragraph(_) => {
@@ -145,7 +145,15 @@ impl Note {
             BlockKind::Title(_) | BlockKind::Keyword(_) => {
                 out.push(style(at..at + text.len(), Face::Code));
             }
-            BlockKind::Planning(p) => planning(at, &p.items, &mut out),
+            BlockKind::Planning(p) => {
+                let done = i > 0
+                    && self
+                        .doc
+                        .blocks
+                        .get(i - 1)
+                        .is_some_and(|b| crate::heading_done(b, &self.todo));
+                planning(at, &p.items, done, &mut out);
+            }
             BlockKind::Begin(_) | BlockKind::End(_) => {
                 out.push(conceal(at..at + text.len(), at..at + text.len(), None));
             }
@@ -297,14 +305,20 @@ pub(crate) fn parts(line: &str, h: &org_model::Heading) -> org_syntax::HeadingPa
 }
 
 /// `** TODO [#A] Title :a:b:`: stars hidden until the caret is in them, state, priority and tags as chips, the title as text.
-fn heading(text: &str, at: usize, h: &org_model::Heading, out: &mut Vec<Deco>) {
+fn heading(
+    text: &str,
+    at: usize,
+    h: &org_model::Heading,
+    todo: &org_syntax::TodoKeywords,
+    out: &mut Vec<Deco>,
+) {
     let line_end = text.find('\n').unwrap_or(text.len());
     let line = &text[..line_end];
     let p = parts(line, h);
     let i = p.title.start;
     let mut chips = Vec::new();
     if let (Some(r), Some(k)) = (&p.keyword, &h.keyword) {
-        chips.push((r.clone(), Widget::Todo(k.clone())));
+        chips.push((r.clone(), Widget::Todo(k.clone(), todo.is_done(k))));
     }
     if let (Some(r), Some(c)) = (&p.priority, h.priority) {
         chips.push((r.clone(), Widget::Priority(c)));
@@ -342,10 +356,10 @@ fn tag_chips(start: usize, tags: &[String], out: &mut Vec<Deco>) {
 }
 
 /// `SCHEDULED: <…> DEADLINE: <…>`: each item a pill that opens as its text while the caret is in it.
-fn planning(at: usize, items: &[org_model::PlanningItem], out: &mut Vec<Deco>) {
+fn planning(at: usize, items: &[org_model::PlanningItem], done: bool, out: &mut Vec<Deco>) {
     for item in items {
         let range = at + item.range.start..at + item.range.end;
-        let w = Widget::Planning(item.kind, item.stamp.clone());
+        let w = Widget::Planning(item.kind, item.stamp.clone(), done);
         out.push(revealed(range.clone(), w, range));
     }
 }

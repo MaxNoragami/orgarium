@@ -1,5 +1,5 @@
 //! What the page draws, read back for tests and tools: rows, blocks, chips, pastels, quote cards, and the points to press.
-use super::pills::pill_rects_sized;
+use super::pills::{pill_rects_sized, span_rects};
 use super::view::TextPage;
 use gpui::{Bounds, Hsla, Pixels, Point, point, px};
 
@@ -120,6 +120,18 @@ impl TextPage {
         self.layout.blocks.iter().map(|b| b.code_bg.len()).sum()
     }
 
+    /// Drawn inline `~code~` and `=verbatim=` background rectangles, in page coordinates (for tests and tools).
+    pub fn inline_code_boxes(&self) -> Vec<Bounds<Pixels>> {
+        let mut out = Vec::new();
+        for b in &self.layout.blocks {
+            let sz = crate::style::code_size(b.style.family, b.style.size);
+            for r in &b.code_bg {
+                out.extend(span_rects(b, r.clone(), sz, px(2.5)));
+            }
+        }
+        out
+    }
+
     /// Each quote card's top, bottom, left and right in the page, as painted, top to bottom (for tests and tools).
     pub fn quote_cards(&self) -> Vec<[Pixels; 4]> {
         let mut bars: Vec<[Pixels; 4]> = (self.layout.quotes.iter())
@@ -198,12 +210,10 @@ impl TextPage {
         let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
         let d = b.to_shown(at);
         let ctx = crate::runs::PillCtx {
-            todo: self.editor.note.todo(),
             today: self.layout.today,
-            done: b.place.done,
             code_block: b.place.look == org_text::Look::Code,
         };
-        let runs = crate::runs::runs(&b.shown, &b.style, &ctx);
+        let runs = crate::runs::runs(&b.shown, &b.style, ctx);
         let mut end = 0;
         let run = runs.iter().find(|r| {
             end += r.len;

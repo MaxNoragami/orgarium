@@ -132,40 +132,22 @@ impl Menu {
 }
 
 impl TextPage {
-    pub(crate) fn menu_press(
+    pub(crate) fn open_menu(
         &mut self,
-        p: Point<Pixels>,
+        block: usize,
+        kind: MenuKind,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
-        if self.menu.is_some() {
-            self.close_menu(window, cx);
-            return true;
-        }
-        let p = self.to_page(p);
-        let hit = self.layout.blocks.iter().enumerate().find_map(|(i, b)| {
-            let local = p - point(px(0.), b.top);
-            b.chips
-                .iter()
-                .find_map(|c| {
-                    c.bounds
-                        .contains(&local)
-                        .then(|| MenuKind::from_chip(&c.kind))
-                        .flatten()
-                })
-                .map(|kind| (i, kind))
-        });
-        let Some((i, kind)) = hit else { return false };
+    ) {
         self.menu = Menu::new(
             (self.editor.note.doc(), self.editor.note.revision()),
-            i,
+            block,
             kind,
             window,
             cx,
         );
         self.sync_overlay(cx);
         cx.notify();
-        true
     }
 
     pub(crate) fn menu_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

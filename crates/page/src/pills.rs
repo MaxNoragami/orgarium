@@ -1,62 +1,13 @@
-//! Pill geometry, two-part org-modern pill painting, inline code tints, and date pill clicks that open the picker.
+//! Pill geometry, shared org-modern pill painting, inline code tints, and date picker helpers.
 use super::layout::{Block, TextLayout};
 use super::view::TextPage;
+use crate::chips;
 use crate::picker::PickTarget;
 use crate::style;
 use chrono::NaiveDate;
-use gpui::{Bounds, Context, Corners, Pixels, Point, Window, fill, point, px};
+use gpui::{Bounds, Context, Pixels, Point, Window, fill, point, px};
 use org_model::{Moment, Timestamp, When};
-use org_text::{Piece, Widget};
 use std::ops::Range;
-
-impl TextPage {
-    pub(crate) fn date_press(
-        &mut self,
-        p: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let p = self.to_page(p);
-        let hit = self.layout.blocks.iter().enumerate().find_map(|(i, b)| {
-            if p.y < b.top || p.y > b.top + b.height {
-                return None;
-            }
-            b.shown.pieces.iter().find_map(|piece| {
-                let Piece::Widget { shown, widget, .. } = piece else {
-                    return None;
-                };
-                let source = b.source_of(piece);
-                let (target, stamp) = match widget {
-                    Widget::Date(stamp) => (
-                        PickTarget::Source {
-                            start: source.start,
-                            end: source.end,
-                        },
-                        stamp,
-                    ),
-                    Widget::Planning(kind, stamp) => (
-                        PickTarget::Planning {
-                            heading: self.editor.heading_of(i)?,
-                            kind: *kind,
-                        },
-                        stamp,
-                    ),
-                    _ => return None,
-                };
-                let r = pill_rects(b, shown.clone())
-                    .into_iter()
-                    .find(|r| r.contains(&p))?;
-                Some((target, stamp.clone(), point(r.left(), r.bottom() + px(4.))))
-            })
-        });
-        let Some((target, stamp, at)) = hit else {
-            return false;
-        };
-        self.picker_anchor = at;
-        self.open_picker(target, stamp, window, cx);
-        true
-    }
-}
 
 /// The first and last day of a band in the calendar.
 type Band = (NaiveDate, NaiveDate);
@@ -120,67 +71,60 @@ pub(super) fn paint_code_bg(
 ) {
     let bg = style::chip();
     for b in layout.blocks_in(visible) {
+        let sz = style::code_size(b.style.family, b.style.size);
         for r in &b.code_bg {
-            for rect in span_rects(b, r.clone(), px(1.5)) {
+            for rect in span_rects(b, r.clone(), sz, px(2.5)) {
                 window.paint_quad(fill(rect + origin, bg).corner_radii(px(4.)));
             }
         }
     }
 }
 
-/// Paint a block's pills: single rounded quads, two-part org-modern pills with an inverted tail, or paired range pills.
+/// Paint a block's pills through the shared `chips` pill primitives.
 pub(super) fn paint_pills(b: &Block, origin: Point<Pixels>, window: &mut Window) {
-    let rad = px(5.);
     for p in &b.pills {
         for seg in &p.segments {
             let Some(tail) = &seg.tail else {
                 for r in pill_rects_sized(b, seg.head.clone(), p.chip_sized, p.pad) {
-                    window.paint_quad(fill(r + origin, p.bg).corner_radii(rad));
+                    chips::paint_pill(r + origin, p.bg, window);
                 }
                 continue;
             };
             let head_rects = pill_rects_sized(b, seg.head.clone(), p.chip_sized, px(0.));
             let tail_rects = pill_rects_sized(b, tail.clone(), p.chip_sized, px(0.));
             if head_rects.len() == 1 && tail_rects.len() == 1 {
-                let (hr, tr) = (head_rects[0], tail_rects[0]);
-                let (hc, tc) = split_corners(rad, hr.left() <= tr.left());
-                window.paint_quad(fill(hr + origin, p.bg).corner_radii(hc));
-                window.paint_quad(fill(tr + origin, p.fg).corner_radii(tc));
+                chips::paint_split_pill(
+                    head_rects[0] + origin,
+                    tail_rects[0] + origin,
+                    (p.fg, p.bg),
+                    window,
+                );
             } else {
                 for r in head_rects {
-                    window.paint_quad(fill(r + origin, p.bg).corner_radii(rad));
+                    chips::paint_pill(r + origin, p.bg, window);
                 }
                 for r in tail_rects {
-                    window.paint_quad(fill(r + origin, p.fg).corner_radii(rad));
+                    chips::paint_pill(r + origin, p.fg, window);
                 }
             }
         }
     }
 }
 
-/// Outer rounded corners and sharp inner seam for a two-part pill.
-fn split_corners(r: Pixels, head_left: bool) -> (Corners<Pixels>, Corners<Pixels>) {
-    let left = Corners {
-        top_left: r,
-        top_right: px(0.),
-        bottom_right: px(0.),
-        bottom_left: r,
-    };
-    let right = Corners {
-        top_left: px(0.),
-        top_right: r,
-        bottom_right: r,
-        bottom_left: px(0.),
-    };
-    if head_left {
-        (left, right)
-    } else {
-        (right, left)
-    }
+/// Vertical band snugly hugging glyphs of size `sz` around a row's `baseline`, with balanced top and bottom padding.
+fn ink_band(baseline: Pixels, lh: Pixels, sz: Pixels, pad: Pixels) -> (Pixels, Pixels) {
+    let y0 = (baseline - sz * 0.72 - pad).max(px(0.));
+    let y1 = (baseline + sz * 0.25 + pad).min(lh);
+    (y0, y1)
 }
 
-/// Rectangles covering `r` across every row it touches, padded horizontally by `pad`.
-fn span_rects(b: &Block, r: Range<usize>, pad: Pixels) -> Vec<Bounds<Pixels>> {
+/// Rectangles covering `r` across every row it touches, snugly hugging `sz` glyphs with horizontal `pad`.
+pub(super) fn span_rects(
+    b: &Block,
+    r: Range<usize>,
+    sz: Pixels,
+    pad: Pixels,
+) -> Vec<Bounds<Pixels>> {
     let lh = b.style.line_height;
     let mut out = Vec::new();
     for l in &b.lines {
@@ -197,7 +141,8 @@ fn span_rects(b: &Block, r: Range<usize>, pad: Pixels) -> Vec<Bounds<Pixels>> {
                 continue;
             }
             let top = b.top + l.top + lh * row as f32;
-            let (y0, y1) = (top + lh * 0.14, top + lh * 0.86);
+            let (band0, band1) = ink_band(rt.baseline(lh), lh, sz, px(2.));
+            let (y0, y1) = (top + band0, top + band1);
             for (x0, x1) in l.spans(row, ra, rz) {
                 out.push(Bounds::from_corners(
                     point(b.left + x0 - pad, y0),
@@ -207,11 +152,6 @@ fn span_rects(b: &Block, r: Range<usize>, pad: Pixels) -> Vec<Bounds<Pixels>> {
         }
     }
     out
-}
-
-/// A widget's pastel: its shown range, at chip height.
-pub(super) fn pill_rects(b: &Block, r: Range<usize>) -> Vec<Bounds<Pixels>> {
-    pill_rects_sized(b, r, true, px(0.))
 }
 
 /// A pill's pastel with `pad` pixels added on either side, at chip height when `chip_sized` is true.
@@ -229,8 +169,11 @@ pub(super) fn pill_rects_sized(
     let row = l.row_of(a, false);
     let top = b.top + l.top + lh * row as f32;
     let (y0, y1) = match b.chip_top.filter(|_| chip_sized) {
-        Some(t) => (top + t, top + t + px(crate::chips::HEIGHT)),
-        None => (top + lh * 0.14, top + lh * 0.86),
+        Some(t) => (top + t, top + t + px(chips::HEIGHT)),
+        None => {
+            let (b0, b1) = ink_band(l.rows[row].baseline(lh), lh, b.style.size, px(2.));
+            (top + b0, top + b1)
+        }
     };
     (l.spans(row, a, z).into_iter())
         .map(|(x0, x1)| {

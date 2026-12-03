@@ -1,55 +1,142 @@
-//! Gutter and tag actions on source offsets.
+//! Unified O(log N) hit-test and dispatch for interactive chips, pills, and gutter checkboxes.
+use super::pills::pill_rects_sized;
+use super::runs::PillAction;
 use super::view::TextPage;
 use crate::chips::ChipKind;
-use gpui::{Context, Pixels, Point, point, px};
+use crate::menu::MenuKind;
+use crate::picker::PickTarget;
+use gpui::{Context, Pixels, Point, Window, point, px};
+use org_model::Timestamp;
 use org_text::{DecoKind, Selection, Widget};
 
+enum Target {
+    Menu {
+        block: usize,
+        kind: MenuKind,
+    },
+    Date {
+        target: PickTarget,
+        stamp: Timestamp,
+        anchor: Point<Pixels>,
+    },
+    Checkbox(usize),
+    Caret(usize),
+}
+
 impl TextPage {
-    pub(crate) fn marker_press(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) -> bool {
-        let p = self.to_page(p);
-        for (i, b) in self.layout.blocks.iter().enumerate() {
-            let local = p - point(px(0.), b.top);
-            if let Some(g) = &b.gutter
-                && g.checkbox
-                && (local.x - g.center.x).abs() <= px(12.)
-                && (local.y - g.center.y).abs() <= px(12.)
-            {
-                self.edit(cx, |e| _ = e.toggle_checkbox(i));
-                return true;
+    /// Hit-test interactive targets (chips, date pills, checkboxes, setting keys) in one O(log N) block lookup.
+    pub(crate) fn target_press(
+        &mut self,
+        p: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(hit) = self.hit_target(self.to_page(p)) else {
+            return false;
+        };
+        match hit {
+            Target::Menu { block, kind } => self.open_menu(block, kind, window, cx),
+            Target::Date {
+                target,
+                stamp,
+                anchor,
+            } => {
+                self.picker_anchor = anchor;
+                self.open_picker(target, stamp, window, cx);
             }
-            let tag = b.chips.iter().find_map(|c| match c.kind {
-                ChipKind::Tags(n) if c.bounds.contains(&local) => Some(n),
-                _ => None,
-            });
-            let key = b.chips.iter().find(|c| c.kind == ChipKind::Key);
-            let at = match (tag, key) {
-                (Some(n), _) => tag_start(&self.editor.note, i, n),
-                (None, Some(k)) if k.bounds.contains(&local) => {
-                    let x = local.x - k.bounds.origin.x - px(crate::chips::text_pad());
-                    k.source.as_ref().map(|r| {
+            Target::Checkbox(i) => self.edit(cx, |e| _ = e.toggle_checkbox(i)),
+            Target::Caret(at) => {
+                self.editor.set_selection(Selection::caret(at));
+                self.changed(false, cx);
+            }
+        }
+        true
+    }
+
+    fn hit_target(&self, p: Point<Pixels>) -> Option<Target> {
+        let blocks = &self.layout.blocks;
+        let i = blocks.partition_point(|b| b.top + b.height <= p.y);
+        let b = blocks.get(i)?;
+        if p.y < b.top {
+            return None;
+        }
+        let local = p - point(px(0.), b.top);
+        // 1. Out-of-line chips: TODO/priority menus, tags, and setting keys.
+        for c in &b.chips {
+            if !c.bounds.contains(&local) {
+                continue;
+            }
+            if let Some(kind) = MenuKind::from_chip(&c.kind) {
+                return Some(Target::Menu { block: i, kind });
+            }
+            match c.kind {
+                ChipKind::Tags(n) => return tag_start(&self.editor.note, i, n).map(Target::Caret),
+                ChipKind::Key => {
+                    let x = local.x - c.bounds.origin.x - px(crate::chips::text_pad());
+                    return c.source.as_ref().map(|r| {
                         let name = key_name(r.clone(), self.text(), b.source.start);
                         let rest = &self.text()[b.source.start + name..b.source.start + r.end];
                         let len = rest
                             .trim_end()
                             .strip_suffix(':')
                             .map_or(rest.len(), str::len);
-                        b.source.start + name + shown_letter(&k.label, x).min(len)
-                    })
+                        Target::Caret(b.source.start + name + shown_letter(&c.label, x).min(len))
+                    });
                 }
-                (None, Some(k))
-                    if b.shown.text.is_empty() && local.y >= px(0.) && local.y < b.height =>
-                {
-                    k.source.as_ref().map(|r| b.source.start + r.end)
-                }
-                _ => None,
-            };
-            if let Some(at) = at {
-                self.editor.set_selection(Selection::caret(at));
-                self.changed(false, cx);
-                return true;
+                _ => {}
             }
         }
-        false
+        // 2. Inline date / planning pills (same rects that paint them).
+        for pill in &b.pills {
+            let Some(action) = &pill.action else {
+                continue;
+            };
+            let Some(r) = pill_rects_sized(b, pill.range.clone(), pill.chip_sized, pill.pad)
+                .into_iter()
+                .find(|r| r.contains(&p))
+            else {
+                continue;
+            };
+            let (target, stamp) = match action {
+                PillAction::Date(stamp) => (
+                    PickTarget::Source {
+                        start: b.source.start + pill.source.start,
+                        end: b.source.start + pill.source.end,
+                    },
+                    stamp.clone(),
+                ),
+                PillAction::Planning(kind, stamp) => (
+                    PickTarget::Planning {
+                        heading: self.editor.heading_of(i)?,
+                        kind: *kind,
+                    },
+                    stamp.clone(),
+                ),
+            };
+            return Some(Target::Date {
+                target,
+                stamp,
+                anchor: point(r.left(), r.bottom() + px(4.)),
+            });
+        }
+        // 3. Margin checkbox.
+        if let Some(g) = &b.gutter
+            && g.checkbox
+            && (local.x - g.center.x).abs() <= px(12.)
+            && (local.y - g.center.y).abs() <= px(12.)
+        {
+            return Some(Target::Checkbox(i));
+        }
+        // 4. Empty setting row (click beside key/filetags opens the value).
+        if b.shown.text.is_empty()
+            && let Some(k) = b.chips.iter().find(|c| c.kind == ChipKind::Key)
+        {
+            return k
+                .source
+                .as_ref()
+                .map(|r| Target::Caret(b.source.start + r.end));
+        }
+        None
     }
 }
 

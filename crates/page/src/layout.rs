@@ -63,7 +63,6 @@ pub struct TextLayout {
     leading: String,
     final_newline: bool,
     pub(crate) today: chrono::NaiveDate,
-    todo: Option<org_syntax::TodoKeywords>,
     caches: Caches,
     /// How many rows the page has looked at, to find one or to paint, so far.
     pub(crate) looked: std::cell::Cell<usize>,
@@ -147,9 +146,7 @@ impl TextLayout {
 
     pub fn update(&mut self, note: &Note, reveal: &Reveal, width: Pixels, window: &Window) {
         let today = chrono::Local::now().date_naive();
-        let todo = note.todo();
-        let same_style =
-            self.width == width && self.today == today && self.todo.as_ref() == Some(todo);
+        let same_style = self.width == width && self.today == today;
         let same_source = self.matches_source(note);
         if same_style && same_source && self.revealed == *reveal {
             return;
@@ -164,7 +161,6 @@ impl TextLayout {
         let pass = Pass {
             width,
             today,
-            todo,
             caches: &caches,
             wide: (
                 super::reuse::wide(&self.revealed, old_end),
@@ -190,9 +186,6 @@ impl TextLayout {
         );
         self.width = width;
         self.today = today;
-        if self.todo.as_ref() != Some(todo) {
-            self.todo = Some(todo.clone());
-        }
         self.revision = note.revision();
         self.len = note.len();
         self.leading.clone_from(&note.doc().leading);
@@ -221,16 +214,6 @@ impl TextLayout {
             true => (new_n, 0),
             false => (start, new_n - kept),
         };
-        // A planning line's overdue tint depends on its heading's done state: include it so reuse checks its new Place.
-        if !same
-            && end < new_n
-            && matches!(
-                note.doc().blocks[end].kind,
-                org_model::BlockKind::Planning(_)
-            )
-        {
-            end += 1;
-        }
         let first = start.min(front);
         let old_at = |at: usize| {
             let k = self.blocks.partition_point(|b| b.source.start <= at);

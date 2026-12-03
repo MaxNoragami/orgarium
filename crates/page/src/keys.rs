@@ -150,7 +150,7 @@ impl TextPage {
                 },
                 stamp,
             )),
-            Widget::Planning(kind, stamp) => {
+            Widget::Planning(kind, stamp, _) => {
                 let heading = self
                     .editor
                     .heading_of(self.editor.note.block_at(date.start)?)?;

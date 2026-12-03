@@ -2,19 +2,22 @@
 use crate::style::{self, BlockStyle};
 use chrono::NaiveDate;
 use gpui::{FontWeight, Hsla, Pixels, StrikethroughStyle, TextRun, UnderlineStyle, px};
-use org_model::{AtomKind, MarkKind, PlanningKind, When};
-use org_syntax::TodoKeywords;
+use org_model::{AtomKind, MarkKind, PlanningKind, Timestamp, When};
 use org_text::{Face, Piece, Shown, Widget};
 use std::ops::Range;
 
 /// Context needed to colour a block's widgets and pills.
 #[derive(Clone, Copy)]
-pub struct PillCtx<'a> {
-    pub todo: &'a TodoKeywords,
+pub struct PillCtx {
     pub today: NaiveDate,
-    /// Whether the heading owning this planning block is in a done state.
-    pub done: bool,
     pub code_block: bool,
+}
+
+/// What clicking an inline pill opens, if anything.
+#[derive(Clone, Debug)]
+pub enum PillAction {
+    Date(Timestamp),
+    Planning(PlanningKind, Timestamp),
 }
 
 /// One painted pill segment: its light head and optional inverted dark tail.
@@ -28,6 +31,8 @@ pub struct PillSegment {
 #[derive(Clone, Debug)]
 pub struct Pill {
     pub range: Range<usize>,
+    /// Source range this pill stands for, counted from the block's start.
+    pub source: Range<usize>,
     pub fg: Hsla,
     pub bg: Hsla,
     pub segments: Vec<PillSegment>,
@@ -35,6 +40,7 @@ pub struct Pill {
     pub chip_sized: bool,
     /// Extra horizontal padding around the text for unpadded labels such as a code block's language.
     pub pad: Pixels,
+    pub action: Option<PillAction>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,7 +54,7 @@ enum DatePart {
 fn date_layout(w: &Widget, today: NaiveDate) -> Option<(String, Vec<PillSegment>)> {
     let (prefix, stamp) = match w {
         Widget::Date(t) => ("", t),
-        Widget::Planning(kind, t) => {
+        Widget::Planning(kind, t, _) => {
             let name = match kind {
                 PlanningKind::Scheduled => "Scheduled ",
                 PlanningKind::Deadline => "Deadline ",
@@ -108,8 +114,8 @@ pub fn label(w: &Widget, beside: bool, today: NaiveDate) -> String {
         return text;
     }
     match w {
-        Widget::Todo(_) | Widget::Priority(_) | Widget::Tag(_) if beside => String::new(),
-        Widget::Todo(k) => k.clone(),
+        Widget::Todo(..) | Widget::Priority(_) | Widget::Tag(_) if beside => String::new(),
+        Widget::Todo(k, _) => k.clone(),
         Widget::Priority(p) => p.to_string(),
         Widget::Tag(t) => t.clone(),
         Widget::Bullet(_) | Widget::Key(_) => String::new(),
@@ -140,30 +146,30 @@ fn object_label(kind: &AtomKind, today: NaiveDate) -> String {
 }
 
 /// The pastel behind a widget and its text color.
-pub fn colors(w: &Widget, ctx: &PillCtx) -> (Hsla, Hsla) {
+pub fn colors(w: &Widget, today: NaiveDate) -> (Hsla, Hsla) {
     match w {
-        Widget::Planning(PlanningKind::Closed, _) => crate::chips::neutral(),
-        Widget::Date(t) | Widget::Planning(_, t) if !t.active => crate::chips::neutral(),
-        Widget::Planning(_, t) => {
+        Widget::Planning(PlanningKind::Closed, ..) => crate::chips::neutral(),
+        Widget::Date(t) | Widget::Planning(_, t, _) if !t.active => crate::chips::neutral(),
+        Widget::Planning(_, t, done) => {
             let date = match &t.when {
                 When::At(m) | When::Range(m, _) => Some(m.date),
                 When::Diary(_) => None,
             };
             match date {
-                Some(d) if !ctx.done && d < ctx.today => crate::chips::overdue(),
-                Some(d) if !ctx.done && d == ctx.today => crate::chips::due_today(),
+                Some(d) if !done && d < today => crate::chips::overdue(),
+                Some(d) if !done && d == today => crate::chips::due_today(),
                 _ => crate::chips::date(),
             }
         }
         Widget::Date(_) | Widget::Object(AtomKind::Link(_)) => crate::chips::date(),
-        Widget::Todo(k) => crate::chips::todo(k, ctx.todo.is_done(k)),
+        Widget::Todo(k, done) => crate::chips::todo(k, *done),
         Widget::Priority(p) => crate::chips::priority(*p),
         _ => crate::chips::neutral(),
     }
 }
 
 /// Runs over `shown.text` from the block's style, the faces over it, and its widgets, in one sweep.
-pub fn runs(shown: &Shown, base: &BlockStyle, ctx: &PillCtx) -> Vec<TextRun> {
+pub fn runs(shown: &Shown, base: &BlockStyle, ctx: PillCtx) -> Vec<TextRun> {
     let len = shown.text.len();
     let mut cuts = vec![0, len];
     for (r, _) in &shown.faces {
@@ -220,7 +226,7 @@ fn run(
     faces: &[&Face],
     piece: Option<&Piece>,
     date_part: Option<DatePart>,
-    ctx: &PillCtx,
+    ctx: PillCtx,
 ) -> TextRun {
     let has = |k: &MarkKind| faces.iter().any(|f| matches!(f, Face::Mark(m) if m == k));
     let widget = match piece {
@@ -254,7 +260,7 @@ fn run(
     let color = match (date_part, widget, link, muted) {
         (Some(DatePart::Tail), _, _, _) => style::paper(),
         (Some(DatePart::Sep), _, _, _) => style::muted(),
-        (_, Some(w), _, _) => colors(w, ctx).0,
+        (_, Some(w), _, _) => colors(w, ctx.today).0,
         (_, _, true, _) => style::accent(),
         (_, _, _, true) => style::muted(),
         _ => base.color,
@@ -315,20 +321,29 @@ pub fn code_at(code: &[Range<usize>], d: usize) -> bool {
     code.get(k).is_some_and(|r| r.start < d && d <= r.end)
 }
 
-/// The shown ranges drawn on a pastel, with their colours and segments.
-pub fn pills(shown: &Shown, ctx: &PillCtx) -> Vec<Pill> {
+/// The shown ranges drawn on a pastel, with their colours, segments, and click actions.
+pub fn pills(shown: &Shown, ctx: PillCtx) -> Vec<Pill> {
     shown
         .pieces
         .iter()
         .filter_map(|p| match p {
-            Piece::Widget { shown, widget, .. }
-                if !shown.is_empty() && *widget != Widget::Space =>
-            {
-                let (fg, bg) = colors(widget, ctx);
+            Piece::Widget {
+                source,
+                shown,
+                widget,
+            } if !shown.is_empty() && *widget != Widget::Space => {
+                let (fg, bg) = colors(widget, ctx.today);
                 let chip_sized = matches!(
                     widget,
                     Widget::Date(_) | Widget::Planning(..) | Widget::Properties(_)
                 );
+                let action = match widget {
+                    Widget::Date(stamp) => Some(PillAction::Date(stamp.clone())),
+                    Widget::Planning(kind, stamp, _) => {
+                        Some(PillAction::Planning(*kind, stamp.clone()))
+                    }
+                    _ => None,
+                };
                 let segments = match date_layout(widget, ctx.today) {
                     Some((_, segs)) => segs
                         .into_iter()
@@ -344,15 +359,18 @@ pub fn pills(shown: &Shown, ctx: &PillCtx) -> Vec<Pill> {
                 };
                 Some(Pill {
                     range: shown.clone(),
+                    source: source.clone(),
                     fg,
                     bg,
                     segments,
                     chip_sized,
                     pad: px(0.),
+                    action,
                 })
             }
-            Piece::Hidden { shown, .. } if ctx.code_block && !shown.is_empty() => Some(Pill {
+            Piece::Hidden { source, shown } if ctx.code_block && !shown.is_empty() => Some(Pill {
                 range: shown.clone(),
+                source: source.clone(),
                 fg: style::muted(),
                 bg: style::chip(),
                 segments: vec![PillSegment {
@@ -361,6 +379,7 @@ pub fn pills(shown: &Shown, ctx: &PillCtx) -> Vec<Pill> {
                 }],
                 chip_sized: true,
                 pad: px(6.),
+                action: None,
             }),
             _ => None,
         })

@@ -170,6 +170,22 @@ impl Note {
             new.clone(),
         );
         self.ids.splice(new.clone(), ids);
+        // A planning block right after the spliced range depends on the heading's done state.
+        if let Some(after) = self.doc.blocks.get(new.end)
+            && matches!(after.kind, BlockKind::Planning(_))
+        {
+            let was_done = old_blocks
+                .last()
+                .is_some_and(|b| crate::heading_done(b, &self.todo));
+            let now_done = new
+                .end
+                .checked_sub(1)
+                .and_then(|j| self.doc.blocks.get(j))
+                .is_some_and(|b| crate::heading_done(b, &self.todo));
+            if was_done != now_done {
+                self.ids[new.end] = crate::next_id();
+            }
+        }
         if !settled {
             self.settings_moved(was, old.clone(), new.clone());
             self.title_moved(was_title, (&old, &new));
@@ -242,10 +258,25 @@ impl Note {
         let member = |j: usize| self.settings.contains(&(new.start + j));
         let titled = |j: usize| self.settings_title == Some(new.start + j);
         let same = |k: usize, j: usize| {
+            let old_done = matches!(old[k].kind, BlockKind::Planning(_))
+                && k.checked_sub(1)
+                    .map(|p| &old[p])
+                    .or_else(|| {
+                        new.start
+                            .checked_sub(1)
+                            .and_then(|p| self.doc.blocks.get(p))
+                    })
+                    .is_some_and(|b| crate::heading_done(b, &self.todo));
+            let new_done = matches!(blocks[j].kind, BlockKind::Planning(_))
+                && (new.start + j)
+                    .checked_sub(1)
+                    .and_then(|p| self.doc.blocks.get(p))
+                    .is_some_and(|b| crate::heading_done(b, &self.todo));
             old[k] == blocks[j]
                 && indents.get(k) == now.get(j)
                 && settings.contains(&k) == member(j)
                 && (title == Some(k)) == titled(j)
+                && old_done == new_done
         };
         let (m, n) = (old.len(), blocks.len());
         let front = (0..m.min(n)).take_while(|&k| same(k, k)).count();
