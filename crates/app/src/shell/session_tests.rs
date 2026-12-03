@@ -1,9 +1,9 @@
 //! Session snapshot tests: autosave caret updates, window close removal, and post-flush quit capture.
 use super::Shell;
-use super::registry::{quit_count_for_test, set_session_writer_for_test};
+use super::registry::{quit_count_for_test, quit_on_signal, set_session_writer_for_test};
 use super::tests::{app, cmd, notes, open, real};
 use runtime::test_support::IoPause;
-use runtime::{AUTOSAVE_DELAY, CanonicalPath, load_session};
+use runtime::{AUTOSAVE_DELAY, CanonicalPath, QuitSignal, load_session};
 use std::fs;
 
 #[test]
@@ -253,4 +253,41 @@ fn failed_write_on_quit_asks_and_try_again_saves() {
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
     assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+}
+
+#[test]
+fn second_ctrl_c_quits_without_waiting_for_the_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (_, cx) = conflicted(&mut app, &path);
+
+    cx.update(|_, cx| quit_on_signal(QuitSignal::Interrupt, cx));
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 0);
+
+    cx.update(|_, cx| quit_on_signal(QuitSignal::Interrupt, cx));
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+}
+
+#[test]
+fn sigterm_saves_what_it_can_and_quits_without_asking() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (a, b) = super::tests::notes(&root, "a", "b");
+    let mut app = app();
+    let (_, cx_b) = open(&mut app, b.clone());
+    cx_b.simulate_keystrokes(&cmd("end"));
+    cx_b.simulate_input("!");
+    let (_, cx) = conflicted(&mut app, &a);
+
+    cx.update(|_, cx| quit_on_signal(QuitSignal::Terminate, cx));
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+    assert_eq!(fs::read_to_string(&a).unwrap(), "theirs");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "b!");
 }

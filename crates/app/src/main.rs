@@ -103,8 +103,8 @@ fn main() {
         match runtime::QuitSignals::listen() {
             Ok(mut signals) => cx
                 .spawn(async move |cx| {
-                    while signals.recv().await.is_some() {
-                        cx.update(shell::request_quit);
+                    while let Some(signal) = signals.recv().await {
+                        cx.update(|cx| shell::quit_on_signal(signal, cx));
                     }
                 })
                 .detach(),

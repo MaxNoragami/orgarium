@@ -4,7 +4,9 @@ use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, Entity, EntityId, Global, PromptLevel, Task,
     WeakEntity,
 };
-use runtime::{CanonicalPath, DocumentStore, Notebook, SaveError, SessionEntry, SessionWriter};
+use runtime::{
+    CanonicalPath, DocumentStore, Notebook, QuitSignal, SaveError, SessionEntry, SessionWriter,
+};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -190,6 +192,17 @@ fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
         .map(|w| w.flush(entries, &bg))
 }
 
+/// Who answers when a note does not save while leaving.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ask {
+    /// A dialog in the note's window.
+    Window,
+    /// The dialog, with a line in the terminal that sent Ctrl-C.
+    WindowAndTerminal,
+    /// Nobody: the note stays unsaved.
+    Nobody,
+}
+
 enum Choice {
     KeepMine,
     Retry,
@@ -200,6 +213,7 @@ enum Choice {
 /// Save `paths`, asking about each note that does not save. Returns the notes left unsaved, or `None` if the user cancels.
 pub(super) async fn save_or_ask(
     paths: Vec<CanonicalPath>,
+    ask: Ask,
     cx: &mut AsyncApp,
 ) -> Option<Vec<CanonicalPath>> {
     let mut unsaved = Vec::new();
@@ -213,7 +227,7 @@ pub(super) async fn save_or_ask(
         let Err((path, err)) = flush.await else {
             return Some(unsaved);
         };
-        match choose(&path, &err, cx).await {
+        match choose(&path, &err, ask, cx).await {
             Choice::KeepMine => {
                 let keep = cx
                     .update(|cx| store(cx).update(cx, |s, cx| s.flush_one(&path, true, false, cx)));
@@ -226,7 +240,10 @@ pub(super) async fn save_or_ask(
     }
 }
 
-async fn choose(path: &CanonicalPath, err: &SaveError, cx: &mut AsyncApp) -> Choice {
+async fn choose(path: &CanonicalPath, err: &SaveError, ask: Ask, cx: &mut AsyncApp) -> Choice {
+    if ask == Ask::Nobody {
+        return Choice::Discard;
+    }
     let name = path.file_stem();
     let conflict = matches!(err, SaveError::Conflict);
     let (message, detail, answers) = if conflict {
@@ -242,6 +259,11 @@ async fn choose(path: &CanonicalPath, err: &SaveError, cx: &mut AsyncApp) -> Cho
             ["Try again", "Discard mine", "Cancel"],
         )
     };
+    if ask == Ask::WindowAndTerminal {
+        crate::report(format_args!(
+            "{message}. Choose in the window, or press Ctrl-C again to quit without saving it."
+        ));
+    }
     let answer = cx.update(|cx| {
         let (handle, _) = live_shells(None, cx)
             .into_iter()
@@ -279,7 +301,20 @@ fn finish_quit(cx: &mut App) {
 
 /// Quit: close overlays, save every open note (asking about any that does not save), write the session, and exit.
 pub fn request_quit(cx: &mut App) {
-    if quitting(cx) {
+    start_quit(Ask::Window, cx);
+}
+
+/// Quit for a signal. Ctrl-C asks like Quit and a second Ctrl-C exits at once. SIGTERM never asks.
+pub fn quit_on_signal(signal: QuitSignal, cx: &mut App) {
+    match signal {
+        QuitSignal::Interrupt if quitting(cx) => finish_quit(cx),
+        QuitSignal::Interrupt => start_quit(Ask::WindowAndTerminal, cx),
+        QuitSignal::Terminate => start_quit(Ask::Nobody, cx),
+    }
+}
+
+fn start_quit(ask: Ask, cx: &mut App) {
+    if ask != Ask::Nobody && quitting(cx) {
         return;
     }
     let shells = live_shells(None, cx);
@@ -294,7 +329,7 @@ pub fn request_quit(cx: &mut App) {
         .map(|(_, s)| s.read(cx).path.clone())
         .collect();
     let task = cx.spawn(async move |cx| {
-        let Some(unsaved) = save_or_ask(paths, cx).await else {
+        let Some(unsaved) = save_or_ask(paths, ask, cx).await else {
             cx.update(|cx| {
                 if let Some(n) = notebooks_mut(cx) {
                     n.quit_task = None;

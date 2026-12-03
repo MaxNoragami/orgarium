@@ -1,6 +1,6 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::registry::{
-    acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, register_shell,
+    Ask, acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, register_shell,
     save_or_ask, store as global_store,
 };
 use super::reload::remap_caret;
@@ -338,7 +338,7 @@ impl Shell {
             return true;
         }
         self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
-            let Some(unsaved) = save_or_ask(vec![path.clone()], cx).await else {
+            let Some(unsaved) = save_or_ask(vec![path.clone()], Ask::Window, cx).await else {
                 return;
             };
             let _ = this.update_in(cx, |s, window, cx| {
