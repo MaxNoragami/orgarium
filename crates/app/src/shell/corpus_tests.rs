@@ -3,7 +3,7 @@ use super::tests::{app, cmd, open, real, text};
 use std::{fs, time::Duration};
 
 #[test]
-#[ignore = "real notes; make corpus"]
+#[ignore = "real notes; make test-corpus"]
 fn corpus_notes_save_byte_for_byte() {
     for (i, note) in testkit::notes().iter().enumerate() {
         let n = i + 1;
