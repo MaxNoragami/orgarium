@@ -83,8 +83,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Write the checksums and the notes
+      - name: Add get.sh, and write the checksums and the notes
         run: |
+          cp packaging/linux/get.sh dist/
           (cd dist && sha256sum * > SHA256SUMS)
           prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
           if [ -n "$prev" ]; then
