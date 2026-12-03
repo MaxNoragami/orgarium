@@ -1,4 +1,4 @@
-//! Session snapshot tests: autosave caret updates, window close removal, and post-flush quit capture.
+//! Session snapshot tests, and leaving: overlays, conflict dialogs, and quit signals.
 use super::Shell;
 use super::registry::{
     quit_count_for_test, quit_on_signal, set_session_writer_for_test, watch_exit_status,
@@ -308,4 +308,35 @@ fn signal_quits_exit_with_128_plus_the_signal() {
         cx.run_until_parked();
         assert_eq!(cell.get(), status, "{signal:?}");
     }
+}
+
+/// Quit the way the OS menu or a logout does, running only the app's quit hooks.
+fn platform_quit(cx: &gpui::TestAppContext) {
+    cx.update(|cx| cx.shutdown());
+}
+
+#[test]
+fn a_quit_the_app_did_not_start_still_saves_open_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (_, cx) = open(&mut app, path.clone());
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("!");
+
+    platform_quit(cx);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
+}
+
+#[test]
+fn a_quit_the_app_did_not_start_leaves_a_file_changed_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (_, cx) = conflicted(&mut app, &path);
+
+    platform_quit(cx);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
 }

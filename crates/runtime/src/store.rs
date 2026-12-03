@@ -1,6 +1,8 @@
 //! Thin UI-thread effect driver for per-note [`NoteState`] machines and off-thread I/O.
 use crate::io::{ContentHash, read_outcome, unblock, write_outcome};
-use crate::note_state::{DiskState, Effect, Input, IoOutcome, NoteState, Phase, SaveError};
+use crate::note_state::{
+    DiskState, Effect, Input, IoOutcome, NoteState, Phase, SaveError, SaveMode,
+};
 use crate::notebook::WatchEvent;
 use crate::path::CanonicalPath;
 use gpui::{App, Context, EventEmitter, Task};
@@ -144,6 +146,26 @@ impl DocumentStore {
         });
         if remove {
             self.docs.remove(path);
+        }
+    }
+
+    /// Write every unsaved note in the returned future itself, for a quit that runs no other task.
+    pub fn write_on_exit(&self, cx: &App) -> impl Future<Output = ()> + use<> {
+        let bg = cx.background_executor().clone();
+        let writes: Vec<_> = self
+            .docs
+            .iter()
+            .filter(|(_, d)| !d.is_clean(cx))
+            .filter_map(|(path, d)| {
+                let (rev, text) = (d.reader.as_ref()?.snapshot)(cx)?;
+                let (path, base) = (path.clone(), d.state.base.hash());
+                Some(move || write_outcome(&path, base, SaveMode::Normal, rev, text))
+            })
+            .collect();
+        async move {
+            for write in writes {
+                unblock(&bg, write).await;
+            }
         }
     }
 

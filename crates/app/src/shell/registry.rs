@@ -55,6 +55,7 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, session: Option<S
             use_os_watcher,
             ..Default::default()
         });
+        cx.on_app_quit(save_on_exit).detach();
     }
 }
 
@@ -364,4 +365,9 @@ fn start_quit(ask: Ask, status: i32, cx: &mut App) {
         Some(n) => n.quit_task = Some(task),
         None => task.detach(),
     }
+}
+
+/// The last save, whatever quits the app: the OS menu, logout, or a forced quit. It cannot ask or cancel, and GPUI gives it 200 ms.
+fn save_on_exit(cx: &mut App) -> impl Future<Output = ()> + use<> {
+    store(cx).read(cx).write_on_exit(cx)
 }
