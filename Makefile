@@ -1,7 +1,7 @@
 # `make check` runs its parts side by side; clippy builds in its own
 # target dir so it doesn't wait on the tests' build.
 MAKEFLAGS += -j
-.PHONY: check fmt clippy test lines corpus docs-fuzz all env look bench
+.PHONY: check fmt clippy test lines corpus docs-fuzz all env look bench windows
 
 check: lines fmt clippy test
 
@@ -13,6 +13,17 @@ clippy:
 
 test:
 	cargo test --workspace --all-features --locked
+
+# Clippy for Windows, so code behind cfg(windows) or cfg(unix) is checked
+# from Linux too. GPUI needs llvm-rc for its Windows resources; a versioned
+# LLVM in /usr/lib is used when llvm-rc is not on PATH.
+windows:
+	@rustup target list --installed | grep -qx x86_64-pc-windows-msvc || \
+	  { echo 'Run: rustup target add x86_64-pc-windows-msvc' >&2; exit 1; }
+	@PATH="$$PATH:$$(ls -d /usr/lib/llvm-*/bin 2>/dev/null | sort -V | tail -n 1)"; \
+	  command -v llvm-rc >/dev/null || { echo 'Install LLVM so that llvm-rc is on PATH.' >&2; exit 1; }; \
+	  CARGO_TARGET_DIR=$${CARGO_TARGET_DIR:-target}/windows cargo clippy --workspace --all-targets \
+	    --all-features --locked --target x86_64-pc-windows-msvc -- -D warnings
 
 # Every tracked source file stays under 500 lines.
 lines:
