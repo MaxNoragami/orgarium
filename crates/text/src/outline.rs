@@ -5,10 +5,9 @@ use org_model::BlockKind;
 impl TextEditor {
     /// The heading whose line the caret is on, if any.
     pub fn heading_line_at_caret(&self) -> Option<usize> {
-        let i = self.note.block_at(self.sel.head)?;
-        let (block, lines) = self.note.block(i)?;
-        let on_line = !self.text()[lines.start..self.sel.head].contains('\n');
-        (matches!(block.kind, BlockKind::Heading(_)) && on_line).then_some(i)
+        let i = self.note.block_holding(self.sel.head)?;
+        let (block, _) = self.note.block(i)?;
+        matches!(block.kind, BlockKind::Heading(_)).then_some(i)
     }
 
     /// Heading `h`, or its subtree with `subtree`, one level deeper or higher, as `org-do-demote`, `org-do-promote`, `org-demote-subtree`, and `org-promote-subtree`. A level 1 heading is not promoted; false when nothing changes.

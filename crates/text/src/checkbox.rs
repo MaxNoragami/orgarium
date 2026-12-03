@@ -12,7 +12,7 @@ type Edit = (Range<usize>, String, Option<usize>);
 impl TextEditor {
     /// Tick or untick the checkbox of the list item the caret is in; false when it has none or `:ORDERED:` holds it.
     pub fn toggle_checkbox_at_caret(&mut self) -> bool {
-        let Some(i) = self.note.block_at(self.sel.head) else {
+        let Some(i) = self.note.block_holding(self.sel.head) else {
             return false;
         };
         self.item(i).is_some_and(|it| it.checkbox.is_some()) && self.toggle_checkbox(i)

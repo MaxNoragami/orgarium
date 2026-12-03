@@ -70,7 +70,7 @@ pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) ->
 }
 
 /// How block of `place` is set in a column `width` wide, and how far in from the column's edge its text ends: inside the quote cards around it, under the list item that holds it.
-fn block_style(place: Place, width: Pixels) -> (BlockStyle, Pixels) {
+pub(super) fn block_style(place: Place, width: Pixels) -> (BlockStyle, Pixels) {
     let mut s = style::block_style(place.look);
     let x = place.indent.filter(|_| !in_settings(place.look));
     if let Some(x) = x {

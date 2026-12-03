@@ -362,7 +362,7 @@ fn now() -> Moment {
 
 /// Whether the caret is in a list item with a checkbox.
 fn on_box(e: &TextEditor) -> bool {
-    let i = e.note.block_at(e.sel.head);
+    let i = e.note.block_holding(e.sel.head);
     let item = i.and_then(|i| e.note.doc().blocks.get(i)).map(|b| &b.kind);
     matches!(item, Some(org_model::BlockKind::ListItem(it)) if it.checkbox.is_some())
 }

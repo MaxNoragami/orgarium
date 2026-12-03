@@ -99,7 +99,7 @@ fn act(rng: &mut Rng, e: &mut TextEditor, seeds: &[String]) -> (String, Act) {
 
 /// Whether Backspace at `at` is one of the commands `docs/editing.org` names: at the start of a list item's text, of a heading's title, or of the first line in a quote, center, or special block.
 fn backspace_command(note: &Note, at: usize) -> bool {
-    let Some(i) = note.block_at(at) else {
+    let Some(i) = note.block_holding(at) else {
         return false;
     };
     let (block, lines) = note.block(i).expect("a block");

@@ -127,7 +127,7 @@ impl TextEditor {
 
     /// The dates and planning items in the block at `at`.
     pub(crate) fn dates(&self, at: usize) -> Vec<(Range<usize>, Widget)> {
-        let Some(i) = self.note.block_at(at) else {
+        let Some(i) = self.note.block_holding(at) else {
             return Vec::new();
         };
         (self.note.decorations(i).into_iter())
@@ -143,7 +143,7 @@ impl TextEditor {
 
     /// Widgets and hidden syntax in the block at `at`.
     fn zones(&self, at: usize) -> Vec<Range<usize>> {
-        let Some(i) = self.note.block_at(at) else {
+        let Some(i) = self.note.block_holding(at) else {
             return Vec::new();
         };
         self.note
@@ -156,12 +156,10 @@ impl TextEditor {
 
     /// The paragraph, or the line in code and tables, or the block at `at`; on a blank line, just `at`.
     pub fn unit_at(&self, at: usize, g: Granularity) -> Range<usize> {
-        let Some((block, lines)) = self.note.block_at(at).and_then(|i| self.note.block(i)) else {
+        let Some((block, lines)) = self.note.block_holding(at).and_then(|i| self.note.block(i))
+        else {
             return at..at;
         };
-        if at > lines.end {
-            return at..at;
-        }
         let by_line = matches!(
             block.kind,
             BlockKind::Verbatim(_) | BlockKind::Table(_) | BlockKind::Literal(_)

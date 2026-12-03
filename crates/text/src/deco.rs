@@ -105,8 +105,8 @@ impl Note {
     /// Reveal every element touching the selection, including its endpoints.
     pub fn reveal_in(&self, range: Range<usize>) -> Reveal {
         REVEAL_SCANS.with(|n| n.set(n.get() + 1));
-        let first = self.block_at(range.start).unwrap_or(0);
-        self.block_at(range.end)
+        let first = self.block_at_or_before(range.start).unwrap_or(0);
+        self.block_at_or_before(range.end)
             .into_iter()
             .flat_map(|last| first..=last)
             .flat_map(|i| self.decorations(i))

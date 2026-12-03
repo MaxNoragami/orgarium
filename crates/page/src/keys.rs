@@ -113,7 +113,7 @@ impl TextPage {
         if self.has_overlay() {
             return;
         }
-        let here = self.editor.note.block_at(self.editor.sel.head);
+        let here = self.editor.note.block_holding(self.editor.sel.head);
         let planning = |i: usize| match self.editor.note.doc().blocks.get(i).map(|b| &b.kind) {
             Some(BlockKind::Planning(p)) => Some(p.items.clone()),
             _ => None,
@@ -153,7 +153,7 @@ impl TextPage {
             Widget::Planning(kind, stamp, _) => {
                 let heading = self
                     .editor
-                    .heading_of(self.editor.note.block_at(date.start)?)?;
+                    .heading_of(self.editor.note.block_holding(date.start)?)?;
                 Some((PickTarget::Planning { heading, kind }, stamp))
             }
             _ => None,

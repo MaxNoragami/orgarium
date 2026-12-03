@@ -207,9 +207,9 @@ impl Around {
 impl TextEditor {
     pub(crate) fn around(&self, cut: &Range<usize>) -> Option<Around> {
         let note = &self.note;
-        let first = note.block_at(cut.start)?.saturating_sub(1);
-        let last =
-            (note.block_at(cut.end).unwrap_or(0) + 1).min(note.doc().blocks.len().checked_sub(1)?);
+        let first = note.block_at_or_before(cut.start)?.saturating_sub(1);
+        let last = (note.block_at_or_before(cut.end).unwrap_or(0) + 1)
+            .min(note.doc().blocks.len().checked_sub(1)?);
         let start = note.block(first)?.1.start.min(cut.start);
         let end = note.block(last)?.1.end.max(cut.end).min(self.text().len());
         if !self.text()[start..end].contains("[[") {

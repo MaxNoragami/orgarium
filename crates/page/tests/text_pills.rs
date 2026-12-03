@@ -270,7 +270,7 @@ fn clicking_decorations_while_scrolled_away_from_the_caret_keeps_scroll() {
     );
     let heading_block = view.read_with(cx, |v, _| {
         let at = v.text().find("* TODO Bottom task").unwrap();
-        v.editor.note.block_at(at).unwrap()
+        v.editor.note.block_holding(at).unwrap()
     });
     let todo_pt = view.read_with(cx, |v, _| v.chip_point(heading_block, 0).unwrap());
     cx.simulate_click(todo_pt, Modifiers::none());
