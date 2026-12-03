@@ -21,4 +21,5 @@ Add a test for every behavior you add or fix. Prefer property or reference check
 * Commits
 
 - Keep commits small with clear messages.
+- Leave out co-author lines and notes about the tools that helped write the change.
 - Never commit private notes.
