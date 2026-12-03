@@ -1,111 +1,48 @@
-//! Async-signal-safe termination listener for SIGTERM, SIGINT, and SIGHUP.
+//! Signals that ask the app to quit, as one async stream on Unix and Windows.
+use async_signal::{Signal, Signals};
+use futures_lite::StreamExt;
 use std::io;
 
-/// Delivers termination signal notifications on `rx` and cleans up handlers on drop.
-pub struct SignalListener {
-    pub rx: async_channel::Receiver<()>,
-    #[cfg(unix)]
-    _inner: unix::Inner,
+/// A signal asking the app to quit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuitSignal {
+    /// SIGINT, or Ctrl-C in a Windows console.
+    Interrupt,
+    /// SIGTERM.
+    Terminate,
 }
 
-impl SignalListener {
-    /// Register handlers for `SIGTERM`, `SIGINT`, and `SIGHUP` on Unix (no-op receiver elsewhere).
-    pub fn register() -> io::Result<Self> {
+impl QuitSignal {
+    /// The conventional exit status of a process this signal stopped: 128 plus its number.
+    pub fn exit_status(self) -> i32 {
+        match self {
+            Self::Interrupt => 130,
+            Self::Terminate => 143,
+        }
+    }
+}
+
+/// Holds the handlers while the app listens. SIGHUP is caught and dropped, so the app outlives the terminal that started it.
+pub struct QuitSignals(Signals);
+
+impl QuitSignals {
+    pub fn listen() -> io::Result<Self> {
         #[cfg(unix)]
-        {
-            let (rx, _inner) = unix::register()?;
-            Ok(Self { rx, _inner })
-        }
-        #[cfg(not(unix))]
-        Ok(Self {
-            rx: async_channel::bounded(1).1,
-        })
-    }
-}
-
-#[cfg(unix)]
-mod unix {
-    use signal_hook_registry::SigId;
-    use std::io;
-    use std::os::fd::RawFd;
-    use std::thread::JoinHandle;
-
-    pub(super) struct Inner {
-        ids: Vec<SigId>,
-        write_fd: RawFd,
-        thread: Option<JoinHandle<()>>,
+        let set = [Signal::Int, Signal::Term, Signal::Hup];
+        #[cfg(windows)]
+        let set = [Signal::Int];
+        Signals::new(set).map(Self)
     }
 
-    impl Drop for Inner {
-        fn drop(&mut self) {
-            for id in self.ids.drain(..) {
-                signal_hook_registry::unregister(id);
-            }
-            unsafe { libc::close(self.write_fd) };
-            if let Some(t) = self.thread.take() {
-                let _ = t.join();
-            }
-        }
-    }
-
-    pub(super) fn register() -> io::Result<(async_channel::Receiver<()>, Inner)> {
-        let mut fds = [0 as RawFd; 2];
-        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let (read_fd, write_fd) = (fds[0], fds[1]);
-        unsafe {
-            libc::fcntl(read_fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            libc::fcntl(write_fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            let flags = libc::fcntl(write_fd, libc::F_GETFL);
-            libc::fcntl(write_fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
-        }
-        let mut ids = Vec::with_capacity(3);
-        for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-            let res = unsafe {
-                signal_hook_registry::register(sig, move || {
-                    let b = [1u8];
-                    let _ = libc::write(write_fd, b.as_ptr().cast(), 1);
-                })
-            };
-            match res {
-                Ok(id) => ids.push(id),
-                Err(e) => {
-                    ids.into_iter().for_each(|id| {
-                        signal_hook_registry::unregister(id);
-                    });
-                    unsafe {
-                        libc::close(read_fd);
-                        libc::close(write_fd);
-                    }
-                    return Err(e);
-                }
+    /// The next quit signal, or `None` once the stream fails.
+    pub async fn recv(&mut self) -> Option<QuitSignal> {
+        loop {
+            match self.0.next().await? {
+                Ok(Signal::Int) => return Some(QuitSignal::Interrupt),
+                Ok(Signal::Term) => return Some(QuitSignal::Terminate),
+                Ok(_) => {}
+                Err(_) => return None,
             }
         }
-        let (tx, rx) = async_channel::bounded(4);
-        let thread = std::thread::Builder::new()
-            .name("orgarium-signals".into())
-            .spawn(move || {
-                let mut buf = [0u8; 16];
-                loop {
-                    let n = unsafe { libc::read(read_fd, buf.as_mut_ptr().cast(), buf.len()) };
-                    if n > 0 {
-                        let _ = tx.try_send(());
-                    } else if n == 0
-                        || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted
-                    {
-                        break;
-                    }
-                }
-                unsafe { libc::close(read_fd) };
-            })?;
-        Ok((
-            rx,
-            Inner {
-                ids,
-                write_fd,
-                thread: Some(thread),
-            },
-        ))
     }
 }

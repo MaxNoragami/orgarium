@@ -4,17 +4,26 @@ use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const HANDOFF_TIMEOUT: Duration = Duration::from_millis(500);
 const POLL_STEP: Duration = Duration::from_millis(10);
 
+/// What a later launch asks the running app to do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    Open(CanonicalPath),
+    Quit,
+}
+
 /// Result of attempting to become (or hand off to) the single running Orgarium process.
 pub enum InstanceRole {
     Primary {
         guard: InstanceGuard,
-        incoming: async_channel::Receiver<CanonicalPath>,
+        incoming: async_channel::Receiver<Request>,
     },
     HandedOff,
     Standalone,
@@ -22,6 +31,7 @@ pub enum InstanceRole {
 
 /// Holds the lifetime kernel lock and joins the listener thread before unlinking and releasing the lock.
 pub struct InstanceGuard {
+    ready: Arc<AtomicBool>,
     listener_thread: Option<JoinHandle<()>>,
     sock_path: Option<PathBuf>,
     sock_name: Name<'static>,
@@ -44,12 +54,64 @@ impl Drop for InstanceGuard {
     }
 }
 
+impl InstanceGuard {
+    /// Tell launches that ask that the app is up, once its first windows are open.
+    pub fn mark_ready(&self) {
+        self.ready.store(true, Ordering::Release);
+    }
+}
+
 /// Coordinates single-instance launch hand-off per user.
 pub struct SingleInstance;
 
 impl SingleInstance {
     pub fn acquire(paths: &[CanonicalPath]) -> InstanceRole {
         Self::acquire_in(&default_runtime_dir(), paths)
+    }
+
+    /// Hand `paths` to the running app without trying to become it. False when no app answers.
+    pub fn open_in_running(paths: &[CanonicalPath]) -> bool {
+        Self::open_in_running_in(&default_runtime_dir(), paths)
+    }
+
+    pub fn open_in_running_in(dir: &Path, paths: &[CanonicalPath]) -> bool {
+        let Ok((sock_name, _)) = socket_name(dir) else {
+            return false;
+        };
+        let deadline = Instant::now() + HANDOFF_TIMEOUT;
+        LocalSocketStream::connect(sock_name.borrow())
+            .is_ok_and(|mut stream| send_open(&mut stream, paths, deadline).is_ok())
+    }
+
+    /// Ask the running app to quit as its Quit action does. False when no app answers.
+    pub fn ask_to_quit() -> bool {
+        Self::ask_to_quit_in(&default_runtime_dir())
+    }
+
+    pub fn ask_to_quit_in(dir: &Path) -> bool {
+        Self::ask(dir, b"quit\n", "ok")
+    }
+
+    /// Whether a running app answers that it is up.
+    pub fn is_ready() -> bool {
+        Self::is_ready_in(&default_runtime_dir())
+    }
+
+    pub fn is_ready_in(dir: &Path) -> bool {
+        Self::ask(dir, b"ready\n", "yes")
+    }
+
+    fn ask(dir: &Path, request: &[u8], want: &str) -> bool {
+        let Ok((sock_name, _)) = socket_name(dir) else {
+            return false;
+        };
+        let deadline = Instant::now() + HANDOFF_TIMEOUT;
+        let Ok(mut stream) = LocalSocketStream::connect(sock_name.borrow()) else {
+            return false;
+        };
+        stream.set_nonblocking(true).is_ok()
+            && write_all_until(&mut stream, request, deadline).is_ok()
+            && read_line_until(&mut stream, deadline).is_ok_and(|l| l.trim() == want)
     }
 
     pub fn acquire_in(dir: &Path, paths: &[CanonicalPath]) -> InstanceRole {
@@ -88,9 +150,11 @@ fn start_primary(dir: &Path, lock: File) -> InstanceRole {
         return InstanceRole::Standalone;
     };
     let (tx, rx) = async_channel::unbounded();
+    let ready = Arc::new(AtomicBool::new(false));
+    let serving = Arc::clone(&ready);
     let Ok(handle) = std::thread::Builder::new()
         .name("orgarium-ipc".into())
-        .spawn(move || serve_loop(listener, tx))
+        .spawn(move || serve_loop(listener, tx, &serving))
     else {
         if let Some(p) = &sock_path {
             let _ = fs::remove_file(p);
@@ -99,6 +163,7 @@ fn start_primary(dir: &Path, lock: File) -> InstanceRole {
     };
     InstanceRole::Primary {
         guard: InstanceGuard {
+            ready,
             listener_thread: Some(handle),
             sock_path,
             sock_name,
@@ -108,7 +173,11 @@ fn start_primary(dir: &Path, lock: File) -> InstanceRole {
     }
 }
 
-fn serve_loop(listener: LocalSocketListener, tx: async_channel::Sender<CanonicalPath>) {
+fn serve_loop(
+    listener: LocalSocketListener,
+    tx: async_channel::Sender<Request>,
+    ready: &AtomicBool,
+) {
     for mut conn in listener.incoming().flatten() {
         let _ = conn.set_nonblocking(true);
         let deadline = Instant::now() + HANDOFF_TIMEOUT;
@@ -119,14 +188,27 @@ fn serve_loop(listener: LocalSocketListener, tx: async_channel::Sender<Canonical
         if trimmed == "shutdown" {
             break;
         }
+        if trimmed == "ready" {
+            let reply: &[u8] = if ready.load(Ordering::Acquire) {
+                b"yes\n"
+            } else {
+                b"no\n"
+            };
+            let _ = write_all_until(&mut conn, reply, deadline);
+            continue;
+        }
         if let Some(rest) = trimmed.strip_prefix("open") {
             for raw in rest.split('\t').filter(|s| !s.is_empty()) {
                 if let Some(decoded) = decode_path(raw)
                     && let Ok(canon) = CanonicalPath::resolve(&decoded)
                 {
-                    let _ = tx.try_send(canon);
+                    let _ = tx.try_send(Request::Open(canon));
                 }
             }
+            let _ = write_all_until(&mut conn, b"ok\n", deadline);
+        }
+        if trimmed == "quit" {
+            let _ = tx.try_send(Request::Quit);
             let _ = write_all_until(&mut conn, b"ok\n", deadline);
         }
     }

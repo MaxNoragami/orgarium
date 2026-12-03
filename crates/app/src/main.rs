@@ -1,107 +1,129 @@
 //! Orgarium: open an Org note and edit it.
+mod cli;
+#[cfg(test)]
+mod cli_tests;
+mod launch;
 mod licenses;
 mod shell;
 
 use gpui::{
-    App, AppContext, Bounds, Global, KeyBinding, Task, TitlebarOptions, WindowBounds,
+    App, AppContext, Bounds, Global, KeyBinding, QuitMode, Task, TitlebarOptions, WindowBounds,
     WindowDecorations, WindowOptions, px, size,
 };
-use runtime::{CanonicalPath, InstanceGuard, InstanceRole, SessionEntry, SingleInstance};
+use runtime::{CanonicalPath, InstanceGuard, InstanceRole, Request, SessionEntry, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: orgarium [NOTE.org] | orgarium --licenses";
-
-struct PrimaryLock(#[allow(dead_code)] InstanceGuard);
+struct PrimaryLock(InstanceGuard);
 impl Global for PrimaryLock {}
+
+/// Print a message on stderr. Unlike `eprintln!`, it cannot panic once the terminal that started the app is gone.
+pub(crate) fn report(msg: impl std::fmt::Display) {
+    report_to(std::io::stderr(), msg);
+}
+
+fn report_to(mut out: impl std::io::Write, msg: impl std::fmt::Display) {
+    let _ = writeln!(out, "orgarium: {msg}");
+}
 
 fn fail(msg: impl std::fmt::Display) -> ! {
     eprintln!("orgarium: {msg}");
     std::process::exit(2);
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Command {
-    Open(PathBuf),
-    Resume,
-    Licenses,
-}
-
-fn command(args: &[std::ffi::OsString]) -> Option<Command> {
-    match args {
-        [] => Some(Command::Resume),
-        [flag] if flag == "--licenses" => Some(Command::Licenses),
-        [note] => Some(Command::Open(PathBuf::from(note))),
-        _ => None,
+/// The notes to open at launch, and whether they come from the last session.
+fn initial_entries(notes: Vec<PathBuf>, daemon: bool) -> (Vec<SessionEntry>, bool) {
+    if notes.is_empty() && daemon {
+        return (Vec::new(), false);
     }
-}
-
-fn initial_entries(cmd: Command) -> (Vec<SessionEntry>, bool) {
-    match cmd {
-        Command::Licenses => {
-            print!("{}", licenses::text());
-            std::process::exit(0);
+    if notes.is_empty() {
+        let entries = runtime::default_session_path()
+            .and_then(|f| runtime::load_session(&f).ok())
+            .unwrap_or_default();
+        if entries.is_empty() {
+            fail(cli::USAGE);
         }
-        Command::Open(path) => {
-            let canon = CanonicalPath::resolve(&path).unwrap_or_else(|e| {
+        return (entries, true);
+    }
+    let entries = notes
+        .iter()
+        .map(|path| {
+            let canon = CanonicalPath::resolve(path).unwrap_or_else(|e| {
                 eprintln!("orgarium: {}: {e}", path.display());
                 std::process::exit(1)
             });
-            (
-                vec![SessionEntry {
-                    path: canon,
-                    caret: 0,
-                }],
-                false,
-            )
-        }
-        Command::Resume => {
-            let entries = runtime::default_session_path()
-                .and_then(|f| runtime::load_session(&f).ok())
-                .unwrap_or_default();
-            if entries.is_empty() {
-                fail(USAGE);
+            SessionEntry {
+                path: canon,
+                caret: 0,
             }
-            (entries, true)
-        }
-    }
+        })
+        .collect();
+    (entries, false)
 }
 
 fn main() {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let (entries, is_resume) = initial_entries(command(&args).unwrap_or_else(|| fail(USAGE)));
+    let launch = match cli::parse(std::env::args_os().skip(1)) {
+        Ok(cli::Command::Open(launch)) => launch,
+        Ok(cli::Command::Licenses) => return print!("{}", licenses::text()),
+        Ok(cli::Command::Help) => return print!("{}", cli::HELP),
+        Ok(cli::Command::Quit) if SingleInstance::ask_to_quit() => return,
+        Ok(cli::Command::Quit) => {
+            report("not running");
+            std::process::exit(1)
+        }
+        Err(e) => fail(format_args!("{e}\n{}", cli::USAGE)),
+    };
+    let (entries, is_resume) = initial_entries(launch.notes, launch.daemon);
+    let daemon = launch.daemon;
     let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
-    let primary = if std::env::var_os("ORGARIUM_STANDALONE").is_some() {
+    let standalone = std::env::var_os("ORGARIUM_STANDALONE").is_some();
+    if !launch.foreground && !standalone {
+        let notes = if is_resume { &[][..] } else { &paths[..] };
+        let flags: &[&str] = if daemon { &["-d"] } else { &[] };
+        std::process::exit(launch::in_background(flags, notes, &paths));
+    }
+    let primary = if standalone {
         None
     } else {
         match SingleInstance::acquire(&paths) {
-            InstanceRole::HandedOff => return,
+            InstanceRole::HandedOff => return report("already running, opened the notes there"),
             InstanceRole::Primary { guard, incoming } => Some((guard, incoming)),
             InstanceRole::Standalone => None,
         }
     };
     let (url_tx, url_rx) = async_channel::unbounded::<PathBuf>();
+    let status = std::rc::Rc::new(std::cell::Cell::new(0));
     let app = gpui_platform::application();
     app.on_open_urls(move |urls| {
         for path in urls.iter().filter_map(|u| parse_open_url(u)) {
             let _ = url_tx.try_send(path);
         }
     });
+    let (watched, failed) = (status.clone(), status.clone());
     app.run(move |cx: &mut App| {
         init(cx);
-        if let Ok(signals) = runtime::SignalListener::register() {
-            cx.spawn(async move |cx| {
-                while signals.rx.recv().await.is_ok() {
-                    cx.update(shell::request_quit);
-                }
-            })
-            .detach();
+        shell::watch_exit_status(watched, cx);
+        if daemon {
+            cx.set_quit_mode(QuitMode::Explicit);
+        }
+        match runtime::QuitSignals::listen() {
+            Ok(mut signals) => cx
+                .spawn(async move |cx| {
+                    while let Some(signal) = signals.recv().await {
+                        cx.update(|cx| shell::quit_on_signal(signal, cx));
+                    }
+                })
+                .detach(),
+            Err(e) => report(format_args!("not listening for Ctrl-C: {e}")),
         }
         if let Some((guard, incoming)) = primary {
             cx.set_global(PrimaryLock(guard));
             cx.spawn(async move |cx| {
-                while let Ok(next) = incoming.recv().await {
-                    cx.update(|cx| open_or_focus(next, cx));
+                while let Ok(request) = incoming.recv().await {
+                    cx.update(|cx| match request {
+                        Request::Open(path) => open_or_focus(path, cx),
+                        Request::Quit => shell::request_quit(cx),
+                    });
                 }
             })
             .detach();
@@ -125,16 +147,25 @@ fn main() {
                     .await;
             }
             cx.update(|cx| {
-                if !opened {
-                    cx.quit();
-                } else {
+                if !opened && !daemon {
+                    failed.set(1);
+                    return cx.quit();
+                }
+                if opened {
                     shell::persist_session(cx);
                     cx.activate(true);
+                }
+                if let Some(lock) = cx.try_global::<PrimaryLock>() {
+                    lock.0.mark_ready();
                 }
             });
         })
         .detach();
     });
+    match status.get() {
+        0 => {}
+        status => std::process::exit(status),
+    }
 }
 
 /// Focus an existing window already showing `path`, or read the note and notebook root off-thread and open a window.
@@ -165,14 +196,14 @@ pub(crate) fn open_or_focus_at(
                     true
                 }
                 Err(e) => {
-                    eprintln!("orgarium: {e}");
+                    report(e);
                     false
                 }
             }
         }),
         Err(e) => {
             if !require_existing || e.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("orgarium: {path}: {e}");
+                report(format_args!("{path}: {e}"));
             }
             false
         }

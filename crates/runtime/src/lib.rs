@@ -11,7 +11,7 @@ mod store;
 #[path = "../tests/support/mod.rs"]
 pub mod test_support;
 
-pub use instance::{InstanceGuard, InstanceRole, SingleInstance};
+pub use instance::{InstanceGuard, InstanceRole, Request, SingleInstance};
 pub use io::{
     ContentHash, atomic_write, compare_and_write, hash_bytes, read_existing, read_note, spawn_io,
     unblock,
@@ -23,6 +23,8 @@ pub use notebook::{
     LiveIndex, Notebook, WATCH_DEBOUNCE, WatchEvent, WatchSource, start_os_watcher,
 };
 pub use path::{CanonicalPath, decode_path, encode_path};
-pub use session::{SessionEntry, SessionWriter, default_session_path, load_session, save_session};
-pub use signals::SignalListener;
+pub use session::{
+    SessionEntry, SessionWriter, default_log_path, default_session_path, load_session, save_session,
+};
+pub use signals::{QuitSignal, QuitSignals};
 pub use store::{AUTOSAVE_DELAY, DocumentStore, FlushResult, NoteReader, StoreEvent};

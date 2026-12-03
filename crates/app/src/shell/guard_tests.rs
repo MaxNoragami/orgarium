@@ -6,7 +6,7 @@ use super::tests::{app, cmd, follow, open, real, step_key};
 use gpui::{Entity, Focusable, Modifiers, MouseButton, NavigationDirection, VisualTestContext};
 
 /// The platform's key for inserting a date: Alt on Linux, Ctrl on macOS.
-fn date_key() -> &'static str {
+pub(super) fn date_key() -> &'static str {
     if cfg!(target_os = "macos") {
         "ctrl-."
     } else {

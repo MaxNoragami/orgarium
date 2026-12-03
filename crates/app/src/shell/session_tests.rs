@@ -1,9 +1,11 @@
-//! Session snapshot tests: autosave caret updates, window close removal, and post-flush quit capture.
+//! Session snapshot tests, and leaving: overlays, conflict dialogs, and quit signals.
 use super::Shell;
-use super::registry::{quit_count_for_test, set_session_writer_for_test};
+use super::registry::{
+    quit_count_for_test, quit_on_signal, set_session_writer_for_test, watch_exit_status,
+};
 use super::tests::{app, cmd, notes, open, real};
 use runtime::test_support::IoPause;
-use runtime::{AUTOSAVE_DELAY, CanonicalPath, load_session};
+use runtime::{AUTOSAVE_DELAY, CanonicalPath, QuitSignal, load_session};
 use std::fs;
 
 #[test]
@@ -110,114 +112,6 @@ fn quit_captures_final_session_after_flush() {
 }
 
 #[test]
-fn quit_timeout_surfaces_failing_note_and_reason_in_header() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let path = root.join("blocked.org");
-    fs::write(&path, "start").unwrap();
-
-    let mut app = app();
-    let clock = app.executor();
-    let (shell, cx) = open(&mut app, path.clone());
-
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("!");
-    let pause = IoPause::before();
-    shell.update(cx, |s, cx| s.request_quit(cx));
-    cx.run_until_parked();
-    assert!(pause.try_take_started());
-
-    clock.advance_clock(std::time::Duration::from_secs(3));
-    cx.run_until_parked();
-
-    let err = shell.read_with(cx, |s, _| s.error.clone());
-    assert!(
-        err.as_deref()
-            .is_some_and(|e| e.contains("blocked") && e.contains("timed out")),
-        "expected visible timeout error naming note, got: {err:?}"
-    );
-    pause.release();
-    cx.run_until_parked();
-}
-
-#[test]
-fn close_and_multi_window_quit_surface_conflict_with_note_name() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let (a, b) = notes(&root, "#+title: A\n", "#+title: B\n");
-    let ca = CanonicalPath::resolve(&a).unwrap();
-    let cb = CanonicalPath::resolve(&b).unwrap();
-
-    let app = app();
-    app.update(|cx| {
-        crate::init(cx);
-        crate::open_or_focus(ca.clone(), cx);
-        crate::open_or_focus(cb.clone(), cx);
-    });
-    app.run_until_parked();
-
-    let (wa, wb) = app.update(|cx| {
-        let wins: Vec<_> = cx
-            .windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<Shell>())
-            .collect();
-        let find = |p: &CanonicalPath| {
-            wins.iter()
-                .copied()
-                .find(|w| w.read_with(cx, |s, _| &s.path == p).unwrap_or(false))
-                .unwrap()
-        };
-        (find(&ca), find(&cb))
-    });
-
-    // Edit B and modify B externally so save hits Conflict.
-    app.update(|cx| {
-        let _ = wb.update(cx, |s, _, cx| {
-            s.page.update(cx, |p, cx| {
-                p.editor.type_text("local ");
-                cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
-            });
-        });
-    });
-    fs::write(&b, "external change\n").unwrap();
-
-    // Closing B fails with a visible error naming note B.
-    app.update(|cx| {
-        let _ = wb.update(cx, |s, w, cx| assert!(!s.request_close(w, cx)));
-    });
-    app.run_until_parked();
-    let err_b = app.update(|cx| wb.read_with(cx, |s, _| s.error.clone()).unwrap());
-    assert!(
-        err_b
-            .as_deref()
-            .is_some_and(|e| e.contains("b") && e.contains("changed on disk")),
-        "close failure must name note and reason, got: {err_b:?}"
-    );
-
-    // Quitting from window A surfaces B's conflict on window B instead of silently failing.
-    app.update(|cx| {
-        let _ = wb.update(cx, |s, _, _| s.error = None);
-        let _ = wa.update(cx, |s, _, cx| s.request_quit(cx));
-    });
-    app.run_until_parked();
-    let err_b2 = app.update(|cx| wb.read_with(cx, |s, _| s.error.clone()).unwrap());
-    assert!(
-        err_b2
-            .as_deref()
-            .is_some_and(|e| e.contains("b") && e.contains("changed on disk")),
-        "multi-window quit must surface blocking note and reason, got: {err_b2:?}"
-    );
-
-    app.update(|cx| {
-        for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| window.remove_window());
-        }
-    });
-    app.run_until_parked();
-}
-
-#[test]
 fn parses_file_urls_and_raw_paths_and_ignores_other_schemes() {
     use std::path::PathBuf;
     assert_eq!(
@@ -237,150 +131,212 @@ fn parses_file_urls_and_raw_paths_and_ignores_other_schemes() {
 }
 
 #[test]
-fn stalled_session_write_does_not_block_quit_past_deadline() {
+fn close_with_open_picker_dismisses_it_saves_and_closes() {
     let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let path = root.join("note.org");
-    let session_file = root.join("session");
-    fs::write(&path, "clean note\n").unwrap();
-
-    let mut app = app();
-    let clock = app.executor();
-    let (shell, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
-
-    let pause = IoPause::before();
-    shell.update(cx, |s, cx| s.request_quit(cx));
-    cx.run_until_parked();
-    assert!(pause.try_take_started(), "final session write paused");
-    assert_eq!(
-        cx.update(|_, cx| quit_count_for_test(cx)),
-        0,
-        "quit waits for session write before deadline"
-    );
-
-    clock.advance_clock(std::time::Duration::from_secs(3));
-    cx.run_until_parked();
-    assert_eq!(
-        cx.update(|_, cx| quit_count_for_test(cx)),
-        1,
-        "stalled session write must not block quit past deadline"
-    );
-
-    pause.release();
-    cx.run_until_parked();
-}
-
-#[test]
-fn edit_between_flush_and_close_keeps_window_open_and_edit_intact() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let path = root.join("note.org");
+    let path = real(&dir).join("note.org");
     fs::write(&path, "start").unwrap();
-
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
-    let store = shell.read_with(cx, |s, _| s.store.clone());
-
-    let pause = IoPause::before();
     cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("A");
-    assert!(!shell.update_in(cx, |s, w, cx| s.request_close(w, cx)));
+    cx.simulate_input("!");
+    cx.simulate_keystrokes(super::guard_tests::date_key());
     cx.run_until_parked();
-    assert!(pause.try_take_started(), "flush write paused");
+    assert!(shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay()));
 
-    // Inject an edit after flush_for_leave resolves Ok but before request_close's update_in runs.
-    let shell_edit = shell.clone();
-    let target = CanonicalPath::resolve(&path).unwrap();
-    let injected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let injected_flag = std::sync::Arc::clone(&injected);
-    let _sub = cx.update(|_, cx| {
-        cx.subscribe(&store, move |_, ev: &runtime::StoreEvent, cx| {
-            if let runtime::StoreEvent::Saved { path, .. } = ev
-                && *path == target
-                && !injected_flag.swap(true, std::sync::atomic::Ordering::AcqRel)
-            {
-                let shell = shell_edit.clone();
-                cx.spawn(async move |cx| {
-                    // Spawn a second turn so flush_for_leave runs its can_leave_with check first,
-                    // placing this edit right before request_close's update_in closes the window.
-                    cx.spawn(async move |cx| {
-                        cx.update(|cx| {
-                            shell.update(cx, |s, cx| {
-                                s.page.update(cx, |p, cx| {
-                                    p.editor.type_text("B");
-                                    cx.emit(note_page::PageEvent::Changed(
-                                        p.editor.note.revision(),
-                                    ));
-                                });
-                            });
-                        });
-                    })
-                    .detach();
-                })
-                .detach();
-            }
-        })
-    });
-
-    pause.disarm();
-    pause.release();
+    shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
     cx.run_until_parked();
-
-    assert!(injected.load(std::sync::atomic::Ordering::Acquire));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
     assert_eq!(
         cx.windows().len(),
-        1,
-        "window must stay open when edited between flush and close"
-    );
-    assert_eq!(
-        super::tests::text(&shell, cx),
-        "startAB",
-        "edit made between flush and close must be kept"
-    );
-    let err = shell.read_with(cx, |s, _| s.error.clone());
-    assert!(
-        err.as_deref()
-            .is_some_and(|e| e.contains("changed while closing; try again")),
-        "expected close-race message, got: {err:?}"
+        0,
+        "the picker does not keep the window open"
     );
 }
 
 #[test]
-fn edit_during_final_session_write_cancels_quit_and_keeps_edit() {
+fn quit_with_open_picker_dismisses_it_saves_and_quits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, path.clone());
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("!");
+    cx.simulate_keystrokes(super::guard_tests::date_key());
+    cx.run_until_parked();
+
+    shell.update(cx, |s, cx| s.request_quit(cx));
+    cx.run_until_parked();
+    assert!(!shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay()));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+}
+
+/// Edit the note, then change it on disk, so the next save hits a conflict.
+fn conflicted<'a>(
+    app: &'a mut gpui::TestAppContext,
+    path: &std::path::Path,
+) -> (gpui::Entity<Shell>, &'a mut gpui::VisualTestContext) {
+    let (shell, cx) = open(app, path.to_path_buf());
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input(" mine");
+    fs::write(path, "theirs").unwrap();
+    (shell, cx)
+}
+
+#[test]
+fn conflict_on_close_asks_and_keep_mine_overwrites_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (shell, cx) = conflicted(&mut app, &path);
+
+    assert!(!shell.update_in(cx, |s, w, cx| s.request_close(w, cx)));
+    cx.run_until_parked();
+    assert!(
+        cx.has_pending_prompt(),
+        "a conflict asks instead of refusing"
+    );
+    assert_eq!(cx.windows().len(), 1);
+
+    cx.simulate_prompt_answer("Keep mine");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start mine");
+    assert_eq!(cx.windows().len(), 0);
+}
+
+#[test]
+fn conflict_on_quit_asks_and_cancel_stays_then_discard_quits_leaving_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (shell, cx) = conflicted(&mut app, &path);
+
+    shell.update(cx, |s, cx| s.request_quit(cx));
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 0);
+    assert_eq!(super::tests::text(&shell, cx), "start mine");
+
+    shell.update(cx, |s, cx| s.request_quit(cx));
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt(), "after Cancel, Quit asks again");
+    cx.simulate_prompt_answer("Discard mine");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_write_on_quit_asks_and_try_again_saves() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let path = root.join("note.org");
-    let session_file = root.join("session");
     fs::write(&path, "start").unwrap();
-
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
+    cx.simulate_keystrokes(&cmd("end"));
+    cx.simulate_input("!");
+    let mode = |m| fs::set_permissions(&root, fs::Permissions::from_mode(m)).unwrap();
 
-    let pause = IoPause::before();
+    mode(0o555);
     shell.update(cx, |s, cx| s.request_quit(cx));
     cx.run_until_parked();
-    assert!(pause.try_take_started(), "final session write paused");
+    assert!(cx.has_pending_prompt(), "a failed write asks");
     assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 0);
 
-    // Edit the note while flush_final_session is still in flight.
+    mode(0o755);
+    cx.simulate_prompt_answer("Try again");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+}
+
+#[test]
+fn second_ctrl_c_quits_without_waiting_for_the_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (_, cx) = conflicted(&mut app, &path);
+
+    cx.update(|_, cx| quit_on_signal(QuitSignal::Interrupt, cx));
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 0);
+
+    cx.update(|_, cx| quit_on_signal(QuitSignal::Interrupt, cx));
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+}
+
+#[test]
+fn sigterm_saves_what_it_can_and_quits_without_asking() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (a, b) = super::tests::notes(&root, "a", "b");
+    let mut app = app();
+    let (_, cx_b) = open(&mut app, b.clone());
+    cx_b.simulate_keystrokes(&cmd("end"));
+    cx_b.simulate_input("!");
+    let (_, cx) = conflicted(&mut app, &a);
+
+    cx.update(|_, cx| quit_on_signal(QuitSignal::Terminate, cx));
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+    assert_eq!(fs::read_to_string(&a).unwrap(), "theirs");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "b!");
+}
+
+#[test]
+fn signal_quits_exit_with_128_plus_the_signal() {
+    for (signal, status) in [(QuitSignal::Interrupt, 130), (QuitSignal::Terminate, 143)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = real(&dir).join("note.org");
+        fs::write(&path, "start").unwrap();
+        let mut app = app();
+        let (_, cx) = open(&mut app, path);
+        let cell = std::rc::Rc::new(std::cell::Cell::new(0));
+        cx.update(|_, cx| watch_exit_status(cell.clone(), cx));
+        cx.update(|_, cx| quit_on_signal(signal, cx));
+        cx.run_until_parked();
+        assert_eq!(cell.get(), status, "{signal:?}");
+    }
+}
+
+/// Quit the way the OS menu or a logout does, running only the app's quit hooks.
+fn platform_quit(cx: &gpui::TestAppContext) {
+    cx.update(|cx| cx.shutdown());
+}
+
+#[test]
+fn a_quit_the_app_did_not_start_still_saves_open_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (_, cx) = open(&mut app, path.clone());
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("!");
 
-    pause.disarm();
-    pause.release();
-    cx.run_until_parked();
+    platform_quit(cx);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
+}
 
-    assert_eq!(
-        cx.update(|_, cx| quit_count_for_test(cx)),
-        0,
-        "quit must be aborted when edited during final session write"
-    );
-    assert_eq!(super::tests::text(&shell, cx), "start!");
-    let err = shell.read_with(cx, |s, _| s.error.clone());
-    assert_eq!(
-        err.as_deref(),
-        Some("note: changed while quitting; try again")
-    );
+#[test]
+fn a_quit_the_app_did_not_start_leaves_a_file_changed_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    fs::write(&path, "start").unwrap();
+    let mut app = app();
+    let (_, cx) = conflicted(&mut app, &path);
+
+    platform_quit(cx);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
 }

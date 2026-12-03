@@ -408,12 +408,6 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
     let (idx1, idx2) = app.update(|cx| {
         let i1 = w1.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
         let i2 = w2.read_with(cx, |s, _| s.notebook.entity_id()).unwrap();
-        let _ = w2.update(cx, |s, _, cx| {
-            let path = s.path.clone();
-            s.store.update(cx, |st, cx| {
-                st.send(&path, runtime::Input::LeaseChanged { leased: true }, cx)
-            });
-        });
         (i1, i2)
     });
     assert_eq!(idx1, idx2, "shared NotebookIndex per notebook root");
@@ -428,18 +422,6 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
             s.page.update(cx, |p, cx| {
                 p.editor.type_text("B1");
                 cx.emit(note_page::PageEvent::Changed(p.editor.note.revision()));
-            });
-        });
-        let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));
-    });
-    app.run_until_parked();
-    assert_eq!(fs::read_to_string(&a).unwrap(), "#+title: A\n");
-    assert_eq!(fs::read_to_string(&b).unwrap(), "#+title: B\n");
-    app.update(|cx| {
-        let _ = w2.update(cx, |s, _, cx| {
-            let path = s.path.clone();
-            s.store.update(cx, |st, cx| {
-                st.send(&path, runtime::Input::LeaseChanged { leased: false }, cx)
             });
         });
         let _ = w1.update(cx, |s, _, cx| s.request_quit(cx));

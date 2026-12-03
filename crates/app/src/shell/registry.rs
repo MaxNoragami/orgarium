@@ -1,12 +1,16 @@
 //! Process-wide globals: document store, shared per-notebook index/watcher, window routing, quit flush, and session persistence.
 use super::{Arrival, Shell, doc::find};
-use gpui::{AnyWindowHandle, App, AppContext, Entity, EntityId, Global, Task, WeakEntity};
-use runtime::{CanonicalPath, DocumentStore, Notebook, SaveError, SessionEntry, SessionWriter};
-use std::collections::{BTreeMap, HashMap};
+use gpui::{
+    AnyWindowHandle, App, AppContext, AsyncApp, Entity, EntityId, Global, PromptLevel, Task,
+    WeakEntity,
+};
+use runtime::{
+    CanonicalPath, DocumentStore, Notebook, QuitSignal, SaveError, SessionEntry, SessionWriter,
+};
+use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Duration;
-
-const QUIT_FLUSH_DEADLINE: Duration = Duration::from_secs(2);
+use std::rc::Rc;
 
 struct Store(Entity<DocumentStore>);
 impl Global for Store {}
@@ -22,6 +26,11 @@ struct Notebooks {
     quit_count: usize,
 }
 impl Global for Notebooks {}
+
+fn notebooks_mut(cx: &mut App) -> Option<&mut Notebooks> {
+    cx.has_global::<Notebooks>()
+        .then(|| cx.global_mut::<Notebooks>())
+}
 
 pub fn store(cx: &App) -> Entity<DocumentStore> {
     cx.global::<Store>().0.clone()
@@ -46,6 +55,7 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, session: Option<S
             use_os_watcher,
             ..Default::default()
         });
+        cx.on_app_quit(save_on_exit).detach();
     }
 }
 
@@ -176,134 +186,188 @@ pub(super) fn enqueue_session(entries: Vec<SessionEntry>, cx: &mut App) {
     }
 }
 
-fn surface_on(path: &CanonicalPath, msg: String, cx: &mut App) {
-    let shells = live_shells(None, cx);
-    let target = shells
-        .iter()
-        .find(|(_, s)| s.read(cx).path == *path)
-        .or_else(|| shells.first());
-    if let Some((handle, _)) = target
-        && let Some(win) = handle.downcast::<Shell>()
-    {
-        let _ = win.update(cx, |s, window, cx| {
-            s.fail(msg, cx);
-            window.activate_window();
-        });
-    }
-}
-
 fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
-    if !cx.has_global::<Notebooks>() {
-        return None;
-    }
     let entries = collect_session(None, None, cx);
     let bg = cx.background_executor().clone();
-    let flush = cx
-        .global_mut::<Notebooks>()
+    notebooks_mut(cx)?
         .session
-        .as_mut()?
-        .flush(entries, &bg);
-    Some(cx.spawn(async move |cx| {
-        let (tx, rx) = async_channel::bounded(1);
-        let done = tx.clone();
-        let _wait = cx.spawn(async move |_| {
-            flush.await;
-            let _ = done.try_send(());
-        });
-        let _timer = cx.spawn(async move |cx| {
-            cx.background_executor().timer(QUIT_FLUSH_DEADLINE).await;
-            let _ = tx.try_send(());
-        });
-        let _ = rx.recv().await;
-    }))
+        .as_mut()
+        .map(|w| w.flush(entries, &bg))
 }
 
-type LeaveResult = Result<HashMap<CanonicalPath, u64>, (CanonicalPath, SaveError, String)>;
+/// Who answers when a note does not save while leaving.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ask {
+    /// A dialog in the note's window.
+    Window,
+    /// The dialog, with a line in the terminal that sent Ctrl-C.
+    WindowAndTerminal,
+    /// Nobody: the note stays unsaved.
+    Nobody,
+}
 
-/// Flush `paths` with lease enforcement and optional `deadline`, then verify target shells stayed clean.
-pub(super) fn flush_for_leave(
+enum Choice {
+    KeepMine,
+    Retry,
+    Discard,
+    Cancel,
+}
+
+/// Save `paths`, asking about each note that does not save. Returns the notes left unsaved, or `None` if the user cancels.
+pub(super) async fn save_or_ask(
     paths: Vec<CanonicalPath>,
-    only: Option<EntityId>,
-    verb: &'static str,
-    deadline: Option<Duration>,
-    cx: &mut App,
-) -> Task<LeaveResult> {
-    let flush = store(cx).update(cx, |s, cx| s.flush(paths, false, true, deadline, cx));
-    cx.spawn(async move |cx| {
-        let by_path: HashMap<_, _> = match flush.await {
-            Ok(pairs) => pairs.into_iter().collect(),
-            Err((p, err)) => {
-                let msg = format!("{}: {err}", p.file_stem());
-                return Err((p, err, msg));
-            }
+    ask: Ask,
+    cx: &mut AsyncApp,
+) -> Option<Vec<CanonicalPath>> {
+    let mut unsaved = Vec::new();
+    loop {
+        let todo = paths
+            .iter()
+            .filter(|p| !unsaved.contains(*p))
+            .cloned()
+            .collect();
+        let flush = cx.update(|cx| store(cx).update(cx, |s, cx| s.flush(todo, false, false, cx)));
+        let Err((path, err)) = flush.await else {
+            return Some(unsaved);
         };
-        cx.update(|cx| {
-            for (_, shell) in live_shells(None, cx) {
-                if only.is_some_and(|id| id != shell.entity_id()) {
-                    continue;
-                }
-                if !shell.read(cx).can_leave_with(&by_path, cx) {
-                    let p = shell.read(cx).path.clone();
-                    let msg = format!("{}: changed while {verb}; try again", p.file_stem());
-                    return Err((p, SaveError::Conflict, msg));
-                }
+        match choose(&path, &err, ask, cx).await {
+            Choice::KeepMine => {
+                let keep = cx
+                    .update(|cx| store(cx).update(cx, |s, cx| s.flush_one(&path, true, false, cx)));
+                let _ = keep.await;
             }
-            Ok(by_path)
-        })
-    })
+            Choice::Retry => {}
+            Choice::Discard => unsaved.push(path),
+            Choice::Cancel => return None,
+        }
+    }
 }
 
-fn finish_quit(cx: &mut App) {
+async fn choose(path: &CanonicalPath, err: &SaveError, ask: Ask, cx: &mut AsyncApp) -> Choice {
+    if ask == Ask::Nobody {
+        return Choice::Discard;
+    }
+    let name = path.file_stem();
+    let conflict = matches!(err, SaveError::Conflict);
+    let (message, detail, answers) = if conflict {
+        (
+            format!("{name} changed on disk"),
+            "Keep mine overwrites the file. Discard mine leaves it as it is on disk.".to_owned(),
+            ["Keep mine", "Discard mine", "Cancel"],
+        )
+    } else {
+        (
+            format!("Couldn't save {name}"),
+            err.to_string(),
+            ["Try again", "Discard mine", "Cancel"],
+        )
+    };
+    if ask == Ask::WindowAndTerminal {
+        crate::report(format_args!(
+            "{message}. Choose in the window, or press Ctrl-C again to quit without saving it."
+        ));
+    }
+    let answer = cx.update(|cx| {
+        let (handle, _) = live_shells(None, cx)
+            .into_iter()
+            .find(|(_, s)| s.read(cx).path == *path)?;
+        handle
+            .update(cx, |_, window, cx| {
+                window.activate_window();
+                window.prompt(PromptLevel::Warning, &message, Some(&detail), &answers, cx)
+            })
+            .ok()
+    });
+    let Some(answer) = answer else {
+        return Choice::Discard;
+    };
+    match answer.await {
+        Ok(0) if conflict => Choice::KeepMine,
+        Ok(0) => Choice::Retry,
+        Ok(1) => Choice::Discard,
+        _ => Choice::Cancel,
+    }
+}
+
+/// Where a quit leaves the status to exit with: 128 plus the signal that quit the app, else 0.
+struct ExitStatus(Rc<Cell<i32>>);
+impl Global for ExitStatus {}
+
+/// Report the exit status into `cell`, which `main` reads once the app stops running.
+pub fn watch_exit_status(cell: Rc<Cell<i32>>, cx: &mut App) {
+    cx.set_global(ExitStatus(cell));
+}
+
+fn quitting(cx: &App) -> bool {
+    cx.try_global::<Notebooks>()
+        .is_some_and(|n| n.quit_task.is_some())
+}
+
+fn finish_quit(status: i32, cx: &mut App) {
     #[cfg(test)]
     if cx.has_global::<Notebooks>() {
         cx.global_mut::<Notebooks>().quit_count += 1;
     }
+    if let Some(cell) = cx.try_global::<ExitStatus>() {
+        cell.0.set(status);
+    }
     cx.quit();
 }
 
-/// Flush all dirty open windows within a deadline, surface any blocker, then flush the final session and quit.
+/// Quit: close overlays, save every open note (asking about any that does not save), write the session, and exit.
 pub fn request_quit(cx: &mut App) {
-    let shells = live_shells(None, cx);
-    if shells.is_empty() {
-        return finish_quit(cx);
+    start_quit(Ask::Window, 0, cx);
+}
+
+/// Quit for a signal. Ctrl-C asks like Quit and a second Ctrl-C exits at once. SIGTERM never asks.
+pub fn quit_on_signal(signal: QuitSignal, cx: &mut App) {
+    let status = signal.exit_status();
+    match signal {
+        QuitSignal::Interrupt if quitting(cx) => finish_quit(status, cx),
+        QuitSignal::Interrupt => start_quit(Ask::WindowAndTerminal, status, cx),
+        QuitSignal::Terminate => start_quit(Ask::Nobody, status, cx),
     }
-    let paths: Vec<_> = shells
+}
+
+fn start_quit(ask: Ask, status: i32, cx: &mut App) {
+    if ask != Ask::Nobody && quitting(cx) {
+        return;
+    }
+    let shells = live_shells(None, cx);
+    for (handle, shell) in &shells {
+        let page = shell.read(cx).page.clone();
+        let _ = handle.update(cx, |_, window, cx| {
+            page.update(cx, |p, cx| p.dismiss_overlays(window, cx));
+        });
+    }
+    let paths = shells
         .iter()
         .map(|(_, s)| s.read(cx).path.clone())
         .collect();
-    let st = store(cx);
-    let has_session = cx
-        .try_global::<Notebooks>()
-        .is_some_and(|n| n.session.is_some());
-    if !has_session
-        && paths
-            .iter()
-            .all(|p| !st.read(cx).is_leased(p) && st.read(cx).is_clean(p, cx))
-    {
-        return finish_quit(cx);
-    }
-    let leave = flush_for_leave(paths, None, "quitting", Some(QUIT_FLUSH_DEADLINE), cx);
-    let task = cx.spawn(async move |cx| match leave.await {
-        Err((failed, _, msg)) => cx.update(|cx| surface_on(&failed, msg, cx)),
-        Ok(flushed) => {
-            if let Some(sess) = cx.update(flush_final_session) {
-                sess.await;
-            }
+    let task = cx.spawn(async move |cx| {
+        let Some(unsaved) = save_or_ask(paths, ask, cx).await else {
             cx.update(|cx| {
-                for (_, shell) in live_shells(None, cx) {
-                    if !shell.read(cx).can_leave_with(&flushed, cx) {
-                        let p = shell.read(cx).path.clone();
-                        let msg = format!("{}: changed while quitting; try again", p.file_stem());
-                        return surface_on(&p, msg, cx);
-                    }
+                if let Some(n) = notebooks_mut(cx) {
+                    n.quit_task = None;
                 }
-                finish_quit(cx);
             });
+            return;
+        };
+        cx.update(|cx| {
+            store(cx).update(cx, |s, _| unsaved.iter().for_each(|p| s.discard(p)));
+        });
+        if let Some(session) = cx.update(flush_final_session) {
+            session.await;
         }
+        cx.update(|cx| finish_quit(status, cx));
     });
-    if cx.has_global::<Notebooks>() {
-        cx.global_mut::<Notebooks>().quit_task = Some(task);
-    } else {
-        task.detach();
+    match notebooks_mut(cx) {
+        Some(n) => n.quit_task = Some(task),
+        None => task.detach(),
     }
+}
+
+/// The last save, whatever quits the app: the OS menu, logout, or a forced quit. It cannot ask or cancel, and GPUI gives it 200 ms.
+fn save_on_exit(cx: &mut App) -> impl Future<Output = ()> + use<> {
+    store(cx).read(cx).write_on_exit(cx)
 }

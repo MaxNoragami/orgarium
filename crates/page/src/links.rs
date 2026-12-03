@@ -57,6 +57,20 @@ impl TextPage {
             || self.links.field.is_some()
     }
 
+    /// Close every overlay as Escape would, dropping anything half-typed in one.
+    pub fn dismiss_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.is_some() {
+            self.close_menu(window, cx);
+        }
+        if self.picker.is_some() {
+            self.dismiss_picker(window, cx);
+        }
+        if self.context.is_some() {
+            self.close_context(window, cx);
+        }
+        self.dismiss_link_field(window, cx);
+    }
+
     /// Whether `[[` completion is offered (for tests and tools).
     pub fn is_completing(&self) -> bool {
         self.links.completion.is_some()
