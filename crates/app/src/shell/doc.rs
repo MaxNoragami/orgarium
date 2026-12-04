@@ -1,18 +1,18 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::registry::{
-    Ask, acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, register_shell,
-    save_or_ask, store as global_store,
+    Ask, acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, listed,
+    register_shell, save_or_ask, store as global_store,
 };
 use super::reload::remap_caret;
 use super::{Arrival, Miss, Shell, header::Control};
 use gpui::{App, AppContext, Context, Entity, Task, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
-use notebook::{Index, Place};
+use notebook::{Index, Place, Scope};
 use runtime::{
     CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Notebook, Phase, SaveError,
     SessionEntry, StoreEvent,
 };
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 fn page_reader(page: &Entity<TextPage>) -> NoteReader {
@@ -38,39 +38,40 @@ fn disk_text(base: &DiskState) -> String {
 /// Off-thread read result passed into `Shell::new` and `Shell::commit_open`.
 pub(crate) struct LoadedNote {
     pub path: CanonicalPath,
-    pub root: PathBuf,
+    pub scope: Scope,
     pub base: DiskState,
 }
 
-/// Read `path` and discover its notebook root once off-thread.
+/// Read `path` and find its notebook once off-thread.
 pub(crate) fn load_note(
     path: CanonicalPath,
     require_existing: bool,
     cx: &mut App,
 ) -> Task<std::io::Result<LoadedNote>> {
+    let listed = listed(cx);
     runtime::spawn_io(cx, move || {
         let base = if require_existing {
             runtime::read_existing(&path)?
         } else {
             runtime::read_note(&path)?
         };
-        let root = notebook::root_for(path.as_path());
-        Ok(LoadedNote { path, root, base })
+        let scope = Scope::for_note(path.as_path(), &listed);
+        Ok(LoadedNote { path, scope, base })
     })
 }
 
 impl Shell {
-    /// Construct a shell for an already-read note and precomputed notebook root, optionally restoring `caret`.
+    /// Construct a shell for an already-read note and its notebook, optionally restoring `caret`.
     pub fn new(
         path: CanonicalPath,
-        notebook_root: PathBuf,
+        scope: Scope,
         base: DiskState,
         caret: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let store = global_store(cx);
-        let notebook = acquire_notebook(notebook_root, cx);
+        let notebook = acquire_notebook(scope, cx);
         let page = Self::new_page(disk_text(&base), cx);
         register_shell(window.window_handle(), cx.entity().downgrade(), cx);
         let mut shell = Self {
@@ -258,11 +259,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), Miss> {
-        let LoadedNote {
-            path,
-            root: notebook_root,
-            base,
-        } = note;
+        let LoadedNote { path, scope, base } = note;
         if self.store.read(cx).is_leased(&self.path) {
             return Err(Miss::Leased);
         }
@@ -277,8 +274,8 @@ impl Shell {
                 Miss::NoId
             })?,
         };
-        if self.notebook.read(cx).root() != notebook_root.as_path() {
-            self.notebook = acquire_notebook(notebook_root, cx);
+        if *self.notebook.read(cx).scope() != scope {
+            self.notebook = acquire_notebook(scope, cx);
             self._notebook_events = cx.subscribe(&self.notebook, Self::on_index);
         }
         self.mount_page(page, path, Some(base), at, true, window, cx);

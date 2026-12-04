@@ -385,7 +385,7 @@ fn a_header_press_leaves_the_focus_on_the_page_or_the_next_button_that_works() {
 fn a_note_behind_a_closed_folder_stays_in_the_history() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    fs::write(real(&dir).join(".orgarium"), "").unwrap();
+    fs::create_dir(real(&dir).join(".git")).unwrap();
     let sub = real(&dir).join("sub");
     fs::create_dir(&sub).unwrap();
     let a = sub.join("a.org");

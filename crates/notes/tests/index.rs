@@ -1,4 +1,4 @@
-use notebook::{Index, LinkTarget, Place, locate, parse_link, root_for, title};
+use notebook::{Index, LinkTarget, Place, Scope, locate, parse_link, title};
 use std::path::Path;
 
 #[test]
@@ -21,7 +21,7 @@ fn indexes_titles_ids_and_resolves_links() {
     )
     .unwrap();
     std::fs::write(&b, "* Beta heading\n").unwrap();
-    let index = Index::scan(&root_for(&a));
+    let index = Index::scan(Scope::for_note(&a, &[]).root());
     let titles: Vec<_> = index
         .notes()
         .iter()

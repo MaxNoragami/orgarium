@@ -4,6 +4,7 @@ use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, Entity, EntityId, Global, PromptLevel, Task,
     WeakEntity,
 };
+use notebook::Scope;
 use runtime::{
     CanonicalPath, DocumentStore, Notebook, QuitSignal, SaveError, SessionEntry, SessionWriter,
 };
@@ -11,13 +12,16 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 struct Store(Entity<DocumentStore>);
 impl Global for Store {}
 
 #[derive(Default)]
 struct Notebooks {
-    by_root: BTreeMap<PathBuf, WeakEntity<Notebook>>,
+    by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
+    /// The folders `config.toml` lists, with symbolic links resolved.
+    listed: Arc<Vec<PathBuf>>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     session: Option<SessionWriter>,
     quit_task: Option<Task<()>>,
@@ -72,10 +76,10 @@ pub(super) fn quit_count_for_test(cx: &App) -> usize {
     cx.try_global::<Notebooks>().map_or(0, |n| n.quit_count)
 }
 
-pub(super) fn acquire_notebook(root: PathBuf, cx: &mut App) -> Entity<Notebook> {
+pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     if let Some(existing) = cx
         .try_global::<Notebooks>()
-        .and_then(|n| n.by_root.get(&root))
+        .and_then(|n| n.by_scope.get(&scope))
         .and_then(WeakEntity::upgrade)
     {
         return existing;
@@ -88,13 +92,45 @@ pub(super) fn acquire_notebook(root: PathBuf, cx: &mut App) -> Entity<Notebook> 
     } else {
         runtime::WatchSource::Channel(async_channel::unbounded().1)
     };
-    let notebook = Notebook::open(root.clone(), store(cx), source, cx);
+    let notebook = Notebook::open(scope.clone(), store(cx), source, cx);
     if cx.has_global::<Notebooks>() {
         let n = cx.global_mut::<Notebooks>();
-        n.by_root.retain(|_, v| v.upgrade().is_some());
-        n.by_root.insert(root, notebook.downgrade());
+        n.by_scope.retain(|_, v| v.upgrade().is_some());
+        n.by_scope.insert(scope, notebook.downgrade());
     }
     notebook
+}
+
+/// The folders `config.toml` lists, with symbolic links resolved. A config that does not read is reported, and a
+/// listed folder that is not there is left out.
+pub fn read_listed() -> Vec<PathBuf> {
+    let Some(file) = runtime::ConfigFile::user() else {
+        return Vec::new();
+    };
+    match file.load() {
+        Ok(config) => config
+            .notebooks
+            .into_iter()
+            .filter_map(|n| n.path.canonicalize().ok())
+            .collect(),
+        Err(e) => {
+            crate::report(e);
+            Vec::new()
+        }
+    }
+}
+
+/// Take `listed` as the notebooks the config lists, for the notes opened from now on.
+pub fn set_listed(listed: Vec<PathBuf>, cx: &mut App) {
+    if let Some(n) = notebooks_mut(cx) {
+        n.listed = Arc::new(listed);
+    }
+}
+
+pub(super) fn listed(cx: &App) -> Arc<Vec<PathBuf>> {
+    cx.try_global::<Notebooks>()
+        .map(|n| Arc::clone(&n.listed))
+        .unwrap_or_default()
 }
 
 pub(super) fn register_shell(handle: AnyWindowHandle, weak: WeakEntity<Shell>, cx: &mut App) {

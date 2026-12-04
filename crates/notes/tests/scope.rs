@@ -1,0 +1,219 @@
+//! A note's notebook, the notes a scan finds, and the watcher's filter, with git as the reference for ignores.
+use notebook::Scope;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use testkit::{Rng, cases, skipped};
+
+fn tree() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    (dir, root)
+}
+
+fn write(root: &Path, rel: &str, text: &str) -> PathBuf {
+    let path = root.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    path
+}
+
+fn found(scope: &Scope) -> Vec<String> {
+    let root = scope.root();
+    let (files, _) = scope.scan(|| false);
+    files
+        .iter()
+        .map(|f| {
+            f.strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect()
+}
+
+#[test]
+fn a_listed_folder_wins_over_the_repository_and_the_nearest_wins() {
+    let (_dir, root) = tree();
+    fs::create_dir_all(root.join("repo/.git")).unwrap();
+    let docs = write(&root, "repo/docs/deep/a.org", "");
+    let top = write(&root, "repo/b.org", "");
+    let listed = [root.join("repo"), root.join("repo/docs")];
+    assert_eq!(
+        Scope::for_note(&docs, &listed),
+        Scope::Folder(root.join("repo/docs"))
+    );
+    assert_eq!(
+        Scope::for_note(&docs, &[]),
+        Scope::Folder(root.join("repo"))
+    );
+    assert_eq!(
+        Scope::for_note(&top, &listed),
+        Scope::Folder(root.join("repo"))
+    );
+}
+
+#[test]
+fn a_note_outside_any_notebook_is_loose_and_covers_only_itself() {
+    let (_dir, root) = tree();
+    let note = write(&root, "downloads/n.org", "");
+    write(&root, "downloads/other.org", "");
+    let scope = Scope::for_note(&note, &[]);
+    assert_eq!(scope, Scope::Loose(note.clone()));
+    assert_eq!(scope.root(), root.join("downloads"));
+    let (files, filter) = scope.scan(|| false);
+    assert_eq!(files, std::slice::from_ref(&note));
+    assert!(filter.covers(&note, false));
+    assert!(!filter.covers(&root.join("downloads/other.org"), false));
+    assert!(!filter.is_rule(&root.join("downloads/.gitignore")));
+}
+
+#[test]
+fn outside_a_repository_ignore_files_are_not_followed() {
+    let (_dir, root) = tree();
+    write(&root, ".gitignore", "*.org\n");
+    write(&root, "a.org", "");
+    write(&root, "sub/b.org", "");
+    write(&root, ".hidden/c.org", "");
+    write(&root, "d.txt", "");
+    let scope = Scope::Folder(root.clone());
+    assert_eq!(found(&scope), ["a.org", "sub/b.org"]);
+    assert!(!scope.scan(|| false).1.is_rule(&root.join(".gitignore")));
+}
+
+#[test]
+fn in_a_repository_the_scan_follows_its_ignore_files() {
+    let (_dir, root) = tree();
+    write(&root, ".git/info/exclude", "excluded.org\n");
+    write(&root, ".gitignore", "target/\n*.tmp.org\n");
+    write(&root, "docs/.gitignore", "!keep.tmp.org\ndrafts/\n");
+    for rel in [
+        "a.org",
+        "excluded.org",
+        "target/built.org",
+        "x.tmp.org",
+        "docs/keep.tmp.org",
+        "docs/other.tmp.org",
+        "docs/drafts/d.org",
+        "docs/n.org",
+    ] {
+        write(&root, rel, "");
+    }
+    let repo = Scope::Folder(root.clone());
+    assert_eq!(found(&repo), ["a.org", "docs/keep.tmp.org", "docs/n.org"]);
+    let docs = Scope::Folder(root.join("docs"));
+    assert_eq!(
+        found(&docs),
+        ["keep.tmp.org", "n.org"],
+        "the rules above a listed folder apply"
+    );
+    let (_, filter) = repo.scan(|| false);
+    assert!(filter.is_rule(&root.join("docs/.gitignore")));
+    assert!(!filter.covers(&root.join("target/new.org"), false));
+    assert!(!filter.covers(&root.join("target"), true));
+    assert!(filter.covers(&root.join("docs/new.org"), false));
+}
+
+const NAMES: [&str; 6] = ["a", "b", "build", "keep", "zq", "sub"];
+const FILES: [&str; 5] = ["n.org", "keep.org", "zq.org", "b.org", "x.txt"];
+const RULES: [&str; 14] = [
+    "*.org",
+    "!keep.org",
+    "zq.org",
+    "build/",
+    "/build",
+    "sub/*.org",
+    "!sub/",
+    "b",
+    "**/zq/",
+    "keep*",
+    "!*.org",
+    "a/",
+    "/n.org",
+    "# a comment",
+];
+
+/// Random folders of notes and random ignore files: the scan finds what git does not ignore, and the
+/// watcher's filter agrees with the scan on every note.
+#[test]
+fn the_scan_and_the_filter_ignore_what_git_ignores() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return skipped("the_scan_and_the_filter_ignore_what_git_ignores", "no git");
+    }
+    for case in 0..cases(60) {
+        let mut rng = Rng::new(case as u64);
+        let (_dir, root) = tree();
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        assert!(git(&["init", "-q"]).status.success());
+        let mut notes = Vec::new();
+        for _ in 0..12 {
+            let depth = rng.below(3);
+            let mut rel: Vec<&str> = (0..depth).map(|_| rng.pick(&NAMES)).collect();
+            rel.push(rng.pick(&FILES));
+            let rel = rel.join("/");
+            write(&root, &rel, "");
+            notes.push(rel);
+        }
+        for _ in 0..1 + rng.below(3) {
+            let dir: Vec<&str> = (0..rng.below(2)).map(|_| rng.pick(&NAMES)).collect();
+            let rules: Vec<&str> = (0..1 + rng.below(3)).map(|_| rng.pick(&RULES)).collect();
+            let at = if dir.is_empty() {
+                ".gitignore".to_owned()
+            } else {
+                format!("{}/.gitignore", dir.join("/"))
+            };
+            write(&root, &at, &(rules.join("\n") + "\n"));
+        }
+        let out = git(&[
+            "ls-files",
+            "--others",
+            "--cached",
+            "--exclude-standard",
+            "-z",
+        ]);
+        let mut want: Vec<String> = String::from_utf8(out.stdout)
+            .unwrap()
+            .split('\0')
+            .filter(|f| f.ends_with(".org"))
+            .map(str::to_owned)
+            .collect();
+        want.sort();
+        let scope = Scope::Folder(root.clone());
+        let mut got = found(&scope);
+        got.sort();
+        let ignores = describe(&root);
+        assert_eq!(got, want, "case {case}\n{ignores}");
+        let (_, filter) = scope.scan(|| false);
+        notes.sort();
+        notes.dedup();
+        for rel in notes.iter().filter(|n| n.ends_with(".org")) {
+            let covered = filter.covers(&root.join(rel), false);
+            assert_eq!(covered, want.contains(rel), "case {case}: {rel}\n{ignores}");
+        }
+    }
+}
+
+/// The ignore files under `root`, for a failure message.
+fn describe(root: &Path) -> String {
+    let mut out = String::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() && path.file_name().is_some_and(|n| n != ".git") {
+                stack.push(path);
+            } else if path.file_name().is_some_and(|n| n == ".gitignore") {
+                let rel = path.strip_prefix(root).unwrap().display().to_string();
+                out += &format!("{rel}:\n{}", fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    out
+}
