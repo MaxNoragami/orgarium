@@ -1,4 +1,5 @@
-//! Runtime primitives: resolved paths, off-thread file I/O, per-note state machine, document store, unified notebook watcher/index, session persistence, and single-instance hand-off.
+//! Runtime primitives: resolved paths, off-thread file I/O, per-note state machine, document store, unified notebook watcher/index, session persistence, the user's config, and single-instance hand-off.
+mod config;
 mod instance;
 mod io;
 mod note_state;
@@ -11,6 +12,7 @@ mod store;
 #[path = "../tests/support/mod.rs"]
 pub mod test_support;
 
+pub use config::{Config, ConfigFile, ListedNotebook};
 pub use instance::{InstanceGuard, InstanceRole, Request, SingleInstance};
 pub use io::{
     ContentHash, atomic_write, compare_and_write, hash_bytes, read_existing, read_note, spawn_io,
