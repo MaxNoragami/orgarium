@@ -34,7 +34,7 @@ The app writes nothing into a notebook: no marker, no settings folder, no cache.
 #+begin_src toml
 [[notebook]]
 path = "~/notes"
-color = "orange"   # optional; otherwise one from a palette
+color = "orange"   # optional; otherwise from the folder's name
 
 [[notebook]]
 path = "~/src/orgarium/docs"
@@ -55,6 +55,8 @@ Features that write into a note see only its notebook:
 Features that only show something span every listed notebook:
 
 - The agenda and the calendar, with a colour for each notebook and a toggle to hide one, as calendars work in Google Calendar.
+
+  A notebook with no ~color~ takes its hue from a hash of its folder's name, so a repository has the same colour on every machine and wherever it is cloned. The hash is a fixed one, such as FNV-1a, since Rust's own hasher may change between versions. Lightness and chroma are fixed in OKLCH, so every hue reads equally well on the theme. Two notebooks with the same name share a colour until one sets ~color~.
 - Search and the note switcher, with the current notebook first and each result's notebook named.
 
 A git notebook that is not listed, or a loose note, stays out of the agenda.
