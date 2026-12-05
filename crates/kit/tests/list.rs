@@ -1,7 +1,7 @@
 //! The list: selection and opening by keys and by mouse, folders, rows that change, sorting, and long lists.
 use gpui::{
-    AppContext, Context, Entity, IntoElement, Modifiers, ParentElement, Render, SharedString,
-    Styled, TestAppContext, VisualTestContext, Window, div, hsla, px, size,
+    AppContext, Context, Entity, InteractiveElement, IntoElement, Modifiers, ParentElement, Render,
+    SharedString, Styled, TestAppContext, VisualTestContext, Window, div, hsla, px, size,
 };
 use ui_kit::{Cell, Column, Controls, ListEvent, ListState, Palette, Row, list};
 
@@ -23,15 +23,21 @@ fn palette() -> Palette {
     }
 }
 
+gpui::actions!(harness, [Outer]);
+
 struct Harness {
     list: Entity<ListState>,
     events: Vec<ListEvent>,
+    /// How many times a key bound around the list reached it.
+    outer: usize,
 }
 
 impl Render for Harness {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Controls::clear(cx);
         div()
+            .key_context("Outer")
+            .on_action(cx.listener(|h, _: &Outer, _, _| h.outer += 1))
             .size_full()
             .child(list(&self.list, palette()).empty("No notes"))
     }
@@ -60,6 +66,7 @@ fn open(cx: &mut TestAppContext, rows: Vec<Row>) -> (Entity<Harness>, &mut Visua
     cx.update(|cx| {
         gpui_base::init(cx);
         ui_kit::bind_keys(cx);
+        cx.bind_keys([gpui::KeyBinding::new("tab", Outer, Some("Outer"))]);
     });
     let (h, vcx) = cx.add_window_view(|window, cx| {
         let columns = vec![
@@ -79,6 +86,7 @@ fn open(cx: &mut TestAppContext, rows: Vec<Row>) -> (Entity<Harness>, &mut Visua
         Harness {
             list,
             events: Vec::new(),
+            outer: 0,
         }
     });
     vcx.simulate_resize(size(px(500.), px(300.)));
@@ -240,4 +248,19 @@ fn new_columns_replace_the_titles_and_the_cells_drawn(cx: &mut TestAppContext) {
     });
     assert!(drawn(cx, "column-1"));
     assert!(!drawn(cx, "column-2"), "the third title is gone");
+}
+
+#[gpui::test]
+fn an_empty_list_keeps_the_keys_and_passes_on_those_it_does_not_take(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, Vec::new());
+    assert!(!drawn(cx, "row-a"));
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        h.read_with(cx, |h, _| h.outer),
+        1,
+        "a key bound around the list reaches it"
+    );
+    set_rows(&h, vec![leaf("a"), leaf("b")], cx);
+    cx.simulate_keystrokes("down");
+    assert_eq!(selected(&h, cx).as_deref(), Some("b"));
 }
