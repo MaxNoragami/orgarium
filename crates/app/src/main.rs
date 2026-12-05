@@ -15,7 +15,7 @@ use gpui::{
     App, AppContext, Bounds, Global, KeyBinding, QuitMode, Task, TitlebarOptions, WindowBounds,
     WindowDecorations, WindowOptions, px, size,
 };
-use runtime::{CanonicalPath, InstanceGuard, InstanceRole, Request, SessionEntry, SingleInstance};
+use runtime::{CanonicalPath, InstanceGuard, InstanceRole, RecentNotes, Request, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
 use std::path::PathBuf;
 
@@ -36,34 +36,38 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(2);
 }
 
-/// The notes to open at launch, and whether they come from the last session.
-fn initial_entries(notes: Vec<PathBuf>, daemon: bool) -> (Vec<SessionEntry>, bool) {
+/// The notes to open at launch, and whether it is the latest recent note, opened for want of any named.
+fn initial_notes(
+    notes: Vec<PathBuf>,
+    daemon: bool,
+    recent: &RecentNotes,
+) -> (Vec<CanonicalPath>, bool) {
     if notes.is_empty() && daemon {
         return (Vec::new(), false);
     }
     if notes.is_empty() {
-        let entries = runtime::default_session_path()
-            .and_then(|f| runtime::load_session(&f).ok())
-            .unwrap_or_default();
-        if entries.is_empty() {
-            fail(cli::USAGE);
-        }
-        return (entries, true);
+        let latest = latest_note(recent).unwrap_or_else(|| fail(cli::USAGE));
+        return (vec![latest], true);
     }
-    let entries = notes
+    let notes = notes
         .iter()
         .map(|path| {
-            let canon = CanonicalPath::resolve(path).unwrap_or_else(|e| {
+            CanonicalPath::resolve(path).unwrap_or_else(|e| {
                 eprintln!("orgarium: {}: {e}", path.display());
                 std::process::exit(1)
-            });
-            SessionEntry {
-                path: canon,
-                caret: 0,
-            }
+            })
         })
         .collect();
-    (entries, false)
+    (notes, false)
+}
+
+/// The newest recent note that is still there.
+pub(crate) fn latest_note(recent: &RecentNotes) -> Option<CanonicalPath> {
+    recent
+        .0
+        .iter()
+        .filter(|n| n.path.is_file())
+        .find_map(|n| CanonicalPath::resolve(&n.path).ok())
 }
 
 fn main() {
@@ -81,14 +85,14 @@ fn main() {
         }
         Err(e) => fail(format_args!("{e}\n{}", cli::USAGE)),
     };
-    let (entries, is_resume) = initial_entries(launch.notes, launch.daemon);
+    let recent = shell::read_recent();
+    let (paths, from_recent) = initial_notes(launch.notes, launch.daemon, &recent.0);
     let daemon = launch.daemon;
-    let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
     let standalone = std::env::var_os("ORGARIUM_STANDALONE").is_some();
     // The GUI build has no terminal to give back, so it always runs in the foreground.
     let foreground = launch.foreground || cfg!(all(windows, feature = "windows-gui"));
     if !foreground && !standalone {
-        let notes = if is_resume { &[][..] } else { &paths[..] };
+        let notes = if from_recent { &[][..] } else { &paths[..] };
         let flags: &[&str] = if daemon { &["-d"] } else { &[] };
         std::process::exit(launch::in_background(flags, notes, &paths));
     }
@@ -114,6 +118,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         init(cx);
         shell::set_listed(listed, cx);
+        shell::set_recent(recent, cx);
         shell::watch_exit_status(watched, cx);
         if daemon {
             cx.set_quit_mode(QuitMode::Explicit);
@@ -152,10 +157,9 @@ fn main() {
         .detach();
         cx.spawn(async move |cx| {
             let mut opened = false;
-            for entry in entries {
-                let caret = (entry.caret > 0).then_some(entry.caret);
+            for path in paths {
                 opened |= cx
-                    .update(|cx| open_or_focus_at(entry.path, caret, is_resume, cx))
+                    .update(|cx| open_or_focus_at(path, None, from_recent, cx))
                     .await;
             }
             cx.update(|cx| {
@@ -164,7 +168,6 @@ fn main() {
                     return cx.quit();
                 }
                 if opened {
-                    shell::persist_session(cx);
                     cx.activate(true);
                 }
                 if let Some(lock) = cx.try_global::<PrimaryLock>() {
@@ -185,7 +188,7 @@ pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
     open_or_focus_at(path, None, false, cx).detach();
 }
 
-/// Unified off-thread opener for launch, resume, IPC, and macOS open-URL events (reads each note once).
+/// Open a note off-thread for launch, IPC, and open-URL events, at `caret` or else where it was left.
 pub(crate) fn open_or_focus_at(
     path: CanonicalPath,
     caret: Option<usize>,
@@ -201,9 +204,9 @@ pub(crate) fn open_or_focus_at(
             if shell::focus_existing(&loaded.path, cx) {
                 return true;
             }
+            let caret = caret.or_else(|| shell::caret_of(&loaded.path, cx));
             match open_window_with(loaded, caret, cx) {
                 Ok(()) => {
-                    shell::persist_session(cx);
                     cx.activate(true);
                     true
                 }

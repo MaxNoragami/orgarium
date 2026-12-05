@@ -1,4 +1,4 @@
-//! Resolved file paths and lossless single-line path encoding for session and IPC records.
+//! Resolved file paths and lossless single-line path encoding for the recent notes and IPC records.
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};

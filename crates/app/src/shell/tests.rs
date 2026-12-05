@@ -29,7 +29,7 @@ pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
 pub(super) fn app() -> TestAppContext {
     let text = gpui_platform::current_platform(true).text_system();
     let app = TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text);
-    app.update(|cx| super::registry::init_runtime(cx, false, None));
+    app.update(|cx| super::registry::init_runtime(cx, false));
     app
 }
 
@@ -91,7 +91,7 @@ fn set_leased(shell: &Entity<Shell>, cx: &mut VisualTestContext, leased: bool) {
     });
 }
 
-fn watch_changed(shell: &Entity<Shell>, cx: &mut VisualTestContext, path: &Path) {
+pub(super) fn watch_changed(shell: &Entity<Shell>, cx: &mut VisualTestContext, path: &Path) {
     let ev = runtime::WatchEvent::Changed(vec![path.to_path_buf()]);
     shell.update(cx, |s, cx| {
         s.notebook
