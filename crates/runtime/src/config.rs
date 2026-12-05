@@ -1,0 +1,205 @@
+//! The user's `config.toml`, read and edited in place so comments survive. See `docs/notebooks.org`.
+use crate::atomic_write;
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
+
+/// What the config says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Config {
+    pub notebooks: Vec<ListedNotebook>,
+}
+
+/// A `[[notebook]]` entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedNotebook {
+    /// The folder: `~` expanded, a relative path taken from the config's folder, `.` and `..` resolved.
+    pub path: PathBuf,
+    /// The colour the user named, if any. The theme says what a name means.
+    pub color: Option<String>,
+}
+
+/// A config file, and the home folder that `~` in it stands for.
+#[derive(Clone, Debug)]
+pub struct ConfigFile {
+    pub path: PathBuf,
+    pub home: Option<PathBuf>,
+}
+
+impl ConfigFile {
+    /// The user's: `$XDG_CONFIG_HOME` or `~/.config` on Unix, `%APPDATA%` on Windows, then `orgarium/config.toml`.
+    pub fn user() -> Option<Self> {
+        let home = home_dir();
+        let path = config_dir(home.as_deref())?.join("config.toml");
+        Some(ConfigFile { path, home })
+    }
+
+    /// Read the config: empty if the file is missing, an `InvalidData` error saying where if it is wrong.
+    pub fn load(&self) -> io::Result<Config> {
+        self.config(&self.read()?)
+    }
+
+    /// List `folder` as a notebook, unless it is listed already. True if the file changed.
+    pub fn add_notebook(&self, folder: &Path) -> io::Result<bool> {
+        let mut doc = self.read()?;
+        let folder = normalize(folder);
+        if self
+            .config(&doc)?
+            .notebooks
+            .iter()
+            .any(|n| n.path == folder)
+        {
+            return Ok(false);
+        }
+        let mut entry = Table::new();
+        entry.insert("path", value(self.shown(&folder)?));
+        let list = doc
+            .entry("notebook")
+            .or_insert(Item::ArrayOfTables(ArrayOfTables::new()));
+        list.as_array_of_tables_mut()
+            .expect("checked by config()")
+            .push(entry);
+        self.write(&doc).map(|()| true)
+    }
+
+    /// Remove every listing of `folder`. True if the file changed.
+    pub fn remove_notebook(&self, folder: &Path) -> io::Result<bool> {
+        let mut doc = self.read()?;
+        self.config(&doc)?;
+        let folder = normalize(folder);
+        let Some(list) = doc
+            .get_mut("notebook")
+            .and_then(Item::as_array_of_tables_mut)
+        else {
+            return Ok(false);
+        };
+        let before = list.len();
+        list.retain(|t| {
+            t.get("path").and_then(Item::as_str).map(|p| self.expand(p)) != Some(folder.clone())
+        });
+        if list.len() == before {
+            return Ok(false);
+        }
+        self.write(&doc).map(|()| true)
+    }
+
+    fn read(&self) -> io::Result<DocumentMut> {
+        let text = match fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e),
+        };
+        text.parse().map_err(|e| self.invalid(e))
+    }
+
+    fn write(&self, doc: &DocumentMut) -> io::Result<()> {
+        if let Some(dir) = self.path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        atomic_write(&self.path, doc.to_string().as_bytes())
+    }
+
+    fn config(&self, doc: &DocumentMut) -> io::Result<Config> {
+        let notebooks = match doc.get("notebook") {
+            None => Vec::new(),
+            Some(Item::ArrayOfTables(list)) => list
+                .iter()
+                .enumerate()
+                .map(|(i, t)| self.notebook(i + 1, t))
+                .collect::<io::Result<_>>()?,
+            Some(_) => {
+                return Err(self.invalid("notebook: write each notebook as a [[notebook]] table"));
+            }
+        };
+        Ok(Config { notebooks })
+    }
+
+    fn notebook(&self, n: usize, t: &Table) -> io::Result<ListedNotebook> {
+        let path = match t.get("path").map(Item::as_str) {
+            Some(Some(path)) if !path.is_empty() => path,
+            Some(Some(_)) => return Err(self.invalid(format!("notebook {n}: path is empty"))),
+            Some(None) => return Err(self.invalid(format!("notebook {n}: path is not a string"))),
+            None => return Err(self.invalid(format!("notebook {n}: path is missing"))),
+        };
+        let color = match t.get("color").map(Item::as_str) {
+            None => None,
+            Some(Some(color)) => Some(color.to_owned()),
+            Some(None) => return Err(self.invalid(format!("notebook {n}: color is not a string"))),
+        };
+        Ok(ListedNotebook {
+            path: self.expand(path),
+            color,
+        })
+    }
+
+    /// The folder a path in the file names.
+    fn expand(&self, path: &str) -> PathBuf {
+        let rest = path
+            .strip_prefix('~')
+            .filter(|r| r.is_empty() || r.starts_with(['/', MAIN_SEPARATOR]));
+        let path = match (rest, &self.home) {
+            (Some(rest), Some(home)) => home.join(rest.trim_start_matches(['/', MAIN_SEPARATOR])),
+            _ => PathBuf::from(path),
+        };
+        let dir = self.path.parent().unwrap_or(Path::new(""));
+        normalize(&dir.join(path))
+    }
+
+    /// How the file names `folder`: under the home folder as `~`, so the file reads the same on every machine.
+    fn shown(&self, folder: &Path) -> io::Result<String> {
+        let rest = self.home.as_ref().and_then(|h| folder.strip_prefix(h).ok());
+        let shown = match rest {
+            Some(rest) if rest.as_os_str().is_empty() => Some("~".to_owned()),
+            Some(rest) => rest.to_str().map(|r| format!("~{MAIN_SEPARATOR}{r}")),
+            None => folder.to_str().map(str::to_owned),
+        };
+        shown.ok_or_else(|| {
+            io::Error::new(
+                ErrorKind::InvalidInput,
+                format!(
+                    "{}: a TOML file can only name a folder in UTF-8",
+                    folder.display()
+                ),
+            )
+        })
+    }
+
+    fn invalid(&self, msg: impl std::fmt::Display) -> io::Error {
+        io::Error::new(
+            ErrorKind::InvalidData,
+            format!("{}: {msg}", self.path.display()),
+        )
+    }
+}
+
+/// `.` and `..` resolved without touching the disk.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::ParentDir => _ = out.pop(),
+            Component::CurDir => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE");
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME");
+    home.filter(|h| !h.is_empty()).map(PathBuf::from)
+}
+
+fn config_dir(home: Option<&Path>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    return Some(PathBuf::from(std::env::var_os("APPDATA")?).join("orgarium"));
+    #[cfg(not(windows))]
+    match std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()) {
+        Some(dir) => Some(PathBuf::from(dir).join("orgarium")),
+        None => Some(home?.join(".config/orgarium")),
+    }
+}

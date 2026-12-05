@@ -1,0 +1,206 @@
+//! The user's config: reading the listed notebooks, reporting a broken file, and editing in place.
+use runtime::{Config, ConfigFile, ListedNotebook};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use testkit::{Rng, cases};
+
+/// A config at `<tmp>/config/orgarium/config.toml`, with `<tmp>/home` as `~`.
+fn setup() -> (tempfile::TempDir, ConfigFile) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = ConfigFile {
+        path: dir.path().join("config/orgarium/config.toml"),
+        home: Some(dir.path().join("home")),
+    };
+    (dir, file)
+}
+
+fn listed(file: &ConfigFile) -> Vec<PathBuf> {
+    let config = file.load().unwrap();
+    config.notebooks.into_iter().map(|n| n.path).collect()
+}
+
+#[test]
+fn a_missing_file_lists_nothing_and_the_first_add_creates_it() {
+    let (_dir, file) = setup();
+    assert_eq!(file.load().unwrap(), Config::default());
+    let notes = file.home.clone().unwrap().join("notes");
+    assert!(file.add_notebook(&notes).unwrap());
+    let text = fs::read_to_string(&file.path).unwrap();
+    assert_eq!(
+        text,
+        format!("[[notebook]]\npath = \"~{MAIN_SEPARATOR}notes\"\n")
+    );
+    assert_eq!(listed(&file), [notes]);
+}
+
+#[test]
+fn paths_expand_the_home_and_start_from_the_config_folder() {
+    let (dir, file) = setup();
+    let text = "[[notebook]]\npath = \"~/notes\"\ncolor = \"orange\"\n\n\
+                [[notebook]]\npath = \"~\"\n\n\
+                [[notebook]]\npath = \"docs/../wiki\"\n";
+    fs::create_dir_all(file.path.parent().unwrap()).unwrap();
+    fs::write(&file.path, text).unwrap();
+    let home = dir.path().join("home");
+    let notebooks = vec![
+        ListedNotebook {
+            path: home.join("notes"),
+            color: Some("orange".into()),
+        },
+        ListedNotebook {
+            path: home.clone(),
+            color: None,
+        },
+        ListedNotebook {
+            path: dir.path().join("config/orgarium/wiki"),
+            color: None,
+        },
+    ];
+    assert_eq!(file.load().unwrap(), Config { notebooks });
+}
+
+#[test]
+fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
+    let cases = [
+        ("[[notebook]\n", "line 1"),
+        (
+            "notebook = \"~/notes\"\n",
+            "write each notebook as a [[notebook]] table",
+        ),
+        (
+            "[[notebook]]\ncolor = \"red\"\n",
+            "notebook 1: path is missing",
+        ),
+        (
+            "[[notebook]]\npath = \"a\"\n[[notebook]]\npath = 3\n",
+            "notebook 2: path is not a string",
+        ),
+        ("[[notebook]]\npath = \"\"\n", "notebook 1: path is empty"),
+        (
+            "[[notebook]]\npath = \"a\"\ncolor = 1\n",
+            "notebook 1: color is not a string",
+        ),
+    ];
+    let (dir, file) = setup();
+    fs::create_dir_all(file.path.parent().unwrap()).unwrap();
+    for (text, says) in cases {
+        fs::write(&file.path, text).unwrap();
+        let err = file.load().unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData, "{text}");
+        assert!(err.to_string().contains(says), "{text}: {err}");
+        assert!(err.to_string().contains("config.toml"), "{err}");
+        let folder = dir.path().join("x");
+        assert!(file.add_notebook(&folder).is_err(), "{text}");
+        assert!(file.remove_notebook(&folder).is_err(), "{text}");
+        assert_eq!(fs::read_to_string(&file.path).unwrap(), text);
+    }
+}
+
+#[test]
+fn adding_a_listed_folder_by_another_spelling_changes_nothing() {
+    let (_dir, file) = setup();
+    let home = file.home.clone().unwrap();
+    assert!(file.add_notebook(&home.join("notes")).unwrap());
+    let before = fs::read_to_string(&file.path).unwrap();
+    assert!(!file.add_notebook(&home.join("notes/./x/..")).unwrap());
+    assert_eq!(fs::read_to_string(&file.path).unwrap(), before);
+}
+
+#[test]
+fn edits_keep_comments_and_other_settings() {
+    let (_dir, file) = setup();
+    let home = file.home.clone().unwrap();
+    let text = "# My notebooks.\ntheme = \"paper\"\n\n\
+                # Work.\n[[notebook]]\npath = \"~/work\" # the big one\n\n\
+                # Home.\n[[notebook]]\npath = \"~/home-notes\"\n";
+    fs::create_dir_all(file.path.parent().unwrap()).unwrap();
+    fs::write(&file.path, text).unwrap();
+    assert!(file.add_notebook(&home.join("wiki")).unwrap());
+    assert!(file.remove_notebook(&home.join("home-notes")).unwrap());
+    let after = fs::read_to_string(&file.path).unwrap();
+    for kept in [
+        "# My notebooks.",
+        "theme = \"paper\"",
+        "# Work.",
+        "# the big one",
+    ] {
+        assert!(after.contains(kept), "lost {kept:?}:\n{after}");
+    }
+    assert!(!after.contains("home-notes"), "{after}");
+    assert_eq!(listed(&file), [home.join("work"), home.join("wiki")]);
+}
+
+#[test]
+fn removing_the_last_notebook_drops_the_list_and_an_unlisted_folder_changes_nothing() {
+    let (_dir, file) = setup();
+    let home = file.home.clone().unwrap();
+    assert!(!file.remove_notebook(&home.join("notes")).unwrap());
+    assert!(!file.path.exists());
+    file.add_notebook(&home.join("notes")).unwrap();
+    assert!(file.remove_notebook(&home.join("notes")).unwrap());
+    assert_eq!(fs::read_to_string(&file.path).unwrap(), "");
+}
+
+#[test]
+fn a_folder_outside_the_home_is_written_in_full() {
+    let (dir, file) = setup();
+    let folder = dir.path().join("elsewhere");
+    file.add_notebook(&folder).unwrap();
+    assert_eq!(listed(&file), [folder]);
+    let no_home = ConfigFile {
+        path: file.path.clone(),
+        home: None,
+    };
+    assert_eq!(listed(&no_home), [dir.path().join("elsewhere")]);
+}
+
+/// Random adds and removes leave the file listing what a plain list says, once each, in the order added,
+/// with the user's comment and setting still there.
+#[test]
+fn random_edits_list_what_a_model_lists() {
+    for case in 0..cases(200) {
+        let mut rng = Rng::new(case as u64);
+        let (_dir, file) = setup();
+        let home = file.home.clone().unwrap();
+        let folders: Vec<PathBuf> = ["a", "b", "c", "d/e"].map(|f| home.join(f)).into();
+        fs::create_dir_all(file.path.parent().unwrap()).unwrap();
+        fs::write(&file.path, "# Mine.\nfont = \"ETbb\"\n").unwrap();
+        let mut model: Vec<PathBuf> = Vec::new();
+        for step in 0..12 {
+            let folder = &folders[rng.below(folders.len())];
+            let changed = if rng.one_in(2) {
+                let new = !model.contains(folder);
+                if new {
+                    model.push(folder.clone());
+                }
+                assert_eq!(file.add_notebook(&respell(folder, &mut rng)).unwrap(), new);
+                new
+            } else {
+                let had = model.contains(folder);
+                model.retain(|f| f != folder);
+                assert_eq!(file.remove_notebook(folder).unwrap(), had);
+                had
+            };
+            let text = fs::read_to_string(&file.path).unwrap();
+            assert_eq!(
+                listed(&file),
+                model,
+                "case {case} step {step} ({changed}):\n{text}"
+            );
+            assert!(
+                text.contains("# Mine.") && text.contains("font = \"ETbb\""),
+                "{text}"
+            );
+        }
+    }
+}
+
+/// The same folder, sometimes spelled with `.` and `..`.
+fn respell(folder: &Path, rng: &mut Rng) -> PathBuf {
+    match rng.below(3) {
+        0 => folder.join("."),
+        1 => folder.join("z/.."),
+        _ => folder.to_path_buf(),
+    }
+}
