@@ -102,13 +102,13 @@ impl RenderOnce for List {
         let rows = Tree::new(&tree)
             .size_full()
             .list_style(StyleRefinement::default().size_full())
-            .item(move |_, entry, at, window, cx| {
+            .item(move |_, entry, at, _, _| {
                 let cells = cells
                     .borrow()
                     .get(&entry.item().id)
                     .cloned()
                     .unwrap_or_default();
-                row(entry, at.is_selected(), &cells, &state, &look, window, cx).into_any_element()
+                row(entry, at.is_selected(), &cells, &state, &look).into_any_element()
             });
         // An empty list still draws its tree, under the words, so it keeps the keys.
         let empty = (!has_rows).then(|| {
@@ -219,8 +219,6 @@ fn row(
     cells: &[Cell],
     state: &Entity<ListState>,
     look: &Look,
-    window: &Window,
-    cx: &App,
 ) -> impl IntoElement + use<> {
     let (p, list) = (&look.p, look.name.as_ref());
     let id = entry.item().id.clone();
@@ -250,7 +248,7 @@ fn row(
             });
             let name = || named(list, format!("row-{id}-{i}"));
             let shown = match (i, &editing) {
-                (0, Some(field)) => crate::field(field, p, window, cx).into_any_element(),
+                (0, Some(field)) => crate::field::in_place(field, p).into_any_element(),
                 _ => content(cell, c, name, selected, p).into_any_element(),
             };
             sized(div(), c, 0.)
