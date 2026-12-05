@@ -3,6 +3,7 @@ use crate::deco::{conceal, hang, revealed, style};
 use crate::{Deco, DecoKind, Face, Note, Widget};
 use org_model::{Block, BlockKind, DrawerBody, LiteralKind};
 use org_syntax::spans::{Span, SpanKind};
+use org_syntax::tags::{ORG_SPACE, tag_pieces};
 use std::ops::Range;
 
 /// Keys Org reads as affiliated keywords, which belong to the element below them: `org-element-affiliated-keywords`, and any `ATTR_` key.
@@ -261,9 +262,6 @@ fn value(range: Range<usize>, text: &str, parsed: bool, out: &mut Vec<Deco>) {
     }
 }
 
-/// The characters `split-string` splits at by default: ASCII spaces, tabs, and line and page breaks, not a non-breaking space.
-const ORG_SPACE: [char; 6] = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
-
 /// `#+filetags:` as Org reads it: words split at spaces, each split at colons, every piece a tag. Org also reads the empty pieces of `::` as empty tags, which draw nothing. Each tag is a chip over its text and the colons before it; the last in a word takes the colons after it too. The spaces between words are hidden.
 fn tags(range: Range<usize>, text: &str, out: &mut Vec<Deco>) {
     let value = &text[range.clone()];
@@ -288,19 +286,6 @@ fn tags(range: Range<usize>, text: &str, out: &mut Vec<Deco>) {
         }
         at += word.len();
     }
-}
-
-/// Where each non-empty piece between colons is in `word`.
-fn tag_pieces(word: &str) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    for piece in word.split(':') {
-        if !piece.is_empty() {
-            out.push((at, at + piece.len()));
-        }
-        at += piece.len() + 1;
-    }
-    out
 }
 
 #[cfg(test)]

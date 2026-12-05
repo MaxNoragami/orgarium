@@ -28,6 +28,7 @@ The app writes nothing into a notebook: no marker, no settings folder, no cache.
 #+begin_src toml
 [[notebook]]
 path = "~/notes"
+name = "Notes"     # optional: else the folder's name
 color = "orange"   # optional: one of the theme's 12 names, else from the folder's name
 
 [[notebook]]
@@ -37,6 +38,20 @@ path = "~/src/orgarium/docs"
 The app edits ~config.toml~ with ~toml_edit~, which keeps the user's comments and layout. A config that does not parse is reported, and the app starts without it.
 
 Settings that should travel with the notes are Org's own: ~#+TODO~, ~#+FILETAGS~, ~#+STARTUP~, and ~#+SETUPFILE~ for those shared by several notes. Emacs reads them too. If a setting turns up that Org cannot say, the app can read an ~orgarium.toml~ at the notebook's root when one is there. It never creates one.
+
+* A notebook is named by the user or by its folder
+
+A notebook shows its ~name~ from ~config.toml~. Without one, it shows its folder's name, such as =work= for =~/work=, and =~= shows as Home. Its full path shows in a tooltip over the name.
+
+A folder deep in a repository, such as =~/src/orgarium/docs=, shows as =docs=, and two folders with the same name look alike. A ~name~ in the config tells them apart. The app makes up no longer names, so one rule covers every notebook.
+
+* A notebook's page lists its notes
+
+The page lists a notebook's notes, newest first, with a filter that matches titles and, after a =#=, tags.
+
+- The columns are Title, Folder, Tags, and Modified. Tags are the note's ~#+FILETAGS~, as Org reads them.
+- Grouping by folder shows the folders as rows that open, and drops the Folder column, which the rows already say.
+- There is no column for when a note was last opened. The recent notes keep at most 100, so most rows would have none. The dashboard lists the recent notes instead.
 
 * Writing stays inside a notebook, reading spans them
 
@@ -62,3 +77,5 @@ Each notebook keeps its own index, as now. The agenda and search merge the index
 * A new window opens the dashboard
 
 The app keeps no session of open windows. A new window, or a launch with no notes to open, shows the dashboard: the recent notes, the notebooks, and ways to open or start a note. A note opened again, from the dashboard or from anywhere else, opens at its last caret.
+
+The dashboard draws the recent notes and the notebooks with the same list as a notebook's page, so they select, open, and scroll the same way.

@@ -1,10 +1,21 @@
-use notebook::{Index, LinkTarget, Place, Scope, locate, parse_link, title};
+use notebook::{Index, LinkTarget, Place, Scope, file_tags, locate, notes_in, parse_link, title};
 use std::path::Path;
 
 #[test]
 fn a_title_on_several_lines_is_their_values_joined_with_a_space() {
     let doc = org_syntax::parse("#+title: A\n#+author: x\n#+title: B\n* H\n#+title: C\n");
     assert_eq!(title(&doc, Path::new("n.org")), "A B C");
+}
+
+#[test]
+fn a_note_has_the_tags_of_all_its_filetags_lines_once_each_and_a_heading_none() {
+    let text = "#+FILETAGS: :work:plans:\n* H\n:PROPERTIES:\n:ID: h\n:END:\n#+filetags: plans q1\n";
+    let doc = org_syntax::parse(text);
+    assert_eq!(file_tags(&doc), ["work", "plans", "q1"]);
+    let notes = notes_in(&doc, Path::new("n.org"));
+    assert_eq!(notes[0].tags, ["work", "plans", "q1"]);
+    assert!(notes[1].heading && notes[1].tags.is_empty());
+    assert!(file_tags(&org_syntax::parse("#+title: T\n* H :tag:\n")).is_empty());
 }
 
 #[test]

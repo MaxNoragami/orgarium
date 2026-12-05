@@ -13,6 +13,7 @@ mod parse;
 mod resume;
 pub mod spans;
 mod table;
+pub mod tags;
 mod time;
 mod todo;
 mod write;

@@ -13,6 +13,8 @@ pub struct Note {
     pub id: Option<String>,
     /// Whether the destination is a heading rather than the whole note.
     pub heading: bool,
+    /// The note's `#+filetags:`, each once, in order. A heading has none of its own here.
+    pub tags: Vec<String>,
 }
 
 /// Read-only, O(1)-indexed snapshot of a notebook with zero disk I/O on lookup.
@@ -106,6 +108,25 @@ fn plain(r: &org_model::Rich) -> String {
     r.text.replace(org_model::ATOM, "").trim().to_owned()
 }
 
+/// The tags of every `#+filetags:` line in `doc`, each once, in order, as Org reads them all.
+pub fn file_tags(doc: &Document) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for b in &doc.blocks {
+        let BlockKind::Keyword(k) = &b.kind else {
+            continue;
+        };
+        if !k.key.eq_ignore_ascii_case("filetags") {
+            continue;
+        }
+        for tag in org_syntax::tags::file_tags(&k.value.text) {
+            if !out.iter().any(|t| t == tag) {
+                out.push(tag.to_owned());
+            }
+        }
+    }
+    out
+}
+
 /// Destinations defined in one document.
 pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
     let mut out = vec![Note {
@@ -113,6 +134,7 @@ pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
         title: title(doc, path),
         id: None,
         heading: false,
+        tags: file_tags(doc),
     }];
     for (place, id) in ids(doc) {
         match place {
@@ -122,6 +144,7 @@ pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
                 title: heading_title(doc, i),
                 id: Some(id),
                 heading: true,
+                tags: Vec::new(),
             }),
         }
     }

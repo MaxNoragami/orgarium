@@ -37,7 +37,7 @@ fn a_missing_file_lists_nothing_and_the_first_add_creates_it() {
 #[test]
 fn paths_expand_the_home_and_start_from_the_config_folder() {
     let (dir, file) = setup();
-    let text = "[[notebook]]\npath = \"~/notes\"\ncolor = \"orange\"\n\n\
+    let text = "[[notebook]]\npath = \"~/notes\"\nname = \"Notes\"\ncolor = \"orange\"\n\n\
                 [[notebook]]\npath = \"~\"\n\n\
                 [[notebook]]\npath = \"docs/../wiki\"\n";
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
@@ -46,14 +46,17 @@ fn paths_expand_the_home_and_start_from_the_config_folder() {
     let notebooks = vec![
         ListedNotebook {
             path: home.join("notes"),
+            name: Some("Notes".into()),
             color: Some("orange".into()),
         },
         ListedNotebook {
             path: home.clone(),
+            name: None,
             color: None,
         },
         ListedNotebook {
             path: dir.path().join("config/orgarium/wiki"),
+            name: None,
             color: None,
         },
     ];
@@ -80,6 +83,10 @@ fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
         (
             "[[notebook]]\npath = \"a\"\ncolor = 1\n",
             "notebook 1: color is not a string",
+        ),
+        (
+            "[[notebook]]\npath = \"a\"\nname = true\n",
+            "notebook 1: name is not a string",
         ),
     ];
     let (dir, file) = setup();
