@@ -2,19 +2,13 @@
 
 This brief says what a notebook is, where Orgarium keeps its settings, and which features stay inside one notebook.
 
-* Where it starts
-
-- ~root_for~ in ~crates/notes~ makes a note's notebook the nearest folder above it that holds ~.git~ or ~.orgarium~, else the note's own folder.
-- So opening =~/todo.org= with no marker above it makes all of =~= a notebook, and the app scans and watches it.
-- The session and the log live in the state folder. There is no config file.
-
 * A notebook is a folder the app is told about
 
 A note belongs to:
 
-1. the nearest folder above it that ~config.toml~ lists;
-2. else the root of the git repository it is in, a /git notebook/;
-3. else no notebook. It is a /loose note/, indexed on its own. Its links still resolve from its folder.
+1. The nearest folder above it that ~config.toml~ lists.
+2. Else the root of the git repository it is in, a /git notebook/.
+3. Else no notebook. It is a /loose note/, indexed on its own. Its links still resolve from its folder.
 
 The app writes nothing into a notebook: no marker, no settings folder, no cache. A repository's docs and a personal notes repository are notebooks in the same way. The name ~.orgarium~ is left for the ZIP archive in [[file:./vision.org][the vision]].
 
@@ -29,12 +23,12 @@ The app writes nothing into a notebook: no marker, no settings folder, no cache.
 | Where                                                                        | What                                                    | Written by                                                    |
 |------------------------------------------------------------------------------+---------------------------------------------------------+---------------------------------------------------------------|
 | =~/.config/orgarium/config.toml=, or =%APPDATA%\orgarium\config.toml=        | The listed notebooks, and later themes, keys, settings  | The user, and the app when it adds or removes a notebook      |
-| =$XDG_STATE_HOME/orgarium/=, or =%LOCALAPPDATA%\orgarium\=                   | The session, the recent notes, the log                  | The app                                                       |
+| =$XDG_STATE_HOME/orgarium/=, or =%LOCALAPPDATA%\orgarium\=                   | The recent notes, each with its last caret, and the log | The app                                                       |
 
 #+begin_src toml
 [[notebook]]
 path = "~/notes"
-color = "orange"   # optional: one of the theme's 12 names; otherwise from the folder's name
+color = "orange"   # optional: one of the theme's 12 names, else from the folder's name
 
 [[notebook]]
 path = "~/src/orgarium/docs"
@@ -65,11 +59,6 @@ A git notebook that is not listed, or a loose note, stays out of the agenda.
 
 Each notebook keeps its own index, as now. The agenda and search merge the indexes of the listed notebooks, which the app scans in the background at start.
 
-* The order of the work
+* A new window opens the dashboard
 
-1. This brief.
-2. ~config.toml~ with the list of notebooks, read and edited in ~crates/runtime~.
-3. The rule above for a note's notebook, the ignore rules, and loose notes. The ~.orgarium~ marker goes.
-4. The recent notes, in the state folder.
-5. A launch screen: a banner, then the recent notes, the notebooks with Open folder…, Open file…, and New note. The app shows it when it has no notes to open and the session is empty. It is built from sections, so the agenda can join it.
-6. A header button back to the launch screen, and keeping the last closed note in the session.
+The app keeps no session of open windows. A new window, or a launch with no notes to open, shows the dashboard: the recent notes, the notebooks, and ways to open or start a note. A note opened again, from the dashboard or from anywhere else, opens at its last caret.

@@ -44,7 +44,7 @@ This page lists the features planned for a complete product that are not built y
 - Native GPUI ~.excalidraw~ canvas (shapes, arrows, freehand, text, images, pan/zoom, undo/redo) preserving unknown fields and the hand-drawn look.
 - Queryable notebook index over headings, properties, tags, links/backlinks, TODO states, and expanded timestamps—something beyond Obsidian Dataview, with Notion-style multiple views over the same data. The query layer is open (SQL over the index, a small query language, or embedded scripting).
 - Interactive, scriptable widgets (e.g., via Lua, QuickJS, or similar) built from those queries—rendering live lists, tables, calendars, boards, or a force-directed note graph inside notes while staying plain Org blocks on disk.
-- Customizable dashboard on the launch screen, composed from built-in views (today, week, calendar, recent notes) and user-defined query widgets.
+- Customizable dashboard, the screen a new window opens on, composed from built-in views (today, week, calendar, recent notes) and user-defined query widgets.
 
 * Later
 
