@@ -1,5 +1,4 @@
-//! The user's `config.toml`: the notebooks the user lists. The app reads it, and edits it in place so the
-//! user's comments and layout survive. See `docs/notebooks.org`.
+//! The user's `config.toml`, read and edited in place so comments survive. See `docs/notebooks.org`.
 use crate::atomic_write;
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -29,16 +28,14 @@ pub struct ConfigFile {
 }
 
 impl ConfigFile {
-    /// The user's: `$XDG_CONFIG_HOME/orgarium/config.toml`, else `~/.config/orgarium/config.toml`, on Unix,
-    /// and `%APPDATA%\orgarium\config.toml` on Windows.
+    /// The user's: `$XDG_CONFIG_HOME` or `~/.config` on Unix, `%APPDATA%` on Windows, then `orgarium/config.toml`.
     pub fn user() -> Option<Self> {
         let home = home_dir();
         let path = config_dir(home.as_deref())?.join("config.toml");
         Some(ConfigFile { path, home })
     }
 
-    /// Read the config. A missing file is an empty config. One that does not parse, or that lists a
-    /// notebook wrongly, is an `InvalidData` error that says where.
+    /// Read the config: empty if the file is missing, an `InvalidData` error saying where if it is wrong.
     pub fn load(&self) -> io::Result<Config> {
         self.config(&self.read()?)
     }
