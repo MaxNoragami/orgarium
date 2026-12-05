@@ -1,5 +1,5 @@
 use super::header::{Control, about, shortcut, step_keys};
-use super::history::{Step, Visit};
+use super::history::{Screen, Step};
 use super::tests::{app, caret, follow, open, real, step_key};
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, NavigationDirection, Pixels, VisualTestContext,
@@ -34,9 +34,14 @@ pub(super) fn stacks(
     shell: &Entity<Shell>,
     cx: &mut VisualTestContext,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let paths = |v: &Vec<Visit>| v.iter().map(|v| v.path.as_path().to_path_buf()).collect();
+    let paths = |v: Vec<&Screen>| {
+        v.into_iter()
+            .map(|Screen::Note(v)| v.path.as_path().to_path_buf())
+            .collect()
+    };
     shell.read_with(cx, |s, _| {
-        (paths(&s.history.back), paths(&s.history.forward))
+        let (back, forward) = s.history.stacks();
+        (paths(back), paths(forward))
     })
 }
 

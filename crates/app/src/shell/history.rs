@@ -1,8 +1,9 @@
-//! Back and forward through the notes followed links led to, as in a browser.
+//! Back and forward through the screens a window showed, as in a browser.
 use super::doc::load_note;
 use super::registry::focus_open_note;
 use super::{Arrival, Shell};
 use gpui::{Context, Window};
+use gpui_base::History;
 use notebook::{LinkTarget, parse_link};
 use runtime::{CanonicalPath, SaveError};
 use std::path::PathBuf;
@@ -21,54 +22,80 @@ pub enum Step {
     Forward,
 }
 
-/// The notes behind and ahead of the open one, the nearest last.
-#[derive(Default)]
-pub struct History {
-    pub back: Vec<Visit>,
-    pub forward: Vec<Visit>,
+/// What a window shows, and what to put back on returning to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Note(Visit),
 }
 
-impl History {
+/// What a window has shown, on GPUI Kit's browser-style history, whose last entry is what it shows now.
+pub struct Trail(History<Screen>);
+
+impl Trail {
+    pub fn new(here: Screen) -> Self {
+        let mut history = History::new();
+        history.push(here);
+        Trail(history)
+    }
+
     pub fn can(&self, step: Step) -> bool {
-        !self.stack(step).is_empty()
-    }
-
-    pub fn next(&self, step: Step) -> Option<&Visit> {
-        self.stack(step).last()
-    }
-
-    pub fn followed(&mut self, from: Visit) {
-        self.back.push(from);
-        self.forward.clear();
-    }
-
-    pub fn stepped(&mut self, step: Step, from: Visit) {
-        let (to, other) = match step {
-            Step::Back => (&mut self.back, &mut self.forward),
-            Step::Forward => (&mut self.forward, &mut self.back),
-        };
-        to.pop();
-        other.push(from);
-    }
-
-    pub fn forget(&mut self, step: Step) {
         match step {
-            Step::Back => self.back.pop(),
-            Step::Forward => self.forward.pop(),
-        };
-    }
-
-    fn stack(&self, step: Step) -> &Vec<Visit> {
-        match step {
-            Step::Back => &self.back,
-            Step::Forward => &self.forward,
+            Step::Back => self.0.can_back(),
+            Step::Forward => self.0.can_forward(),
         }
+    }
+
+    /// The screen one step away, without going there.
+    pub fn next(&self, step: Step) -> Option<&Screen> {
+        match step {
+            Step::Back => self.0.entries().rev().nth(1),
+            Step::Forward => self.0.forward_entries().next(),
+        }
+    }
+
+    /// Left `from`, as it was then, for `to`: what was ahead is dropped.
+    pub fn followed(&mut self, from: Screen, to: Screen) {
+        self.0.replace_current(from);
+        self.0.push(to);
+    }
+
+    /// Left `from`, as it was then, one step either way.
+    pub fn stepped(&mut self, step: Step, from: Screen) {
+        self.0.replace_current(from);
+        match step {
+            Step::Back => _ = self.0.back(),
+            Step::Forward => _ = self.0.forward(),
+        }
+    }
+
+    /// Drop the screen one step away, which is gone.
+    pub fn forget(&mut self, step: Step) {
+        let (behind, ahead) = (self.0.entries().len(), self.0.forward_entries().len());
+        // `retain` sees the screens from the first to the current, then those ahead from the furthest to the nearest.
+        let gone = match step {
+            Step::Back if behind > 1 => behind - 2,
+            Step::Forward if ahead > 0 => behind + ahead - 1,
+            _ => return,
+        };
+        let mut n = 0;
+        self.0.retain(|_| {
+            n += 1;
+            n - 1 != gone
+        });
+    }
+
+    /// The screens behind and ahead, the nearest last in each.
+    #[cfg(test)]
+    pub fn stacks(&self) -> (Vec<&Screen>, Vec<&Screen>) {
+        let behind = self.0.entries().len().saturating_sub(1);
+        let back = self.0.entries().take(behind).collect();
+        (back, self.0.forward_entries().rev().collect())
     }
 }
 
 enum NavKind {
     Follow(String),
-    Step(Step, Visit),
+    Step(Step, Screen),
 }
 
 impl Shell {
@@ -165,7 +192,9 @@ impl Shell {
                         }
                     }
                 }
-                NavKind::Step(step, to) => (to.path, Arrival::Caret(to.caret), Some(step)),
+                NavKind::Step(step, Screen::Note(to)) => {
+                    (to.path, Arrival::Caret(to.caret), Some(step))
+                }
             };
             if cx
                 .update(|_, cx| focus_open_note(&path, Some(self_id), arrival.clone(), cx))
@@ -185,8 +214,11 @@ impl Shell {
                     Ok(loaded) => {
                         if s.commit_open(loaded, arrival, window, cx).is_ok() {
                             match step_dir {
-                                Some(step) => s.history.stepped(step, here),
-                                None if s.here(cx) != here => s.history.followed(here),
+                                Some(step) => s.history.stepped(step, Screen::Note(here)),
+                                None if s.here(cx) != here => {
+                                    let to = Screen::Note(s.here(cx));
+                                    s.history.followed(Screen::Note(here), to)
+                                }
                                 None => {}
                             }
                         }
