@@ -1,23 +1,53 @@
-//! Lossless plain-text session persistence storing open note paths and carets across restarts.
+//! The notes opened lately, newest first, each with its caret, so a note opens again where it was left.
 use crate::io::{atomic_write, unblock};
-use crate::path::{CanonicalPath, decode_path, encode_path};
+use crate::path::{decode_path, encode_path};
 use gpui::{BackgroundExecutor, Task};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{fs, io};
 
-/// One open note and its caret offset saved in the session file.
+/// How many notes the list keeps.
+pub const RECENT_LIMIT: usize = 100;
+
+/// A note opened lately: its path with symbolic links resolved, and its caret's byte offset when last seen.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SessionEntry {
-    pub path: CanonicalPath,
+pub struct RecentNote {
+    pub path: PathBuf,
     pub caret: usize,
+}
+
+/// The list, newest first, each note once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecentNotes(pub Vec<RecentNote>);
+
+impl RecentNotes {
+    /// Put `path` first with `caret`, and drop what falls past [`RECENT_LIMIT`].
+    pub fn opened(&mut self, path: &Path, caret: usize) {
+        self.0.retain(|n| n.path != path);
+        let path = path.to_path_buf();
+        self.0.insert(0, RecentNote { path, caret });
+        self.0.truncate(RECENT_LIMIT);
+    }
+
+    /// Keep `caret` for `path` where it stands in the list, or put it first if the list has lost it.
+    pub fn left(&mut self, path: &Path, caret: usize) {
+        match self.0.iter_mut().find(|n| n.path == path) {
+            Some(note) => note.caret = caret,
+            None => self.opened(path, caret),
+        }
+    }
+
+    /// The caret `path` was left at, if the list has it.
+    pub fn caret_of(&self, path: &Path) -> Option<usize> {
+        self.0.iter().find(|n| n.path == path).map(|n| n.caret)
+    }
 }
 
 #[derive(Default)]
 struct WriterInner {
     in_flight: bool,
-    pending: Option<Vec<SessionEntry>>,
+    pending: Option<Vec<RecentNote>>,
     waiters: Vec<async_channel::Sender<()>>,
 }
 
@@ -35,14 +65,14 @@ impl Drop for ClearInFlight {
     }
 }
 
-/// Latest-wins background writer for the session file.
-pub struct SessionWriter {
+/// Latest-wins background writer for the list.
+pub struct RecentWriter {
     file: PathBuf,
     state: Arc<Mutex<WriterInner>>,
     _task: Option<Task<()>>,
 }
 
-impl SessionWriter {
+impl RecentWriter {
     pub fn new(file: PathBuf) -> Self {
         Self {
             file,
@@ -53,7 +83,7 @@ impl SessionWriter {
 
     fn enqueue_inner(
         &mut self,
-        entries: Vec<SessionEntry>,
+        entries: Vec<RecentNote>,
         waiter: Option<async_channel::Sender<()>>,
         bg: &BackgroundExecutor,
     ) {
@@ -86,7 +116,7 @@ impl SessionWriter {
                     }
                 };
                 let f = file.clone();
-                let _ = unblock(&bg_loop, move || save_session(&f, &batch)).await;
+                let _ = unblock(&bg_loop, move || save_recent(&f, &batch)).await;
             }
             #[cfg(test)]
             tests::pause_before_exit().await;
@@ -94,12 +124,12 @@ impl SessionWriter {
     }
 
     /// Queue `entries` to write; replaces any unstarted snapshot while a write is in flight.
-    pub fn enqueue(&mut self, entries: Vec<SessionEntry>, bg: &BackgroundExecutor) {
+    pub fn enqueue(&mut self, entries: Vec<RecentNote>, bg: &BackgroundExecutor) {
         self.enqueue_inner(entries, None, bg);
     }
 
     /// Queue `entries` and return a task that completes once the latest snapshot is on disk.
-    pub fn flush(&mut self, entries: Vec<SessionEntry>, bg: &BackgroundExecutor) -> Task<()> {
+    pub fn flush(&mut self, entries: Vec<RecentNote>, bg: &BackgroundExecutor) -> Task<()> {
         let (tx, rx) = async_channel::bounded(1);
         self.enqueue_inner(entries, Some(tx), bg);
         bg.spawn(async move {
@@ -108,68 +138,36 @@ impl SessionWriter {
     }
 }
 
-/// Default per-user session file (`$XDG_STATE_HOME/orgarium/session` on Unix).
-pub fn default_session_path() -> Option<PathBuf> {
-    state_dir().map(|d| d.join("session"))
-}
-
-/// Default per-user log file of an app started in the background (`$XDG_STATE_HOME/orgarium/log` on Unix).
-pub fn default_log_path() -> Option<PathBuf> {
-    state_dir().map(|d| d.join("log"))
-}
-
-fn state_dir() -> Option<PathBuf> {
-    #[cfg(unix)]
-    if let Some(dir) = std::env::var_os("XDG_STATE_HOME")
-        && !dir.is_empty()
-    {
-        return Some(PathBuf::from(dir).join("orgarium"));
-    }
-    #[cfg(unix)]
-    return Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state/orgarium"));
-    #[cfg(windows)]
-    return Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("orgarium"));
-    #[cfg(not(any(unix, windows)))]
-    None
-}
-
-/// Write `entries` atomically as `<caret>\t<encoded_path>` lines.
-pub fn save_session(file: &Path, entries: &[SessionEntry]) -> io::Result<()> {
+/// Write `notes` atomically as `<caret>\t<encoded path>` lines.
+pub fn save_recent(file: &Path, notes: &[RecentNote]) -> io::Result<()> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent)?;
     }
     let mut out = String::new();
-    for entry in entries {
-        let _ = writeln!(
-            out,
-            "{}\t{}",
-            entry.caret,
-            encode_path(entry.path.as_path())
-        );
+    for note in notes {
+        let _ = writeln!(out, "{}\t{}", note.caret, encode_path(&note.path));
     }
     atomic_write(file, out.as_bytes())
 }
 
-/// Read saved session entries from `file`; returns an empty list if the file does not exist.
-pub fn load_session(file: &Path) -> io::Result<Vec<SessionEntry>> {
+/// Read the list in `file` without touching the notes: a missing file is empty, and a broken line is skipped.
+pub fn load_recent(file: &Path) -> io::Result<RecentNotes> {
     let raw = match fs::read_to_string(file) {
         Ok(s) => s,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(RecentNotes::default()),
         Err(e) => return Err(e),
     };
-    let (mut out, mut seen) = (Vec::new(), std::collections::HashSet::new());
-    for line in raw.lines() {
+    let mut list = RecentNotes::default();
+    for line in raw.lines().rev() {
         if let Some((c, enc)) = line.split_once('\t')
-            && let (Ok(caret), Some(dec)) = (c.parse(), decode_path(enc))
-            && let Ok(path) = CanonicalPath::resolve(&dec)
-            && seen.insert(path.clone())
+            && let (Ok(caret), Some(path)) = (c.parse(), decode_path(enc))
         {
-            out.push(SessionEntry { path, caret });
+            list.opened(&path, caret);
         }
     }
-    Ok(out)
+    Ok(list)
 }
 
 #[cfg(test)]
-#[path = "session_tests.rs"]
+#[path = "recent_tests.rs"]
 mod tests;

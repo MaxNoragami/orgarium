@@ -13,7 +13,11 @@ mod history;
 #[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
+mod leave_tests;
+#[cfg(test)]
 mod nav_tests;
+#[cfg(test)]
+mod recent_tests;
 mod registry;
 mod reload;
 #[cfg(test)]
@@ -21,16 +25,14 @@ mod reload_tests;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
-mod session_tests;
-#[cfg(test)]
 mod tests;
 
 pub(crate) use doc::{LoadedNote, load_note};
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{
-    focus_existing, init_store, persist_session, quit_on_signal, read_listed, request_quit,
-    set_listed, watch_exit_status,
+    caret_of, focus_existing, init_store, quit_on_signal, read_listed, read_recent, request_quit,
+    set_listed, set_recent, watch_exit_status,
 };
 
 use gpui::{
@@ -80,7 +82,7 @@ pub(super) enum Miss {
 /// Where the caret goes in a note opened by navigation.
 #[derive(Clone)]
 pub(super) enum Arrival {
-    /// At the heading with this ID, or at the top for the note's own ID or none.
+    /// At the heading with this ID, else where another note was left, else at the top.
     Id(Option<String>),
     /// Back at a caret left earlier.
     Caret(usize),

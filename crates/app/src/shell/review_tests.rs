@@ -1,9 +1,9 @@
-//! Focused regression tests for PR #1 review findings (data loss, ownership, reload, session).
+//! Focused regression tests for PR #1 review findings (data loss, ownership, reload, the recent notes).
 use super::Shell;
-use super::registry::set_session_writer_for_test;
+use super::registry::set_recent_file_for_test;
 use super::tests::{app, cmd, follow, notes, open, real, text};
 use runtime::test_support::IoPause;
-use runtime::{AUTOSAVE_DELAY, CanonicalPath, WatchEvent, load_session};
+use runtime::{AUTOSAVE_DELAY, CanonicalPath, WatchEvent, load_recent};
 use std::fs;
 
 #[test]
@@ -201,46 +201,46 @@ fn deferred_reload_does_not_apply_stale_text_after_disk_reverts() {
 }
 
 #[test]
-fn clean_quit_awaits_final_session_write() {
+fn clean_quit_awaits_the_recent_notes_write() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let path = root.join("note.org");
-    let session_file = root.join("session");
+    let recent_file = root.join("recent");
     fs::write(&path, "clean note\n").unwrap();
 
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
+    cx.update(|_, cx| set_recent_file_for_test(recent_file.clone(), cx));
 
     let pause = IoPause::before();
     shell.update(cx, |s, cx| s.request_quit(cx));
     cx.run_until_parked();
     assert!(
         pause.try_take_started(),
-        "clean quit must flush session before exiting"
+        "clean quit must write the recent notes before exiting"
     );
-    assert!(!session_file.exists(), "session write still paused");
+    assert!(!recent_file.exists(), "the write is still paused");
 
     pause.release();
     cx.run_until_parked();
-    let entries = load_session(&session_file).unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].path.as_path(), path.as_path());
+    let list = load_recent(&recent_file).unwrap().0;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].path, path);
 }
 
 #[test]
-fn session_resume_deduplicates_and_never_opens_unowned_duplicate_window() {
+fn a_note_listed_twice_and_opened_twice_at_once_opens_one_window() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let a = root.join("a.org");
-    let session_file = root.join("session");
+    let recent_file = root.join("recent");
     fs::write(&a, "base\n").unwrap();
     fs::write(
-        &session_file,
+        &recent_file,
         format!("0\t{}\n5\t{}\n", a.display(), a.display()),
     )
     .unwrap();
-    assert_eq!(load_session(&session_file).unwrap().len(), 1);
+    assert_eq!(load_recent(&recent_file).unwrap().0.len(), 1);
 
     // Even concurrent duplicate open_or_focus_at calls must open only one window.
     let ca = CanonicalPath::resolve(&a).unwrap();

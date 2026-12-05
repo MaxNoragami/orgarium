@@ -1,7 +1,7 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::registry::{
-    Ask, acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, listed,
-    register_shell, save_or_ask, store as global_store,
+    Ask, acquire_notebook, caret_of, is_open_elsewhere, left, listed, opened, register_shell,
+    save_or_ask, store as global_store,
 };
 use super::reload::remap_caret;
 use super::{Arrival, Miss, Shell, header::Control};
@@ -10,7 +10,7 @@ use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place, Scope};
 use runtime::{
     CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Notebook, Phase, SaveError,
-    SessionEntry, StoreEvent,
+    StoreEvent,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -92,7 +92,7 @@ impl Shell {
         shell
     }
 
-    /// Wire a freshly built `TextPage` into store, notebook index, caret, focus, and subscriptions.
+    /// Wire a freshly built `TextPage` into store, notebook index, caret, focus, subscriptions, and the recent notes.
     #[allow(clippy::too_many_arguments)]
     fn mount_page(
         &mut self,
@@ -100,11 +100,14 @@ impl Shell {
         path: CanonicalPath,
         register_base: Option<DiskState>,
         caret: Option<usize>,
-        persist: bool,
+        notify: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let reader = page_reader(&page);
+        if self.path != path {
+            left(&self.path.clone(), self.caret(cx), cx);
+        }
+        let (reader, is_new) = (page_reader(&page), register_base.is_some());
         match register_base {
             Some(base) => {
                 let rev = page.read(cx).editor.note.revision();
@@ -130,8 +133,13 @@ impl Shell {
         }
         self._events = Some(cx.subscribe_in(&page, window, Self::on_page));
         (self.page, self.path, self.error) = (page, path, None);
-        if persist {
-            self.save_session(cx);
+        let (path, caret) = (self.path.clone(), self.caret(cx));
+        if is_new {
+            opened(&path, caret, cx);
+        } else {
+            left(&path, caret, cx);
+        }
+        if notify {
             cx.notify();
         }
     }
@@ -172,7 +180,7 @@ impl Shell {
                 self.notebook
                     .update(cx, |nb, cx| nb.update_from_text(path, text, cx));
                 self.error = None;
-                self.save_session(cx);
+                left(&self.path.clone(), self.caret(cx), cx);
                 cx.notify();
             }
             StoreEvent::Reload {
@@ -269,10 +277,12 @@ impl Shell {
         let page = Self::new_page(disk_text(&base), cx);
         let at = match arrival {
             Arrival::Caret(at) => Some(at),
-            Arrival::Id(id) => find(&page, path.as_path(), id.as_deref(), cx).map_err(|e| {
-                self.fail(e, cx);
-                Miss::NoId
-            })?,
+            Arrival::Id(id) => find(&page, path.as_path(), id.as_deref(), cx)
+                .map_err(|e| {
+                    self.fail(e, cx);
+                    Miss::NoId
+                })?
+                .or_else(|| (path != self.path).then(|| caret_of(&path, cx)).flatten()),
         };
         if *self.notebook.read(cx).scope() != scope {
             self.notebook = acquire_notebook(scope, cx);
@@ -282,18 +292,8 @@ impl Shell {
         Ok(())
     }
 
-    pub(super) fn session_entry(&self, cx: &App) -> SessionEntry {
-        SessionEntry {
-            path: self.path.clone(),
-            caret: self.page.read(cx).editor.sel.head,
-        }
-    }
-
-    fn save_session(&self, cx: &mut Context<Self>) {
-        enqueue_session(
-            collect_session(Some(self.session_entry(cx)), Some(cx.entity_id()), cx),
-            cx,
-        );
+    pub(super) fn caret(&self, cx: &App) -> usize {
+        self.page.read(cx).editor.sel.head
     }
 
     pub(super) fn fail(&mut self, error: String, cx: &mut Context<Self>) {
@@ -309,13 +309,7 @@ impl Shell {
             .detach();
     }
 
-    fn finish_close(
-        &mut self,
-        path: &CanonicalPath,
-        owner: gpui::EntityId,
-        discard: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn finish_close(&mut self, path: &CanonicalPath, discard: bool, cx: &mut Context<Self>) {
         self.store.update(cx, |st, cx| {
             if discard {
                 st.discard(path);
@@ -323,15 +317,15 @@ impl Shell {
                 st.unregister(path, cx);
             }
         });
-        enqueue_session(collect_session(None, Some(owner), cx), cx);
+        left(path, self.caret(cx), cx);
     }
 
     /// Close this window: close overlays and save the note, asking in a dialog if it does not save. True if it closes now.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.page.update(cx, |p, cx| p.dismiss_overlays(window, cx));
-        let (owner, path) = (cx.entity_id(), self.path.clone());
+        let path = self.path.clone();
         if self.store.read(cx).is_clean(&path, cx) {
-            self.finish_close(&path, owner, false, cx);
+            self.finish_close(&path, false, cx);
             return true;
         }
         self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
@@ -339,7 +333,7 @@ impl Shell {
                 return;
             };
             let _ = this.update_in(cx, |s, window, cx| {
-                s.finish_close(&path, owner, !unsaved.is_empty(), cx);
+                s.finish_close(&path, !unsaved.is_empty(), cx);
                 window.remove_window();
             });
         }));
