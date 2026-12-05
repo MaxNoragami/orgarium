@@ -23,6 +23,10 @@ mod labels_tests;
 mod leave_tests;
 #[cfg(test)]
 mod nav_tests;
+mod notebook_page;
+#[cfg(test)]
+mod notebook_page_tests;
+mod notebooks;
 #[cfg(test)]
 mod recent_tests;
 mod registry;
@@ -100,4 +104,17 @@ impl Render for Shell {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div().size_full().child(self.page.clone())
     }
+}
+
+/// The keys of the header and the dashboard.
+pub fn bind_keys(cx: &mut gpui::App) {
+    header::bind_keys(cx);
+    cx.bind_keys([
+        gpui::KeyBinding::new("tab", dashboard::OtherList, Some(dashboard::DASHBOARD)),
+        gpui::KeyBinding::new(
+            "shift-tab",
+            dashboard::OtherList,
+            Some(dashboard::DASHBOARD),
+        ),
+    ]);
 }

@@ -211,6 +211,7 @@ pub struct List {
     state: Entity<ListState>,
     p: Palette,
     empty: SharedString,
+    name: SharedString,
 }
 
 /// Draw `state` in `p`.
@@ -219,10 +220,17 @@ pub fn list(state: &Entity<ListState>, p: Palette) -> List {
         state: state.clone(),
         p,
         empty: SharedString::default(),
+        name: SharedString::default(),
     }
 }
 
 impl List {
+    /// A name for the list's titles and rows, such as `recent-column-0`, where a window draws more than one list.
+    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = name.into();
+        self
+    }
+
     /// What the list says when it has no rows.
     pub fn empty(mut self, text: impl Into<SharedString>) -> Self {
         self.empty = text.into();
@@ -238,7 +246,8 @@ impl RenderOnce for List {
             (s.tree.clone(), s.columns.clone(), s.cells.clone(), s.sort);
         let has_rows = tree.read(cx).entry(0).is_some();
         let scroll = tree.read(cx).scroll_handle().clone();
-        let header = header(&self.state, &columns, sort, p);
+        let name = self.name.clone();
+        let header = header(&self.state, &columns, sort, p, &name);
         let weak = self.state.downgrade();
         let rows = Tree::new(&tree)
             .size_full()
@@ -253,17 +262,27 @@ impl RenderOnce for List {
                 let open = move |id: SharedString, cx: &mut App| {
                     _ = weak.update(cx, |_, cx| cx.emit(ListEvent::Open(id)));
                 };
-                row(entry, state.is_selected(), &columns, &cells, open, &p).into_any_element()
+                let selected = state.is_selected();
+                row(entry, selected, &columns, &cells, open, &p, &name).into_any_element()
             });
-        let body = div().flex_1().min_h_0().relative().map(|b| match has_rows {
-            true => b.child(rows).child(Scrollbar::vertical(&scroll)),
-            false => b
+        // An empty list still draws its tree, under the words, so it keeps the keys.
+        let empty = (!has_rows).then(|| {
+            div()
+                .absolute()
+                .size_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(p.muted)
-                .child(self.empty),
+                .child(self.empty)
         });
+        let body = div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .child(rows)
+            .children(has_rows.then(|| Scrollbar::vertical(&scroll)))
+            .children(empty);
         div()
             .size_full()
             .flex()
@@ -285,6 +304,7 @@ fn header(
     columns: &[Column],
     sort: Option<(usize, bool)>,
     p: Palette,
+    name: &str,
 ) -> impl IntoElement + use<> {
     let titles = columns.iter().enumerate().map(|(i, c)| {
         let arrow = match sort {
@@ -293,16 +313,12 @@ fn header(
             _ => None,
         };
         let weak = state.downgrade();
-        let title = Button::new(
-            SharedString::from(format!("column-{i}")),
-            c.title.clone(),
-            p,
-        )
-        .when_some(arrow, Button::end_icon)
-        .about(format!("Sort by {}", c.title))
-        .tab_stop(false)
-        .px(px(TITLE_PAD))
-        .on_click(move |_, _, cx| _ = weak.update(cx, |_, cx| cx.emit(ListEvent::Sort(i))));
+        let title = Button::new(named(name, format!("column-{i}")), c.title.clone(), p)
+            .when_some(arrow, Button::end_icon)
+            .about(format!("Sort by {}", c.title))
+            .tab_stop(false)
+            .px(px(TITLE_PAD))
+            .on_click(move |_, _, cx| _ = weak.update(cx, |_, cx| cx.emit(ListEvent::Sort(i))));
         sized(div(), c, 2. * TITLE_PAD)
             .mx(px(-TITLE_PAD))
             .flex()
@@ -339,6 +355,7 @@ fn row(
     cells: &[Cell],
     open: impl Fn(SharedString, &mut App) + 'static,
     p: &Palette,
+    list: &str,
 ) -> impl IntoElement {
     let id = entry.item().id.clone();
     let arrow = match (entry.is_folder(), entry.is_expanded()) {
@@ -354,7 +371,7 @@ fn row(
                 .pl(px(INDENT * entry.depth() as f32))
                 .child(slot.children(arrow.map(|a| a.draw(12., p.muted))))
         });
-        let name = || SharedString::from(format!("row-{id}-{i}"));
+        let name = || named(list, format!("row-{id}-{i}"));
         sized(div(), c, 0.)
             .flex()
             .items_center()
@@ -373,7 +390,7 @@ fn row(
         chosen: p.chosen,
         cursor: p.chosen.1,
     };
-    let name = SharedString::from(format!("row-{id}"));
+    let name = named(list, format!("row-{id}"));
     let el = div()
         .id(name.clone())
         .group(ROW_GROUP)
@@ -434,5 +451,13 @@ fn content(
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(tag.clone())
             })),
+    }
+}
+
+/// `what` under the list's name, if it has one.
+fn named(list: &str, what: String) -> SharedString {
+    match list {
+        "" => what.into(),
+        list => format!("{list}-{what}").into(),
     }
 }

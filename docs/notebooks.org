@@ -49,8 +49,8 @@ A folder deep in a repository, such as =~/src/orgarium/docs=, shows as =docs=, a
 
 The page lists a notebook's notes, newest first, with a filter that matches titles and, after a =#=, tags.
 
-- The columns are Title, Folder, Tags, and Modified. Tags are the note's ~#+FILETAGS~, as Org reads them.
-- Grouping by folder shows the folders as rows that open, and drops the Folder column, which the rows already say.
+- The columns are Title, Folder, Tags, and Modified. Folder is the note's folder inside the notebook, and empty at its top. Tags are the note's ~#+FILETAGS~, as Org reads them.
+- A switch of two icons shows the notes as a list or as a tree. The tree shows the folders as rows that open, and drops the Folder column, which the rows already say. Icons, not a word, keep it from reading as a filter.
 - There is no column for when a note was last opened. The recent notes keep at most 100, so most rows would have none. The dashboard lists the recent notes instead.
 
 * Writing stays inside a notebook, reading spans them
@@ -78,4 +78,7 @@ Each notebook keeps its own index, as now. The agenda and search merge the index
 
 The app keeps no session of open windows. A new window, or a launch with no notes to open, shows the dashboard: the recent notes, the notebooks, and ways to open or start a note. A note opened again, from the dashboard or from anywhere else, opens at its last caret.
 
-The dashboard draws the recent notes and the notebooks with the same list as a notebook's page, so they select, open, and scroll the same way.
+The dashboard draws the recent notes and the notebooks with the same list as a notebook's page, so they select, open, and scroll the same way. Tab moves between the two.
+
+- The recent notes show Title, Notebook, Tags, and Modified. Notebook names the note's notebook, and is empty for a loose note.
+- The notebooks show each listed notebook's name and folder. Open folder… lists one more in ~config.toml~ and shows its page.
