@@ -1,5 +1,5 @@
 //! The dashboard's notebooks: those `config.toml` lists, by name and folder, and listing one more.
-use super::registry::{listed, names, read_listed, set_listed};
+use super::registry::{config_file, listed, names, read_listed_in, set_listed};
 use super::shown;
 use gpui::{App, Task};
 use runtime::ListedNotebook;
@@ -36,11 +36,12 @@ pub(super) fn rows(sort: Option<(usize, bool)>, cx: &App) -> Vec<Row> {
 
 /// List `folder` in `config.toml`, then read the config again. The folder with symbolic links resolved, once done.
 pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf, String>> {
+    let file = config_file(cx);
     let added = runtime::spawn_io(cx, move || {
-        let file = runtime::ConfigFile::user().ok_or("no folder for config.toml")?;
+        let file = file.ok_or("no folder for config.toml")?;
         file.add_notebook(&folder).map_err(|e| e.to_string())?;
         let root = folder.canonicalize().map_err(|e| e.to_string())?;
-        Ok::<(PathBuf, Vec<ListedNotebook>), String>((root, read_listed()))
+        Ok::<(PathBuf, Vec<ListedNotebook>), String>((root, read_listed_in(Some(file))))
     });
     cx.spawn(async move |cx| {
         let (root, listed) = added.await?;

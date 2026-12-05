@@ -171,12 +171,17 @@ impl Dashboard {
             let Ok(Ok(Some(mut paths))) = picked.await else {
                 return;
             };
-            let Some(folder) = paths.pop() else {
-                return;
-            };
-            let listed = cx
-                .update(|cx| super::notebooks::list_folder(folder, cx))
-                .await;
+            if let Some(folder) = paths.pop() {
+                let _ = this.update(cx, |d, cx| d.list_folder(folder, cx));
+            }
+        }));
+    }
+
+    /// List `folder` in `config.toml` and show its page.
+    pub(super) fn list_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        let listed = super::notebooks::list_folder(folder, cx);
+        self._work = Some(cx.spawn(async move |this, cx| {
+            let listed = listed.await;
             let _ = this.update(cx, |d, cx| match listed {
                 Ok(root) => {
                     d.show_notebooks(cx);

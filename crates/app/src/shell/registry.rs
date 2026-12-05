@@ -6,8 +6,8 @@ use gpui::{
 };
 use notebook::Scope;
 use runtime::{
-    CanonicalPath, DocumentStore, ListedNotebook, Notebook, QuitSignal, RecentNotes, RecentWriter,
-    SaveError,
+    CanonicalPath, ConfigFile, DocumentStore, ListedNotebook, Notebook, QuitSignal, RecentNotes,
+    RecentWriter, SaveError,
 };
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
@@ -25,6 +25,8 @@ struct Notebooks {
     listed: Arc<Vec<PathBuf>>,
     /// The names `config.toml` gives some of them.
     names: Arc<HashMap<PathBuf, String>>,
+    /// The config the app edits: the user's, unless a test gives another.
+    config: Option<ConfigFile>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     recent: RecentNotes,
     /// None when the list did not read, so a broken file is never written over.
@@ -160,7 +162,12 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
 
 /// The notebooks `config.toml` lists whose folders exist, with symbolic links resolved. A broken config is reported.
 pub fn read_listed() -> Vec<ListedNotebook> {
-    let Some(file) = runtime::ConfigFile::user() else {
+    read_listed_in(runtime::ConfigFile::user())
+}
+
+/// As [`read_listed`], from `file`.
+pub(super) fn read_listed_in(file: Option<ConfigFile>) -> Vec<ListedNotebook> {
+    let Some(file) = file else {
         return Vec::new();
     };
     match file.load() {
@@ -189,6 +196,19 @@ pub fn set_listed(listed: Vec<ListedNotebook>, cx: &mut App) {
             .filter_map(|l| Some((l.path.clone(), l.name.clone()?)));
         n.names = Arc::new(named.collect());
         n.listed = Arc::new(listed.into_iter().map(|l| l.path).collect());
+    }
+}
+
+/// The config the app edits.
+pub(super) fn config_file(cx: &App) -> Option<ConfigFile> {
+    let given = cx.try_global::<Notebooks>().and_then(|n| n.config.clone());
+    given.or_else(ConfigFile::user)
+}
+
+#[cfg(test)]
+pub(super) fn set_config_file_for_test(file: ConfigFile, cx: &mut App) {
+    if let Some(n) = notebooks_mut(cx) {
+        n.config = Some(file);
     }
 }
 

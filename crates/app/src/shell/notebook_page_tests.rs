@@ -194,3 +194,40 @@ fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
         "and Back again to the dashboard"
     );
 }
+
+#[test]
+fn a_folder_opened_from_the_dashboard_is_listed_in_the_config_and_its_page_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = notebook(&real(&dir));
+    let config = runtime::ConfigFile {
+        path: real(&dir).join("config/config.toml"),
+        home: Some(real(&dir)),
+    };
+    let mut app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        super::registry::set_config_file_for_test(config.clone(), cx);
+    });
+    let (frame, cx) = app.add_window_view(Frame::dashboard);
+    cx.run_until_parked();
+    let dashboard = frame.read_with(cx, |f, _| match &f.shown {
+        Shown::Dashboard(d) => d.clone(),
+        _ => unreachable!(),
+    });
+    dashboard.update(cx, |d, cx| d.list_folder(work.clone(), cx));
+    cx.run_until_parked();
+    let listed: Vec<_> = config
+        .load()
+        .unwrap()
+        .notebooks
+        .into_iter()
+        .map(|n| n.path)
+        .collect();
+    assert_eq!(listed, std::slice::from_ref(&work), "the config lists it");
+    assert!(shows_notebook(cx), "and its page shows");
+    assert_eq!(page(cx).len(), 4);
+    cx.simulate_keystrokes(step_key(Step::Back));
+    cx.run_until_parked();
+    let row = format!("notebooks-row-{}", runtime::encode_path(&work));
+    assert!(drawn(cx, &row), "and Back, the dashboard lists it");
+}
