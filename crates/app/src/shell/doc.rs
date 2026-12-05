@@ -1,4 +1,5 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
+use super::history::{Screen, Trail, Visit};
 use super::registry::{
     Ask, acquire_notebook, caret_of, is_open_elsewhere, left, listed, opened, register_shell,
     save_or_ask, store as global_store,
@@ -85,7 +86,10 @@ impl Shell {
             error: None,
             pending_nav: None,
             pending_close: None,
-            history: Default::default(),
+            history: Trail::new(Screen::Note(Visit {
+                path: path.clone(),
+                caret: caret.unwrap_or(0),
+            })),
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
         };
         shell.mount_page(page, path, Some(base), caret, false, window, cx);

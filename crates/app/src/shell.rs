@@ -11,6 +11,8 @@ mod guard_tests;
 pub mod header;
 mod history;
 #[cfg(test)]
+mod history_tests;
+#[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
 mod leave_tests;
@@ -42,7 +44,7 @@ use gpui::{
     actions, canvas, div, point, prelude::FluentBuilder, px,
 };
 use header::{Control, FocusPage, NextControl, PrevControl, SwitchFocus};
-use history::{History, Step};
+use history::{Step, Trail};
 use note_page::{TextPage, style};
 use runtime::{CanonicalPath, DocumentStore, Notebook};
 
@@ -59,8 +61,8 @@ pub struct Shell {
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,
     pub(super) notebook: Entity<Notebook>,
-    /// Notes behind and ahead, with the caret to restore.
-    pub(super) history: History,
+    /// The screens behind and ahead, with the caret to restore.
+    pub(super) history: Trail,
     /// Focus of each header button, in `Control::ALL` order.
     pub(super) controls: Vec<FocusHandle>,
     pub(super) _events: Option<Subscription>,
