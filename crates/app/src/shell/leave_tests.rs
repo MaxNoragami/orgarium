@@ -51,9 +51,8 @@ fn closing_a_window_keeps_its_note_and_caret_in_place_in_the_recent_notes() {
     app.run_until_parked();
 
     let wa = app.update(|cx| {
-        cx.windows()
+        super::tests::note_windows(cx)
             .into_iter()
-            .filter_map(|w| w.downcast::<Shell>())
             .find(|w| w.read_with(cx, |s, _| s.path == ca).unwrap_or(false))
             .unwrap()
     });

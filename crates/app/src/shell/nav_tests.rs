@@ -36,18 +36,23 @@ pub(super) fn stacks(
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let paths = |v: Vec<&Screen>| {
         v.into_iter()
-            .map(|Screen::Note(v)| v.path.as_path().to_path_buf())
+            .map(|s| match s {
+                Screen::Note(v) => v.path.as_path().to_path_buf(),
+                Screen::Dashboard => PathBuf::from("dashboard"),
+            })
             .collect()
     };
-    shell.read_with(cx, |s, _| {
-        let (back, forward) = s.history.stacks();
+    let _ = shell;
+    super::tests::frame(cx).read_with(cx, |f, _| {
+        let (back, forward) = f.history.stacks();
         (paths(back), paths(forward))
     })
 }
 
 fn enabled(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (bool, bool) {
-    shell.read_with(cx, |s, _| {
-        (s.enabled(Control::Back), s.enabled(Control::Forward))
+    let _ = shell;
+    super::tests::frame(cx).read_with(cx, |f, _| {
+        (f.enabled(Control::Back), f.enabled(Control::Forward))
     })
 }
 
@@ -249,11 +254,13 @@ pub(super) fn key(cx: &mut VisualTestContext, name: &str) {
 }
 
 pub(super) fn focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Control> {
+    let _ = shell;
+    let frame = super::tests::frame(cx);
     cx.update(|window, cx| {
-        let s = shell.read(cx);
+        let f = frame.read(cx);
         Control::ALL
             .into_iter()
-            .find(|c| s.focus_of(*c).is_focused(window))
+            .find(|c| f.focus_of(*c).is_focused(window))
     })
 }
 
@@ -266,7 +273,7 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     cx.simulate_keystrokes("f6");
     assert_eq!(
         focused(&shell, cx),
-        Some(Control::Minimize),
+        Some(Control::Home),
         "skips disabled buttons"
     );
     cx.simulate_keystrokes("shift-tab");
@@ -288,7 +295,7 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     cx.simulate_keystrokes("f6");
     assert_eq!(focused(&shell, cx), Some(Control::Forward));
     cx.simulate_keystrokes("tab");
-    assert_eq!(focused(&shell, cx), Some(Control::Minimize));
+    assert_eq!(focused(&shell, cx), Some(Control::Home));
     cx.simulate_keystrokes("left");
     key(cx, "space");
     assert_eq!(path(&shell, cx), b);

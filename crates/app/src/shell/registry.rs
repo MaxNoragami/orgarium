@@ -90,8 +90,8 @@ pub(super) fn set_recent_file_for_test(file: PathBuf, cx: &mut App) {
     set_recent(read_recent_in(file), cx);
 }
 
-#[cfg(test)]
-pub(super) fn recent_for_test(cx: &App) -> RecentNotes {
+/// The recent notes, newest first.
+pub(super) fn recent(cx: &App) -> RecentNotes {
     cx.try_global::<Notebooks>()
         .map(|n| n.recent.clone())
         .unwrap_or_default()
@@ -222,29 +222,30 @@ pub(super) fn focus_open_note(
     arrival: Arrival,
     cx: &mut App,
 ) -> bool {
-    let Some(win) = live_shells(skip, cx)
+    let Some((handle, shell)) = live_shells(skip, cx)
         .into_iter()
         .find(|(_, s)| s.read(cx).path == *path)
-        .and_then(|(h, _)| h.downcast::<Shell>())
     else {
         return false;
     };
-    win.update(cx, |s, window, cx| {
-        let at = match arrival {
-            Arrival::Caret(at) => Some(at),
-            Arrival::Id(id) => find(&s.page, s.path.as_path(), id.as_deref(), cx)
-                .ok()
-                .flatten(),
-        };
-        if let Some(at) = at {
-            s.page.update(cx, |p, cx| {
-                p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
-            });
-        }
-        window.activate_window();
-        cx.activate(true);
-    })
-    .is_ok()
+    handle
+        .update(cx, |_, window, cx| {
+            let (page, path) = (shell.read(cx).page.clone(), shell.read(cx).path.clone());
+            let at = match arrival {
+                Arrival::Caret(at) => Some(at),
+                Arrival::Id(id) => find(&page, path.as_path(), id.as_deref(), cx)
+                    .ok()
+                    .flatten(),
+            };
+            if let Some(at) = at {
+                page.update(cx, |p, cx| {
+                    p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
+                });
+            }
+            window.activate_window();
+            cx.activate(true);
+        })
+        .is_ok()
 }
 
 /// Keep every open note's caret, and write the recent notes. Done once the list is on disk.

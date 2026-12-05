@@ -1,15 +1,15 @@
 //! The recent notes: a note opens again where it was left, and only opening one moves it first.
 use super::Shell;
 use super::nav_tests::{B, chain};
-use super::registry::{recent_for_test, set_recent_file_for_test};
+use super::registry::set_recent_file_for_test;
 use super::tests::{app, caret, follow, open, real, watch_changed};
 use gpui::{Entity, VisualTestContext};
-use runtime::{CanonicalPath, RecentNotes, load_recent};
+use runtime::{CanonicalPath, load_recent};
 use std::fs;
 use std::path::PathBuf;
 
 fn recent(cx: &mut VisualTestContext) -> Vec<(PathBuf, usize)> {
-    cx.update(|_, cx| recent_for_test(cx).0)
+    cx.update(|_, cx| super::registry::recent(cx).0)
         .into_iter()
         .map(|n| (n.path, n.caret))
         .collect()
@@ -78,7 +78,7 @@ fn a_note_opened_with_no_caret_opens_where_it_was_left() {
     });
     app.run_until_parked();
     let at = app.update(|cx| {
-        let win = cx.windows()[0].downcast::<Shell>().unwrap();
+        let win = super::tests::note_windows(cx)[0].clone();
         win.read_with(cx, |s, cx| s.caret(cx)).unwrap()
     });
     assert_eq!(at, 7);
@@ -100,17 +100,4 @@ fn a_list_that_does_not_read_is_never_written_over() {
     shell.update(cx, |s, cx| s.request_quit(cx));
     cx.run_until_parked();
     assert_eq!(fs::read(&recent_file).unwrap(), broken);
-}
-
-#[test]
-fn a_launch_with_no_notes_takes_the_newest_recent_note_still_there() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let (a, gone) = (root.join("a.org"), root.join("gone.org"));
-    fs::write(&a, "alpha\n").unwrap();
-    let mut list = RecentNotes::default();
-    assert_eq!(crate::latest_note(&list), None);
-    list.opened(&a, 0);
-    list.opened(&gone, 0);
-    assert_eq!(crate::latest_note(&list).unwrap().as_path(), a);
 }

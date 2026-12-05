@@ -1,6 +1,13 @@
 //! The header's buttons and how the keyboard reaches them: F6 moves between the page and the header, and Tab and the arrows move between its buttons.
-use super::{Shell, history::Step};
-use gpui::{App, Context, FocusHandle, Focusable, KeyBinding, SharedString, Window, actions};
+use super::chrome;
+use super::dashboard::Dashboard;
+use super::frame::{Frame, Shown};
+use super::history::Step;
+use gpui::{
+    App, Context, FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding,
+    ParentElement, SharedString, Styled, Window, actions, div, px,
+};
+use note_page::style;
 
 actions!(app, [SwitchFocus, FocusPage, NextControl, PrevControl]);
 
@@ -12,15 +19,17 @@ pub const HEADER: &str = "Header";
 pub enum Control {
     Back,
     Forward,
+    Home,
     Minimize,
     Maximize,
     Close,
 }
 
 impl Control {
-    pub const ALL: [Control; 5] = [
+    pub const ALL: [Control; 6] = [
         Control::Back,
         Control::Forward,
+        Control::Home,
         Control::Minimize,
         Control::Maximize,
         Control::Close,
@@ -31,11 +40,27 @@ impl Control {
         match self {
             Control::Back => "back",
             Control::Forward => "forward",
+            Control::Home => "home",
             Control::Minimize => "minimize",
             Control::Maximize => "maximize",
             Control::Close => "close",
         }
     }
+}
+
+/// The platform's key for the dashboard: as Finder's Home on macOS, and as a browser's home page elsewhere.
+pub fn home_key(mac: bool) -> &'static str {
+    if mac { "cmd-shift-h" } else { "alt-home" }
+}
+
+/// The Home button's tooltip, with its key.
+pub fn home_about() -> SharedString {
+    let key = if cfg!(target_os = "macos") {
+        "Cmd+Shift+H"
+    } else {
+        "Alt+Home"
+    };
+    format!("The dashboard ({key})").into()
 }
 
 /// The keys of Back and Forward on macOS or on Linux; the page uses Alt with the arrows for words on macOS.
@@ -78,12 +103,13 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-impl Shell {
+impl Frame {
     /// Whether `control` can be pressed now.
     pub fn enabled(&self, control: Control) -> bool {
         match control {
             Control::Back => self.history.can(Step::Back),
             Control::Forward => self.history.can(Step::Forward),
+            Control::Home => !matches!(self.shown, Shown::Dashboard(_)),
             _ => true,
         }
     }
@@ -103,7 +129,9 @@ impl Shell {
 
     /// F6: from the page to the header's first button that works, and from the header back to the page; nothing while the page has a menu, the picker, or the link field open, which keep the keys.
     pub fn switch_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.store.read(cx).is_leased(&self.path) {
+        if let Shown::Note(shell) = &self.shown
+            && shell.read(cx).is_leased(cx)
+        {
             return;
         }
         if self.focused(window).is_some() {
@@ -119,8 +147,12 @@ impl Shell {
         }
     }
 
+    /// Give the keys to what the window shows: the note's page, or the dashboard's list.
     pub fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.page.focus_handle(cx), cx);
+        match &self.shown {
+            Shown::Note(shell) => window.focus(&shell.read(cx).page.focus_handle(cx), cx),
+            Shown::Dashboard(d) => Dashboard::focus(d, window, cx),
+        }
         cx.notify();
     }
 
@@ -143,5 +175,124 @@ impl Shell {
             window.focus(&self.focus_of(c).clone(), cx);
             cx.notify();
         }
+    }
+}
+
+/// How the header draws: Back, Forward, and Home, the note's name and the last failure, and the window's buttons.
+impl Frame {
+    /// The icon button for `control`, named `name`, focusable from the keyboard.
+    fn control(&self, control: Control, icon: ui_kit::Icon, name: &'static str) -> ui_kit::Button {
+        let pal = ui_kit::Palette {
+            ink: style::muted(),
+            ..style::palette()
+        };
+        ui_kit::Button::new(control.id(), "", pal)
+            .icon(icon)
+            .label(name)
+            .disabled(!self.enabled(control))
+            .track_focus(self.focus_of(control))
+            .min_w(px(36.))
+            .h(px(28.))
+    }
+
+    /// Back, Forward, and Home, each with its key in the tooltip.
+    fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let step = |f: &Self, s: Step, control, icon, name| {
+            f.control(control, icon, name)
+                .about(about(s))
+                .on_click(cx.listener(move |f, _, window, cx| f.step(s, window, cx)))
+        };
+        let back = step(
+            self,
+            Step::Back,
+            Control::Back,
+            ui_kit::Icon::ChevronLeft,
+            "Back",
+        );
+        let forward = step(
+            self,
+            Step::Forward,
+            Control::Forward,
+            ui_kit::Icon::ChevronRight,
+            "Forward",
+        );
+        let home = self
+            .control(Control::Home, ui_kit::Icon::House, "Home")
+            .about(home_about())
+            .on_click(cx.listener(|f, _, window, cx| f.go_home(window, cx)));
+        div().flex().gap_1().child(back).child(forward).child(home)
+    }
+
+    /// The note's file name and the last thing that went wrong, on the part of the header that drags the window.
+    fn title(&self, cx: &App) -> impl IntoElement {
+        let (name, error) = match &self.shown {
+            Shown::Note(shell) => {
+                let s = shell.read(cx);
+                (Some(s.name()), s.error.clone())
+            }
+            Shown::Dashboard(_) => (None, self.error.clone()),
+        };
+        chrome::drag_area()
+            .flex()
+            .gap_2()
+            .items_center()
+            .text_color(style::muted())
+            .children(name)
+            .children(error.map(|e| {
+                div()
+                    .id("error")
+                    .text_color(gpui::rgb(0xb3261e))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(e)
+            }))
+    }
+
+    pub(super) fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let conflict = match &self.shown {
+            Shown::Note(shell) if shell.read(cx).is_conflict(cx) => {
+                Some(chrome::conflict(shell, cx))
+            }
+            _ => None,
+        };
+        div()
+            .id("header")
+            .key_context(HEADER)
+            .on_action(cx.listener(|f, _: &NextControl, w, cx| f.next_control(1, w, cx)))
+            .on_action(cx.listener(|f, _: &PrevControl, w, cx| f.next_control(-1, w, cx)))
+            .on_action(cx.listener(|f, _: &FocusPage, w, cx| f.focus_page(w, cx)))
+            .h(chrome::HEADER_HEIGHT)
+            .w_full()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .font_family(style::SANS)
+            .text_size(px(13.))
+            .child(self.steps(cx))
+            .child(self.title(cx))
+            .children(conflict)
+            .child(self.window_controls(cx))
+    }
+
+    fn window_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .gap_1()
+            .child(
+                self.control(Control::Minimize, ui_kit::Icon::Minus, "Minimize")
+                    .on_click(|_, window, _| window.minimize_window()),
+            )
+            .child(
+                self.control(Control::Maximize, ui_kit::Icon::Square, "Maximize")
+                    .on_click(|_, window, _| window.zoom_window()),
+            )
+            .child(
+                self.control(Control::Close, ui_kit::Icon::X, "Close")
+                    .on_click(cx.listener(|f, _, window, cx| {
+                        if f.request_close(window, cx) {
+                            window.remove_window();
+                        }
+                    })),
+            )
     }
 }
