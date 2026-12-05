@@ -6,10 +6,11 @@ use gpui::{
 };
 use notebook::Scope;
 use runtime::{
-    CanonicalPath, DocumentStore, Notebook, QuitSignal, RecentNotes, RecentWriter, SaveError,
+    CanonicalPath, DocumentStore, ListedNotebook, Notebook, QuitSignal, RecentNotes, RecentWriter,
+    SaveError,
 };
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,6 +23,8 @@ struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
     /// The folders `config.toml` lists, with symbolic links resolved.
     listed: Arc<Vec<PathBuf>>,
+    /// The names `config.toml` gives some of them.
+    names: Arc<HashMap<PathBuf, String>>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     recent: RecentNotes,
     /// None when the list did not read, so a broken file is never written over.
@@ -155,8 +158,8 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-/// The folders `config.toml` lists that exist, with symbolic links resolved. A broken config is reported.
-pub fn read_listed() -> Vec<PathBuf> {
+/// The notebooks `config.toml` lists whose folders exist, with symbolic links resolved. A broken config is reported.
+pub fn read_listed() -> Vec<ListedNotebook> {
     let Some(file) = runtime::ConfigFile::user() else {
         return Vec::new();
     };
@@ -164,7 +167,12 @@ pub fn read_listed() -> Vec<PathBuf> {
         Ok(config) => config
             .notebooks
             .into_iter()
-            .filter_map(|n| n.path.canonicalize().ok())
+            .filter_map(|n| {
+                Some(ListedNotebook {
+                    path: n.path.canonicalize().ok()?,
+                    ..n
+                })
+            })
             .collect(),
         Err(e) => {
             crate::report(e);
@@ -174,10 +182,21 @@ pub fn read_listed() -> Vec<PathBuf> {
 }
 
 /// Take `listed` as the notebooks the config lists, for the notes opened from now on.
-pub fn set_listed(listed: Vec<PathBuf>, cx: &mut App) {
+pub fn set_listed(listed: Vec<ListedNotebook>, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
-        n.listed = Arc::new(listed);
+        let named = listed
+            .iter()
+            .filter_map(|l| Some((l.path.clone(), l.name.clone()?)));
+        n.names = Arc::new(named.collect());
+        n.listed = Arc::new(listed.into_iter().map(|l| l.path).collect());
     }
+}
+
+/// The names the config gives listed notebooks, by folder.
+pub(super) fn names(cx: &App) -> Arc<HashMap<PathBuf, String>> {
+    cx.try_global::<Notebooks>()
+        .map(|n| Arc::clone(&n.names))
+        .unwrap_or_default()
 }
 
 pub(super) fn listed(cx: &App) -> Arc<Vec<PathBuf>> {

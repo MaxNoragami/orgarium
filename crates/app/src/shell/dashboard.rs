@@ -1,12 +1,15 @@
 //! The dashboard: the notes opened lately, newest first, and a way to open others.
-use super::registry::recent;
+use super::registry::{listed, names, recent};
+use super::shown;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, FontWeight, IntoElement, ParentElement,
     PathPromptOptions, Render, SharedString, Styled, Subscription, Task, Window, div, px,
 };
 use note_page::style;
+use notebook::Scope;
 use std::path::{Path, PathBuf};
-use ui_kit::{Column, ListEvent, ListState, Row, list};
+use std::time::SystemTime;
+use ui_kit::{Cell, Column, ListEvent, ListState, Row, list};
 
 /// What the person asks of the dashboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,10 +18,27 @@ pub enum DashboardEvent {
     Open(Vec<PathBuf>),
 }
 
+/// A recent note as the dashboard lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Entry {
+    pub path: PathBuf,
+    /// Its title once read, else its file name.
+    pub title: String,
+    /// Its notebook's name, or nothing for a note in no notebook.
+    pub notebook: String,
+    pub tags: Vec<String>,
+    pub modified: Option<SystemTime>,
+}
+
+const TITLE: usize = 0;
+const MODIFIED: usize = 3;
+
 pub struct Dashboard {
     pub(super) recent: Entity<ListState>,
-    /// The recent notes, newest first, each with its title once read, else its file name.
-    pub(super) named: Vec<(PathBuf, String)>,
+    /// The recent notes, newest first until sorted, as listed.
+    pub(super) entries: Vec<Entry>,
+    /// The column the rows are sorted by, last first when true. None keeps them newest first.
+    sort: Option<(usize, bool)>,
     _events: Subscription,
     _work: Option<Task<()>>,
 }
@@ -27,37 +47,43 @@ impl EventEmitter<DashboardEvent> for Dashboard {}
 
 impl Dashboard {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let columns = vec![Column::fill("Title"), Column::fixed("Folder", 280.)];
+        let columns = vec![
+            Column::fill("Title"),
+            Column::fixed("Notebook", 160.),
+            Column::fixed("Tags", 200.),
+            Column::fixed("Modified", 100.).end(),
+        ];
         let list = cx.new(|cx| ListState::new(columns, cx));
-        let notes: Vec<PathBuf> = recent(cx).0.into_iter().map(|n| n.path).collect();
-        let named: Vec<(PathBuf, String)> = notes.iter().map(|p| (p.clone(), stem(p))).collect();
-        list.update(cx, |l, cx| l.set_rows(&rows(&named), cx));
-        let _events = cx.subscribe(&list, |_, _, event: &ListEvent, cx| {
-            if let ListEvent::Open(id) = event
-                && let Some(path) = runtime::decode_path(id)
-            {
-                cx.emit(DashboardEvent::Open(vec![path]));
+        let paths: Vec<PathBuf> = recent(cx).0.into_iter().map(|n| n.path).collect();
+        let entries: Vec<Entry> = paths.iter().map(|p| unread(p)).collect();
+        list.update(cx, |l, cx| l.set_rows(&rows(&entries), cx));
+        let _events = cx.subscribe(&list, |d, _, event: &ListEvent, cx| match event {
+            ListEvent::Open(id) => {
+                if let Some(path) = runtime::decode_path(id) {
+                    cx.emit(DashboardEvent::Open(vec![path]));
+                }
             }
+            ListEvent::Sort(column) => d.sort_by(*column, cx),
         });
-        let titles = runtime::spawn_io(cx, move || {
-            let title = |p: &PathBuf| notebook::read_title(p).unwrap_or_else(|_| stem(p));
-            notes
-                .iter()
-                .map(|p| (p.clone(), title(p)))
-                .collect::<Vec<_>>()
+        let (folders, names) = (listed(cx), names(cx));
+        let read = runtime::spawn_io(cx, move || {
+            let home = shown::home();
+            let read = |p: &PathBuf| entry(p, &folders, &names, home.as_deref());
+            paths.iter().map(read).collect::<Vec<_>>()
         });
-        let titled = cx.spawn_in(window, async move |this, cx| {
-            let named = titles.await;
+        let filled = cx.spawn_in(window, async move |this, cx| {
+            let entries = read.await;
             let _ = this.update(cx, |d, cx| {
-                d.recent.update(cx, |l, cx| l.set_rows(&rows(&named), cx));
-                d.named = named;
+                d.entries = entries;
+                d.show(cx);
             });
         });
         Dashboard {
             recent: list,
-            named,
+            entries,
+            sort: None,
             _events,
-            _work: Some(titled),
+            _work: Some(filled),
         }
     }
 
@@ -65,6 +91,37 @@ impl Dashboard {
     pub fn focus(dashboard: &Entity<Self>, window: &mut Window, cx: &mut gpui::App) {
         let list = dashboard.read(cx).recent.clone();
         list.update(cx, |l, cx| l.focus(window, cx));
+    }
+
+    /// Sort by `column`, or the other way if it is the sorted one. Modified sorts newest first at first.
+    fn sort_by(&mut self, column: usize, cx: &mut Context<Self>) {
+        self.sort = match self.sort {
+            Some((at, last_first)) if at == column => Some((column, !last_first)),
+            _ => Some((column, column == MODIFIED)),
+        };
+        self.show(cx);
+    }
+
+    /// Sort the notes as asked, and list them so.
+    fn show(&mut self, cx: &mut Context<Self>) {
+        if let Some((column, last_first)) = self.sort {
+            self.entries.sort_by(|a, b| {
+                let order = match column {
+                    TITLE => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+                    MODIFIED => a.modified.cmp(&b.modified),
+                    1 => a.notebook.to_lowercase().cmp(&b.notebook.to_lowercase()),
+                    _ => a.tags.cmp(&b.tags),
+                };
+                if last_first { order.reverse() } else { order }
+            });
+        }
+        let (sort, entries) = (self.sort, &self.entries);
+        self.recent.update(cx, |l, cx| {
+            l.set_rows(&rows(entries), cx);
+            if let Some((column, last_first)) = sort {
+                l.sorted(column, last_first, cx);
+            }
+        });
     }
 
     /// Ask the OS for notes to open.
@@ -113,36 +170,51 @@ impl Render for Dashboard {
     }
 }
 
-/// One row a note: its title, and the folder it is in, under the home folder as `~`.
-fn rows(named: &[(PathBuf, String)]) -> Vec<Row> {
-    let row = |(path, title): &(PathBuf, String)| Row {
-        id: SharedString::from(runtime::encode_path(path)),
+/// A note before its file is read: its file name and nothing else.
+fn unread(path: &Path) -> Entry {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+    Entry {
+        path: path.to_path_buf(),
+        title: stem.unwrap_or_default(),
+        notebook: String::new(),
+        tags: Vec::new(),
+        modified: None,
+    }
+}
+
+/// A note with its file read: its title and tags, its notebook's name, and when it changed.
+fn entry(
+    path: &Path,
+    listed: &[PathBuf],
+    names: &std::collections::HashMap<PathBuf, String>,
+    home: Option<&Path>,
+) -> Entry {
+    let mut e = unread(path);
+    if let Ok(summary) = notebook::read_summary(path) {
+        (e.title, e.tags) = (summary.title, summary.tags);
+    }
+    e.modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    if let Scope::Folder(root) = Scope::for_note(path, listed) {
+        e.notebook = shown::notebook(&root, names, home);
+    }
+    e
+}
+
+/// One row a note: its title, notebook, tags, and when it changed.
+fn rows(entries: &[Entry]) -> Vec<Row> {
+    let now = chrono::Local::now();
+    let row = |e: &Entry| Row {
+        id: SharedString::from(runtime::encode_path(&e.path)),
         cells: vec![
-            title.clone().into(),
-            path.parent().map(shown).unwrap_or_default().into(),
+            e.title.clone().into(),
+            e.notebook.clone().into(),
+            Cell::Tags(e.tags.iter().map(|t| t.clone().into()).collect()),
+            e.modified
+                .map(|t| shown::modified(t, now))
+                .unwrap_or_default()
+                .into(),
         ],
         children: Vec::new(),
     };
-    named.iter().map(row).collect()
-}
-
-fn stem(path: &Path) -> String {
-    path.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-/// `dir` as a person reads it: under the home folder as `~`, with no `\\?\` before a Windows path.
-fn shown(dir: &Path) -> String {
-    let full = dir.to_string_lossy();
-    let full = full.strip_prefix(r"\\?\").unwrap_or(&full);
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
-    match home.map(PathBuf::from) {
-        Some(home) if !home.as_os_str().is_empty() => match Path::new(full).strip_prefix(&home) {
-            Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-            Ok(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
-            Err(_) => full.to_owned(),
-        },
-        _ => full.to_owned(),
-    }
+    entries.iter().map(row).collect()
 }

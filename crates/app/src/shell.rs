@@ -31,6 +31,9 @@ mod reload;
 mod reload_tests;
 #[cfg(test)]
 mod review_tests;
+mod shown;
+#[cfg(test)]
+mod shown_tests;
 #[cfg(test)]
 mod tests;
 

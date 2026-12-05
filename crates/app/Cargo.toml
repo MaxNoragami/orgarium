@@ -22,6 +22,7 @@ notebook.workspace = true
 note-page.workspace = true
 runtime.workspace = true
 ui-kit.workspace = true
+chrono.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
 gpui_platform.workspace = true

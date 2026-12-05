@@ -48,7 +48,7 @@ pub(super) fn open(
         let mut listed = super::registry::listed(cx).to_vec();
         if let notebook::Scope::Loose(_) = notebook::Scope::for_note(canon.as_path(), &listed) {
             listed.push(canon.as_path().parent().unwrap().to_path_buf());
-            super::registry::set_listed(listed, cx);
+            super::registry::set_listed(listed.into_iter().map(folder).collect(), cx);
         }
     });
     let listed = app.update(|cx| super::registry::listed(cx));
@@ -66,6 +66,15 @@ pub(super) fn open(
     cx.simulate_resize(size(px(900.), px(800.)));
     cx.run_until_parked();
     (shell, cx)
+}
+
+/// `path` as a notebook the config lists, with no name or colour.
+pub(super) fn folder(path: PathBuf) -> runtime::ListedNotebook {
+    runtime::ListedNotebook {
+        path,
+        name: None,
+        color: None,
+    }
 }
 
 /// The window `cx` drives.
