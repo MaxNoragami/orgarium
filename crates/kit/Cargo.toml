@@ -3,7 +3,7 @@ name = "ui-kit"
 version.workspace = true
 edition.workspace = true
 license = "Apache-2.0"
-description = "Controls: pickers, buttons, segmented controls, dropdowns, menus, tooltips"
+description = "Controls: pickers, buttons, segmented controls, dropdowns, menus, tooltips, a field, a list"
 
 [dependencies]
 chrono.workspace = true

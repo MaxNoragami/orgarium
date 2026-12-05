@@ -1,12 +1,14 @@
 //! Controls: a calendar derived from GPUI Kit 0.6.6 (Longbridge,
 //! Apache-2.0, see NOTICE), a clock-face time picker, and buttons,
-//! segmented controls, dropdowns, menus and tooltips on GPUI Kit's
-//! headless parts. Page code builds its controls from these.
+//! segmented controls, dropdowns, menus, tooltips, a text field and a
+//! list on GPUI Kit's headless parts. Page code builds its controls from these.
 pub mod button;
 pub mod calendar;
 pub mod clock;
 pub mod dropdown;
+pub mod field;
 pub mod icon;
+pub mod list;
 pub mod look;
 pub mod menu;
 pub mod probe;
@@ -15,7 +17,9 @@ pub mod tooltip;
 
 pub use button::Button;
 pub use dropdown::{Dropdown, Item};
+pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
+pub use list::{Column, ListEvent, ListState, Row, list};
 pub use segmented::Segmented;
 
 pub use probe::{Controls, Probed};
@@ -165,5 +169,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", gpui::NoAction, Some(button::BUTTON)),
         KeyBinding::new("left", Left, Some(segmented::SEGMENTS)),
         KeyBinding::new("right", Right, Some(segmented::SEGMENTS)),
+        KeyBinding::new("enter", list::Open, Some(list::LIST)),
     ]);
 }
