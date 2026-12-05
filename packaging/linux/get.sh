@@ -4,14 +4,8 @@
 #
 #   curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh
 #   curl -fsSL .../get.sh | sh -s -- --prefix DIR
-#
-# Where curl cannot download, such as from a private repository, it uses gh,
-# which must be signed in. Then get this script with gh too:
-#
-#   gh release download -R andyp1xe1/orgarium -p get.sh -O - | sh
 set -eu
-repo=andyp1xe1/orgarium
-base=https://github.com/$repo/releases/latest/download
+base=https://github.com/andyp1xe1/orgarium/releases/latest/download
 
 [ "$(uname -s)" = Linux ] || { echo "get.sh: this installs the Linux release" >&2; exit 1; }
 case $(uname -m) in
@@ -21,12 +15,10 @@ aarch64 | arm64) arch=aarch64 ;;
 esac
 
 get() {
-	curl -fsSLO "$base/$1" 2>/dev/null && return
-	command -v gh >/dev/null && gh release download -R "$repo" -p "$1" 2>/dev/null && return
-	echo "get.sh: could not download $1. If the repository is private, install gh and run gh auth login." >&2
-	exit 1
+	curl -fsSLO "$base/$1" || { echo "get.sh: could not download $1" >&2; exit 1; }
 }
 
+here=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
@@ -37,4 +29,6 @@ tarball=$(grep -o "orgarium-[^ ]*-$arch-linux\.tar\.gz$" SHA256SUMS) ||
 get "$tarball"
 grep " $tarball\$" SHA256SUMS | sha256sum -c --quiet - >&2
 tar xzf "$tarball"
-sh "./${tarball%.tar.gz}/install.sh" "$@"
+# From the caller's folder, so a relative --prefix means what the caller meant.
+cd "$here"
+sh "$tmp/${tarball%.tar.gz}/install.sh" "$@"
