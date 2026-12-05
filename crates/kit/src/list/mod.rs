@@ -1,17 +1,21 @@
 //! Rows in columns, with folders that open, on GPUI Kit's headless tree. Enter or a double click opens a row.
-use crate::{Button, Icon, Palette, Probed, look};
+mod view;
+use crate::{InputEvent, InputState};
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, ScrollStrategy, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
-    Subscription, Window, actions, div, prelude::FluentBuilder, px,
+    App, AppContext, Context, Entity, EventEmitter, Pixels, Point, ScrollStrategy, SharedString,
+    Subscription, Window, actions,
 };
 use gpui_base::actions::Confirm;
-use gpui_base::{Scrollbar, Tree, TreeEntry, TreeEvent, TreeItem, TreeState};
-use std::cell::RefCell;
+use gpui_base::{TreeEvent, TreeItem, TreeState};
+use std::cell::{Cell as Slot, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+pub use view::{List, list};
 
-actions!(kit_list, [Open]);
+actions!(kit_list, [Open, Rename, Remove, Menu]);
+
+/// The width of a button at the end of a row, and of the space the titles leave for it.
+pub(crate) const BUTTON: f32 = 24.;
 
 /// Key context of a focused list, which GPUI Kit's tree names.
 pub const LIST: &str = gpui_base::tree_key_context();
@@ -19,16 +23,16 @@ pub const LIST: &str = gpui_base::tree_key_context();
 /// The height of a row and of the column titles.
 pub const ROW: f32 = 28.;
 /// How far each level of folders sits in.
-const INDENT: f32 = 16.;
+pub(crate) const INDENT: f32 = 16.;
 /// The width of a folder's arrow, kept free on every row so the titles line up.
-const ARROW: f32 = 16.;
-const GAP: f32 = 12.;
+pub(crate) const ARROW: f32 = 16.;
+pub(crate) const GAP: f32 = 12.;
 /// The hover group of a row, which its chips follow.
-const ROW_GROUP: &str = "kit-list-row";
+pub(crate) const ROW_GROUP: &str = "kit-list-row";
 /// The height of a tag's chip, as the editor draws one.
-const CHIP: f32 = 20.;
+pub(crate) const CHIP: f32 = 20.;
 /// A column title's padding, which its cell gives back, so the title lines up with the text under it.
-const TITLE_PAD: f32 = 4.;
+pub(crate) const TITLE_PAD: f32 = 4.;
 
 /// A column: its title, its width or none to take what the others leave, and whether its text ends on the right.
 #[derive(Clone, Debug)]
@@ -101,6 +105,21 @@ pub enum ListEvent {
     Open(SharedString),
     /// Sort by the column at this index, by a click on its title.
     Sort(usize),
+    /// Show the row's commands at this point: by a right click, its ⋯, or Shift+F10.
+    Menu { id: SharedString, at: Point<Pixels> },
+    /// Take the row away: by its × or Delete.
+    Remove(SharedString),
+    /// Rename the row: by F2. The page starts it with [`ListState::edit`].
+    Rename(SharedString),
+    /// A row's new name, typed in its place: by Enter, or by leaving the field.
+    Renamed { id: SharedString, to: String },
+}
+
+/// A row's name being typed in its place.
+pub(crate) struct Editing {
+    pub id: SharedString,
+    pub field: Entity<InputState>,
+    _events: Subscription,
 }
 
 /// A list's rows, its selection, and its open folders, which last while the rows change.
@@ -110,6 +129,9 @@ pub struct ListState {
     cells: Rc<RefCell<HashMap<SharedString, Vec<Cell>>>>,
     expanded: HashSet<SharedString>,
     sort: Option<(usize, bool)>,
+    pub(crate) editing: Rc<RefCell<Option<Editing>>>,
+    /// Where the selected row's ⋯ is, for Shift+F10 to show the menu there.
+    pub(crate) anchor: Rc<Slot<Option<Point<Pixels>>>>,
     _expansion: Subscription,
 }
 
@@ -128,6 +150,8 @@ impl ListState {
             cells: Rc::default(),
             expanded: HashSet::new(),
             sort: None,
+            editing: Rc::default(),
+            anchor: Rc::default(),
             _expansion,
         }
     }
@@ -192,272 +216,75 @@ impl ListState {
         self.tree.update(cx, |tree, cx| tree.focus(window, cx));
     }
 
+    /// Type a new name for the row `id` in its place, starting from `text`, all selected so typing replaces it.
+    pub fn edit(
+        &mut self,
+        id: SharedString,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let field = cx.new(|cx| InputState::new(window, cx));
+        field.update(cx, |f, cx| {
+            f.set_value(text.to_owned(), window, cx);
+            f.focus(window, cx);
+            f.select_all(window, cx);
+        });
+        let named = id.clone();
+        let _events = cx.subscribe_in(&field, window, move |l, field, e: &InputEvent, w, cx| {
+            if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                let to = field.read(cx).value().trim().to_owned();
+                l.stop_editing(w, cx);
+                cx.emit(ListEvent::Renamed {
+                    id: named.clone(),
+                    to,
+                });
+            }
+        });
+        *self.editing.borrow_mut() = Some(Editing { id, field, _events });
+        cx.notify();
+    }
+
+    /// Stop typing a name, and give the list the keys again.
+    pub fn stop_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.borrow_mut().take().is_some() {
+            self.focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The row being renamed, if one is.
+    pub fn editing(&self) -> Option<SharedString> {
+        self.editing.borrow().as_ref().map(|e| e.id.clone())
+    }
+
+    /// Ask for something of the selected row: to take it away, rename it, or show its commands at its ⋯. Not while a
+    /// name is typed, whose keys these are.
+    fn ask(
+        &mut self,
+        ask: impl FnOnce(SharedString, Option<Point<Pixels>>) -> Option<ListEvent>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editing.borrow().is_none()
+            && let Some(id) = self.selected(cx)
+            && let Some(event) = ask(id, self.anchor.get())
+        {
+            cx.emit(event);
+        }
+    }
+
     /// Enter: a folder opens or closes, and any other row is opened.
     fn open_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.tree.read(cx).selected_entry() else {
             return;
         };
+        if self.editing.borrow().is_some() {
+            return;
+        }
         if entry.is_folder() {
             window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
         } else {
             cx.emit(ListEvent::Open(entry.item().id.clone()));
         }
-    }
-}
-
-/// The list `state` draws, in the colours of `p`.
-#[derive(IntoElement)]
-pub struct List {
-    state: Entity<ListState>,
-    p: Palette,
-    empty: SharedString,
-    name: SharedString,
-}
-
-/// Draw `state` in `p`.
-pub fn list(state: &Entity<ListState>, p: Palette) -> List {
-    List {
-        state: state.clone(),
-        p,
-        empty: SharedString::default(),
-        name: SharedString::default(),
-    }
-}
-
-impl List {
-    /// A name for the list's titles and rows, such as `recent-column-0`, where a window draws more than one list.
-    pub fn named(mut self, name: impl Into<SharedString>) -> Self {
-        self.name = name.into();
-        self
-    }
-
-    /// What the list says when it has no rows.
-    pub fn empty(mut self, text: impl Into<SharedString>) -> Self {
-        self.empty = text.into();
-        self
-    }
-}
-
-impl RenderOnce for List {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = self.p;
-        let s = self.state.read(cx);
-        let (tree, columns, cells, sort) =
-            (s.tree.clone(), s.columns.clone(), s.cells.clone(), s.sort);
-        let has_rows = tree.read(cx).entry(0).is_some();
-        let scroll = tree.read(cx).scroll_handle().clone();
-        let name = self.name.clone();
-        let header = header(&self.state, &columns, sort, p, &name);
-        let weak = self.state.downgrade();
-        let rows = Tree::new(&tree)
-            .size_full()
-            .list_style(StyleRefinement::default().size_full())
-            .item(move |_, entry, state, _, _| {
-                let cells = cells
-                    .borrow()
-                    .get(&entry.item().id)
-                    .cloned()
-                    .unwrap_or_default();
-                let weak = weak.clone();
-                let open = move |id: SharedString, cx: &mut App| {
-                    _ = weak.update(cx, |_, cx| cx.emit(ListEvent::Open(id)));
-                };
-                let selected = state.is_selected();
-                row(entry, selected, &columns, &cells, open, &p, &name).into_any_element()
-            });
-        // An empty list still draws its tree, under the words, so it keeps the keys.
-        let empty = (!has_rows).then(|| {
-            div()
-                .absolute()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(p.muted)
-                .child(self.empty)
-        });
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .relative()
-            .child(rows)
-            .children(has_rows.then(|| Scrollbar::vertical(&scroll)))
-            .children(empty);
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .font_family(p.font)
-            .text_size(px(13.))
-            .text_color(p.ink)
-            .on_action(
-                window.listener_for(&self.state, |s, _: &Open, w, cx| s.open_selected(w, cx)),
-            )
-            .child(header)
-            .child(body)
-    }
-}
-
-/// The column titles: each a button that asks to sort by its column, the sorted one with its arrow.
-fn header(
-    state: &Entity<ListState>,
-    columns: &[Column],
-    sort: Option<(usize, bool)>,
-    p: Palette,
-    name: &str,
-) -> impl IntoElement + use<> {
-    let titles = columns.iter().enumerate().map(|(i, c)| {
-        let arrow = match sort {
-            Some((at, true)) if at == i => Some(Icon::ChevronDown),
-            Some((at, false)) if at == i => Some(Icon::ChevronUp),
-            _ => None,
-        };
-        let weak = state.downgrade();
-        let title = Button::new(named(name, format!("column-{i}")), c.title.clone(), p)
-            .when_some(arrow, Button::end_icon)
-            .about(format!("Sort by {}", c.title))
-            .tab_stop(false)
-            .px(px(TITLE_PAD))
-            .on_click(move |_, _, cx| _ = weak.update(cx, |_, cx| cx.emit(ListEvent::Sort(i))));
-        sized(div(), c, 2. * TITLE_PAD)
-            .mx(px(-TITLE_PAD))
-            .flex()
-            .when(c.end, |d| d.justify_end())
-            .when(i == 0, |d| d.pl(px(ARROW)))
-            .child(title)
-    });
-    div()
-        .flex_none()
-        .h(px(ROW + 4.))
-        .px(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(GAP))
-        .border_b_1()
-        .border_color(p.edge)
-        .text_color(p.muted)
-        .children(titles)
-}
-
-/// `el` as wide as `column` says, and `more` wider if it is fixed.
-fn sized<E: Styled>(el: E, column: &Column, more: f32) -> E {
-    match column.width {
-        Some(w) => el.w(px(w + more)).flex_none(),
-        None => el.flex_1().min_w_0(),
-    }
-}
-
-/// One row: its folder arrow, its cells, the selection's fill, and a double click that opens it.
-fn row(
-    entry: &TreeEntry,
-    selected: bool,
-    columns: &[Column],
-    cells: &[Cell],
-    open: impl Fn(SharedString, &mut App) + 'static,
-    p: &Palette,
-    list: &str,
-) -> impl IntoElement {
-    let id = entry.item().id.clone();
-    let arrow = match (entry.is_folder(), entry.is_expanded()) {
-        (false, _) => None,
-        (true, true) => Some(Icon::ChevronDown),
-        (true, false) => Some(Icon::ChevronRight),
-    };
-    let cells = columns.iter().zip(cells).enumerate().map(|(i, (c, cell))| {
-        let lead = (i == 0).then(|| {
-            let slot = div().flex_none().w(px(ARROW)).flex().items_center();
-            div()
-                .flex_none()
-                .pl(px(INDENT * entry.depth() as f32))
-                .child(slot.children(arrow.map(|a| a.draw(12., p.muted))))
-        });
-        let name = || named(list, format!("row-{id}-{i}"));
-        sized(div(), c, 0.)
-            .flex()
-            .items_center()
-            .whitespace_nowrap()
-            .when(i > 0, |d| d.text_color(p.muted))
-            .children(lead)
-            .child(content(cell, c, name, selected, p))
-    });
-    // The selection takes the cursor's flat fill in the chosen colour: no shadow, as rows lie flat.
-    let state = look::State {
-        cursor: selected,
-        ..Default::default()
-    };
-    let fills = look::Fills {
-        text: p.ink,
-        chosen: p.chosen,
-        cursor: p.chosen.1,
-    };
-    let name = named(list, format!("row-{id}"));
-    let el = div()
-        .id(name.clone())
-        .group(ROW_GROUP)
-        .probe(name.clone())
-        .h(px(ROW))
-        .px(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(GAP))
-        .rounded(px(crate::RADIUS));
-    look::item(el, name, state, fills, p.paper, true, p)
-        .children(cells)
-        .on_click(move |e, _, cx| {
-            if e.click_count() == 2 {
-                open(id.clone(), cx);
-            }
-        })
-}
-
-/// A cell's content, cut short with an ellipsis, or its chips cut at the cell's edge.
-fn content(
-    cell: &Cell,
-    column: &Column,
-    name: impl Fn() -> SharedString,
-    selected: bool,
-    p: &Palette,
-) -> impl IntoElement {
-    // A chip on a lit row goes one step darker than the row, so it never sinks into the selection or the hover.
-    let chip = match selected {
-        true => look::deeper(p.chosen.1, p),
-        false => p.hover,
-    };
-    let lit = look::deeper(p.hover, p);
-    let fit = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .overflow_hidden()
-        .when(column.end, |d| d.justify_end());
-    match cell {
-        Cell::Text(text) => fit.child(div().min_w_0().text_ellipsis().child(text.clone())),
-        Cell::Tags(tags) => fit
-            .gap(px(4.))
-            .children(tags.iter().enumerate().map(|(n, tag)| {
-                div()
-                    .probe(SharedString::from(format!("{}-tag-{n}", name())))
-                    .flex_none()
-                    .h(px(CHIP))
-                    .px(px(6.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(5.))
-                    .bg(chip)
-                    .when(!selected, |d| d.group_hover(ROW_GROUP, |s| s.bg(lit)))
-                    .text_color(p.muted)
-                    .text_size(px(12.))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(tag.clone())
-            })),
-    }
-}
-
-/// `what` under the list's name, if it has one.
-fn named(list: &str, what: String) -> SharedString {
-    match list {
-        "" => what.into(),
-        list => format!("{list}-{what}").into(),
     }
 }

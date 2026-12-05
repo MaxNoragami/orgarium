@@ -39,7 +39,12 @@ impl Render for Harness {
             .key_context("Outer")
             .on_action(cx.listener(|h, _: &Outer, _, _| h.outer += 1))
             .size_full()
-            .child(list(&self.list, palette()).empty("No notes"))
+            .child(
+                list(&self.list, palette())
+                    .with_menu()
+                    .removable()
+                    .empty("No notes"),
+            )
     }
 }
 
@@ -263,4 +268,99 @@ fn an_empty_list_keeps_the_keys_and_passes_on_those_it_does_not_take(cx: &mut Te
     set_rows(&h, vec![leaf("a"), leaf("b")], cx);
     cx.simulate_keystrokes("down");
     assert_eq!(selected(&h, cx).as_deref(), Some("b"));
+}
+
+fn click_at(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>, button: gpui::MouseButton) {
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: at,
+        button,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        position: at,
+        button,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_right_click_selects_a_row_and_asks_for_its_menu_there(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
+    let b = cx.update(|_, cx| Controls::get(cx, "row-b")).unwrap();
+    click_at(cx, b.center(), gpui::MouseButton::Right);
+    assert_eq!(selected(&h, cx).as_deref(), Some("b"));
+    assert_eq!(
+        events(&h, cx),
+        [ListEvent::Menu {
+            id: "b".into(),
+            at: b.center()
+        }]
+    );
+}
+
+#[gpui::test]
+fn a_row_s_buttons_and_keys_ask_for_its_menu_to_remove_it_and_to_rename_it(
+    cx: &mut TestAppContext,
+) {
+    let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
+    assert!(drawn(cx, "row-a-menu") && drawn(cx, "row-a-remove"));
+    let more = cx.update(|_, cx| Controls::get(cx, "row-b-menu")).unwrap();
+    click_at(cx, more.center(), gpui::MouseButton::Left);
+    assert!(matches!(&events(&h, cx)[..], [ListEvent::Menu { id, .. }] if id == "b"));
+    let x = cx
+        .update(|_, cx| Controls::get(cx, "row-a-remove"))
+        .unwrap();
+    click_at(cx, x.center(), gpui::MouseButton::Left);
+    assert_eq!(events(&h, cx), [ListEvent::Remove("a".into())]);
+    h.update_in(cx, |h, window, cx| {
+        h.list.clone().update(cx, |l, cx| l.focus(window, cx))
+    });
+    cx.simulate_keystrokes("delete f2 shift-f10");
+    let got = events(&h, cx);
+    assert_eq!(
+        got[..2],
+        [ListEvent::Remove("a".into()), ListEvent::Rename("a".into())]
+    );
+    assert!(
+        matches!(&got[2..], [ListEvent::Menu { id, .. }] if id == "a"),
+        "{got:?}"
+    );
+}
+
+#[gpui::test]
+fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
+    let edit = |h: &Entity<Harness>, cx: &mut VisualTestContext| {
+        h.update_in(cx, |h, window, cx| {
+            h.list
+                .update(cx, |l, cx| l.edit("a".into(), "Old", window, cx))
+        });
+        cx.run_until_parked();
+    };
+    edit(&h, cx);
+    assert_eq!(
+        h.read_with(cx, |h, cx| h.list.read(cx).editing())
+            .as_deref(),
+        Some("a")
+    );
+    cx.simulate_input("New");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        events(&h, cx),
+        [ListEvent::Renamed {
+            id: "a".into(),
+            to: "New".into()
+        }]
+    );
+    assert_eq!(h.read_with(cx, |h, cx| h.list.read(cx).editing()), None);
+    edit(&h, cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(events(&h, cx), [], "Escape renames nothing");
+    assert_eq!(h.read_with(cx, |h, cx| h.list.read(cx).editing()), None);
 }
