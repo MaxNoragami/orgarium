@@ -1,5 +1,4 @@
-//! What a notebook covers: a folder, or one loose note. In a git repository the folder's ignore files
-//! say which notes count. See `docs/notebooks.org`.
+//! What a notebook covers: a folder, or one loose note, and in git the notes it does not ignore.
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::path::{Path, PathBuf};
@@ -13,15 +12,8 @@ pub enum Scope {
     Loose(PathBuf),
 }
 
-impl From<PathBuf> for Scope {
-    fn from(root: PathBuf) -> Self {
-        Scope::Folder(root)
-    }
-}
-
 impl Scope {
-    /// The notebook of `file`: the nearest folder above it in `listed`, else the git repository it is in, else the
-    /// note on its own. `listed` holds folders with symbolic links resolved, as `file` has.
+    /// The notebook of `file`: the nearest folder in `listed`, else its git repository, else the note alone.
     pub fn for_note(file: &Path, listed: &[PathBuf]) -> Scope {
         let dir = file.parent().unwrap_or(Path::new(""));
         let in_list = dir.ancestors().find(|d| listed.iter().any(|l| l == d));
@@ -118,8 +110,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// True if a change at `path` can change the notebook: an `.org` file, or a folder that can hold one,
-    /// under the root, not hidden, and not ignored.
+    /// True if `path` is an `.org` file or a folder under the root, not hidden, and not ignored.
     pub fn covers(&self, path: &Path, is_dir: bool) -> bool {
         let root = match &self.scope {
             Scope::Loose(file) => return path == file,
@@ -140,8 +131,7 @@ impl Filter {
             && path.starts_with(self.scope.root())
     }
 
-    /// As git decides: a path in an ignored folder stays ignored, whatever a deeper rule says, so each folder
-    /// below the root is checked on the way down, then the path.
+    /// As git decides: a path in an ignored folder stays ignored, whatever a deeper rule says.
     fn ignored(&self, path: &Path, is_dir: bool) -> bool {
         let root = self.scope.root();
         let dirs: Vec<&Path> = path

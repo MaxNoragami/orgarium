@@ -1,6 +1,6 @@
 //! Oracle and ordering tests for unified `Notebook` (watcher + index + store routing).
 use gpui::{AppContext, TestAppContext};
-use notebook::Index;
+use notebook::{Index, Scope};
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
 use runtime::{
     CanonicalPath, DiskState, DocumentStore, NoteReader, Notebook, StoreEvent, WATCH_DEBOUNCE,
@@ -59,8 +59,14 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
         let root = dir.path().canonicalize().unwrap();
         let store = cx.new(|_| DocumentStore::new());
         let (tx, rx) = async_channel::unbounded();
-        let nb = cx
-            .update(|cx| Notebook::open(root.clone(), store.clone(), WatchSource::Channel(rx), cx));
+        let nb = cx.update(|cx| {
+            Notebook::open(
+                Scope::Folder(root.clone()),
+                store.clone(),
+                WatchSource::Channel(rx),
+                cx,
+            )
+        });
         cx.run_until_parked();
 
         let (mut files, mut dirs, mut seq) = (Vec::<PathBuf>::new(), Vec::<PathBuf>::new(), 0u64);
@@ -242,7 +248,8 @@ async fn stale_disk_refresh_cannot_overwrite_newer_live_update(cx: &mut TestAppC
 
     let store = cx.new(|_| DocumentStore::new());
     let (_tx, rx) = async_channel::unbounded();
-    let nb = cx.update(|cx| Notebook::open(root, store, WatchSource::Channel(rx), cx));
+    let nb =
+        cx.update(|cx| Notebook::open(Scope::Folder(root), store, WatchSource::Channel(rx), cx));
     cx.run_until_parked();
 
     nb.update(cx, |n, cx| {
@@ -289,7 +296,14 @@ async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAp
     });
 
     let (tx, rx) = async_channel::unbounded();
-    let _nb = cx.update(|cx| Notebook::open(root, store.clone(), WatchSource::Channel(rx), cx));
+    let _nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root),
+            store.clone(),
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
     cx.run_until_parked();
 
     fs::write(&file, "v2").unwrap();

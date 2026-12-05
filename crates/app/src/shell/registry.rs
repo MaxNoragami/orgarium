@@ -101,8 +101,7 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-/// The folders `config.toml` lists, with symbolic links resolved. A config that does not read is reported, and a
-/// listed folder that is not there is left out.
+/// The folders `config.toml` lists that exist, with symbolic links resolved. A broken config is reported.
 pub fn read_listed() -> Vec<PathBuf> {
     let Some(file) = runtime::ConfigFile::user() else {
         return Vec::new();

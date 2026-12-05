@@ -142,15 +142,13 @@ pub struct Notebook {
 impl EventEmitter<Arc<Index>> for Notebook {}
 
 impl Notebook {
-    /// Open the notebook `scope` covers (a folder, given as a path, or a loose note), activating `source` before
-    /// the initial scan and routing events to index and `store`.
+    /// Open the notebook `scope` covers, activating `source` before the initial scan and routing events to `store`.
     pub fn open(
-        scope: impl Into<Scope>,
+        scope: Scope,
         store: Entity<DocumentStore>,
         source: WatchSource,
         cx: &mut App,
     ) -> Entity<Self> {
-        let scope = scope.into();
         cx.new(|cx| {
             let index = LiveIndex::new(scope.root().to_path_buf());
             let snapshot = index.snapshot();

@@ -133,8 +133,7 @@ const RULES: [&str; 14] = [
     "# a comment",
 ];
 
-/// Random folders of notes and random ignore files: the scan finds what git does not ignore, and the
-/// watcher's filter agrees with the scan on every note.
+/// Random notes and ignore files: the scan and the watcher's filter keep what git keeps.
 #[test]
 fn the_scan_and_the_filter_ignore_what_git_ignores() {
     if Command::new("git").arg("--version").output().is_err() {

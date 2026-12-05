@@ -24,8 +24,7 @@ pub enum WatchSource {
     Channel(async_channel::Receiver<notify::Result<Event>>),
 }
 
-/// Start the OS watcher for `scope`: its folder and everything under it, or the folder of a loose note alone.
-/// Returns the watcher handle and the raw notify channel.
+/// Start the OS watcher for `scope`: its folder recursively, or a loose note's folder alone.
 pub fn start_os_watcher(
     scope: &Scope,
 ) -> notify::Result<(
