@@ -119,6 +119,11 @@ pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {
     edit_recent(cx, |list| list.left(path.as_path(), caret));
 }
 
+/// Take `path` off the recent notes.
+pub(super) fn forget(path: &std::path::Path, cx: &mut App) {
+    edit_recent(cx, |list| _ = list.remove(path));
+}
+
 fn edit_recent(cx: &mut App, edit: impl FnOnce(&mut RecentNotes)) {
     let bg = cx.background_executor().clone();
     let Some(n) = notebooks_mut(cx) else {

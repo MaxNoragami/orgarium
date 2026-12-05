@@ -2,6 +2,9 @@
 #[cfg(test)]
 mod alias_tests;
 mod chrome;
+mod commands;
+#[cfg(test)]
+mod commands_tests;
 #[cfg(test)]
 mod corpus_tests;
 mod dashboard;

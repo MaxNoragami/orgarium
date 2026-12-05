@@ -49,3 +49,36 @@ pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf,
         Ok(root)
     })
 }
+
+/// Give the listed notebook in `root` the name `name`, or none, in `config.toml`, then read the config again.
+pub(super) fn rename(
+    root: PathBuf,
+    name: Option<String>,
+    cx: &mut App,
+) -> Task<Result<(), String>> {
+    edit_config(cx, move |file| {
+        file.set_name(&root, name.as_deref()).map(drop)
+    })
+}
+
+/// Take the notebook in `root` off `config.toml`, then read the config again. Its folder stays as it is.
+pub(super) fn unlist(root: PathBuf, cx: &mut App) -> Task<Result<(), String>> {
+    edit_config(cx, move |file| file.remove_notebook(&root).map(drop))
+}
+
+fn edit_config(
+    cx: &mut App,
+    edit: impl FnOnce(&runtime::ConfigFile) -> std::io::Result<()> + Send + 'static,
+) -> Task<Result<(), String>> {
+    let file = config_file(cx);
+    let edited = runtime::spawn_io(cx, move || {
+        let file = file.ok_or("no folder for config.toml")?;
+        edit(&file).map_err(|e| e.to_string())?;
+        Ok::<_, String>(read_listed_in(Some(file)))
+    });
+    cx.spawn(async move |cx| {
+        let listed = edited.await?;
+        cx.update(|cx| set_listed(listed, cx));
+        Ok(())
+    })
+}
