@@ -25,7 +25,7 @@ const BANNED: [(&str, &str); 9] = [
 const ALLOWED: [(&str, &str); 3] = [
     ("page/src/element.rs", "on_mouse_event"),
     ("page/src/text/element.rs", "on_mouse_event"),
-    ("app/src/shell.rs", ".on_mouse_down("),
+    ("app/src/shell/chrome.rs", ".on_mouse_down("),
 ];
 
 /// The banned patterns in `src`, a file at `path` under `crates/`.

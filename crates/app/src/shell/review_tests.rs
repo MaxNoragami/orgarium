@@ -1,5 +1,4 @@
 //! Focused regression tests for PR #1 review findings (data loss, ownership, reload, the recent notes).
-use super::Shell;
 use super::registry::set_recent_file_for_test;
 use super::tests::{app, cmd, follow, notes, open, real, text};
 use runtime::test_support::IoPause;
@@ -100,16 +99,12 @@ fn following_link_to_already_open_dirty_note_preserves_dirty_state() {
     app.run_until_parked();
 
     let (wa, wb) = app.update(|cx| {
-        let wins: Vec<_> = cx
-            .windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<Shell>())
-            .collect();
+        let wins = super::tests::note_windows(cx);
         assert_eq!(wins.len(), 2);
         let find = |p: &CanonicalPath| {
             wins.iter()
-                .copied()
                 .find(|w| w.read_with(cx, |s, _| &s.path == p).unwrap_or(false))
+                .cloned()
                 .unwrap()
         };
         (find(&ca), find(&cb))
@@ -253,7 +248,7 @@ fn a_note_listed_twice_and_opened_twice_at_once_opens_one_window() {
     app.run_until_parked();
     app.update(|cx| assert_eq!(cx.windows().len(), 1));
     app.update(|cx| {
-        let win = cx.windows()[0].downcast::<Shell>().unwrap();
+        let win = super::tests::note_windows(cx)[0].clone();
         let _ = win.update(cx, |s, _, cx| {
             s.page.update(cx, |p, cx| {
                 p.editor.type_text("saved ");
@@ -386,22 +381,18 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_listed(vec![real(&dir)], cx);
+        super::registry::set_listed(vec![super::tests::folder(real(&dir))], cx);
         crate::open_or_focus(ca.clone(), cx);
         crate::open_or_focus(cb.clone(), cx);
     });
     app.run_until_parked();
     let (w1, w2) = app.update(|cx| {
-        let wins: Vec<_> = cx
-            .windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<Shell>())
-            .collect();
+        let wins = super::tests::note_windows(cx);
         assert_eq!(wins.len(), 2);
         let find = |p: &CanonicalPath| {
             wins.iter()
-                .copied()
                 .find(|w| w.read_with(cx, |s, _| &s.path == p).unwrap_or(false))
+                .cloned()
                 .unwrap()
         };
         (find(&ca), find(&cb))

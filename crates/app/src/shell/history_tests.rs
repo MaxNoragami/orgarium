@@ -10,6 +10,7 @@ fn at(name: &str, caret: usize) -> Screen {
 fn names(trail: &Trail) -> (Vec<String>, Vec<String>) {
     let name = |s: &&Screen| match s {
         Screen::Note(v) => v.path.file_stem(),
+        Screen::Dashboard => "dashboard".to_owned(),
     };
     let (back, ahead) = trail.stacks();
     (

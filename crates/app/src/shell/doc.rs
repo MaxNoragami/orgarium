@@ -1,11 +1,11 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
-use super::history::{Screen, Trail, Visit};
+use super::history::Visit;
 use super::registry::{
     Ask, acquire_notebook, caret_of, is_open_elsewhere, left, listed, opened, register_shell,
     save_or_ask, store as global_store,
 };
 use super::reload::remap_caret;
-use super::{Arrival, Miss, Shell, header::Control};
+use super::{Arrival, Miss, Shell};
 use gpui::{App, AppContext, Context, Entity, Task, Window};
 use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place, Scope};
@@ -86,11 +86,6 @@ impl Shell {
             error: None,
             pending_nav: None,
             pending_close: None,
-            history: Trail::new(Screen::Note(Visit {
-                path: path.clone(),
-                caret: caret.unwrap_or(0),
-            })),
-            controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
         };
         shell.mount_page(page, path, Some(base), caret, false, window, cx);
         shell
@@ -296,6 +291,16 @@ impl Shell {
         Ok(())
     }
 
+    /// Whether a menu, the picker, or the link field holds a draft on the note, and so the keys.
+    pub(super) fn is_leased(&self, cx: &App) -> bool {
+        self.store.read(cx).is_leased(&self.path)
+    }
+
+    /// Whether the note is being written to disk now.
+    pub(super) fn is_saving(&self, cx: &App) -> bool {
+        (self.store.read(cx).state(&self.path)).is_some_and(runtime::NoteState::is_saving)
+    }
+
     pub(super) fn caret(&self, cx: &App) -> usize {
         self.page.read(cx).editor.sel.head
     }
@@ -324,6 +329,40 @@ impl Shell {
         left(path, self.caret(cx), cx);
     }
 
+    /// Save the note and let it go, so the window can show something else. The caret it was left at, once done.
+    pub(super) fn leave(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<Option<Visit>> {
+        let path = self.path.clone();
+        if self.store.read(cx).is_leased(&path) {
+            return Task::ready(None);
+        }
+        let flush = self
+            .store
+            .update(cx, |s, cx| s.flush_one(&path, false, true, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let rev = match flush.await {
+                Ok(rev) => rev,
+                Err(SaveError::Leased) => return None,
+                Err(e) => {
+                    let failed = format!("{}: {e}", path.file_stem());
+                    let _ = this.update(cx, |s, cx| s.fail(failed, cx));
+                    return None;
+                }
+            };
+            let left = this.update(cx, |s, cx| {
+                s.still_at(&path, rev, cx).then(|| {
+                    let here = s.here(cx);
+                    s.finish_close(&path, false, cx);
+                    here
+                })
+            });
+            left.ok().flatten()
+        })
+    }
+
     /// Close this window: close overlays and save the note, asking in a dialog if it does not save. True if it closes now.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.page.update(cx, |p, cx| p.dismiss_overlays(window, cx));
@@ -344,7 +383,8 @@ impl Shell {
         false
     }
 
-    /// Quit through the shared app-level quit.
+    /// Quit through the shared app-level quit, as the window's Quit does.
+    #[cfg(test)]
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
         cx.defer(super::registry::request_quit);
     }
@@ -354,7 +394,7 @@ pub(super) fn find(
     page: &Entity<TextPage>,
     path: &Path,
     id: Option<&str>,
-    cx: &Context<Shell>,
+    cx: &App,
 ) -> Result<Option<usize>, String> {
     let Some(id) = id else { return Ok(None) };
     let note = &page.read(cx).editor.note;

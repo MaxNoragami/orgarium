@@ -2,7 +2,7 @@
 use super::doc::load_note;
 use super::registry::focus_open_note;
 use super::{Arrival, Shell};
-use gpui::{Context, Window};
+use gpui::{App, Context, EventEmitter, Window};
 use gpui_base::History;
 use notebook::{LinkTarget, parse_link};
 use runtime::{CanonicalPath, SaveError};
@@ -26,6 +26,20 @@ pub enum Step {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
     Note(Visit),
+    Dashboard,
+}
+
+/// A move a note's view made on its own, which the window's trail records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Moved {
+    /// A link opened `to` in place of `from`.
+    Followed { from: Visit, to: Visit },
+    /// Back or Forward ended: it left `from` if it moved, and found the note gone if `gone`.
+    Stepped {
+        step: Step,
+        from: Option<Visit>,
+        gone: bool,
+    },
 }
 
 /// What a window has shown, on GPUI Kit's browser-style history, whose last entry is what it shows now.
@@ -95,11 +109,13 @@ impl Trail {
 
 enum NavKind {
     Follow(String),
-    Step(Step, Screen),
+    Step(Step, Visit),
 }
 
+impl EventEmitter<Moved> for Shell {}
+
 impl Shell {
-    fn here(&self, cx: &Context<Self>) -> Visit {
+    pub(super) fn here(&self, cx: &App) -> Visit {
         Visit {
             path: self.path.clone(),
             caret: self.page.read(cx).editor.sel.head,
@@ -141,11 +157,9 @@ impl Shell {
         self.navigate(NavKind::Follow(target.to_owned()), window, cx);
     }
 
-    /// Go back or forward a note; a missing file leaves history, an unreadable one stays.
-    pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(to) = self.history.next(step).cloned() {
-            self.navigate(NavKind::Step(step, to), window, cx);
-        }
+    /// Go back or forward to the note `to`, for the window, which hears how it went as [`Moved::Stepped`].
+    pub fn step_to(&mut self, step: Step, to: Visit, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(NavKind::Step(step, to), window, cx);
     }
 
     fn navigate(&mut self, kind: NavKind, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,9 +206,7 @@ impl Shell {
                         }
                     }
                 }
-                NavKind::Step(step, Screen::Note(to)) => {
-                    (to.path, Arrival::Caret(to.caret), Some(step))
-                }
+                NavKind::Step(step, to) => (to.path, Arrival::Caret(to.caret), Some(step)),
             };
             if cx
                 .update(|_, cx| focus_open_note(&path, Some(self_id), arrival.clone(), cx))
@@ -210,30 +222,22 @@ impl Shell {
                 if !s.still_at(&from_path, flushed_rev, cx) {
                     return;
                 }
+                let (mut moved, mut gone) = (false, false);
                 match read {
-                    Ok(loaded) => {
-                        if s.commit_open(loaded, arrival, window, cx).is_ok() {
-                            match step_dir {
-                                Some(step) => s.history.stepped(step, Screen::Note(here)),
-                                None if s.here(cx) != here => {
-                                    let to = Screen::Note(s.here(cx));
-                                    s.history.followed(Screen::Note(here), to)
-                                }
-                                None => {}
-                            }
-                        }
-                    }
+                    Ok(loaded) => moved = s.commit_open(loaded, arrival, window, cx).is_ok(),
                     Err(e) => {
                         s.fail(format!("{path}: {e}"), cx);
-                        if let Some(step) = step_dir
-                            && e.kind() == std::io::ErrorKind::NotFound
-                        {
-                            s.history.forget(step);
-                        }
+                        gone = e.kind() == std::io::ErrorKind::NotFound;
                     }
                 }
-                if step_dir.is_some() {
-                    s.settle_focus(window, cx);
+                let from = moved.then_some(here.clone());
+                match step_dir {
+                    Some(step) => cx.emit(Moved::Stepped { step, from, gone }),
+                    None if moved && s.here(cx) != here => {
+                        let to = s.here(cx);
+                        cx.emit(Moved::Followed { from: here, to });
+                    }
+                    None => {}
                 }
             });
         }));

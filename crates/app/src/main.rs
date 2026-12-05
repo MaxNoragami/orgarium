@@ -11,12 +11,9 @@ mod launch;
 mod licenses;
 mod shell;
 
-use gpui::{
-    App, AppContext, Bounds, Global, KeyBinding, QuitMode, Task, TitlebarOptions, WindowBounds,
-    WindowDecorations, WindowOptions, px, size,
-};
-use runtime::{CanonicalPath, InstanceGuard, InstanceRole, RecentNotes, Request, SingleInstance};
-use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
+use gpui::{App, Global, KeyBinding, QuitMode, Task};
+use runtime::{CanonicalPath, InstanceGuard, InstanceRole, Request, SingleInstance};
+use shell::{GoBack, GoForward, GoHome, Quit, SaveNow};
 use std::path::PathBuf;
 
 struct PrimaryLock(InstanceGuard);
@@ -36,20 +33,9 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(2);
 }
 
-/// The notes to open at launch, and whether it is the latest recent note, opened for want of any named.
-fn initial_notes(
-    notes: Vec<PathBuf>,
-    daemon: bool,
-    recent: &RecentNotes,
-) -> (Vec<CanonicalPath>, bool) {
-    if notes.is_empty() && daemon {
-        return (Vec::new(), false);
-    }
-    if notes.is_empty() {
-        let latest = latest_note(recent).unwrap_or_else(|| fail(cli::USAGE));
-        return (vec![latest], true);
-    }
-    let notes = notes
+/// The notes a launch names, resolved. With none, and no `-d`, the launch shows the dashboard.
+fn initial_notes(notes: Vec<PathBuf>) -> Vec<CanonicalPath> {
+    notes
         .iter()
         .map(|path| {
             CanonicalPath::resolve(path).unwrap_or_else(|e| {
@@ -57,17 +43,7 @@ fn initial_notes(
                 std::process::exit(1)
             })
         })
-        .collect();
-    (notes, false)
-}
-
-/// The newest recent note that is still there.
-pub(crate) fn latest_note(recent: &RecentNotes) -> Option<CanonicalPath> {
-    recent
-        .0
-        .iter()
-        .filter(|n| n.path.is_file())
-        .find_map(|n| CanonicalPath::resolve(&n.path).ok())
+        .collect()
 }
 
 fn main() {
@@ -86,20 +62,26 @@ fn main() {
         Err(e) => fail(format_args!("{e}\n{}", cli::USAGE)),
     };
     let recent = shell::read_recent();
-    let (paths, from_recent) = initial_notes(launch.notes, launch.daemon, &recent.0);
+    let paths = initial_notes(launch.notes);
     let daemon = launch.daemon;
+    let dashboard = paths.is_empty() && !daemon;
+    if daemon && paths.is_empty() && SingleInstance::is_ready() {
+        return report("already running");
+    }
     let standalone = std::env::var_os("ORGARIUM_STANDALONE").is_some();
     // The GUI build has no terminal to give back, so it always runs in the foreground.
     let foreground = launch.foreground || cfg!(all(windows, feature = "windows-gui"));
     if !foreground && !standalone {
-        let notes = if from_recent { &[][..] } else { &paths[..] };
         let flags: &[&str] = if daemon { &["-d"] } else { &[] };
-        std::process::exit(launch::in_background(flags, notes, &paths));
+        std::process::exit(launch::in_background(flags, &paths, &paths));
     }
     let primary = if standalone {
         None
     } else {
         match SingleInstance::acquire(&paths) {
+            InstanceRole::HandedOff if dashboard => {
+                return report("already running, showed the dashboard there");
+            }
             InstanceRole::HandedOff => return report("already running, opened the notes there"),
             InstanceRole::Primary { guard, incoming } => Some((guard, incoming)),
             InstanceRole::Standalone => None,
@@ -139,6 +121,7 @@ fn main() {
                 while let Ok(request) = incoming.recv().await {
                     cx.update(|cx| match request {
                         Request::Open(path) => open_or_focus(path, cx),
+                        Request::Show => shell::show_dashboard(cx),
                         Request::Quit => shell::request_quit(cx),
                     });
                 }
@@ -156,10 +139,10 @@ fn main() {
         })
         .detach();
         cx.spawn(async move |cx| {
-            let mut opened = false;
+            let mut opened = dashboard && cx.update(open_dashboard);
             for path in paths {
                 opened |= cx
-                    .update(|cx| open_or_focus_at(path, None, from_recent, cx))
+                    .update(|cx| open_or_focus_at(path, None, false, cx))
                     .await;
             }
             cx.update(|cx| {
@@ -205,7 +188,7 @@ pub(crate) fn open_or_focus_at(
                 return true;
             }
             let caret = caret.or_else(|| shell::caret_of(&loaded.path, cx));
-            match open_window_with(loaded, caret, cx) {
+            match shell::open_note_window(loaded, caret, cx) {
                 Ok(()) => {
                     cx.activate(true);
                     true
@@ -225,39 +208,18 @@ pub(crate) fn open_or_focus_at(
     })
 }
 
-fn open_window_with(
-    loaded: shell::LoadedNote,
-    caret: Option<usize>,
-    cx: &mut App,
-) -> Result<(), String> {
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(980.), px(840.)),
-            cx,
-        ))),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Orgarium".into()),
-            appears_transparent: true,
-            ..Default::default()
-        }),
-        window_decorations: Some(WindowDecorations::Client),
-        window_min_size: Some(size(px(360.), px(240.))),
-        app_id: Some("orgarium".into()),
-        ..Default::default()
-    };
-    cx.open_window(options, |window, cx| {
-        let shell =
-            cx.new(|cx| Shell::new(loaded.path, loaded.scope, loaded.base, caret, window, cx));
-        let weak = shell.downgrade();
-        window.on_window_should_close(cx, move |w, cx| {
-            weak.update(cx, |s, cx| s.request_close(w, cx))
-                .unwrap_or(true)
-        });
-        shell
-    })
-    .map(|_| ())
-    .map_err(|e| format!("could not open a window: {e}"))
+/// Open a window on the dashboard. False, and reported, if the window does not open.
+fn open_dashboard(cx: &mut App) -> bool {
+    match shell::open_dashboard_window(cx) {
+        Ok(()) => {
+            cx.activate(true);
+            true
+        }
+        Err(e) => {
+            report(e);
+            false
+        }
+    }
 }
 
 fn init(cx: &mut App) {
@@ -274,6 +236,11 @@ fn init(cx: &mut App) {
         KeyBinding::new(&format!("{m}-s"), SaveNow, None),
         KeyBinding::new(back, GoBack, None),
         KeyBinding::new(forward, GoForward, None),
+        KeyBinding::new(
+            shell::header::home_key(cfg!(target_os = "macos")),
+            GoHome,
+            None,
+        ),
     ]);
     shell::header::bind_keys(cx);
 }

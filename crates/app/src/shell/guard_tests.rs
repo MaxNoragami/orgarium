@@ -179,13 +179,7 @@ fn reload_not_dropped_when_overlay_opens_before_store_event_delivery() {
 
     app.update(|cx| crate::open_or_focus(canon.clone(), cx));
     app.run_until_parked();
-    let win = app.update(|cx| {
-        cx.windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<Shell>())
-            .next()
-            .unwrap()
-    });
+    let win = app.update(|cx| super::tests::note_windows(cx).into_iter().next().unwrap());
 
     // External change triggers NoteState reload; lease flips true before Shell::on_store runs.
     std::fs::write(&path, "updated externally\n").unwrap();

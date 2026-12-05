@@ -6,10 +6,11 @@ use gpui::{
 };
 use notebook::Scope;
 use runtime::{
-    CanonicalPath, DocumentStore, Notebook, QuitSignal, RecentNotes, RecentWriter, SaveError,
+    CanonicalPath, DocumentStore, ListedNotebook, Notebook, QuitSignal, RecentNotes, RecentWriter,
+    SaveError,
 };
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,6 +23,8 @@ struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
     /// The folders `config.toml` lists, with symbolic links resolved.
     listed: Arc<Vec<PathBuf>>,
+    /// The names `config.toml` gives some of them.
+    names: Arc<HashMap<PathBuf, String>>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     recent: RecentNotes,
     /// None when the list did not read, so a broken file is never written over.
@@ -90,8 +93,8 @@ pub(super) fn set_recent_file_for_test(file: PathBuf, cx: &mut App) {
     set_recent(read_recent_in(file), cx);
 }
 
-#[cfg(test)]
-pub(super) fn recent_for_test(cx: &App) -> RecentNotes {
+/// The recent notes, newest first.
+pub(super) fn recent(cx: &App) -> RecentNotes {
     cx.try_global::<Notebooks>()
         .map(|n| n.recent.clone())
         .unwrap_or_default()
@@ -155,8 +158,8 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-/// The folders `config.toml` lists that exist, with symbolic links resolved. A broken config is reported.
-pub fn read_listed() -> Vec<PathBuf> {
+/// The notebooks `config.toml` lists whose folders exist, with symbolic links resolved. A broken config is reported.
+pub fn read_listed() -> Vec<ListedNotebook> {
     let Some(file) = runtime::ConfigFile::user() else {
         return Vec::new();
     };
@@ -164,7 +167,12 @@ pub fn read_listed() -> Vec<PathBuf> {
         Ok(config) => config
             .notebooks
             .into_iter()
-            .filter_map(|n| n.path.canonicalize().ok())
+            .filter_map(|n| {
+                Some(ListedNotebook {
+                    path: n.path.canonicalize().ok()?,
+                    ..n
+                })
+            })
             .collect(),
         Err(e) => {
             crate::report(e);
@@ -174,10 +182,21 @@ pub fn read_listed() -> Vec<PathBuf> {
 }
 
 /// Take `listed` as the notebooks the config lists, for the notes opened from now on.
-pub fn set_listed(listed: Vec<PathBuf>, cx: &mut App) {
+pub fn set_listed(listed: Vec<ListedNotebook>, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
-        n.listed = Arc::new(listed);
+        let named = listed
+            .iter()
+            .filter_map(|l| Some((l.path.clone(), l.name.clone()?)));
+        n.names = Arc::new(named.collect());
+        n.listed = Arc::new(listed.into_iter().map(|l| l.path).collect());
     }
+}
+
+/// The names the config gives listed notebooks, by folder.
+pub(super) fn names(cx: &App) -> Arc<HashMap<PathBuf, String>> {
+    cx.try_global::<Notebooks>()
+        .map(|n| Arc::clone(&n.names))
+        .unwrap_or_default()
 }
 
 pub(super) fn listed(cx: &App) -> Arc<Vec<PathBuf>> {
@@ -222,29 +241,30 @@ pub(super) fn focus_open_note(
     arrival: Arrival,
     cx: &mut App,
 ) -> bool {
-    let Some(win) = live_shells(skip, cx)
+    let Some((handle, shell)) = live_shells(skip, cx)
         .into_iter()
         .find(|(_, s)| s.read(cx).path == *path)
-        .and_then(|(h, _)| h.downcast::<Shell>())
     else {
         return false;
     };
-    win.update(cx, |s, window, cx| {
-        let at = match arrival {
-            Arrival::Caret(at) => Some(at),
-            Arrival::Id(id) => find(&s.page, s.path.as_path(), id.as_deref(), cx)
-                .ok()
-                .flatten(),
-        };
-        if let Some(at) = at {
-            s.page.update(cx, |p, cx| {
-                p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
-            });
-        }
-        window.activate_window();
-        cx.activate(true);
-    })
-    .is_ok()
+    handle
+        .update(cx, |_, window, cx| {
+            let (page, path) = (shell.read(cx).page.clone(), shell.read(cx).path.clone());
+            let at = match arrival {
+                Arrival::Caret(at) => Some(at),
+                Arrival::Id(id) => find(&page, path.as_path(), id.as_deref(), cx)
+                    .ok()
+                    .flatten(),
+            };
+            if let Some(at) = at {
+                page.update(cx, |p, cx| {
+                    p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
+                });
+            }
+            window.activate_window();
+            cx.activate(true);
+        })
+        .is_ok()
 }
 
 /// Keep every open note's caret, and write the recent notes. Done once the list is on disk.

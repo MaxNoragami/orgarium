@@ -175,8 +175,9 @@ fn open_in_running_hands_off_without_taking_the_lock() {
     };
     assert!(
         SingleInstance::open_in_running_in(&root, &[]),
-        "an empty hand-off checks the app answers"
+        "an empty hand-off reaches the app"
     );
+    assert_eq!(recv(&incoming), Request::Show, "which shows the dashboard");
     assert!(SingleInstance::open_in_running_in(
         &root,
         std::slice::from_ref(&pa)
@@ -214,4 +215,20 @@ fn quit_reaches_the_running_app_and_fails_with_none() {
     };
     assert!(SingleInstance::ask_to_quit_in(&root));
     assert_eq!(recv(&incoming), Request::Quit);
+}
+
+#[test]
+fn a_launch_with_no_notes_asks_the_running_app_to_show_the_dashboard() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
+        InstanceRole::Primary { guard, incoming } => (guard, incoming),
+        _ => panic!("must become primary"),
+    };
+    assert!(matches!(
+        SingleInstance::acquire_in(&root, &[]),
+        InstanceRole::HandedOff
+    ));
+    assert_eq!(recv(&incoming), Request::Show);
+    assert!(incoming.try_recv().is_err(), "and nothing else");
 }

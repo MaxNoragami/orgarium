@@ -16,6 +16,8 @@ const POLL_STEP: Duration = Duration::from_millis(10);
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
     Open(CanonicalPath),
+    /// A launch named no notes: show the dashboard.
+    Show,
     Quit,
 }
 
@@ -198,6 +200,9 @@ fn serve_loop(
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("open") {
+            if rest.is_empty() {
+                let _ = tx.try_send(Request::Show);
+            }
             for raw in rest.split('\t').filter(|s| !s.is_empty()) {
                 if let Some(decoded) = decode_path(raw)
                     && let Ok(canon) = CanonicalPath::resolve(&decoded)

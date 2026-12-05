@@ -1,5 +1,9 @@
-use super::{Shell, Step};
-use gpui::{Entity, TestAppContext, TestDispatcher, VisualTestContext, px, size};
+use super::frame::Frame;
+use super::{Shell, history::Step};
+use gpui::{
+    App, Context, Entity, TestAppContext, TestDispatcher, VisualTestContext, Window, WindowHandle,
+    px, size,
+};
 use std::{fs, path::Path, path::PathBuf, time::Duration};
 
 /// `key` with the platform's command modifier, as the app binds it: Cmd on macOS, Ctrl elsewhere.
@@ -44,18 +48,78 @@ pub(super) fn open(
         let mut listed = super::registry::listed(cx).to_vec();
         if let notebook::Scope::Loose(_) = notebook::Scope::for_note(canon.as_path(), &listed) {
             listed.push(canon.as_path().parent().unwrap().to_path_buf());
-            super::registry::set_listed(listed, cx);
+            super::registry::set_listed(listed.into_iter().map(folder).collect(), cx);
         }
     });
     let listed = app.update(|cx| super::registry::listed(cx));
-    let (shell, cx) = app.add_window_view(move |window, cx| {
+    let (frame, cx) = app.add_window_view(move |window, cx| {
         let scope = notebook::Scope::for_note(canon.as_path(), &listed);
         let base = runtime::read_note(&canon).unwrap();
-        Shell::new(canon, scope, base, None, window, cx)
+        let loaded = super::doc::LoadedNote {
+            path: canon,
+            scope,
+            base,
+        };
+        Frame::note(loaded, None, window, cx)
     });
+    let shell = frame.read_with(cx, |f, _| f.shell().unwrap().clone());
     cx.simulate_resize(size(px(900.), px(800.)));
     cx.run_until_parked();
     (shell, cx)
+}
+
+/// `path` as a notebook the config lists, with no name or colour.
+pub(super) fn folder(path: PathBuf) -> runtime::ListedNotebook {
+    runtime::ListedNotebook {
+        path,
+        name: None,
+        color: None,
+    }
+}
+
+/// The window `cx` drives.
+pub(super) fn frame(cx: &mut VisualTestContext) -> Entity<Frame> {
+    cx.update(|window, _| window.root::<Frame>().flatten().unwrap())
+}
+
+/// A window that shows a note, reached through the note's view, as tests reached a window before it held other screens.
+#[derive(Clone)]
+pub(super) struct NoteWindow {
+    frame: WindowHandle<Frame>,
+    shell: Entity<Shell>,
+}
+
+impl NoteWindow {
+    pub fn update<R>(
+        &self,
+        cx: &mut App,
+        f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) -> R,
+    ) -> Result<R, ()> {
+        let shell = self.shell.clone();
+        (self.frame)
+            .update(cx, |_, window, cx| {
+                shell.update(cx, |s, cx| f(s, window, cx))
+            })
+            .map_err(|_| ())
+    }
+
+    pub fn read_with<R>(&self, cx: &App, f: impl FnOnce(&Shell, &App) -> R) -> Result<R, ()> {
+        Ok(f(self.shell.read(cx), cx))
+    }
+}
+
+/// The windows that show a note.
+pub(super) fn note_windows(cx: &App) -> Vec<NoteWindow> {
+    let windows = cx
+        .windows()
+        .into_iter()
+        .filter_map(|w| w.downcast::<Frame>());
+    windows
+        .filter_map(|frame| {
+            let shell = frame.read(cx).ok()?.shell()?.clone();
+            Some(NoteWindow { frame, shell })
+        })
+        .collect()
 }
 
 pub(super) fn text(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> String {
@@ -173,8 +237,10 @@ fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
     let at = follow(&shell, cx, "target");
     shell.read_with(cx, |s, _| {
         assert_eq!(s.path.as_path(), a);
-        assert!(!s.history.can(Step::Back) && !s.history.can(Step::Forward));
         assert!(s.error.is_some(), "the failure shows");
+    });
+    frame(cx).read_with(cx, |f, _| {
+        assert!(!f.history.can(Step::Back) && !f.history.can(Step::Forward));
     });
     assert_eq!(text(&shell, cx), a_text);
     assert_eq!(caret(&shell, cx), at);
