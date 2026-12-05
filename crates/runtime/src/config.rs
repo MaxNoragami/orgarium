@@ -16,6 +16,8 @@ pub struct Config {
 pub struct ListedNotebook {
     /// The folder: `~` expanded, a relative path taken from the config's folder, `.` and `..` resolved.
     pub path: PathBuf,
+    /// The name the user gave it, if any. Without one, the app shows the folder's name.
+    pub name: Option<String>,
     /// The colour the user named, if any. The theme says what a name means.
     pub color: Option<String>,
 }
@@ -122,14 +124,15 @@ impl ConfigFile {
             Some(None) => return Err(self.invalid(format!("notebook {n}: path is not a string"))),
             None => return Err(self.invalid(format!("notebook {n}: path is missing"))),
         };
-        let color = match t.get("color").map(Item::as_str) {
-            None => None,
-            Some(Some(color)) => Some(color.to_owned()),
-            Some(None) => return Err(self.invalid(format!("notebook {n}: color is not a string"))),
+        let text = |key: &str| match t.get(key).map(Item::as_str) {
+            None => Ok(None),
+            Some(Some(text)) => Ok(Some(text.to_owned())),
+            Some(None) => Err(self.invalid(format!("notebook {n}: {key} is not a string"))),
         };
         Ok(ListedNotebook {
             path: self.expand(path),
-            color,
+            name: text("name")?,
+            color: text("color")?,
         })
     }
 
