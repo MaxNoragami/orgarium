@@ -101,6 +101,7 @@ fn main() {
             InstanceRole::Standalone => None,
         }
     };
+    let listed = shell::read_listed();
     let (url_tx, url_rx) = async_channel::unbounded::<PathBuf>();
     let status = std::rc::Rc::new(std::cell::Cell::new(0));
     let app = gpui_platform::application();
@@ -112,6 +113,7 @@ fn main() {
     let (watched, failed) = (status.clone(), status.clone());
     app.run(move |cx: &mut App| {
         init(cx);
+        shell::set_listed(listed, cx);
         shell::watch_exit_status(watched, cx);
         if daemon {
             cx.set_quit_mode(QuitMode::Explicit);
@@ -243,7 +245,7 @@ fn open_window_with(
     };
     cx.open_window(options, |window, cx| {
         let shell =
-            cx.new(|cx| Shell::new(loaded.path, loaded.root, loaded.base, caret, window, cx));
+            cx.new(|cx| Shell::new(loaded.path, loaded.scope, loaded.base, caret, window, cx));
         let weak = shell.downgrade();
         window.on_window_should_close(cx, move |w, cx| {
             weak.update(cx, |s, cx| s.request_close(w, cx))

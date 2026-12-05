@@ -1,5 +1,7 @@
 //! Notes in a folder tree: titles, Org IDs, in-memory link resolution, and incremental index state.
+mod scope;
 use org_model::{BlockKind, Document, DrawerBody};
+pub use scope::{Filter, Scope};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -39,15 +41,6 @@ pub enum Place {
     Heading(usize),
 }
 
-/// The notes folder for `file`: the nearest ancestor holding `.git` or `.orgarium`, else the file's own folder.
-pub fn root_for(file: &Path) -> PathBuf {
-    let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
-    dir.ancestors()
-        .find(|d| d.join(".git").exists() || d.join(".orgarium").exists())
-        .map(Path::to_path_buf)
-        .unwrap_or(dir)
-}
-
 /// Parse `target` relative to `from` without touching the filesystem.
 pub fn parse_link(target: &str, from: &Path) -> Option<LinkTarget> {
     if let Some(id) = target.strip_prefix("id:") {
@@ -66,39 +59,6 @@ pub fn parse_link(target: &str, from: &Path) -> Option<LinkTarget> {
     target
         .contains(':')
         .then(|| LinkTarget::External(target.to_owned()))
-}
-
-/// Walk `.org` files under `root`, skipping hidden folders and symlinked directories.
-pub fn walk_org_files(root: &Path, mut cancelled: impl FnMut() -> bool) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        if cancelled() {
-            break;
-        }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
-            {
-                continue;
-            }
-            let Ok(ft) = entry.file_type() else {
-                continue;
-            };
-            if ft.is_dir() && !ft.is_symlink() {
-                stack.push(path);
-            } else if path.extension().is_some_and(|e| e == "org") {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    files
 }
 
 fn id_of(drawer: &BlockKind) -> Option<String> {
@@ -213,10 +173,10 @@ impl Index {
         }
     }
 
-    /// Synchronously read every `.org` file under `root` (used by tests and reference checks).
+    /// Synchronously read every note the folder `root` covers (used by tests and reference checks).
     pub fn scan(root: &Path) -> Self {
         let mut notes = Vec::new();
-        for path in walk_org_files(root, || false) {
+        for path in Scope::Folder(root.to_path_buf()).scan(|| false).0 {
             if let Ok(src) = std::fs::read_to_string(&path) {
                 notes.extend(notes_in(&org_syntax::parse(&src), &path));
             }

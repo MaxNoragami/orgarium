@@ -1,5 +1,5 @@
 use gpui::{AppContext, TestAppContext};
-use notebook::Index;
+use notebook::{Index, Scope};
 use notify::event::{CreateKind, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
 use runtime::test_support::IoPause;
 use runtime::{DocumentStore, Notebook, WATCH_DEBOUNCE, WatchEvent, WatchSource, start_os_watcher};
@@ -18,7 +18,14 @@ async fn notebook_applies_disk_modifications_and_deletions(cx: &mut TestAppConte
 
     let store = cx.new(|_| DocumentStore::new());
     let (_tx, rx) = async_channel::unbounded();
-    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store,
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
     cx.run_until_parked();
     assert_eq!(nb.read_with(cx, |n, _| n.snapshot().notes().len()), 2);
 
@@ -51,7 +58,14 @@ async fn watcher_coalesces_events_filters_hidden_and_rescans_on_errors(cx: &mut 
 
     let (tx, rx) = async_channel::unbounded();
     let store = cx.new(|_| DocumentStore::new());
-    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store,
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
     cx.run_until_parked();
     assert!(nb.read_with(cx, |n, _| n.snapshot().notes().is_empty()));
 
@@ -109,7 +123,14 @@ async fn directory_create_rename_and_remove_trigger_rescan(cx: &mut TestAppConte
     let root = dir.path().canonicalize().unwrap();
     let (tx, rx) = async_channel::unbounded();
     let store = cx.new(|_| DocumentStore::new());
-    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store,
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
     cx.run_until_parked();
 
     let sub = root.join("sub");
@@ -162,7 +183,7 @@ fn real_os_watcher_reports_org_file_modifications() {
     let note = root.join("note.org");
     fs::write(&note, "initial\n").unwrap();
 
-    let (_watcher, rx) = start_os_watcher(&root).unwrap();
+    let (_watcher, rx) = start_os_watcher(&Scope::Folder(root.clone())).unwrap();
     fs::write(&note, "updated\n").unwrap();
 
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -186,6 +207,102 @@ async fn notebook_open_with_os_source_handles_missing_dir_without_blocking(
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("does-not-exist");
     let store = cx.new(|_| DocumentStore::new());
-    let _nb = cx.update(|cx| Notebook::open(missing, store, WatchSource::Os, cx));
+    let _nb = cx.update(|cx| Notebook::open(Scope::Folder(missing), store, WatchSource::Os, cx));
     cx.run_until_parked();
+}
+
+/// Send `paths` as modified, wait out the debounce, and settle.
+fn modified(
+    tx: &async_channel::Sender<notify::Result<Event>>,
+    paths: &[&std::path::Path],
+    cx: &mut TestAppContext,
+) {
+    for p in paths {
+        let ev = Event::new(EventKind::Modify(ModifyKind::Any)).add_path(p.to_path_buf());
+        tx.try_send(Ok(ev)).unwrap();
+    }
+    cx.executor().advance_clock(WATCH_DEBOUNCE);
+    cx.run_until_parked();
+}
+
+fn note_paths(nb: &gpui::Entity<Notebook>, cx: &mut TestAppContext) -> Vec<std::path::PathBuf> {
+    nb.read_with(cx, |n, _| {
+        n.snapshot()
+            .notes()
+            .iter()
+            .map(|n| n.path.clone())
+            .collect()
+    })
+}
+
+#[gpui::test]
+async fn in_a_repository_ignored_changes_read_nothing_and_an_ignore_file_change_rescans(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::create_dir_all(root.join("target/debug")).unwrap();
+    fs::write(root.join(".gitignore"), "target/\n").unwrap();
+    let (a, built) = (root.join("a.org"), root.join("target/built.org"));
+    fs::write(&a, "#+title: A\n").unwrap();
+    fs::write(&built, "#+title: Built\n").unwrap();
+    let (tx, rx) = async_channel::unbounded();
+    let store = cx.new(|_| DocumentStore::new());
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store,
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(note_paths(&nb, cx), std::slice::from_ref(&a));
+
+    let pause = IoPause::before();
+    let new_dir =
+        Event::new(EventKind::Create(CreateKind::Folder)).add_path(root.join("target/debug"));
+    tx.try_send(Ok(new_dir)).unwrap();
+    modified(&tx, &[&built], cx);
+    assert_eq!(
+        pause.count(),
+        0,
+        "a change in an ignored folder reads nothing, not even a rescan"
+    );
+    pause.disarm();
+
+    fs::write(root.join(".gitignore"), "").unwrap();
+    modified(&tx, &[&root.join(".gitignore")], cx);
+    assert_eq!(
+        note_paths(&nb, cx),
+        [a, built],
+        "the new rules apply after a rescan"
+    );
+}
+
+#[gpui::test]
+async fn a_loose_note_follows_only_itself(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (note, other) = (root.join("note.org"), root.join("other.org"));
+    fs::write(&note, "#+title: Note\n").unwrap();
+    fs::write(&other, "#+title: Other\n").unwrap();
+    let (tx, rx) = async_channel::unbounded();
+    let store = cx.new(|_| DocumentStore::new());
+    let scope = Scope::Loose(note.clone());
+    let nb = cx.update(|cx| Notebook::open(scope, store, WatchSource::Channel(rx), cx));
+    cx.run_until_parked();
+    assert_eq!(note_paths(&nb, cx), std::slice::from_ref(&note));
+    assert_eq!(nb.read_with(cx, |n, _| n.root().to_path_buf()), root);
+
+    fs::write(&other, "#+title: Other again\n").unwrap();
+    fs::write(&note, "#+title: Note again\n").unwrap();
+    modified(&tx, &[&other, &note], cx);
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
+    assert_eq!(note_paths(&nb, cx), std::slice::from_ref(&note));
+    assert_eq!(
+        snap.title_of("file:note.org", &note).as_deref(),
+        Some("Note again")
+    );
 }

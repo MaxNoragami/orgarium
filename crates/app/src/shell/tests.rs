@@ -38,11 +38,20 @@ pub(super) fn open(
     path: PathBuf,
 ) -> (Entity<Shell>, &mut VisualTestContext) {
     app.update(crate::init);
+    // A note in no notebook gets its folder listed, as a user would, so links between the test's notes resolve.
+    let canon = runtime::CanonicalPath::resolve(&path).unwrap();
+    app.update(|cx| {
+        let mut listed = super::registry::listed(cx).to_vec();
+        if let notebook::Scope::Loose(_) = notebook::Scope::for_note(canon.as_path(), &listed) {
+            listed.push(canon.as_path().parent().unwrap().to_path_buf());
+            super::registry::set_listed(listed, cx);
+        }
+    });
+    let listed = app.update(|cx| super::registry::listed(cx));
     let (shell, cx) = app.add_window_view(move |window, cx| {
-        let canon = runtime::CanonicalPath::resolve(&path).unwrap();
-        let root = notebook::root_for(canon.as_path());
+        let scope = notebook::Scope::for_note(canon.as_path(), &listed);
         let base = runtime::read_note(&canon).unwrap();
-        Shell::new(canon, root, base, None, window, cx)
+        Shell::new(canon, scope, base, None, window, cx)
     });
     cx.simulate_resize(size(px(900.), px(800.)));
     cx.run_until_parked();

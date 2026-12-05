@@ -1,37 +1,20 @@
-//! Unified notebook entity owning the folder watcher, generation-ordered index, and store event routing.
+//! Unified notebook entity owning the watcher, generation-ordered index, and store event routing.
 use crate::io::unblock;
 use crate::path::CanonicalPath;
 use crate::store::DocumentStore;
-use gpui::{App, AppContext, AsyncApp, Context, Entity, EventEmitter, Priority, Task, WeakEntity};
-use notebook::{Index, Note, notes_in, walk_org_files};
-use notify::event::{CreateKind, ModifyKind, RemoveKind};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use crate::watch::{WatchEvent, WatchSource, debounce_loop, start_os_watcher};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Task};
+use notebook::{Filter, Index, Note, Scope, notes_in};
+use notify::RecommendedWatcher;
 use org_model::Document;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 /// Default number of `.org` files read and parsed per background batch.
 const INDEX_BATCH_SIZE: usize = 32;
-/// Coalescing window for bursts of filesystem events (such as `git checkout`).
-pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
-
-/// Coalesced filesystem notification for a watched notebook root.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WatchEvent {
-    Changed(Vec<PathBuf>),
-    Rescan,
-}
-
-/// Source of raw filesystem events for [`Notebook::open`].
-pub enum WatchSource {
-    Os,
-    Channel(async_channel::Receiver<notify::Result<Event>>),
-}
-
 struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
@@ -142,6 +125,9 @@ impl LiveIndex {
 
 /// Owns one notebook's watcher, generation-ordered index, and scan/refresh tasks, emitting `Arc<Index>` snapshots.
 pub struct Notebook {
+    scope: Scope,
+    /// Which changes count: by the scope alone until the first scan reads the ignore files.
+    filter: Arc<Filter>,
     index: LiveIndex,
     snapshot: Arc<Index>,
     store: Entity<DocumentStore>,
@@ -156,22 +142,23 @@ pub struct Notebook {
 impl EventEmitter<Arc<Index>> for Notebook {}
 
 impl Notebook {
-    /// Open `root`, activating `source` before the initial scan and routing events to index and `store`.
+    /// Open the notebook `scope` covers, activating `source` before the initial scan and routing events to `store`.
     pub fn open(
-        root: PathBuf,
+        scope: Scope,
         store: Entity<DocumentStore>,
         source: WatchSource,
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx| {
-            let index = LiveIndex::new(root.clone());
+            let index = LiveIndex::new(scope.root().to_path_buf());
             let snapshot = index.snapshot();
+            let watched = scope.clone();
             let _watch_task = cx.spawn(async move |this, cx| {
                 let rx = match source {
                     WatchSource::Channel(rx) => Some(rx),
                     WatchSource::Os => {
-                        let (bg, r) = (cx.background_executor().clone(), root.clone());
-                        match unblock(&bg, move || start_os_watcher(&r)).await {
+                        let bg = cx.background_executor().clone();
+                        match unblock(&bg, move || start_os_watcher(&watched)).await {
                             Ok((w, rx)) => {
                                 if this
                                     .update(cx, |nb: &mut Self, _| nb._watcher = Some(w))
@@ -189,10 +176,12 @@ impl Notebook {
                     return;
                 }
                 if let Some(rx) = rx {
-                    debounce_loop(this, cx, root, rx).await;
+                    debounce_loop(this, cx, rx).await;
                 }
             });
             Self {
+                filter: Arc::new(scope.filter()),
+                scope,
                 index,
                 snapshot,
                 store,
@@ -216,6 +205,14 @@ impl Notebook {
 
     pub fn root(&self) -> &Path {
         self.index.root()
+    }
+
+    pub fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
+    pub(crate) fn filter(&self) -> Arc<Filter> {
+        Arc::clone(&self.filter)
     }
 
     pub fn update_from_doc(
@@ -258,11 +255,8 @@ impl Notebook {
     }
 
     fn start_scan(&mut self, cx: &mut Context<Self>) {
-        let (root, batch_size, scan_gen) = (
-            self.index.root().to_path_buf(),
-            self.batch_size,
-            self.index.next_gen(),
-        );
+        let (scope, batch_size, scan_gen) =
+            (self.scope.clone(), self.batch_size, self.index.next_gen());
         self.scan_task = Some(cx.spawn(async move |this, cx| {
             let cancel = Arc::new(AtomicBool::new(false));
             let (_guard, bg, wc) = (
@@ -270,10 +264,15 @@ impl Notebook {
                 cx.background_executor().clone(),
                 Arc::clone(&cancel),
             );
-            let files = unblock(&bg, move || {
-                walk_org_files(&root, || wc.load(Ordering::Acquire))
-            })
-            .await;
+            let (files, filter) =
+                unblock(&bg, move || scope.scan(|| wc.load(Ordering::Acquire))).await;
+            if cancel.load(Ordering::Acquire)
+                || this
+                    .update(cx, |nb, _| nb.filter = Arc::new(filter))
+                    .is_err()
+            {
+                return;
+            }
             let mut seen: HashSet<PathBuf> = files.iter().cloned().collect();
             for chunk in files.chunks(batch_size) {
                 if cancel.load(Ordering::Acquire) {
@@ -335,95 +334,6 @@ impl Notebook {
         let snap = self.index.snapshot();
         self.snapshot = Arc::clone(&snap);
         cx.emit(snap);
-    }
-}
-
-/// Start the OS recursive watcher for `root`, returning the watcher handle and raw notify channel.
-pub fn start_os_watcher(
-    root: &Path,
-) -> notify::Result<(
-    RecommendedWatcher,
-    async_channel::Receiver<notify::Result<Event>>,
-)> {
-    let (tx, rx) = async_channel::unbounded();
-    let mut watcher = notify::recommended_watcher(move |res| {
-        let _ = tx.try_send(res);
-    })?;
-    watcher.watch(root, RecursiveMode::Recursive)?;
-    Ok((watcher, rx))
-}
-
-async fn debounce_loop(
-    this: WeakEntity<Notebook>,
-    cx: &mut AsyncApp,
-    root: PathBuf,
-    rx: async_channel::Receiver<notify::Result<Event>>,
-) {
-    let (mut paths, mut rescan) = (BTreeSet::new(), false);
-    while let Ok(first) = rx.recv().await {
-        collect(first, &root, &mut paths, &mut rescan);
-        cx.background_executor().timer(WATCH_DEBOUNCE).await;
-        while let Ok(more) = rx.try_recv() {
-            collect(more, &root, &mut paths, &mut rescan);
-        }
-        let event = if rescan {
-            paths.clear();
-            rescan = false;
-            Some(WatchEvent::Rescan)
-        } else {
-            (!paths.is_empty())
-                .then(|| WatchEvent::Changed(std::mem::take(&mut paths).into_iter().collect()))
-        };
-        if let Some(ev) = event
-            && this
-                .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx))
-                .is_err()
-        {
-            return;
-        }
-    }
-}
-
-fn collect(
-    msg: notify::Result<Event>,
-    root: &Path,
-    paths: &mut BTreeSet<PathBuf>,
-    rescan: &mut bool,
-) {
-    let Ok(ev) = msg else {
-        *rescan = true;
-        return;
-    };
-    if ev.need_rescan() {
-        *rescan = true;
-        return;
-    }
-    if matches!(ev.kind, EventKind::Access(_)) {
-        return;
-    }
-    let dir_kind = matches!(
-        ev.kind,
-        EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder)
-    );
-    let maybe_dir_gone = matches!(
-        ev.kind,
-        EventKind::Modify(ModifyKind::Name(_)) | EventKind::Remove(RemoveKind::Any)
-    );
-    for path in ev.paths {
-        let rel = path.strip_prefix(root).unwrap_or(&path);
-        if rel
-            .components()
-            .any(|c| matches!(c, Component::Normal(n) if n.to_string_lossy().starts_with('.')))
-        {
-            continue;
-        }
-        if dir_kind || path.is_dir() || (maybe_dir_gone && path.extension().is_none()) {
-            *rescan = true;
-            return;
-        }
-        if path.extension().is_some_and(|e| e == "org") {
-            paths.insert(path);
-        }
     }
 }
 

@@ -1,5 +1,5 @@
 use gpui::{AppContext, TestAppContext};
-use notebook::{Index, notes_in};
+use notebook::{Index, Scope, notes_in};
 use runtime::test_support::IoPause;
 use runtime::{CanonicalPath, DocumentStore, LiveIndex, Notebook, WatchEvent, WatchSource};
 use std::collections::HashSet;
@@ -94,7 +94,14 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
     let pause = IoPause::before();
     let store = cx.new(|_| DocumentStore::new());
     let (_tx, rx) = async_channel::unbounded();
-    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store,
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
     nb.update(cx, |n, _| n.set_batch_size(2));
     let updates = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&updates);
@@ -143,7 +150,8 @@ async fn update_from_doc_skips_republish_on_body_only_edit(cx: &mut TestAppConte
 
     let store = cx.new(|_| DocumentStore::new());
     let (_tx, rx) = async_channel::unbounded();
-    let nb = cx.update(|cx| Notebook::open(root, store, WatchSource::Channel(rx), cx));
+    let nb =
+        cx.update(|cx| Notebook::open(Scope::Folder(root), store, WatchSource::Channel(rx), cx));
     cx.run_until_parked();
 
     let publishes = Arc::new(Mutex::new(0usize));
@@ -190,7 +198,8 @@ async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
     let pause = IoPause::before();
     let store = cx.new(|_| DocumentStore::new());
     let (_tx, rx) = async_channel::unbounded();
-    let nb = cx.update(|cx| Notebook::open(root, store, WatchSource::Channel(rx), cx));
+    let nb =
+        cx.update(|cx| Notebook::open(Scope::Folder(root), store, WatchSource::Channel(rx), cx));
     nb.update(cx, |n, _| n.set_batch_size(1));
 
     cx.run_until_parked();
@@ -225,7 +234,14 @@ async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
 
     let store = cx.new(|_| DocumentStore::new());
     let (_tx, rx) = async_channel::unbounded();
-    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store,
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
     nb.update(cx, |n, _| n.set_batch_size(1));
     cx.run_until_parked();
     assert_eq!(
@@ -283,7 +299,14 @@ async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContex
 
     let store = cx.new(|_| DocumentStore::new());
     let (_tx, rx) = async_channel::unbounded();
-    let nb = cx.update(|cx| Notebook::open(root.clone(), store, WatchSource::Channel(rx), cx));
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store,
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
     cx.run_until_parked();
     assert_eq!(
         nb.read_with(cx, |n, _| n
