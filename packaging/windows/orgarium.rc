@@ -1,0 +1,2 @@
+// The app icon, as resource 1: GPUI gives it to every window, and Explorer shows it for the program.
+1 ICON "orgarium.ico"

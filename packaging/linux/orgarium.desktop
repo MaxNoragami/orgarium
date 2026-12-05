@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Orgarium
+GenericName=Note Editor
+Comment=Edit Org notes
+Exec=orgarium %F
+TryExec=orgarium
+Icon=orgarium
+StartupWMClass=orgarium
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/org;
+Keywords=org;notes;outline;

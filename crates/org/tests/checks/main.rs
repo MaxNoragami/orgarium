@@ -1,4 +1,4 @@
-//! Every parser check over every input source: fixed examples, random documents, and real notes; and, for `make docs-fuzz`, the live docs.
+//! Every parser check over every input source: fixed examples, random documents, and real notes; and, for `make test-docs`, the live docs.
 mod element;
 mod emacs;
 mod exceptions;
@@ -93,7 +93,7 @@ fn docs_documents(seed: u64, n: usize) -> impl Iterator<Item = Input> {
 }
 
 #[test]
-#[ignore = "the live docs; make docs-fuzz"]
+#[ignore = "the live docs; make test-docs"]
 fn docs_pass_the_parser_checks() {
     parser_checks("docs", testkit::docs());
     parser_checks(
@@ -103,7 +103,7 @@ fn docs_pass_the_parser_checks() {
 }
 
 #[test]
-#[ignore = "the live docs; make docs-fuzz"]
+#[ignore = "the live docs; make test-docs"]
 fn docs_read_as_emacs_reads_them() {
     emacs_checks("docs", &testkit::docs(), false);
     emacs_check(
@@ -119,13 +119,13 @@ fn docs_read_as_emacs_reads_them() {
 }
 
 #[test]
-#[ignore = "real notes; make corpus"]
+#[ignore = "real notes; make test-corpus"]
 fn corpus_notes_pass_the_parser_checks() {
     parser_checks("real notes", testkit::notes());
 }
 
 #[test]
-#[ignore = "real notes; make corpus"]
+#[ignore = "real notes; make test-corpus"]
 fn corpus_notes_read_as_emacs_reads_them() {
     emacs_checks("real notes", &testkit::notes(), true);
 }
