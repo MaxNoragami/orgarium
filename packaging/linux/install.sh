@@ -19,6 +19,7 @@ while [ $# -gt 0 ]; do
 	*) echo "install.sh: unknown option $1" >&2; exit 2 ;;
 	esac
 done
+case $prefix in /*) ;; *) prefix=$PWD/$prefix ;; esac
 bin=$prefix/bin/orgarium
 share=$prefix/share
 # The menu entry, icons and file type, as paths under share.
@@ -33,7 +34,7 @@ refresh() {
 	fi
 	# Only update an icon cache that is already there: a cache made here
 	# would go stale when other apps add icons without updating it.
-	touch "$share/icons/hicolor" 2>/dev/null || true
+	if [ -d "$share/icons/hicolor" ]; then touch "$share/icons/hicolor"; fi
 	if [ -f "$share/icons/hicolor/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null; then
 		gtk-update-icon-cache -qtf "$share/icons/hicolor" || true
 	fi

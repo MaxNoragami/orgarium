@@ -90,8 +90,7 @@ fn spawn(
     cmd.spawn()
 }
 
-/// The program that runs the app: on Windows, the GUI build that the installer puts one folder above this console
-/// build in `bin`, so the app opens no console window. Anywhere else, or when there is none, this program.
+/// The program that runs the app: on Windows the GUI build one folder above `bin`, if there, else this program.
 fn app_exe() -> std::io::Result<PathBuf> {
     let me = std::env::current_exe()?;
     #[cfg(windows)]

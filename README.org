@@ -18,7 +18,7 @@ Releases are on the [[https://github.com/andyp1xe1/orgarium/releases][releases p
   curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh
   #+end_src
 
-  It downloads the latest release, checks it, and runs its ~install.sh~, which puts ~orgarium~ in =~/.local/bin= and adds Orgarium to the app menu. Run it again to update. To remove Orgarium, run ~sh -s -- --uninstall~ in place of ~sh~. While the repository is private, download with ~gh~, signed in: ~gh release download -R andyp1xe1/orgarium -p get.sh -O - | sh~.
+  It downloads the latest release, checks it, and runs its ~install.sh~, which puts ~orgarium~ in =~/.local/bin= and adds Orgarium to the app menu. Run it again to update. To remove Orgarium, run ~sh -s -- --uninstall~ in place of ~sh~.
 
   Or unpack ~orgarium-VERSION-ARCH-linux.tar.gz~ yourself and run ~./install.sh~.
 - Windows: run ~orgarium-VERSION-x86_64-windows-setup.exe~. It installs for your user, with no administrator rights, and puts ~orgarium~ on your ~PATH~.

@@ -2,24 +2,13 @@
 
 This brief says how Orgarium gets from a tag to an installed app on Linux and Windows.
 
-* Where it starts
+* A tag builds the release on GitHub
 
-- The build makes one binary, ~orgarium~, with its fonts and icons inside it.
-- A launch hands its notes to the running app, or starts the app in the background and returns once the window is open. ~-f~ runs it in the terminal, ~-d~ keeps it running with no windows, and ~--quit~ asks it to quit.
-- ~make clippy-windows~ runs clippy for Windows.
-- ~orgarium --version~ prints the version.
-- ~packaging/linux~ and ~packaging/windows~ each hold a ~dist~ script that builds that OS's package in ~target/dist~, and the files it packs. ~make dist~ runs the one for the OS it is on, and the release workflow runs both.
-- ~.github/workflows/release.yml~ builds the release on a tag.
+A ~vX.Y.Z~ tag runs ~.github/workflows/release.yml~, and ~docs/development.org~ says how to release.
 
-* A tag builds the release
-
-1. Bump the workspace version in ~Cargo.toml~ and push a ~vX.Y.Z~ tag.
-2. A GitHub Actions workflow builds on the tag:
-   - Linux x86_64 and aarch64, on an older Ubuntu so the binary runs on older glibc.
-   - Windows x86_64, on a Windows runner. GPUI needs ~llvm-rc~ and the MSVC toolchain, so a native build is simpler than a cross build.
-3. The workflow uploads the packages below and a ~SHA256SUMS~ file to a GitHub Release. The notes list the commit subjects since the last tag.
-
-~cargo-dist~ can do steps 2 and 3 and make an MSI, but it makes no Linux desktop entry. A hand-written workflow is small enough to own.
+- Linux builds on the oldest Ubuntu runner, so the binary runs on older glibc.
+- Windows builds natively on a Windows runner. GPUI needs ~llvm-rc~ and the MSVC toolchain, so a native build is simpler than a cross build.
+- ~cargo-dist~ could build and upload the packages and make an MSI, but it makes no Linux desktop entry. A hand-written workflow is small enough to own.
 
 * Linux gets a binary and a launcher
 
@@ -59,10 +48,6 @@ An MSI from WiX, through ~cargo-wix~, is the alternative for managed company ins
 
 Without a signature, SmartScreen warns about an unknown publisher on the first run. Early releases can live with that. Azure Trusted Signing is the cheap way to sign later. A ~winget~ manifest then lets users run ~winget install orgarium~.
 
-* The order of the work
+* macOS waits until someone asks
 
-1. Done: ~--version~, the desktop entry and icons, and the tarball with ~install.sh~.
-2. Done: the release workflow that builds on a tag and uploads the release.
-3. Done: the two Windows executables, the embedded icon, and the Inno Setup installer.
-4. The Nix flake, then an AppImage or ~.deb~ packages, as people ask.
-5. macOS: an ~.app~ bundle, signed and notarized, when it is wanted.
+macOS gets an ~.app~ bundle, signed and notarized, when it is wanted.
