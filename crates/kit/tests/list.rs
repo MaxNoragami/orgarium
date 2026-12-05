@@ -3,7 +3,7 @@ use gpui::{
     AppContext, Context, Entity, IntoElement, Modifiers, ParentElement, Render, SharedString,
     Styled, TestAppContext, VisualTestContext, Window, div, hsla, px, size,
 };
-use ui_kit::{Column, Controls, ListEvent, ListState, Palette, Row, list};
+use ui_kit::{Cell, Column, Controls, ListEvent, ListState, Palette, Row, list};
 
 fn palette() -> Palette {
     let grey = hsla(0., 0., 0.5, 1.);
@@ -40,7 +40,11 @@ impl Render for Harness {
 fn leaf(id: &str) -> Row {
     Row {
         id: id.into(),
-        cells: vec![format!("Note {id}").into(), "today".into()],
+        cells: vec![
+            format!("Note {id}").into(),
+            Cell::Tags(Vec::new()),
+            "today".into(),
+        ],
         children: Vec::new(),
     }
 }
@@ -58,7 +62,11 @@ fn open(cx: &mut TestAppContext, rows: Vec<Row>) -> (Entity<Harness>, &mut Visua
         ui_kit::bind_keys(cx);
     });
     let (h, vcx) = cx.add_window_view(|window, cx| {
-        let columns = vec![Column::fill("Title"), Column::fixed("Modified", 90.).end()];
+        let columns = vec![
+            Column::fill("Title"),
+            Column::fixed("Tags", 120.),
+            Column::fixed("Modified", 90.).end(),
+        ];
         let list = cx.new(|cx| ListState::new(columns, cx));
         cx.subscribe(&list, |h: &mut Harness, _, e: &ListEvent, _| {
             h.events.push(e.clone())
@@ -192,4 +200,29 @@ fn a_long_list_draws_only_the_rows_in_view_and_scrolls_to_a_selected_one(cx: &mu
     });
     assert!(drawn(cx, "row-999"));
     assert!(!drawn(cx, "row-0"));
+}
+
+#[gpui::test]
+fn a_tags_cell_draws_a_chip_for_each_tag(cx: &mut TestAppContext) {
+    let tagged = Row {
+        cells: vec![
+            "Trip".into(),
+            Cell::Tags(vec!["travel".into(), "outdoor".into()]),
+            "today".into(),
+        ],
+        ..leaf("t")
+    };
+    let titled = Row {
+        cells: vec![
+            Cell::Detailed("Plan".into(), "meetings".into()),
+            Cell::Tags(Vec::new()),
+            "".into(),
+        ],
+        ..leaf("p")
+    };
+    let (_, cx) = open(cx, vec![tagged, titled]);
+    assert!(drawn(cx, "row-t-1-tag-0"));
+    assert!(drawn(cx, "row-t-1-tag-1"));
+    assert!(!drawn(cx, "row-t-1-tag-2"));
+    assert!(!drawn(cx, "row-p-1-tag-0"));
 }

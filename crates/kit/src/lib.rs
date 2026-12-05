@@ -19,7 +19,7 @@ pub use button::Button;
 pub use dropdown::{Dropdown, Item};
 pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
-pub use list::{Column, ListEvent, ListState, Row, list};
+pub use list::{Cell, Column, ListEvent, ListState, Row, list};
 pub use segmented::Segmented;
 
 pub use probe::{Controls, Probed};

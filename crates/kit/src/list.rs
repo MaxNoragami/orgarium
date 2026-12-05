@@ -23,6 +23,10 @@ const INDENT: f32 = 16.;
 /// The width of a folder's arrow, kept free on every row so the titles line up.
 const ARROW: f32 = 16.;
 const GAP: f32 = 12.;
+/// The hover group of a row, which its chips follow.
+const ROW_GROUP: &str = "kit-list-row";
+/// The height of a tag's chip, as the editor draws one.
+const CHIP: f32 = 20.;
 /// A column title's padding, which its cell gives back, so the title lines up with the text under it.
 const TITLE_PAD: f32 = 4.;
 
@@ -58,11 +62,37 @@ impl Column {
     }
 }
 
-/// A row: its id, one text for each column, and the rows inside it, which make it a folder.
+/// What a row shows in one column.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cell {
+    Text(SharedString),
+    /// A text, then a quieter one after it, such as a note's title and its folder.
+    Detailed(SharedString, SharedString),
+    /// Tags, each a chip as the editor draws a tag.
+    Tags(Vec<SharedString>),
+}
+
+impl Cell {
+    /// The words the cell shows, for a screen reader and a tree's label.
+    fn text(&self) -> SharedString {
+        match self {
+            Cell::Text(t) | Cell::Detailed(t, _) => t.clone(),
+            Cell::Tags(tags) => tags.join(" ").into(),
+        }
+    }
+}
+
+impl<T: Into<SharedString>> From<T> for Cell {
+    fn from(text: T) -> Self {
+        Cell::Text(text.into())
+    }
+}
+
+/// A row: its id, one cell for each column, and the rows inside it, which make it a folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
     pub id: SharedString,
-    pub cells: Vec<SharedString>,
+    pub cells: Vec<Cell>,
     pub children: Vec<Row>,
 }
 
@@ -79,7 +109,7 @@ pub enum ListEvent {
 pub struct ListState {
     tree: Entity<TreeState>,
     columns: Rc<Vec<Column>>,
-    cells: Rc<RefCell<HashMap<SharedString, Vec<SharedString>>>>,
+    cells: Rc<RefCell<HashMap<SharedString, Vec<Cell>>>>,
     expanded: HashSet<SharedString>,
     sort: Option<(usize, bool)>,
     _expansion: Subscription,
@@ -125,9 +155,9 @@ impl ListState {
         cx.notify();
     }
 
-    fn item(&self, row: &Row, cells: &mut HashMap<SharedString, Vec<SharedString>>) -> TreeItem {
+    fn item(&self, row: &Row, cells: &mut HashMap<SharedString, Vec<Cell>>) -> TreeItem {
         cells.insert(row.id.clone(), row.cells.clone());
-        let label = row.cells.first().cloned().unwrap_or_default();
+        let label = row.cells.first().map(Cell::text).unwrap_or_default();
         let children: Vec<TreeItem> = row.children.iter().map(|c| self.item(c, cells)).collect();
         TreeItem::new(row.id.clone(), label)
             .expanded(self.expanded.contains(&row.id))
@@ -302,7 +332,7 @@ fn row(
     entry: &TreeEntry,
     selected: bool,
     columns: &[Column],
-    cells: &[SharedString],
+    cells: &[Cell],
     open: impl Fn(SharedString, &mut App) + 'static,
     p: &Palette,
 ) -> impl IntoElement {
@@ -312,19 +342,7 @@ fn row(
         (true, true) => Some(Icon::ChevronDown),
         (true, false) => Some(Icon::ChevronRight),
     };
-    let cells = columns.iter().zip(cells).enumerate().map(|(i, (c, text))| {
-        let cell = sized(div(), c, 0.)
-            .flex()
-            .items_center()
-            .whitespace_nowrap()
-            .when(i > 0, |d| d.text_color(p.muted));
-        let text = div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .when(c.end, |d| d.text_right())
-            .child(text.clone());
+    let cells = columns.iter().zip(cells).enumerate().map(|(i, (c, cell))| {
         let lead = (i == 0).then(|| {
             let slot = div().flex_none().w(px(ARROW)).flex().items_center();
             div()
@@ -332,7 +350,14 @@ fn row(
                 .pl(px(INDENT * entry.depth() as f32))
                 .child(slot.children(arrow.map(|a| a.draw(12., p.muted))))
         });
-        cell.children(lead).child(text)
+        let name = || SharedString::from(format!("row-{id}-{i}"));
+        sized(div(), c, 0.)
+            .flex()
+            .items_center()
+            .whitespace_nowrap()
+            .when(i > 0, |d| d.text_color(p.muted))
+            .children(lead)
+            .child(content(cell, c, name, selected, p))
     });
     // The selection takes the cursor's flat fill in the chosen colour: no shadow, as rows lie flat.
     let state = look::State {
@@ -347,6 +372,7 @@ fn row(
     let name = SharedString::from(format!("row-{id}"));
     let el = div()
         .id(name.clone())
+        .group(ROW_GROUP)
         .probe(name.clone())
         .h(px(ROW))
         .px(px(8.))
@@ -361,4 +387,64 @@ fn row(
                 open(id.clone(), cx);
             }
         })
+}
+
+/// A cell's content, cut short with an ellipsis, or its chips cut at the cell's edge.
+fn content(
+    cell: &Cell,
+    column: &Column,
+    name: impl Fn() -> SharedString,
+    selected: bool,
+    p: &Palette,
+) -> impl IntoElement {
+    // A chip on a lit row goes one step darker than the row, so it never sinks into the selection or the hover.
+    let chip = match selected {
+        true => look::deeper(p.chosen.1, p),
+        false => p.hover,
+    };
+    let lit = look::deeper(p.hover, p);
+    let fit = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .overflow_hidden()
+        .when(column.end, |d| d.justify_end());
+    match cell {
+        Cell::Text(text) => fit.child(div().min_w_0().text_ellipsis().child(text.clone())),
+        Cell::Detailed(text, detail) => fit
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .max_w_full()
+                    .text_ellipsis()
+                    .child(text.clone()),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .text_ellipsis()
+                    .text_color(p.muted)
+                    .child(detail.clone()),
+            ),
+        Cell::Tags(tags) => fit
+            .gap(px(4.))
+            .children(tags.iter().enumerate().map(|(n, tag)| {
+                div()
+                    .probe(SharedString::from(format!("{}-tag-{n}", name())))
+                    .flex_none()
+                    .h(px(CHIP))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(5.))
+                    .bg(chip)
+                    .when(!selected, |d| d.group_hover(ROW_GROUP, |s| s.bg(lit)))
+                    .text_color(p.muted)
+                    .text_size(px(12.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(tag.clone())
+            })),
+    }
 }
