@@ -2,7 +2,7 @@
 use org_model::{AtomKind, BlockKind, MarkKind};
 
 #[test]
-#[ignore = "real notes; make corpus"]
+#[ignore = "real notes; make test-corpus"]
 fn corpus_id_links_resolve() {
     let mut notes: Vec<_> = testkit::corpus_roots()
         .iter()

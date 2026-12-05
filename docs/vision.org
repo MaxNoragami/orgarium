@@ -6,6 +6,7 @@ This page lists the features planned for a complete product that are not built y
 
 * Notebooks and storage
 
+- Notebooks as [[file:./notebooks.org][About notebooks]] describes: folders listed in ~config.toml~ and git repositories, with nothing written into them.
 - Open a folder of ~.org~ files or a ~.orgarium~ ZIP archive (notes, boards, and assets) through one storage interface.
 - Keep file formats behind a trait so Markdown support can come later.
 - Cache the notebook index in SQLite and merge external file changes.
@@ -27,6 +28,7 @@ This page lists the features planned for a complete product that are not built y
 - Collapsible side panel with a month overview and week list beside the note.
 - Full calendar with month, week (timed blocks colored by tag), and day views, keyboard navigation, and drag-to-reschedule.
 - Agenda matching ~org-agenda~ for the same notes and date range, carrying overdue deadlines and scheduled items forward to today.
+- Calendar and agenda across every listed notebook, with a colour for each notebook and a toggle to hide one.
 
 * Navigation and interaction
 
@@ -42,7 +44,7 @@ This page lists the features planned for a complete product that are not built y
 - Native GPUI ~.excalidraw~ canvas (shapes, arrows, freehand, text, images, pan/zoom, undo/redo) preserving unknown fields and the hand-drawn look.
 - Queryable notebook index over headings, properties, tags, links/backlinks, TODO states, and expanded timestamps—something beyond Obsidian Dataview, with Notion-style multiple views over the same data. The query layer is open (SQL over the index, a small query language, or embedded scripting).
 - Interactive, scriptable widgets (e.g., via Lua, QuickJS, or similar) built from those queries—rendering live lists, tables, calendars, boards, or a force-directed note graph inside notes while staying plain Org blocks on disk.
-- Customizable dashboard composed from built-in views (today, week, calendar, recent notes) and user-defined query widgets.
+- Customizable dashboard, the screen a new window opens on, composed from built-in views (today, week, calendar, recent notes) and user-defined query widgets.
 
 * Later
 
