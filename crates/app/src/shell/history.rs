@@ -27,6 +27,16 @@ pub enum Step {
 pub enum Screen {
     Note(Visit),
     Dashboard,
+    Notebook(Listing),
+}
+
+/// A notebook's page as it was left: its folder, the filter typed, the tree or the list, and the row selected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub root: PathBuf,
+    pub filter: String,
+    pub tree: bool,
+    pub selected: Option<gpui::SharedString>,
 }
 
 /// A move a note's view made on its own, which the window's trail records.

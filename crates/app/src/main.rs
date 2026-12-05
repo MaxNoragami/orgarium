@@ -242,7 +242,7 @@ fn init(cx: &mut App) {
             None,
         ),
     ]);
-    shell::header::bind_keys(cx);
+    shell::bind_keys(cx);
 }
 
 /// Convert a `file://` URL or raw filesystem path delivered by macOS `on_open_urls` into a `PathBuf`.

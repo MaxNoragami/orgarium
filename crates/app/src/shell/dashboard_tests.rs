@@ -246,7 +246,7 @@ fn a_column_title_sorts_by_it_and_again_the_other_way() {
     assert_eq!(rows(cx).0, ["Alpha", "Beta"], "newest first: as listed");
     let sort = |cx: &mut VisualTestContext| {
         let column = cx
-            .update(|_, cx| ui_kit::Controls::get(cx, "column-0"))
+            .update(|_, cx| ui_kit::Controls::get(cx, "recent-column-0"))
             .unwrap();
         cx.simulate_click(column.center(), gpui::Modifiers::none());
         cx.run_until_parked();

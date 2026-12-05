@@ -2,7 +2,8 @@
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::doc::{LoadedNote, load_note};
 use super::header::{Control, SwitchFocus};
-use super::history::{Moved, Screen, Step, Trail};
+use super::history::{Listing, Moved, Screen, Step, Trail};
+use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
 use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, chrome};
 use gpui::{
@@ -18,6 +19,14 @@ use std::path::PathBuf;
 pub(super) enum Shown {
     Note(Entity<Shell>),
     Dashboard(Entity<Dashboard>),
+    Notebook(Entity<NotebookPage>),
+}
+
+/// How a move enters the trail: one step back or forward, or as a new screen after the one shown.
+#[derive(Clone, Copy, Debug)]
+enum Move {
+    Step(Step),
+    New,
 }
 
 pub struct Frame {
@@ -70,6 +79,7 @@ impl Frame {
         match shown {
             Shown::Note(shell) => cx.subscribe_in(shell, window, Self::on_moved),
             Shown::Dashboard(d) => cx.subscribe_in(d, window, Self::on_dashboard),
+            Shown::Notebook(p) => cx.subscribe_in(p, window, Self::on_notebook),
         }
     }
 
@@ -77,7 +87,7 @@ impl Frame {
     pub fn shell(&self) -> Option<&Entity<Shell>> {
         match &self.shown {
             Shown::Note(shell) => Some(shell),
-            Shown::Dashboard(_) => None,
+            _ => None,
         }
     }
 
@@ -117,11 +127,21 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let DashboardEvent::Open(paths) = event;
+        let paths = match event {
+            DashboardEvent::Open(paths) => paths,
+            DashboardEvent::OpenNotebook(root) => {
+                let listing = Listing {
+                    root: root.clone(),
+                    ..Listing::default()
+                };
+                return self.go(Screen::Notebook(listing), Move::New, window, cx);
+            }
+        };
         let Some((first, rest)) = paths.split_first() else {
             return;
         };
-        self.open_here(first.clone(), None, window, cx);
+        let here = self.here(cx);
+        self.open_here(first.clone(), Move::New, None, here, window, cx);
         for path in rest {
             let path = path.clone();
             let resolve = runtime::spawn_io(cx, move || CanonicalPath::resolve(&path));
@@ -134,6 +154,18 @@ impl Frame {
         }
     }
 
+    fn on_notebook(
+        &mut self,
+        _: &Entity<NotebookPage>,
+        event: &NotebookEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let NotebookEvent::Open(path) = event;
+        let here = self.here(cx);
+        self.open_here(path.clone(), Move::New, None, here, window, cx);
+    }
+
     /// Back or Forward, to whatever the window showed there.
     pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let Some(to) = self.history.next(step).cloned() else {
@@ -143,34 +175,22 @@ impl Frame {
             (Shown::Note(shell), Screen::Note(v)) => {
                 shell.update(cx, |s, cx| s.step_to(step, v, window, cx))
             }
-            (Shown::Note(_), Screen::Dashboard) => self.leave_for_dashboard(Some(step), window, cx),
-            (Shown::Dashboard(_), Screen::Note(v)) => self.open_here(
-                v.path.as_path().to_path_buf(),
-                Some((step, v.caret)),
-                window,
-                cx,
-            ),
-            (Shown::Dashboard(_), Screen::Dashboard) => {
-                self.history.stepped(step, Screen::Dashboard);
-                cx.notify();
-            }
+            (_, to) => self.go(to, Move::Step(step), window, cx),
         }
     }
 
-    /// Home: save the note and show the dashboard, with the note one step back.
+    /// Home: the dashboard, as a new screen after this one.
     pub fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_for_dashboard(None, window, cx);
+        if !matches!(self.shown, Shown::Dashboard(_)) {
+            self.go(Screen::Dashboard, Move::New, window, cx);
+        }
     }
 
-    /// Save the note and let it go, then show the dashboard: one `step` either way, or else as a new screen.
-    fn leave_for_dashboard(
-        &mut self,
-        step: Option<Step>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Show `to` in place of what the window shows, saving the note there and letting it go first.
+    fn go(&mut self, to: Screen, how: Move, window: &mut Window, cx: &mut Context<Self>) {
         let Shown::Note(shell) = &self.shown else {
-            return;
+            let here = self.here(cx);
+            return self.arrive(to, how, here, window, cx);
         };
         let leave = shell.update(cx, |s, cx| s.leave(window, cx));
         self.pending = Some(cx.spawn_in(window, async move |this, cx| {
@@ -178,23 +198,52 @@ impl Frame {
                 return;
             };
             let _ = this.update_in(cx, |f, window, cx| {
-                let dashboard = cx.new(|cx| Dashboard::new(window, cx));
-                f.show(Shown::Dashboard(dashboard), window, cx);
-                match step {
-                    Some(step) => f.history.stepped(step, Screen::Note(here)),
-                    None => f.history.followed(Screen::Note(here), Screen::Dashboard),
-                }
-                f.settle_focus(window, cx);
+                f.arrive(to, how, Screen::Note(here), window, cx)
             });
         }));
     }
 
-    /// Open the note at `path` in place of the dashboard, or bring forward the window that has it. A `step` back or
-    /// forward puts its caret back, and drops it from the trail if it is gone.
+    /// Show `to`, which was not open, and record the move from `here`.
+    fn arrive(
+        &mut self,
+        to: Screen,
+        how: Move,
+        here: Screen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = match &to {
+            Screen::Note(v) => {
+                let path = v.path.as_path().to_path_buf();
+                return self.open_here(path, how, Some(v.caret), here, window, cx);
+            }
+            Screen::Dashboard => Shown::Dashboard(cx.new(|cx| Dashboard::new(window, cx))),
+            Screen::Notebook(listing) => {
+                let listing = listing.clone();
+                Shown::Notebook(cx.new(|cx| NotebookPage::new(listing, window, cx)))
+            }
+        };
+        self.show(shown, window, cx);
+        self.record(how, here, to);
+        self.settle_focus(window, cx);
+        cx.notify();
+    }
+
+    fn record(&mut self, how: Move, here: Screen, to: Screen) {
+        match how {
+            Move::Step(step) => self.history.stepped(step, here),
+            Move::New => self.history.followed(here, to),
+        }
+    }
+
+    /// Open the note at `path` in place of what the window shows, or bring forward the window that has it. It opens
+    /// at `caret`, else where it was left, and a step to a note that is gone drops it from the trail.
     fn open_here(
         &mut self,
         path: PathBuf,
-        step: Option<(Step, usize)>,
+        how: Move,
+        caret: Option<usize>,
+        here: Screen,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -214,35 +263,35 @@ impl Frame {
                 }
                 Err(e) => Err((e.to_string(), e.kind())),
             };
-            let _ = this.update_in(cx, |f, window, cx| f.opened(read, step, window, cx));
+            let _ = this.update_in(cx, |f, window, cx| {
+                f.opened(read, how, caret, here, window, cx)
+            });
         }));
     }
 
     fn opened(
         &mut self,
         read: Result<LoadedNote, (String, ErrorKind)>,
-        step: Option<(Step, usize)>,
+        how: Move,
+        caret: Option<usize>,
+        here: Screen,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(self.shown, Shown::Dashboard(_)) {
+        if matches!(self.shown, Shown::Note(_)) {
             return;
         }
         match read {
             Ok(loaded) if !focus_existing(&loaded.path, cx) => {
-                let caret = step.map(|(_, at)| at);
                 let shell = new_shell(loaded, caret, window, cx);
-                let here = Screen::Note(shell.read(cx).here(cx));
+                let to = Screen::Note(shell.read(cx).here(cx));
                 self.show(Shown::Note(shell), window, cx);
-                match step {
-                    Some((step, _)) => self.history.stepped(step, Screen::Dashboard),
-                    None => self.history.followed(Screen::Dashboard, here),
-                }
+                self.record(how, here, to);
             }
             Ok(_) => {}
             Err((e, kind)) => {
                 self.error = Some(e);
-                if let Some((step, _)) = step
+                if let Move::Step(step) = how
                     && kind == ErrorKind::NotFound
                 {
                     self.history.forget(step);
@@ -253,20 +302,31 @@ impl Frame {
         cx.notify();
     }
 
+    /// What the window shows now, as the trail keeps it.
+    fn here(&self, cx: &App) -> Screen {
+        match &self.shown {
+            Shown::Note(shell) => Screen::Note(shell.read(cx).here(cx)),
+            Shown::Dashboard(_) => Screen::Dashboard,
+            Shown::Notebook(page) => Screen::Notebook(page.read(cx).listing(cx)),
+        }
+    }
+
     /// Close the window: a note's is saved first, asking if it does not save. True if it closes now.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match &self.shown {
             Shown::Note(shell) => shell.update(cx, |s, cx| s.request_close(window, cx)),
-            Shown::Dashboard(_) => true,
+            _ => true,
         }
     }
 }
 
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        ui_kit::Controls::clear(cx);
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),
+            Shown::Notebook(p) => p.clone().into_any_element(),
         };
         let page = chrome::framed(self.header(cx), body, window);
         let root = div()
