@@ -28,12 +28,9 @@ pub struct Chip {
     pub source: Option<std::ops::Range<usize>>,
 }
 
-pub const HEIGHT: f32 = 21.;
-/// The size of a chip's label.
-pub const LABEL: f32 = 12.;
-pub const RADIUS: f32 = 5.;
-const PAD: f32 = 7.;
-pub const GAP: f32 = 6.;
+use ui_kit::chip::PAD;
+/// A chip's measures, which the kit's chips share.
+pub use ui_kit::chip::{GAP, HEIGHT, LABEL, RADIUS};
 
 impl Chip {
     pub fn new(

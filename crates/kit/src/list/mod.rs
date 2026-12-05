@@ -29,8 +29,6 @@ pub(crate) const ARROW: f32 = 16.;
 pub(crate) const GAP: f32 = 12.;
 /// The hover group of a row, which its chips follow.
 pub(crate) const ROW_GROUP: &str = "kit-list-row";
-/// The height of a tag's chip, as the editor draws one.
-pub(crate) const CHIP: f32 = 20.;
 /// A column title's padding, which its cell gives back, so the title lines up with the text under it.
 pub(crate) const TITLE_PAD: f32 = 4.;
 

@@ -1,6 +1,6 @@
 //! How a list draws: its column titles, its rows and their cells, and the buttons a row shows under the pointer.
 use super::{
-    ARROW, BUTTON, CHIP, Cell, Column, Editing, GAP, INDENT, ListEvent, ListState, Menu, Open, ROW,
+    ARROW, BUTTON, Cell, Column, Editing, GAP, INDENT, ListEvent, ListState, Menu, Open, ROW,
     ROW_GROUP, Remove, Rename, TITLE_PAD,
 };
 use crate::{Button, Icon, Palette, Probed, look};
@@ -404,22 +404,11 @@ fn content(
     match cell {
         Cell::Text(text) => fit.child(div().min_w_0().text_ellipsis().child(text.clone())),
         Cell::Tags(tags) => fit
-            .gap(px(4.))
+            .gap(px(crate::chip::GAP))
             .children(tags.iter().enumerate().map(|(n, tag)| {
-                div()
+                crate::chip::chip(tag.clone(), (p.muted, chip))
                     .probe(SharedString::from(format!("{}-tag-{n}", name())))
-                    .flex_none()
-                    .h(px(CHIP))
-                    .px(px(6.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(5.))
-                    .bg(chip)
                     .when(!selected, |d| d.group_hover(ROW_GROUP, |s| s.bg(lit)))
-                    .text_color(p.muted)
-                    .text_size(px(12.))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(tag.clone())
             })),
     }
 }

@@ -4,6 +4,7 @@
 //! list on GPUI Kit's headless parts. Page code builds its controls from these.
 pub mod button;
 pub mod calendar;
+pub mod chip;
 pub mod clock;
 pub mod dropdown;
 pub mod field;
