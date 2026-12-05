@@ -51,9 +51,12 @@ pub struct Dashboard {
     /// The recent notes, newest first until sorted, as listed.
     pub(super) entries: Vec<Entry>,
     /// The column the rows are sorted by, last first when true. None keeps them newest first.
-    sort: Option<(usize, bool)>,
+    pub(super) sort: Option<(usize, bool)>,
+    /// The commands shown for a row, and the row they are for.
+    pub(super) menu: Option<super::commands::Open>,
     _events: [Subscription; 2],
-    _work: Option<Task<()>>,
+    pub(super) _work: Option<Task<()>>,
+    _read: Option<Task<()>>,
 }
 
 impl EventEmitter<DashboardEvent> for Dashboard {}
@@ -74,46 +77,45 @@ impl Dashboard {
         let shelf = super::notebooks::rows(None, cx);
         notebooks.update(cx, |l, cx| l.set_rows(&shelf, cx));
         let _events = [
-            cx.subscribe(&list, |d, _, event: &ListEvent, cx| match event {
-                ListEvent::Open(id) => {
-                    if let Some(path) = runtime::decode_path(id) {
-                        cx.emit(DashboardEvent::Open(vec![path]));
-                    }
-                }
-                ListEvent::Sort(column) => d.sort_by(*column, cx),
+            cx.subscribe_in(&list, window, |d, _, e: &ListEvent, w, cx| {
+                d.on_recent(e, w, cx)
             }),
-            cx.subscribe(&notebooks, |d, _, event: &ListEvent, cx| match event {
-                ListEvent::Open(id) => {
-                    if let Some(root) = runtime::decode_path(id) {
-                        cx.emit(DashboardEvent::OpenNotebook(root));
-                    }
-                }
-                ListEvent::Sort(column) => d.sort_notebooks(*column, cx),
+            cx.subscribe_in(&notebooks, window, |d, _, e: &ListEvent, w, cx| {
+                d.on_notebooks(e, w, cx)
             }),
         ];
-        let (folders, names) = (listed(cx), names(cx));
-        let read = runtime::spawn_io(cx, move || {
-            let home = shown::home();
-            let read = |p: &PathBuf| entry(p, &folders, &names, home.as_deref());
-            paths.iter().map(read).collect::<Vec<_>>()
-        });
-        let filled = cx.spawn_in(window, async move |this, cx| {
-            let entries = read.await;
-            let _ = this.update(cx, |d, cx| {
-                d.entries = entries;
-                d.show(cx);
-            });
-        });
-        Dashboard {
+        let mut dashboard = Dashboard {
             recent: list,
             notebooks,
             notebooks_sort: None,
             on_notebooks: false,
             entries,
             sort: None,
+            menu: None,
             _events,
-            _work: Some(filled),
-        }
+            _work: None,
+            _read: None,
+        };
+        dashboard.read_entries(cx);
+        dashboard
+    }
+
+    /// Read each recent note's file, and what notebook it is in, off the main thread, then list the notes so.
+    pub(super) fn read_entries(&mut self, cx: &mut Context<Self>) {
+        let paths: Vec<PathBuf> = self.entries.iter().map(|e| e.path.clone()).collect();
+        let (folders, names) = (listed(cx), names(cx));
+        let read = runtime::spawn_io(cx, move || {
+            let home = shown::home();
+            let read = |p: &PathBuf| entry(p, &folders, &names, home.as_deref());
+            paths.iter().map(read).collect::<Vec<_>>()
+        });
+        self._read = Some(cx.spawn(async move |this, cx| {
+            let entries = read.await;
+            let _ = this.update(cx, |d, cx| {
+                d.entries = entries;
+                d.show(cx);
+            });
+        }));
     }
 
     /// Give the keys to the list that had them: the recent notes at first.
@@ -138,7 +140,7 @@ impl Dashboard {
         list.clone().update(cx, |l, cx| l.focus(window, cx));
     }
 
-    fn sort_notebooks(&mut self, column: usize, cx: &mut Context<Self>) {
+    pub(super) fn sort_notebooks(&mut self, column: usize, cx: &mut Context<Self>) {
         self.notebooks_sort = match self.notebooks_sort {
             Some((at, last_first)) if at == column => Some((column, !last_first)),
             _ => Some((column, false)),
@@ -146,7 +148,7 @@ impl Dashboard {
         self.show_notebooks(cx);
     }
 
-    fn show_notebooks(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn show_notebooks(&mut self, cx: &mut Context<Self>) {
         let (rows, sort) = (
             super::notebooks::rows(self.notebooks_sort, cx),
             self.notebooks_sort,
@@ -193,7 +195,7 @@ impl Dashboard {
     }
 
     /// Sort by `column`, or the other way if it is the sorted one. Modified sorts newest first at first.
-    fn sort_by(&mut self, column: usize, cx: &mut Context<Self>) {
+    pub(super) fn sort_by(&mut self, column: usize, cx: &mut Context<Self>) {
         self.sort = match self.sort {
             Some((at, last_first)) if at == column => Some((column, !last_first)),
             _ => Some((column, column == MODIFIED)),
@@ -202,7 +204,7 @@ impl Dashboard {
     }
 
     /// Sort the notes as asked, and list them so.
-    fn show(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn show(&mut self, cx: &mut Context<Self>) {
         if let Some((column, last_first)) = self.sort {
             self.entries.sort_by(|a, b| {
                 let order = match column {
@@ -249,9 +251,13 @@ impl Render for Dashboard {
             .on_click(cx.listener(|d, _, _, cx| d.open_folder(cx)));
         let notes = list(&self.recent, p)
             .named("recent")
+            .with_menu()
+            .removable()
             .empty("The notes you open show up here.");
         let shelf = list(&self.notebooks, p)
             .named("notebooks")
+            .with_menu()
+            .removable()
             .empty("Open a folder of notes to list it here.");
         div()
             .key_context(DASHBOARD)
@@ -265,6 +271,7 @@ impl Render for Dashboard {
             .child(div().flex_1().min_h_0().child(notes))
             .child(bar("Notebooks", open_folder))
             .child(div().h(px(220.)).flex_none().child(shelf))
+            .children(self.menu.as_ref().map(|m| m.menu.clone()))
     }
 }
 

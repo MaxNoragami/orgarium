@@ -146,6 +146,9 @@ impl NotebookPage {
                 };
                 self.show(cx);
             }
+            // The page offers no commands on its rows yet: the list shows no ⋯ or × for them.
+            ListEvent::Menu { .. } | ListEvent::Remove(_) | ListEvent::Rename(_) => {}
+            ListEvent::Renamed { .. } => {}
         }
     }
 

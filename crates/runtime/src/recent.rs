@@ -38,6 +38,13 @@ impl RecentNotes {
         }
     }
 
+    /// Take `path` off the list. True if it was on it.
+    pub fn remove(&mut self, path: &Path) -> bool {
+        let before = self.0.len();
+        self.0.retain(|n| n.path != path);
+        self.0.len() != before
+    }
+
     /// The caret `path` was left at, if the list has it.
     pub fn caret_of(&self, path: &Path) -> Option<usize> {
         self.0.iter().find(|n| n.path == path).map(|n| n.caret)

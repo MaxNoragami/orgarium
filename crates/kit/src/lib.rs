@@ -4,6 +4,7 @@
 //! list on GPUI Kit's headless parts. Page code builds its controls from these.
 pub mod button;
 pub mod calendar;
+pub mod chip;
 pub mod clock;
 pub mod dropdown;
 pub mod field;
@@ -170,5 +171,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("left", Left, Some(segmented::SEGMENTS)),
         KeyBinding::new("right", Right, Some(segmented::SEGMENTS)),
         KeyBinding::new("enter", list::Open, Some(list::LIST)),
+        KeyBinding::new("f2", list::Rename, Some(list::LIST)),
+        KeyBinding::new("delete", list::Remove, Some(list::LIST)),
+        KeyBinding::new("shift-f10", list::Menu, Some(list::LIST)),
     ]);
 }
