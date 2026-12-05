@@ -108,6 +108,12 @@ fn plain(r: &org_model::Rich) -> String {
     r.text.replace(org_model::ATOM, "").trim().to_owned()
 }
 
+/// The title of the note in the file at `path`, read from disk, as [`title`] finds it.
+pub fn read_title(path: &Path) -> std::io::Result<String> {
+    let text = std::fs::read_to_string(path)?;
+    Ok(title(&org_syntax::parse(&text), path))
+}
+
 /// The tags of every `#+filetags:` line in `doc`, each once, in order, as Org reads them all.
 pub fn file_tags(doc: &Document) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
