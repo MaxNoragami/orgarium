@@ -1,0 +1,64 @@
+#+title: About notebooks
+
+This brief says what a notebook is, where Orgarium keeps its settings, and which features stay inside one notebook.
+
+* A notebook is a folder the app is told about
+
+A note belongs to:
+
+1. The nearest folder above it that ~config.toml~ lists.
+2. Else the root of the git repository it is in, a /git notebook/.
+3. Else no notebook. It is a /loose note/, indexed on its own. Its links still resolve from its folder.
+
+The app writes nothing into a notebook: no marker, no settings folder, no cache. A repository's docs and a personal notes repository are notebooks in the same way. The name ~.orgarium~ is left for the ZIP archive in [[file:./vision.org][the vision]].
+
+* What a scan reads
+
+- The ~.org~ files under the notebook, skipping hidden folders.
+- In a git repository, the scan follows ~.gitignore~, ~.git/info/exclude~, and the global git excludes, through the ~ignore~ crate. Outside one there is nothing to follow.
+- The watcher skips what the scan skips, so a build writing to ~target/~ does not wake the index.
+
+* Settings live with the user
+
+| Where                                                                        | What                                                    | Written by                                                    |
+|------------------------------------------------------------------------------+---------------------------------------------------------+---------------------------------------------------------------|
+| =~/.config/orgarium/config.toml=, or =%APPDATA%\orgarium\config.toml=        | The listed notebooks, and later themes, keys, settings  | The user, and the app when it adds or removes a notebook      |
+| =$XDG_STATE_HOME/orgarium/=, or =%LOCALAPPDATA%\orgarium\=                   | The recent notes, each with its last caret, and the log | The app                                                       |
+
+#+begin_src toml
+[[notebook]]
+path = "~/notes"
+color = "orange"   # optional: one of the theme's 12 names, else from the folder's name
+
+[[notebook]]
+path = "~/src/orgarium/docs"
+#+end_src
+
+The app edits ~config.toml~ with ~toml_edit~, which keeps the user's comments and layout. A config that does not parse is reported, and the app starts without it.
+
+Settings that should travel with the notes are Org's own: ~#+TODO~, ~#+FILETAGS~, ~#+STARTUP~, and ~#+SETUPFILE~ for those shared by several notes. Emacs reads them too. If a setting turns up that Org cannot say, the app can read an ~orgarium.toml~ at the notebook's root when one is there. It never creates one.
+
+* Writing stays inside a notebook, reading spans them
+
+Features that write into a note see only its notebook:
+
+- Link completion and inserted links. A link from a repository's docs into personal notes breaks for anyone else who clones the repository, and leaks a private path into it.
+- Tag completion.
+- Backlinks, which come from the links.
+
+Features that only show something span every listed notebook:
+
+- The agenda and the calendar, with a colour for each notebook and a toggle to hide one, as calendars work in Google Calendar.
+
+  The theme defines 12 named colours, each a hue drawn the way chips are: dark text on a pale fill at the theme's own saturation and lightness, as ~tint~ in ~crates/page/src/chips.rs~ draws a TODO or a priority. So every notebook colour belongs to the theme, and a dark theme gives the same names its own shades. ~color~ takes only those names. Any other value is reported, and the notebook keeps its default.
+
+  A notebook with no ~color~ gets one of the 12, picked by a hash of its folder's name, so a repository has the same colour on every machine and wherever it is cloned. The hash is a fixed one, such as FNV-1a, since Rust's own hasher may change between versions. Two notebooks can land on the same colour, as two with the same name always do, until one sets ~color~.
+- Search and the note switcher, with the current notebook first and each result's notebook named.
+
+A git notebook that is not listed, or a loose note, stays out of the agenda.
+
+Each notebook keeps its own index, as now. The agenda and search merge the indexes of the listed notebooks, which the app scans in the background at start.
+
+* A new window opens the dashboard
+
+The app keeps no session of open windows. A new window, or a launch with no notes to open, shows the dashboard: the recent notes, the notebooks, and ways to open or start a note. A note opened again, from the dashboard or from anywhere else, opens at its last caret.

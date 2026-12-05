@@ -113,7 +113,7 @@ pub fn seeds() -> Vec<String> {
     seeds_of(fixed())
 }
 
-/// Text to cut and splice: fixed examples and short excerpts from the live `docs()`, for `make docs-fuzz`.
+/// Text to cut and splice: fixed examples and short excerpts from the live `docs()`, for `make test-docs`.
 pub fn docs_seeds() -> Vec<String> {
     seeds_of(docs())
 }

@@ -11,9 +11,10 @@ cargo run --bin orgarium -- path/to/note.org
 * Checks
 
 - ~make check~ — formatting, Clippy, tests, and the 500-line file limit.
-- ~make windows~ — cross-check Clippy for ~x86_64-pc-windows-msvc~ (needs the Rust target and LLVM's ~llvm-rc~).
-- ~make docs-fuzz~ — parser checks against the current ~docs/~ files.
-- ~NOTES_CORPUS=/path/to/notes make corpus~ — run checks over real Org notes (colon-separated folders).
+- ~make check-all~ — ~check~, ~test-docs~, and ~test-corpus~.
+- ~make clippy-windows~ — cross-check Clippy for ~x86_64-pc-windows-msvc~ (needs the Rust target and LLVM's ~llvm-rc~).
+- ~make test-docs~ — parser checks against the current ~docs/~ files.
+- ~NOTES_CORPUS=/path/to/notes make test-corpus~ — run checks over real Org notes (colon-separated folders).
 - ~make bench~ — typing latency benchmark in release mode.
 - ~make look~ — render visual check fixtures in ~crates/page/look/shots~ to ~target/look/~ (Linux, needs ~Xvfb~ and ~ffmpeg~).
 
@@ -22,6 +23,14 @@ Fuzzing tests accept ~FUZZ_CASES~, ~FUZZ_SEED~, ~FUZZ_ALL=1~, and ~FUZZ_SHRINK=1
 #+begin_src sh
 FUZZ_CASES=1000000 cargo test --release -p org-syntax --test checks random_documents_pass_the_parser_checks
 #+end_src
+
+* Releases
+
+- ~make dist~ builds the release package for the OS you are on in ~target/dist~, as a release does. On Linux, ~packaging/linux/dist.sh~ builds the tarball (needs ~rsvg-convert~). On Windows, ~packaging/windows/dist.ps1~ builds the installer (needs PowerShell 7 and Inno Setup). Without ~make~, run it with ~pwsh~.
+- To release, bump the workspace version in ~Cargo.toml~, then push a ~vX.Y.Z~ tag. ~.github/workflows/release.yml~ builds the Linux tarballs and the Windows installer, and publishes them with a ~SHA256SUMS~ file. Run the workflow by hand to build them without a release.
+- ~packaging/icons.sh ico~ redraws ~packaging/windows/orgarium.ico~ from the logo.
+
+See [[file:./packaging.org][Packaging]] for the plan.
 
 * Emacs parity tests
 

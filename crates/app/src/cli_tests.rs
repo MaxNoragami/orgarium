@@ -140,3 +140,14 @@ fn quit_stands_alone() {
         assert_eq!(run(args), want, "{args:?}");
     }
 }
+
+#[test]
+fn version_stands_alone() {
+    assert_eq!(run(&["--version"]), Ok(Command::Version));
+    for args in [&["--version", "a.org"][..], &["--version", "-f"]] {
+        let want = Err("--version takes no other arguments".into());
+        assert_eq!(run(args), want, "{args:?}");
+    }
+    let want = Err("--licenses takes no other arguments".into());
+    assert_eq!(run(&["--licenses", "--version"]), want);
+}

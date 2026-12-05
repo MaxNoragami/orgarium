@@ -8,6 +8,21 @@ Orgarium is a native Org-mode notes app built with Rust and GPUI. It renders pla
 
 It is in early development. See [[file:./docs/vision.org][vision]] for what is planned.
 
+* Install
+
+Releases are on the [[https://github.com/andyp1xe1/orgarium/releases][releases page]].
+
+- Linux: run
+
+  #+begin_src sh
+  curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh
+  #+end_src
+
+  It downloads the latest release, checks it, and runs its ~install.sh~, which puts ~orgarium~ in =~/.local/bin= and adds Orgarium to the app menu. Run it again to update. To remove Orgarium, run ~sh -s -- --uninstall~ in place of ~sh~.
+
+  Or unpack ~orgarium-VERSION-ARCH-linux.tar.gz~ yourself and run ~./install.sh~.
+- Windows: run ~orgarium-VERSION-x86_64-windows-setup.exe~. It installs for your user, with no administrator rights, and puts ~orgarium~ on your ~PATH~.
+
 * Build and run
 
 You need Rust and the system libraries GPUI expects (see ~shell.nix~ for the full list on Linux).

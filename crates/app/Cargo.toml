@@ -9,6 +9,13 @@ license.workspace = true
 name = "orgarium"
 path = "src/main.rs"
 
+[features]
+# Build the Windows app as a GUI program, which opens no console window.
+windows-gui = []
+
+[build-dependencies]
+embed-resource = "3"
+
 [dependencies]
 async-channel.workspace = true
 notebook.workspace = true

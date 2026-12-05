@@ -17,7 +17,7 @@ Orgarium's test suite focuses on invariants and reference comparisons rather tha
 * Inputs and privacy
 
 - ~make check~ runs parser checks over ~crates/testkit/fixed~ and seeded random documents cut from them.
-- ~make corpus~ runs checks over private notes from ~NOTES_CORPUS~. Failures report note numbers only—never file names or note contents.
+- ~make test-corpus~ runs checks over private notes from ~NOTES_CORPUS~. Failures report note numbers only—never file names or note contents.
 - Tests that require Emacs or ~NOTES_CORPUS~ print ~SKIPPED~ with a reason rather than passing silently.
 - Random tests print their seed and are reproducible via ~FUZZ_SEED~.
 

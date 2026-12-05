@@ -3,7 +3,7 @@ mod common;
 use common::{app, open};
 
 #[test]
-#[ignore = "real notes; make corpus"]
+#[ignore = "real notes; make test-corpus"]
 fn corpus_text_source_survives_a_page_edit() {
     for (i, note) in testkit::notes().iter().enumerate() {
         let src = &note.text;
