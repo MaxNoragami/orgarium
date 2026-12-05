@@ -211,3 +211,31 @@ fn respell(folder: &Path, rng: &mut Rng) -> PathBuf {
         _ => folder.to_path_buf(),
     }
 }
+
+#[test]
+fn a_name_is_set_changed_and_taken_away_and_the_rest_of_the_file_stays() {
+    let (_dir, file) = setup();
+    let home = file.home.clone().unwrap();
+    let text = "# Mine.\n[[notebook]]\npath = \"~/work\" # the big one\ncolor = \"orange\"\n";
+    fs::create_dir_all(file.path.parent().unwrap()).unwrap();
+    fs::write(&file.path, text).unwrap();
+    let work = home.join("work");
+    let name = |file: &ConfigFile| file.load().unwrap().notebooks[0].name.clone();
+    assert!(file.set_name(&work, Some("Work notes")).unwrap());
+    assert_eq!(name(&file).as_deref(), Some("Work notes"));
+    assert!(
+        !file.set_name(&work, Some("Work notes")).unwrap(),
+        "the same name changes nothing"
+    );
+    assert!(file.set_name(&work, Some("Job")).unwrap());
+    assert!(file.set_name(&work, None).unwrap());
+    assert_eq!(name(&file), None);
+    assert!(
+        !file.set_name(&home.join("elsewhere"), Some("X")).unwrap(),
+        "an unlisted folder"
+    );
+    let after = fs::read_to_string(&file.path).unwrap();
+    for kept in ["# Mine.", "# the big one", "color = \"orange\""] {
+        assert!(after.contains(kept), "lost {kept:?}:\n{after}");
+    }
+}

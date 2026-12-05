@@ -86,6 +86,39 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
+    /// Name the listed notebook in `folder`, or take its name away with none. True if the file changed.
+    pub fn set_name(&self, folder: &Path, name: Option<&str>) -> io::Result<bool> {
+        let mut doc = self.read()?;
+        self.config(&doc)?;
+        let folder = normalize(folder);
+        let Some(list) = doc
+            .get_mut("notebook")
+            .and_then(Item::as_array_of_tables_mut)
+        else {
+            return Ok(false);
+        };
+        let mut changed = false;
+        for t in list.iter_mut() {
+            if t.get("path").and_then(Item::as_str).map(|p| self.expand(p)) != Some(folder.clone())
+            {
+                continue;
+            }
+            let now = t.get("name").and_then(Item::as_str);
+            if now == name {
+                continue;
+            }
+            match name {
+                Some(name) => _ = t.insert("name", value(name)),
+                None => _ = t.remove("name"),
+            }
+            changed = true;
+        }
+        if !changed {
+            return Ok(false);
+        }
+        self.write(&doc).map(|()| true)
+    }
+
     fn read(&self) -> io::Result<DocumentMut> {
         let text = match fs::read_to_string(&self.path) {
             Ok(text) => text,

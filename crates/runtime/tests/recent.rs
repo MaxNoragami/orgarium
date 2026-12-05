@@ -76,6 +76,9 @@ fn opening_moves_a_note_first_and_leaving_keeps_its_place() {
     assert_eq!(list.caret_of(Path::new("/a.org")), Some(10));
     list.opened(Path::new("/a.org"), 11);
     assert_eq!(paths(&list), ["/a.org", "/c.org", "/b.org"].map(Path::new));
+    assert!(list.remove(Path::new("/c.org")));
+    assert!(!list.remove(Path::new("/c.org")), "and only once");
+    assert_eq!(paths(&list), ["/a.org", "/b.org"].map(Path::new));
     list.left(Path::new("/d.org"), 4);
     assert_eq!(
         list.0[0],
