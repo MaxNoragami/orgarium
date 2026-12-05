@@ -66,8 +66,6 @@ impl Column {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cell {
     Text(SharedString),
-    /// A text, then a quieter one after it, such as a note's title and its folder.
-    Detailed(SharedString, SharedString),
     /// Tags, each a chip as the editor draws a tag.
     Tags(Vec<SharedString>),
 }
@@ -76,7 +74,7 @@ impl Cell {
     /// The words the cell shows, for a screen reader and a tree's label.
     fn text(&self) -> SharedString {
         match self {
-            Cell::Text(t) | Cell::Detailed(t, _) => t.clone(),
+            Cell::Text(t) => t.clone(),
             Cell::Tags(tags) => tags.join(" ").into(),
         }
     }
@@ -175,6 +173,12 @@ impl ListState {
             tree.set_selected_item(Some(&TreeItem::new(id.clone(), "")), cx);
             tree.reveal_item(id, ScrollStrategy::Nearest, cx);
         });
+    }
+
+    /// Show `columns` from now on, such as fewer when the rows are grouped. Rows then give a cell for each.
+    pub fn set_columns(&mut self, columns: Vec<Column>, cx: &mut Context<Self>) {
+        self.columns = Rc::new(columns);
+        cx.notify();
     }
 
     /// Show the rows sorted by the column at `column`, last first when `descending`, as its title's arrow.
@@ -412,22 +416,6 @@ fn content(
         .when(column.end, |d| d.justify_end());
     match cell {
         Cell::Text(text) => fit.child(div().min_w_0().text_ellipsis().child(text.clone())),
-        Cell::Detailed(text, detail) => fit
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .max_w_full()
-                    .text_ellipsis()
-                    .child(text.clone()),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .text_ellipsis()
-                    .text_color(p.muted)
-                    .child(detail.clone()),
-            ),
         Cell::Tags(tags) => fit
             .gap(px(4.))
             .children(tags.iter().enumerate().map(|(n, tag)| {

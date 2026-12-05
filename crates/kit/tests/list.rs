@@ -212,17 +212,32 @@ fn a_tags_cell_draws_a_chip_for_each_tag(cx: &mut TestAppContext) {
         ],
         ..leaf("t")
     };
-    let titled = Row {
-        cells: vec![
-            Cell::Detailed("Plan".into(), "meetings".into()),
-            Cell::Tags(Vec::new()),
-            "".into(),
-        ],
+    let untagged = Row {
+        cells: vec!["Plan".into(), Cell::Tags(Vec::new()), "".into()],
         ..leaf("p")
     };
-    let (_, cx) = open(cx, vec![tagged, titled]);
+    let (_, cx) = open(cx, vec![tagged, untagged]);
     assert!(drawn(cx, "row-t-1-tag-0"));
     assert!(drawn(cx, "row-t-1-tag-1"));
     assert!(!drawn(cx, "row-t-1-tag-2"));
     assert!(!drawn(cx, "row-p-1-tag-0"));
+}
+
+#[gpui::test]
+fn new_columns_replace_the_titles_and_the_cells_drawn(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![leaf("a")]);
+    assert!(drawn(cx, "column-2"));
+    let row = Row {
+        cells: vec!["Note a".into(), "today".into()],
+        ..leaf("a")
+    };
+    h.update(cx, |h, cx| {
+        h.list.update(cx, |l, cx| {
+            let columns = vec![Column::fill("Title"), Column::fixed("Modified", 90.)];
+            l.set_columns(columns, cx);
+            l.set_rows(&[row], cx);
+        })
+    });
+    assert!(drawn(cx, "column-1"));
+    assert!(!drawn(cx, "column-2"), "the third title is gone");
 }
