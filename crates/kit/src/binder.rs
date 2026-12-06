@@ -115,11 +115,12 @@ impl RenderOnce for BinderTab {
         let policy = Transition::new(MOVE).ease(ease_out_quint());
         let width = transition((self.id.clone(), "width"), px(target), policy, window, cx);
         // The name stays put inside the tab, so the width uncovers it rather than moving it.
-        let name = div()
-            .absolute()
-            .top(px(ENDS))
-            .left(px((self.width - across) / 2.))
-            .children(label);
+        let inset = px((self.width - across) / 2.);
+        let name = div().absolute().top(px(ENDS)).children(label);
+        let name = match attach {
+            Attach::Page => name.right(inset),
+            Attach::Edge => name.left(inset),
+        };
         gpui_base::Button::new(self.id.clone())
             .role(Role::Tab)
             .accessibility_label(self.name.clone())
@@ -136,7 +137,7 @@ impl RenderOnce for BinderTab {
                 canvas(
                     |_, _, _| {},
                     move |b, _, window, _| {
-                        if let Some(path) = shape(b) {
+                        if let Some(path) = shape(b, attach) {
                             window.paint_path(path, pastel);
                         }
                     },
@@ -150,10 +151,15 @@ impl RenderOnce for BinderTab {
     }
 }
 
-/// The tab's outline in `b`: flat against the window's edge, its outer edge tapering to cut corners, each joint
+/// The tab's outline in `b`: flat on the side it is fixed to, its free edge tapering to cut corners, each joint
 /// softened by a short curve.
-fn shape(b: Bounds<Pixels>) -> Option<Path<Pixels>> {
+fn shape(b: Bounds<Pixels>, attach: Attach) -> Option<Path<Pixels>> {
     let (x, y, w, h) = (b.left(), b.top(), b.size.width, b.size.height);
+    // Drawn flat on the left, then mirrored when the tab is fixed on its right.
+    let at = |px_: Pixels, py: Pixels| match attach {
+        Attach::Edge => point(px_, py),
+        Attach::Page => point(x + x + w - px_, py),
+    };
     let across = px(CUT_ACROSS).min(w * 0.45);
     let along = px(CUT_ALONG).min(h * 0.3);
     let soft = px(SOFT);
@@ -167,22 +173,22 @@ fn shape(b: Bounds<Pixels>) -> Option<Path<Pixels>> {
     );
     let (right, bottom) = (x + w, y + h);
     let mut p = PathBuilder::fill();
-    p.move_to(point(x, y));
-    p.line_to(point(right - across - soft, y));
-    p.curve_to(point(right - across + sx, y + sy), point(right - across, y));
-    p.line_to(point(right - sx, y + along - sy));
-    p.curve_to(point(right, y + along + soft), point(right, y + along));
-    p.line_to(point(right, bottom - along - soft));
+    p.move_to(at(x, y));
+    p.line_to(at(right - across - soft, y));
+    p.curve_to(at(right - across + sx, y + sy), at(right - across, y));
+    p.line_to(at(right - sx, y + along - sy));
+    p.curve_to(at(right, y + along + soft), at(right, y + along));
+    p.line_to(at(right, bottom - along - soft));
     p.curve_to(
-        point(right - sx, bottom - along + sy),
-        point(right, bottom - along),
+        at(right - sx, bottom - along + sy),
+        at(right, bottom - along),
     );
-    p.line_to(point(right - across + sx, bottom - sy));
+    p.line_to(at(right - across + sx, bottom - sy));
     p.curve_to(
-        point(right - across - soft, bottom),
-        point(right - across, bottom),
+        at(right - across - soft, bottom),
+        at(right - across, bottom),
     );
-    p.line_to(point(x, bottom));
+    p.line_to(at(x, bottom));
     p.close();
     p.build().ok()
 }

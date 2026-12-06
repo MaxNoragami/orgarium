@@ -76,8 +76,8 @@ The bar has New note and New folder, for the notebook's top. F2 renames in place
 
 The window is made of columns, each its full height with a header of its own: the spine, the drawer when it shows, and the page.
 
-- The spine shows on every screen. Its header holds Home. Below it is a binder tab for each listed notebook, a strip in its pastel, retracted against the window's left edge.
-- The open notebook's tab stands out across the spine, with the notebook's name turned down it, in the colour's deeper shade, as on a book's spine. A tab under the pointer stands out in its place while the open one goes back, each moving as a transition. GPUI lays text out only across, so ~ui_kit::sideways~ draws the name from the bundled Noto Sans outlines as an SVG path, cut short at 120 px.
+- The spine shows on every screen. Its header holds Home. Below it is a binder tab for each listed notebook, a strip in its pastel retracted against the page, so the tabs stick out of the notes toward the window's edge, as bookmarks out of a book. A tab's free edge tapers to cut corners, as an index tab's does. The kit can fix tabs to the window's edge instead, and the screenshots in #95 compare the two.
+- The open notebook's tab stands out across the spine, with the notebook's name turned up it, the letters' tops toward the window's edge, in the colour's deeper shade, as labels down a window's left edge read. A tab under the pointer stands out in its place while the open one goes back, each moving as a transition. GPUI lays text out only across, so ~ui_kit::sideways~ draws the name from the bundled Noto Sans outlines as an SVG path, cut short at 120 px.
 - The drawer is a notebook's tree, by title. Its header carries Back and Forward and the note's name, at the very place the page's header has them, so they do not move when the drawer comes or goes; then New note, New folder, the notebook's page, and the pin. The tab names the notebook.
 - The page's header has Back, Forward, the note's name, and the window's buttons. Under a floating drawer it keeps their place; beside a docked one it leaves them to the drawer's header.
 

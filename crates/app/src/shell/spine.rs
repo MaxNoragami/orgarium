@@ -8,9 +8,12 @@ use super::registry::{listed, names, notebook_color};
 use super::shown;
 use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, Window, div, px};
 use ui_kit::Icon;
+use ui_kit::binder::Attach;
 
 /// The spine's width, and a tab's when it stands out.
 pub(super) const WIDTH: f32 = 40.;
+/// Tabs stick out of the page toward the window's edge, as bookmarks out of a book's pages.
+const ATTACH: Attach = Attach::Page;
 
 impl Frame {
     pub(super) fn spine(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -42,13 +45,18 @@ impl Frame {
             let tab = ui_kit::binder_tab(id.clone(), name.clone(), color, WIDTH)
                 .open(open.as_deref() == Some(root.as_path()))
                 .expanded(out.as_deref() == Some(root.as_path()))
+                .attach(ATTACH)
                 .font(note_page::SANS_MEDIUM)
                 .on_click(cx.listener(move |f, _, window, cx| f.toggle_tab(&click, window, cx)));
             let zone = ui_kit::hover_zone(id, move |over, window, cx| {
                 let root = hover.clone();
                 _ = weak.update(cx, |f, cx| f.hover_tab(root, over, window, cx));
             });
-            tabs.push(zone.w_full().flex().child(tab));
+            let zone = zone.w_full().flex();
+            tabs.push(match ATTACH {
+                Attach::Page => zone.justify_end().child(tab),
+                Attach::Edge => zone.child(tab),
+            });
         }
         let keys = self.header_keys(div(), cx);
         keys.flex_none()
