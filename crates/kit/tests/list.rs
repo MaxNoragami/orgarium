@@ -365,7 +365,7 @@ fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAp
     assert_eq!(h.read_with(cx, |h, cx| h.list.read(cx).editing()), None);
 }
 
-/// Whether the row `name` was last drawn with a mark: the selection's fill.
+/// Whether row `name` was last drawn with the selection fill.
 fn marked(cx: &mut VisualTestContext, name: &str) -> bool {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();

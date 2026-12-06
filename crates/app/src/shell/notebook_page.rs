@@ -44,7 +44,6 @@ pub(super) struct Note {
     /// Its folder inside the notebook, with `/` between names, and empty at the top.
     pub folder: String,
     pub tags: Vec<String>,
-    /// Its Org ID, for a link that lasts wherever it moves.
     pub id: Option<String>,
 }
 
@@ -62,11 +61,9 @@ pub struct NotebookPage {
     /// The row to select once the notes first have their times and so their order: the one left selected, or the
     /// first.
     pick: Option<Option<SharedString>>,
-    /// The commands shown for a row.
     pub(super) menu: Option<super::notebook_commands::Open>,
-    /// Why the last command did not happen.
     pub(super) error: Option<String>,
-    /// The row to select once the notebook shows it, such as one just renamed.
+    /// Row to select once it appears, e.g. after a rename.
     pub(super) reveal: Option<SharedString>,
     pub(super) _work: Option<Task<()>>,
     _notebook: Entity<Notebook>,
@@ -275,7 +272,7 @@ impl NotebookPage {
             .map(|n| runtime::encode_path(&n.path).into())
     }
 
-    /// Whether the rows of `kept` hold the row `id`: a note's, or a folder's that holds one.
+    /// Whether `id` is among the rows built from `kept`.
     fn shows(&self, id: &str, kept: &[&Note]) -> bool {
         match id.strip_prefix(super::notebook_commands::FOLDER_ID) {
             Some(rel) => {

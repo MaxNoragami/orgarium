@@ -1,4 +1,4 @@
-//! A notebook's page doing things to files: renaming a note or a folder, the trash, a new note, and a link.
+//! Notebook page file commands.
 use super::frame::{Frame, Shown};
 use super::notebook_page::NotebookPage;
 use super::notebook_page_tests::{dashboard, notebook, open_first_notebook, shows_notebook};
@@ -9,7 +9,7 @@ use runtime::{CanonicalPath, WatchEvent};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The work notebook's page, with `plan.org` recent and selected, and a trash of the test's own.
+/// Opens the work notebook with `plan.org` recent and selected, and a test trash folder.
 fn page_on_plan<'a>(
     app: &'a mut TestAppContext,
     root: &Path,
@@ -52,7 +52,7 @@ fn with_page<R>(
     page.update(cx, f)
 }
 
-/// What the OS's watcher would say once files moved: read the notebook again.
+/// Stands in for the file watcher.
 fn rescan(frame: &Entity<Frame>, cx: &mut VisualTestContext) {
     with_page(frame, cx, |p, cx| {
         p.notebook().clone().update(cx, |nb, cx| {

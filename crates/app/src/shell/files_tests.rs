@@ -1,23 +1,23 @@
-//! Files on their own: which names will do, renaming, new notes, and the trash.
-use super::files::{checked, new_note, rename, renamed, to_trash};
+//! File operations.
+use super::files::{check_name, create_untitled, rename_no_overwrite, renamed_path, to_trash};
 use std::fs;
 use std::path::Path;
 
 #[test]
 fn a_name_must_do_on_every_os() {
-    assert_eq!(checked("  Plans  "), Ok("Plans"));
-    assert_eq!(checked("q1.review"), Ok("q1.review"));
+    assert_eq!(check_name("  Plans  "), Ok("Plans"));
+    assert_eq!(check_name("q1.review"), Ok("q1.review"));
     for bad in [
         "", " ", ".", "..", "a/b", r"a\b", "a:b", "what?", "a*", "<a>", "a|b", "\"a\"", "end.",
         "a\tb",
     ] {
-        assert!(checked(bad).is_err(), "{bad:?}");
+        assert!(check_name(bad).is_err(), "{bad:?}");
     }
     for kept in ["CON", "nul.org", "Com1", "lpt9.txt"] {
-        assert!(checked(kept).is_err(), "Windows keeps {kept:?}");
+        assert!(check_name(kept).is_err(), "Windows keeps {kept:?}");
     }
     assert_eq!(
-        checked("console"),
+        check_name("console"),
         Ok("console"),
         "only the whole name before a dot"
     );
@@ -27,19 +27,19 @@ fn a_name_must_do_on_every_os() {
 fn a_note_keeps_its_org_and_a_folder_takes_the_name_as_it_is() {
     let note = Path::new("/n/work/plan.org");
     assert_eq!(
-        renamed(note, "Q1 plan", true).unwrap(),
+        renamed_path(note, "Q1 plan", true).unwrap(),
         Path::new("/n/work/Q1 plan.org")
     );
     assert_eq!(
-        renamed(note, "q1.ORG", true).unwrap(),
+        renamed_path(note, "q1.ORG", true).unwrap(),
         Path::new("/n/work/q1.ORG")
     );
     let folder = Path::new("/n/work/meetings");
     assert_eq!(
-        renamed(folder, "calls", false).unwrap(),
+        renamed_path(folder, "calls", false).unwrap(),
         Path::new("/n/work/calls")
     );
-    assert!(renamed(note, "a/b", true).is_err());
+    assert!(renamed_path(note, "a/b", true).is_err());
 }
 
 #[test]
@@ -48,18 +48,18 @@ fn a_rename_never_goes_over_a_file_but_may_change_only_the_case() {
     let (a, b) = (dir.path().join("a.org"), dir.path().join("b.org"));
     fs::write(&a, "a").unwrap();
     fs::write(&b, "b").unwrap();
-    let err = rename(&a, &b).unwrap_err();
+    let err = rename_no_overwrite(&a, &b).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read_to_string(&b).unwrap(), "b", "b is as it was");
-    rename(&a, &dir.path().join("A.org")).unwrap();
+    rename_no_overwrite(&a, &dir.path().join("A.org")).unwrap();
     assert_eq!(fs::read_to_string(dir.path().join("A.org")).unwrap(), "a");
 }
 
 #[test]
 fn a_new_note_takes_the_first_free_name() {
     let dir = tempfile::tempdir().unwrap();
-    let first = new_note(dir.path()).unwrap();
-    let second = new_note(dir.path()).unwrap();
+    let first = create_untitled(dir.path()).unwrap();
+    let second = create_untitled(dir.path()).unwrap();
     assert_eq!(first, dir.path().join("Untitled.org"));
     assert_eq!(second, dir.path().join("Untitled 2.org"));
     assert_eq!(fs::read_to_string(&first).unwrap(), "");

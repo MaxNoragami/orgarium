@@ -1,5 +1,4 @@
-//! What the dashboard's rows offer: a recent note can be opened, shown, or taken off the list, and a notebook
-//! opened, shown, renamed, or taken off `config.toml`.
+//! Row commands on the dashboard.
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::registry::forget;
 use gpui::{AppContext, Context, Entity, Pixels, Point, SharedString, Subscription, Window};
@@ -9,14 +8,12 @@ use std::path::PathBuf;
 use ui_kit::ListEvent;
 use ui_kit::menu::{Commands, MenuEvent};
 
-/// The commands shown for a row, and the row they are for.
 pub(super) struct Open {
     pub menu: Entity<Commands>,
     row: Row,
     _events: Subscription,
 }
 
-/// A row of the dashboard, by what it stands for.
 #[derive(Clone, Debug)]
 enum Row {
     Recent(PathBuf),
@@ -142,7 +139,6 @@ impl Dashboard {
         cx.notify();
     }
 
-    /// Do the `n`th command of `row`'s menu.
     fn run(&mut self, row: Row, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         match (row, n) {
             (Row::Recent(p), 0) => cx.emit(DashboardEvent::Open(vec![p])),
@@ -168,7 +164,7 @@ impl Dashboard {
         }
     }
 
-    /// Once `task` has changed `config.toml`, list the notebooks again, or report why it did not.
+    /// Re-lists the notebooks after a config change, or reports the error.
     fn after(&mut self, task: gpui::Task<Result<(), String>>, cx: &mut Context<Self>) {
         self._work = Some(cx.spawn(async move |this, cx| {
             let done = task.await;
@@ -183,7 +179,7 @@ impl Dashboard {
     }
 }
 
-/// Open the note at `path` in a window of its own, or bring forward the one that has it.
+/// Opens `path` in its own window, or focuses the window that has it.
 pub(super) fn open_new_window<T: 'static>(path: PathBuf, cx: &mut Context<T>) {
     let resolve = runtime::spawn_io(cx, move || CanonicalPath::resolve(&path));
     cx.spawn(async move |_, cx| {

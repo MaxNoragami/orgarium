@@ -1,4 +1,4 @@
-//! Process-wide globals: document store, shared per-notebook index/watcher, window routing, and quit flush. The recent notes are in `recent_notes.rs`.
+//! App-wide state: document store, notebooks, windows, and quitting.
 #[cfg(test)]
 pub(super) use super::recent_notes::set_recent_file_for_test;
 pub use super::recent_notes::{caret_of, read_recent, set_recent};
@@ -31,7 +31,7 @@ pub(super) struct Notebooks {
     names: Arc<HashMap<PathBuf, String>>,
     /// The config the app edits: the user's, unless a test gives another.
     config: Option<ConfigFile>,
-    /// Where files go in place of the OS's trash, as a test asks.
+    /// Trash folder that tests use in place of the OS trash.
     bin: Option<PathBuf>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     pub(super) recent: RecentNotes,
@@ -71,7 +71,6 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool) {
     }
 }
 
-/// Where files go in place of the OS's trash: nowhere but the trash, unless a test gives a folder.
 pub(super) fn bin(cx: &App) -> Option<PathBuf> {
     cx.try_global::<Notebooks>().and_then(|n| n.bin.clone())
 }
@@ -83,7 +82,6 @@ pub(super) fn set_bin_for_test(dir: PathBuf, cx: &mut App) {
     }
 }
 
-/// Whether a window has open the note at `path`, or one under it if it is a folder.
 pub(super) fn open_under(path: &std::path::Path, cx: &App) -> bool {
     live_shells(None, cx)
         .iter()

@@ -22,7 +22,6 @@ pub struct List {
     name: SharedString,
     menu: bool,
     removable: bool,
-    /// Delete takes a row away, with no × to show it.
     by_key: bool,
 }
 
@@ -58,7 +57,7 @@ impl List {
         self
     }
 
-    /// Rows can be taken away by Delete alone, with no × to draw the eye, as for a step that asks more than a list.
+    /// Delete removes rows, with no × button.
     pub fn removable_by_key(mut self) -> Self {
         self.by_key = true;
         self
@@ -108,7 +107,6 @@ impl RenderOnce for List {
         let scroll = tree.read(cx).scroll_handle().clone();
         let header = header(&self.state, &look, sort);
         let state = self.state.clone();
-        // A selection shows only while the list has the keys: elsewhere it would mark nothing the keys can act on.
         let within = s.within.clone();
         let focused = s.held || within.contains_focused(window, cx);
         let rows = Tree::new(&tree)

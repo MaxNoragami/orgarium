@@ -1,5 +1,4 @@
-//! What a notebook's rows offer: a note can be opened, renamed, sent to the trash, shown, or linked to, and a folder
-//! can take a new note, be renamed, sent to the trash, or shown.
+//! Row commands on the notebook page.
 use super::files;
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{bin, forget_under, moved, open_under};
@@ -12,14 +11,12 @@ use std::path::PathBuf;
 use ui_kit::menu::{Commands, MenuEvent};
 use ui_kit::{Button, Icon};
 
-/// The commands shown for a row, and the row they are for.
 pub(super) struct Open {
     pub menu: Entity<Commands>,
     row: Row,
     _events: Subscription,
 }
 
-/// A row of the page, by what it stands for.
 #[derive(Clone, Debug)]
 enum Row {
     Note(PathBuf),
@@ -49,7 +46,7 @@ const FOLDER: [&str; 4] = [
     "Show in file manager",
 ];
 
-/// The prefix of a folder's row id, before its path inside the notebook.
+/// Folder row ids are this prefix plus the folder's path in the notebook.
 pub(super) const FOLDER_ID: &str = "folder:";
 
 impl NotebookPage {
@@ -101,12 +98,11 @@ impl NotebookPage {
         cx.notify();
     }
 
-    /// Do the `n`th command of `row`'s menu.
     fn run(&mut self, row: Row, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.id(&row);
         match (row, n) {
             (Row::Note(p), 0) => cx.emit(NotebookEvent::Open(p)),
-            (Row::Note(p), 1) => super::commands::open_new_window(p, cx),
+            (Row::Note(p), 1) => super::dashboard_commands::open_new_window(p, cx),
             (Row::Note(_), 2) | (Row::Folder(_), 1) => self.start_rename(&id, window, cx),
             (Row::Note(_), 3) | (Row::Folder(_), 2) => self.trash(&id, cx),
             (Row::Note(p), 4) | (Row::Folder(p), 3) => cx.reveal_path(&p),
@@ -126,7 +122,7 @@ impl NotebookPage {
         }
     }
 
-    /// F2: type the row's new name in its place, from its file's name without `.org`, or its folder's.
+    /// F2: edit the row's name in place.
     pub(super) fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.row(id) else {
             return;
@@ -142,14 +138,12 @@ impl NotebookPage {
         self.list.update(cx, |l, cx| l.edit(id, &name, window, cx));
     }
 
-    /// Give the row `id` the file name `to`, unless it is the same, a window has the note open, or the name will
-    /// not do.
     pub(super) fn rename(&mut self, id: &str, to: &str, cx: &mut Context<Self>) {
         let Some(row) = self.row(id) else {
             return;
         };
         let from = row.path().clone();
-        let to = match files::renamed(&from, to, matches!(row, Row::Note(_))) {
+        let to = match files::renamed_path(&from, to, matches!(row, Row::Note(_))) {
             Ok(to) if to == from => return,
             Ok(to) => to,
             Err(e) => return self.fail(e, cx),
@@ -158,7 +152,7 @@ impl NotebookPage {
             return self.fail("Close the note's window to rename it.".into(), cx);
         }
         let (f, t) = (from.clone(), to.clone());
-        let renamed = runtime::spawn_io(cx, move || files::rename(&f, &t));
+        let renamed = runtime::spawn_io(cx, move || files::rename_no_overwrite(&f, &t));
         let new = self.id(&match row {
             Row::Note(_) => Row::Note(to.clone()),
             Row::Folder(_) => Row::Folder(to.clone()),
@@ -173,7 +167,6 @@ impl NotebookPage {
         );
     }
 
-    /// Delete: send the row's note or folder to the OS's trash, unless a window has a note there open.
     pub(super) fn trash(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(row) = self.row(id) else {
             return;
@@ -190,9 +183,8 @@ impl NotebookPage {
         self.after(trashed, move |_, cx| forget_under(&path, cx), cx);
     }
 
-    /// Start a note in `dir`, and open it.
     pub(super) fn new_note(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
-        let made = runtime::spawn_io(cx, move || files::new_note(&dir));
+        let made = runtime::spawn_io(cx, move || files::create_untitled(&dir));
         self._work = Some(cx.spawn(async move |this, cx| {
             let made = made.await;
             let _ = this.update(cx, |p, cx| match made {
@@ -207,7 +199,7 @@ impl NotebookPage {
         self.copy_link(path, cx);
     }
 
-    /// Copy a link to the note: by its ID if it has one, else by its file, as Org stores a link.
+    /// Copies an `id:` link if the note has an ID, else a `file:` link.
     fn copy_link(&mut self, path: &PathBuf, cx: &mut Context<Self>) {
         let Some(note) = self.notes.iter().find(|n| &n.path == path) else {
             return;
@@ -223,7 +215,7 @@ impl NotebookPage {
         cx.write_to_clipboard(ClipboardItem::new_string(link));
     }
 
-    /// Once `task` is done, `then`, or say why it was not.
+    /// Runs `then` if `task` succeeds, else shows the error.
     fn after<E: ToString + 'static>(
         &mut self,
         task: Task<Result<(), E>>,
@@ -247,7 +239,6 @@ impl NotebookPage {
         cx.notify();
     }
 
-    /// The last command's failure, if any, beside the notebook's name.
     pub(super) fn failure(&self) -> impl IntoElement + use<> {
         div()
             .flex_1()
@@ -259,7 +250,6 @@ impl NotebookPage {
             .children(self.error.clone())
     }
 
-    /// New note, at the top of the notebook.
     pub(super) fn new_note_button(&self, cx: &mut Context<Self>) -> Button {
         let root = self.root.clone();
         Button::new("new-note", "New note", style::palette())

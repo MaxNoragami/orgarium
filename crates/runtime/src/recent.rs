@@ -45,7 +45,7 @@ impl RecentNotes {
         self.0.len() != before
     }
 
-    /// `from` moved to `to`: a note there, or every note under a folder there, keeps its place under its new path.
+    /// Rewrites paths at or under `from` to `to`.
     pub fn moved(&mut self, from: &Path, to: &Path) {
         for note in &mut self.0 {
             if let Ok(rest) = note.path.strip_prefix(from) {
@@ -58,7 +58,7 @@ impl RecentNotes {
         }
     }
 
-    /// Take `path` off the list, and every note under it if it is a folder. True if the list changed.
+    /// Removes `path` and everything under it. True if anything was removed.
     pub fn remove_under(&mut self, path: &Path) -> bool {
         let before = self.0.len();
         self.0.retain(|n| !n.path.starts_with(path));

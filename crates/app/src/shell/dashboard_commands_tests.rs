@@ -1,4 +1,4 @@
-//! The dashboard's commands: taking a recent note off the list, and renaming and unlisting a notebook.
+//! Dashboard row commands.
 use super::frame::{Frame, Shown};
 use super::registry::{recent, set_config_file_for_test, set_recent_file_for_test};
 use super::tests::{app, real};
@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use ui_kit::Controls;
 
-/// A dashboard window: two recent notes, and the notebook `work` listed in a config of the test's own.
+/// A dashboard with two recent notes and a `work` notebook in a test config.
 fn dashboard<'a>(
     app: &'a mut TestAppContext,
     root: &Path,

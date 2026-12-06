@@ -130,9 +130,8 @@ pub struct ListState {
     pub(crate) editing: Rc<RefCell<Option<Editing>>>,
     /// Where the selected row's ⋯ is, for Shift+F10 to show the menu there.
     pub(crate) anchor: Rc<Slot<Option<Point<Pixels>>>>,
-    /// The list's whole box, which holds the focus while the tree or a name typed in place has it.
+    /// Focus handle on the list's outer box, which contains the tree's focus.
     pub(crate) within: FocusHandle,
-    /// Show the selection though the focus is elsewhere, as in the row's menu.
     pub(crate) held: bool,
     _expansion: Subscription,
 }
@@ -215,7 +214,7 @@ impl ListState {
         cx.notify();
     }
 
-    /// Show the selection while the keys are elsewhere, such as in a menu for the selected row, or stop.
+    /// Keeps the selection visible without focus, e.g. while a row menu is open.
     pub fn hold(&mut self, held: bool, cx: &mut Context<Self>) {
         self.held = held;
         cx.notify();

@@ -1,10 +1,10 @@
-//! The recent notes: read at launch, kept as notes open, move, and leave, and written in the background.
+//! The recent notes list, kept in the registry.
 use super::registry::{Notebooks, notebooks_mut};
 use gpui::App;
 use runtime::{CanonicalPath, RecentNotes, RecentWriter};
 use std::path::{Path, PathBuf};
 
-/// The recent notes in the state folder, with a writer, or none if the list does not read, which is reported.
+/// Reads the recent list. On a read error it reports it and returns no writer, so the file is not overwritten.
 pub fn read_recent() -> (RecentNotes, Option<RecentWriter>) {
     let Some(file) = runtime::default_recent_path() else {
         return Default::default();
@@ -22,7 +22,6 @@ fn read_recent_in(file: PathBuf) -> (RecentNotes, Option<RecentWriter>) {
     }
 }
 
-/// Take `recent` as the recent notes, kept by its writer from now on.
 pub fn set_recent(recent: (RecentNotes, Option<RecentWriter>), cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
         (n.recent, n.recent_writer) = recent;
@@ -48,27 +47,24 @@ pub fn caret_of(path: &CanonicalPath, cx: &App) -> Option<usize> {
         .caret_of(path.as_path())
 }
 
-/// `path` opened at `caret`: it goes first in the recent notes.
+/// Moves `path` to the front, at `caret`.
 pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
     edit_recent(cx, |list| list.opened(path.as_path(), caret));
 }
 
-/// `path` left, or saved, at `caret`: it keeps its place in the recent notes.
+/// Updates `path`'s caret without reordering.
 pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {
     edit_recent(cx, |list| list.left(path.as_path(), caret));
 }
 
-/// `from` moved to `to`: the recent notes there follow it.
 pub(super) fn moved(from: &Path, to: &Path, cx: &mut App) {
     edit_recent(cx, |list| list.moved(from, to));
 }
 
-/// `path` went to the trash: the recent notes there leave the list.
 pub(super) fn forget_under(path: &Path, cx: &mut App) {
     edit_recent(cx, |list| _ = list.remove_under(path));
 }
 
-/// Take `path` off the recent notes.
 pub(super) fn forget(path: &Path, cx: &mut App) {
     edit_recent(cx, |list| _ = list.remove(path));
 }
