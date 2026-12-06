@@ -1,15 +1,15 @@
-//! How a list draws: its column titles, its rows and their cells, and the buttons a row shows under the pointer.
+//! How a list draws: its column titles and its rows, each drawn by `row`.
+use super::row::row;
 use super::{
-    ARROW, BUTTON, Cell, Column, Drawn, Editing, GAP, INDENT, ListEvent, ListState, Menu, Open,
-    ROW, ROW_GROUP, Remove, Rename, TITLE_PAD, drag,
+    ARROW, BUTTON, Column, Editing, GAP, ListEvent, ListState, Menu, Open, ROW, Remove, Rename,
+    TITLE_PAD, drag,
 };
-use crate::{Button, Icon, Palette, Probed, look};
+use crate::{Button, Icon, Palette, Probed};
 use gpui::{
-    App, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div,
-    prelude::FluentBuilder, px,
+    App, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px,
 };
-use gpui_base::{Scrollbar, Tree, TreeEntry};
+use gpui_base::{Scrollbar, Tree};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -96,23 +96,23 @@ impl List {
 
 /// What every row of one list draws with.
 #[derive(Clone)]
-struct Look {
-    columns: Rc<Vec<Column>>,
-    p: Palette,
-    name: SharedString,
-    menu: bool,
-    removable: bool,
-    movable: bool,
-    open_on_click: bool,
+pub(super) struct Look {
+    pub(super) columns: Rc<Vec<Column>>,
+    pub(super) p: Palette,
+    pub(super) name: SharedString,
+    pub(super) menu: bool,
+    pub(super) removable: bool,
+    pub(super) movable: bool,
+    pub(super) open_on_click: bool,
     /// Whether any row has an icon, so the first title leaves room for it.
-    icons: bool,
-    editing: Rc<RefCell<Option<Editing>>>,
-    anchor: Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
+    pub(super) icons: bool,
+    pub(super) editing: Rc<RefCell<Option<Editing>>>,
+    pub(super) anchor: Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
 }
 
 impl Look {
     /// How wide the buttons at the end of a row are, together.
-    fn buttons(&self) -> f32 {
+    pub(super) fn buttons(&self) -> f32 {
         BUTTON * (self.menu as u8 + self.removable as u8) as f32
     }
 }
@@ -140,6 +140,7 @@ impl RenderOnce for List {
         let header = header(&self.state, &look, sort);
         let state = self.state.clone();
         let within = s.within.clone();
+        let current = s.current.clone();
         let focused = s.held || within.contains_focused(window, cx);
         let rows = Tree::new(&tree)
             .size_full()
@@ -150,8 +151,10 @@ impl RenderOnce for List {
                     .get(&entry.item().id)
                     .cloned()
                     .unwrap_or_default();
-                let selected = at.is_selected() && focused;
-                row(entry, selected, &drawn, &state, &look).into_any_element()
+                // With the keys, the selection is marked; without, the row of what the window shows, faintly.
+                let selected = focused && at.is_selected();
+                let here = !focused && current.as_ref() == Some(&entry.item().id);
+                row(entry, (selected, here), &drawn, &state, &look).into_any_element()
             });
         // An empty list still draws its tree, under the words, so it keeps the keys.
         let empty = (!has_rows).then(|| {
@@ -164,10 +167,16 @@ impl RenderOnce for List {
                 .text_color(p.muted)
                 .child(self.empty)
         });
+        // A click on no row selects none; a row's own click stops here.
+        let clear = self.state.downgrade();
+        let body_name = named(&self.name, "body".into());
         let body = div()
+            .id(body_name.clone())
+            .probe(body_name)
             .flex_1()
             .min_h_0()
             .relative()
+            .on_click(move |_, _, cx| _ = clear.update(cx, |s, cx| s.clear_selection(cx)))
             .child(rows)
             .children(has_rows.then(|| Scrollbar::vertical(&scroll)))
             .children(empty)
@@ -248,229 +257,15 @@ fn header(
 }
 
 /// `el` as wide as `column` says, and `more` wider if it is fixed.
-fn sized<E: Styled>(el: E, column: &Column, more: f32) -> E {
+pub(super) fn sized<E: Styled>(el: E, column: &Column, more: f32) -> E {
     match column.width {
         Some(w) => el.w(px(w + more)).flex_none(),
         None => el.flex_1().min_w_0(),
     }
 }
 
-/// One row: its folder arrow, its cells, the selection's fill, its buttons, a double click that opens it, and a
-/// right click that shows its commands.
-fn row(
-    entry: &TreeEntry,
-    selected: bool,
-    drawn: &Drawn,
-    state: &Entity<ListState>,
-    look: &Look,
-) -> impl IntoElement + use<> {
-    let icon = match (drawn.icon, entry.is_expanded()) {
-        (Some(Icon::Folder), true) => Some(Icon::FolderOpen),
-        (icon, _) => icon,
-    };
-    let (p, list) = (&look.p, look.name.as_ref());
-    let id = entry.item().id.clone();
-    let arrow = match (entry.is_folder(), entry.is_expanded()) {
-        (false, _) => None,
-        (true, true) => Some(Icon::ChevronDown),
-        (true, false) => Some(Icon::ChevronRight),
-    };
-    let editing = look
-        .editing
-        .borrow()
-        .as_ref()
-        .filter(|e| e.id == id)
-        .map(|e| e.field.clone());
-    let cells = look
-        .columns
-        .iter()
-        .zip(&drawn.cells)
-        .enumerate()
-        .map(|(i, (c, cell))| {
-            let lead = (i == 0).then(|| {
-                let slot = div().flex_none().w(px(ARROW)).flex().items_center();
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .pl(px(INDENT * entry.depth() as f32))
-                    .child(slot.children(arrow.map(|a| a.draw(12., p.muted))))
-                    .children(icon.map(|i| div().mr(px(ICON_GAP)).child(i.draw(ICON, p.muted))))
-            });
-            let name = || named(list, format!("row-{id}-{i}"));
-            let shown = match (i, &editing) {
-                (0, Some(field)) => crate::field::in_place(field, p).into_any_element(),
-                _ => content(cell, c, name, selected, p).into_any_element(),
-            };
-            sized(div(), c, 0.)
-                .flex()
-                .items_center()
-                .whitespace_nowrap()
-                .when(i > 0, |d| d.text_color(p.muted))
-                .children(lead)
-                .child(shown)
-        });
-    // The selection takes the cursor's flat fill in the chosen colour: no shadow, as rows lie flat.
-    let state_mark = look::State {
-        cursor: selected,
-        ..Default::default()
-    };
-    let fills = look::Fills {
-        text: p.ink,
-        chosen: p.chosen,
-        cursor: p.chosen.1,
-    };
-    let name = named(list, format!("row-{id}"));
-    let el = div()
-        .id(name.clone())
-        .group(ROW_GROUP)
-        .probe(name.clone())
-        .h(px(ROW))
-        .px(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(GAP))
-        .rounded(px(crate::RADIUS));
-    let ask = asker(state, &id);
-    let (opened, menu) = (ask.clone(), ask.clone());
-    let wanted = look.menu;
-    let one_click = look.open_on_click && !entry.is_folder() && !drawn.folder;
-    look::item(el, name, state_mark, fills, p.paper, true, p)
-        .children(cells)
-        .children(buttons(&id, selected, look, ask))
-        .when(look.movable, |el| {
-            let label = drawn.cells.first().map(Cell::text).unwrap_or_default();
-            drag::row(el, state, &id, label, drawn.icon, *p)
-        })
-        .on_click(move |e, _, cx| {
-            if e.click_count() == if one_click { 1 } else { 2 } {
-                opened(Ask::Open, cx);
-            }
-        })
-        .on_mouse_down(MouseButton::Right, move |e, _, cx| {
-            if wanted {
-                menu(Ask::Menu(e.position), cx);
-            }
-        })
-}
-
-/// Asks the list for something of one row.
-type Asker = Rc<dyn Fn(Ask, &mut App)>;
-
-/// What a row asks of its list.
-#[derive(Clone, Copy)]
-enum Ask {
-    Open,
-    Menu(gpui::Point<gpui::Pixels>),
-    Remove,
-}
-
-/// Ask the list in `state` for something of the row `id`: the row is selected first, then the list says so.
-fn asker(state: &Entity<ListState>, id: &SharedString) -> Asker {
-    let (weak, id) = (state.downgrade(), id.clone());
-    Rc::new(move |ask, cx| {
-        let id = id.clone();
-        _ = weak.update(cx, |s, cx| {
-            s.select(&id, cx);
-            cx.emit(match ask {
-                Ask::Open => ListEvent::Open(id),
-                Ask::Menu(at) => ListEvent::Menu { id, at },
-                Ask::Remove => ListEvent::Remove(id),
-            });
-        });
-    })
-}
-
-/// The ⋯ and the × at the end of a row: shown under the pointer, and on the selected row, whose ⋯ marks where
-/// Shift+F10 shows the menu.
-fn buttons(id: &SharedString, selected: bool, look: &Look, ask: Asker) -> Option<gpui::Div> {
-    if look.buttons() == 0. {
-        return None;
-    }
-    let quiet = Palette {
-        ink: look.p.muted,
-        ..look.p
-    };
-    let (menu, remove) = (ask.clone(), ask);
-    let more = look.menu.then(|| {
-        let anchor = look.anchor.clone();
-        let mark = canvas(
-            move |b, _, _| {
-                if selected {
-                    anchor.set(Some(gpui::point(b.left(), b.bottom())));
-                }
-            },
-            |_, _, _, _| {},
-        );
-        let button = Button::new(named(&look.name, format!("row-{id}-menu")), "", quiet)
-            .icon(Icon::Ellipsis)
-            .label("Commands")
-            .tab_stop(false)
-            .w(px(BUTTON))
-            .h(px(BUTTON))
-            .on_click(move |e, _, cx| menu(Ask::Menu(e.position()), cx));
-        div()
-            .relative()
-            .child(button)
-            .child(mark.absolute().size_full())
-    });
-    let x = look.removable.then(|| {
-        Button::new(named(&look.name, format!("row-{id}-remove")), "", quiet)
-            .icon(Icon::X)
-            .label("Remove")
-            .tab_stop(false)
-            .w(px(BUTTON))
-            .h(px(BUTTON))
-            .on_click(move |_, _, cx| remove(Ask::Remove, cx))
-    });
-    Some(
-        div()
-            .flex_none()
-            .flex()
-            .w(px(look.buttons()))
-            .when(!selected, |d| {
-                d.opacity(0.).group_hover(ROW_GROUP, |s| s.opacity(1.))
-            })
-            .children(more)
-            .children(x),
-    )
-}
-
-/// A cell's content, cut short with an ellipsis, or its chips cut at the cell's edge.
-fn content(
-    cell: &Cell,
-    column: &Column,
-    name: impl Fn() -> SharedString,
-    selected: bool,
-    p: &Palette,
-) -> impl IntoElement {
-    // A chip on a lit row goes one step darker than the row, so it never sinks into the selection or the hover.
-    let chip = match selected {
-        true => look::deeper(p.chosen.1, p),
-        false => p.hover,
-    };
-    let lit = look::deeper(p.hover, p);
-    let fit = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .overflow_hidden()
-        .when(column.end, |d| d.justify_end());
-    match cell {
-        Cell::Text(text) => fit.child(div().min_w_0().text_ellipsis().child(text.clone())),
-        Cell::Tags(tags) => fit
-            .gap(px(crate::chip::GAP))
-            .children(tags.iter().enumerate().map(|(n, tag)| {
-                crate::chip::chip(tag.clone(), (p.muted, chip))
-                    .probe(SharedString::from(format!("{}-tag-{n}", name())))
-                    .when(!selected, |d| d.group_hover(ROW_GROUP, |s| s.bg(lit)))
-            })),
-    }
-}
-
-const ICON: f32 = 14.;
-const ICON_GAP: f32 = 6.;
+pub(super) const ICON: f32 = 14.;
+pub(super) const ICON_GAP: f32 = 6.;
 
 /// How far the first column's text sits in on a top-level row.
 fn lead(icons: bool) -> f32 {
@@ -481,7 +276,7 @@ fn lead(icons: bool) -> f32 {
 }
 
 /// `what` under the list's name, if it has one.
-fn named(list: &str, what: String) -> SharedString {
+pub(super) fn named(list: &str, what: String) -> SharedString {
     match list {
         "" => what.into(),
         list => format!("{list}-{what}").into(),

@@ -1,9 +1,10 @@
 //! Panels that come and go: an area that says when the pointer is over it, a slide in from the left, a fade, an
 //! entrance, and an edge to drag a panel's width by.
+use crate::probe::Probed;
 use gpui::{
     Animation, AnimationExt, AnyElement, App, AppContext, Div, ElementId, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window, div, ease_out_quint, px,
+    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window, div, ease_out_quint, px,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -119,14 +120,14 @@ type OnLet = Rc<dyn Fn(&mut Window, &mut App)>;
 /// `on_let` when it is let go. The caller sizes and places it.
 #[derive(IntoElement)]
 pub struct Grip {
-    id: ElementId,
+    id: SharedString,
     base: Div,
     on_move: OnMove,
     on_let: OnLet,
 }
 
 pub fn grip(
-    id: impl Into<ElementId>,
+    id: impl Into<SharedString>,
     on_move: impl Fn(Pixels, &mut Window, &mut App) + 'static,
     on_let: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Grip {
@@ -148,7 +149,8 @@ impl RenderOnce for Grip {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let (on_move, up, out) = (self.on_move, self.on_let.clone(), self.on_let);
         self.base
-            .id(self.id)
+            .id(self.id.clone())
+            .probe(self.id)
             .cursor_col_resize()
             .on_drag(Gripped, |_, _, _, cx| cx.new(|_| Gripped))
             .on_drag_move::<Gripped>(move |e, window, cx| on_move(e.event.position.x, window, cx))
@@ -162,11 +164,14 @@ impl RenderOnce for Grip {
 /// An area that does `f` when clicked and draws nothing, such as the strip of page left showing beside a drawer
 /// stretched across the window, which brings it back.
 pub fn catch(
-    id: impl Into<ElementId>,
+    id: impl Into<SharedString>,
     f: impl Fn(&mut Window, &mut App) + 'static,
 ) -> gpui::Stateful<Div> {
+    let id = id.into();
     div()
-        .id(id)
+        .id(id.clone())
+        .probe(id)
+        .occlude()
         .cursor_pointer()
         .on_click(move |_, window, cx| f(window, cx))
 }

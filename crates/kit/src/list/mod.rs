@@ -1,5 +1,6 @@
 //! Rows in columns, with folders that open, on GPUI Kit's headless tree. Enter or a double click opens a row.
 mod drag;
+mod row;
 mod view;
 use crate::{Icon, InputEvent, InputState};
 use gpui::{
@@ -154,6 +155,9 @@ pub struct ListState {
     /// Focus handle on the list's outer box, which contains the tree's focus.
     pub(crate) within: FocusHandle,
     pub(crate) held: bool,
+    /// The row that stands for what the window shows, marked while the keys are elsewhere, as an editor marks the
+    /// file open.
+    pub(crate) current: Option<SharedString>,
     _expansion: Subscription,
 }
 
@@ -178,6 +182,7 @@ impl ListState {
             anchor: Rc::default(),
             within: cx.focus_handle(),
             held: false,
+            current: None,
             _expansion,
         }
     }
@@ -259,6 +264,21 @@ impl ListState {
     /// Show the rows sorted by the column at `column`, last first when `descending`, as its title's arrow.
     pub fn sorted(&mut self, column: usize, descending: bool, cx: &mut Context<Self>) {
         self.sort = Some((column, descending));
+        cx.notify();
+    }
+
+    /// Mark the row `id` as what the window shows, or none.
+    pub fn set_current(&mut self, id: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.current != id {
+            self.current = id;
+            cx.notify();
+        }
+    }
+
+    /// Select no row.
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        self.tree
+            .update(cx, |tree, cx| tree.set_selected_index(None, cx));
         cx.notify();
     }
 
