@@ -14,6 +14,7 @@ mod doc;
 mod drawer;
 #[cfg(test)]
 mod drawer_tests;
+mod drawer_view;
 mod files;
 #[cfg(test)]
 mod files_tests;

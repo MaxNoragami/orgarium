@@ -262,7 +262,7 @@ fn with_the_drawer_pinned_the_pointer_on_another_tab_shows_that_notebook_until_i
 }
 
 #[test]
-fn a_tab_under_the_pointer_stands_out_in_place_of_the_open_notebook_s() {
+fn a_tab_under_the_pointer_stands_out_and_the_page_s_tab_stays_out() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (_, work, cx) = plan(&mut app, &real(&dir));
@@ -276,17 +276,17 @@ fn a_tab_under_the_pointer_stands_out_in_place_of_the_open_notebook_s() {
             .size
             .width
     };
-    assert!(
-        width(cx, &work) > width(cx, &personal),
-        "the open notebook's stands out"
-    );
+    let at_rest = width(cx, &personal);
+    let page = width(cx, &work);
+    assert!(page > at_rest, "the tab of the page shown stands out");
     let frame = frame(cx);
     let p = personal.clone();
     cx.update(|window, cx| frame.update(cx, |f, cx| f.hover_tab(p, true, window, cx)));
     assert!(
-        width(cx, &personal) > width(cx, &work),
-        "the one under the pointer, in its place"
+        width(cx, &personal) > at_rest,
+        "the one under the pointer comes out"
     );
+    assert_eq!(width(cx, &work), page, "and the page's stays");
 }
 
 #[test]

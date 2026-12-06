@@ -7,17 +7,14 @@ use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::registry::listed;
 use super::ui_state;
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Styled, Subscription, Task, Window, canvas, div, px,
+    App, AppContext, Bounds, Context, Entity, FocusHandle, Pixels, Subscription, Task, Window, px,
 };
-use note_page::style;
 use notebook::Scope;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
-use ui_kit::{Button, Icon};
 
 /// Narrower than this, a window docks no drawer: a pinned one waits to be called, and floats.
 const MIN_WINDOW: f32 = 640.;
@@ -46,9 +43,11 @@ pub(super) struct Drawer {
     pub peeking: bool,
     /// The tab under the pointer, which stands out in place of the open one.
     pub hovered: Option<PathBuf>,
+    /// The pointer is on the binder's cover, which then stands out.
+    pub over_cover: bool,
     /// Where the drawer was last drawn, to tell whether the pointer is on it: the drawer moves between floating and
     /// docked under a still pointer, so its own enter and leave cannot be trusted to pair up.
-    area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub area: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Which way the tree comes in when the notebook shown changes: from below, or from above if negative.
     pub rise: f32,
     pub focus: FocusHandle,
@@ -67,6 +66,7 @@ impl Drawer {
             pinned: ui_state::get(cx).pinned,
             peeking: false,
             hovered: None,
+            over_cover: false,
             area: Rc::default(),
             rise: RISE,
             focus: cx.focus_handle(),
@@ -249,7 +249,7 @@ impl Frame {
     }
 
     /// Dock the drawer beside notes from now on, or let it float.
-    fn toggle_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pinned = !self.drawer.pinned;
         if !pinned {
             self.close_drawer(window, cx);
@@ -314,7 +314,7 @@ impl Frame {
     }
 
     /// The pointer came onto the drawer, which then stays as it is, or left it.
-    fn hover_drawer(&mut self, over: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn hover_drawer(&mut self, over: bool, window: &mut Window, cx: &mut Context<Self>) {
         match over {
             true => self.drawer.hover = None,
             false => self.hover_tab(PathBuf::new(), false, window, cx),
@@ -322,7 +322,7 @@ impl Frame {
     }
 
     /// The notebook's page, as a tree, in place of what the window shows.
-    fn show_notebook_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_notebook_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.drawer.root() else {
             return;
         };
@@ -334,156 +334,4 @@ impl Frame {
         };
         self.go(Screen::Notebook(listing), Move::New, window, cx);
     }
-
-    /// The drawer's header, a part of the window's: Back and Forward and the note's name, where the page's header has
-    /// them, then New note, New folder, the notebook's page, and the pin.
-    fn drawer_header(
-        &self,
-        tree: &Entity<NotebookTree>,
-        floating: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let quiet = ui_kit::Palette {
-            ink: style::muted(),
-            ..style::palette()
-        };
-        let root = tree.read(cx).root.clone();
-        let page = Button::new("drawer-notebook", "", quiet)
-            .icon(Icon::ListTree)
-            .label("Notebook page")
-            .on_click(cx.listener(|f, _, w, cx| f.show_notebook_page(w, cx)));
-        let new = |id: &'static str, icon, label: &'static str, folder: bool| {
-            let (tree, root) = (tree.clone(), root.clone());
-            Button::new(id, "", quiet)
-                .icon(icon)
-                .label(label)
-                .on_click(move |_, _, cx| {
-                    let root = root.clone();
-                    tree.update(cx, |t, cx| match folder {
-                        true => t.new_folder(root, cx),
-                        false => t.new_note(root, cx),
-                    })
-                })
-        };
-        let pin = Button::new("drawer-pin", "", quiet)
-            .icon(Icon::PanelLeft)
-            .label("Keep beside the note")
-            .on(self.drawer.pinned)
-            .on_click(cx.listener(|f, _, w, cx| f.toggle_pin(w, cx)));
-        // Back and Forward land where the page's header has them: the card's inset and border move them, the padding
-        // and height move them back.
-        let (pad, height) = match floating {
-            true => (
-                3.,
-                f32::from(super::chrome::HEADER_HEIGHT) - 2. * (INSET + 1.),
-            ),
-            false => (8., f32::from(super::chrome::HEADER_HEIGHT)),
-        };
-        self.header_keys(div(), cx)
-            .flex_none()
-            .pl(px(pad))
-            .h(px(height))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .child(self.steps(cx))
-            // The note's name, where the page's header has it: its tab names the notebook.
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .ml(px(6.))
-                    .overflow_hidden()
-                    .flex()
-                    .child(self.title(true, cx)),
-            )
-            .child(new("drawer-new-note", Icon::Plus, "New note", false))
-            .child(new(
-                "drawer-new-folder",
-                Icon::FolderPlus,
-                "New folder",
-                true,
-            ))
-            .child(page)
-            .child(pin)
-    }
-
-    /// The drawer: its header over its tree, coming in from below or above as the notebook shown changes.
-    pub(super) fn drawer_panel(
-        &self,
-        floating: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let tree = self.drawer.tree()?;
-        let t = tree.read(cx);
-        let id = format!("drawer-tree-{}", runtime::encode_path(&t.root));
-        let error = t.error.clone().map(|e| {
-            div()
-                .flex_none()
-                .px(px(8.))
-                .pb(px(4.))
-                .text_size(px(12.))
-                .text_color(style::warn())
-                .child(e)
-        });
-        let body = ui_kit::motion::enter(id, self.drawer.rise, tree.clone(), cx);
-        let panel = div()
-            .key_context(DRAWER)
-            .track_focus(&self.drawer.focus)
-            .on_action(cx.listener(|f, _: &super::CloseDrawer, w, cx| f.close_drawer(w, cx)))
-            .size_full()
-            .flex()
-            .flex_col()
-            .px(px(4.))
-            .pb(px(8.))
-            .font_family(style::SANS)
-            .text_size(px(13.))
-            .child(self.drawer_header(&tree, floating, cx))
-            .children(error)
-            .child(div().flex_1().min_h_0().overflow_hidden().child(body));
-        let area = self.drawer.area.clone();
-        let mark = canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});
-        let weak = cx.weak_entity();
-        Some(
-            ui_kit::hover_zone("drawer", move |over, window, cx| {
-                _ = weak.update(cx, |f, cx| f.hover_drawer(over, window, cx));
-            })
-            .size_full()
-            .relative()
-            .child(mark.absolute().size_full())
-            .child(panel)
-            .into_any_element(),
-        )
-    }
-}
-
-/// The floating drawer: an outlined card over the page, inset from the window's edges, fading and sliding in and out
-/// as `presence` goes from 0 to 1 and back.
-pub(super) fn floating(panel: AnyElement, presence: f32) -> AnyElement {
-    let shadow = gpui::BoxShadow {
-        color: gpui::hsla(0., 0., 0., 0.12),
-        offset: gpui::point(px(0.), px(6.)),
-        blur_radius: px(20.),
-        spread_radius: px(0.),
-        inset: false,
-    };
-    let card = div()
-        .size_full()
-        .occlude()
-        .bg(style::paper())
-        .rounded(px(10.))
-        .border_1()
-        .border_color(style::edge())
-        .shadow(vec![shadow])
-        .overflow_hidden()
-        .child(panel);
-    div()
-        .absolute()
-        .top(px(INSET))
-        .bottom(px(INSET))
-        .left(px(super::spine::WIDTH + INSET - 12. * (1. - presence)))
-        .w(px(WIDTH))
-        .opacity(presence)
-        .child(card)
-        .into_any_element()
 }

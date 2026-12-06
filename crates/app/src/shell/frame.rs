@@ -12,7 +12,6 @@ use gpui::{
     ParentElement, Render, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds,
     WindowDecorations, WindowOptions, div, px, size,
 };
-use note_page::style;
 use runtime::CanonicalPath;
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -349,38 +348,7 @@ impl Render for Frame {
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
         };
-        // Back and Forward sit at one place: in the page's header, or in the drawer's when it is over or beside it.
-        let docks = self.docks(window);
-        let floats = self.drawer_shown(window) && !docks;
-        let presence = ui_kit::motion::presence("drawer", floats, window, cx);
-        let card = !docks && presence > 0.001;
-        let content = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .child(self.header(!docks && !card, card, cx))
-            .child(div().flex_1().min_h_0().child(body));
-        let main = match docks.then(|| self.drawer_panel(false, cx)).flatten() {
-            Some(panel) => {
-                let width = super::ui_state::get(cx).width;
-                let split = &self.drawer.split;
-                ui_kit::split("drawer-split", split, panel, content, style::palette())
-                    .width(width, 180., 480.)
-                    .on_resize(|w, cx| super::ui_state::update(|s| s.width = w, cx))
-                    .into_any_element()
-            }
-            None => content.into_any_element(),
-        };
-        let over = card.then(|| self.drawer_panel(true, cx)).flatten();
-        let below = div()
-            .size_full()
-            .relative()
-            .flex()
-            .child(self.spine(window, cx))
-            .child(div().flex_1().min_w_0().h_full().flex().child(main))
-            .children(over.map(|p| super::drawer::floating(p, presence)));
+        let below = self.columns(body, window, cx);
         let page = chrome::framed(below.into_any_element(), window);
         let root = div()
             .key_context("App")

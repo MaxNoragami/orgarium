@@ -1,73 +1,97 @@
-//! The spine: the rail down the window's left, full height, on every screen. Its own header holds Home; below, a
-//! binder tab for each listed notebook, retracted against the window's edge. The open notebook's tab stands out with
-//! its name, and a tab under the pointer stands out in its place.
+//! The spine: the binder down the window's left, full height, on every screen. Its header is free space that moves
+//! the window. Below, the binder's tabs: Home as its cover, then each listed notebook in its colour. The open tab,
+//! or the one under the pointer, stands out in front; the tab of an open drawer runs into it.
 use super::chrome;
-use super::frame::Frame;
-use super::header::{Control, home_about};
+use super::frame::{Frame, Shown};
 use super::registry::{listed, names, notebook_color};
 use super::shown;
 use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, Window, div, px};
-use ui_kit::Icon;
-use ui_kit::binder::Attach;
+use note_page::style;
+use ui_kit::{Icon, Tab};
 
-/// The spine's width, and a tab's when it stands out.
+/// The spine's width, and how far down its tabs start.
 pub(super) const WIDTH: f32 = 40.;
-/// Tabs stick out of the page toward the window's edge, as bookmarks out of a book's pages.
-const ATTACH: Attach = Attach::Page;
+pub(super) const TOP: f32 = 44.;
+/// The face the tabs' names are drawn in.
+pub(super) const FONT: &[u8] = note_page::SANS_MEDIUM;
 
 impl Frame {
-    pub(super) fn spine(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let home = self
-            .control(Control::Home, Icon::House, "Home")
-            .about(home_about())
-            .on_click(cx.listener(|f, _, window, cx| f.go_home(window, cx)));
-        let top = div()
-            .flex_none()
-            .h(chrome::HEADER_HEIGHT)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(home);
+    /// The binder's tabs, top to bottom: the cover, then the notebooks.
+    pub(super) fn tabs(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Tab> {
         let shown = self
             .drawer_shown(window)
             .then(|| self.drawer.root())
             .flatten();
-        let open = shown.or_else(|| self.context_notebook(cx));
-        let out = self.drawer.hovered.clone().or(open.clone());
+        // The tab of the notebook the drawer shows runs into the drawer; the tab of what the page shows, into the
+        // page; and the one under the pointer stands out over them.
+        let page = self.context_notebook(cx);
+        let hovered = self.drawer.hovered.clone();
+        let weak = cx.weak_entity();
+        let mut cover = Tab::new(
+            "tab-home",
+            "Home",
+            (style::muted(), style::chip()),
+            cx.listener(|f, _, window, cx| f.go_home(window, cx)),
+            move |over, _, cx| {
+                _ = weak.update(cx, |f, cx| {
+                    f.drawer.over_cover = over;
+                    cx.notify();
+                })
+            },
+        );
+        cover.icon = Some(Icon::House);
+        cover.front = self.drawer.over_cover;
+        cover.merged = matches!(self.shown, Shown::Dashboard(_));
+        let mut tabs = vec![cover];
         let (names, home_dir) = (names(cx), shown::home());
-        let mut tabs = Vec::new();
         for root in listed(cx).iter() {
             let name = shown::notebook(root, &names, home_dir.as_deref());
-            let id = format!("tab-{}", runtime::encode_path(root));
             let (click, hover) = (root.clone(), root.clone());
             let weak = cx.weak_entity();
-            let color = notebook_color(root, cx);
-            let tab = ui_kit::binder_tab(id.clone(), name.clone(), color, WIDTH)
-                .open(open.as_deref() == Some(root.as_path()))
-                .expanded(out.as_deref() == Some(root.as_path()))
-                .attach(ATTACH)
-                .font(note_page::SANS_MEDIUM)
-                .on_click(cx.listener(move |f, _, window, cx| f.toggle_tab(&click, window, cx)));
-            let zone = ui_kit::hover_zone(id, move |over, window, cx| {
-                let root = hover.clone();
-                _ = weak.update(cx, |f, cx| f.hover_tab(root, over, window, cx));
-            });
-            let zone = zone.w_full().flex();
-            tabs.push(match ATTACH {
-                Attach::Page => zone.justify_end().child(tab),
-                Attach::Edge => zone.child(tab),
-            });
+            let mut tab = Tab::new(
+                format!("tab-{}", runtime::encode_path(root)),
+                name,
+                notebook_color(root, cx),
+                cx.listener(move |f, _, window, cx| f.toggle_tab(&click, window, cx)),
+                move |over, window, cx| {
+                    let root = hover.clone();
+                    _ = weak.update(cx, |f, cx| f.hover_tab(root, over, window, cx));
+                },
+            );
+            let is = |r: &Option<std::path::PathBuf>| r.as_deref() == Some(root.as_path());
+            tab.front = is(&hovered);
+            tab.joined = is(&shown);
+            tab.merged = is(&page) && !tab.joined;
+            tabs.push(tab);
         }
-        let keys = self.header_keys(div(), cx);
-        keys.flex_none()
+        tabs
+    }
+
+    pub(super) fn spine(&self, tabs: Vec<Tab>) -> AnyElement {
+        let top = chrome::drag_area()
+            .flex_none()
+            .w_full()
+            .h(chrome::HEADER_HEIGHT);
+        div()
+            .flex_none()
+            .relative()
             .w(px(WIDTH))
             .h_full()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
             .child(top)
-            .children(tabs)
-            .child(chrome::drag_area().w_full())
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .child(ui_kit::binder(
+                        tabs,
+                        WIDTH,
+                        TOP,
+                        FONT,
+                        (style::paper(), style::edge()),
+                    )),
+            )
             .into_any_element()
     }
 }

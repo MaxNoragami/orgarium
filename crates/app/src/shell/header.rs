@@ -18,10 +18,9 @@ pub(super) const STEPS: f32 = 76.;
 /// Key context of the header.
 pub const HEADER: &str = "Header";
 
-/// The window's buttons, left to right: Home at the top of the spine, then the header's.
+/// The header's buttons, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
-    Home,
     Back,
     Forward,
     Minimize,
@@ -30,8 +29,7 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 6] = [
-        Control::Home,
+    pub const ALL: [Control; 5] = [
         Control::Back,
         Control::Forward,
         Control::Minimize,
@@ -44,7 +42,6 @@ impl Control {
         match self {
             Control::Back => "back",
             Control::Forward => "forward",
-            Control::Home => "home",
             Control::Minimize => "minimize",
             Control::Maximize => "maximize",
             Control::Close => "close",
@@ -55,16 +52,6 @@ impl Control {
 /// The platform's key for the dashboard: as Finder's Home on macOS, and as a browser's home page elsewhere.
 pub fn home_key(mac: bool) -> &'static str {
     if mac { "cmd-shift-h" } else { "alt-home" }
-}
-
-/// The Home button's tooltip, with its key.
-pub fn home_about() -> SharedString {
-    let key = if cfg!(target_os = "macos") {
-        "Cmd+Shift+H"
-    } else {
-        "Alt+Home"
-    };
-    format!("The dashboard ({key})").into()
 }
 
 /// The key that opens or closes the drawer: Ctrl+B is bold in the note.
@@ -118,7 +105,6 @@ impl Frame {
         match control {
             Control::Back => self.history.can(Step::Back),
             Control::Forward => self.history.can(Step::Forward),
-            Control::Home => !matches!(self.shown, Shown::Dashboard(_)),
             _ => true,
         }
     }
