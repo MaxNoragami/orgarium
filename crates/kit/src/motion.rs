@@ -73,3 +73,31 @@ pub fn slide_in(
         )
         .into_any_element()
 }
+
+/// How long a panel takes to come or go.
+pub const FADE: Duration = Duration::from_millis(140);
+
+/// How far shown the thing `id` is, from 0 to 1, moving toward 1 while `shown` and toward 0 after, so a panel can
+/// stay drawn, fading, until it is gone.
+pub fn presence(id: impl Into<ElementId>, shown: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let policy = gpui_base::motion::Transition::new(FADE).ease(ease_out_quint());
+    let target = if shown { 1. } else { 0. };
+    let at = gpui_base::motion::transition((id.into(), "presence"), px(target), policy, window, cx);
+    f32::from(at)
+}
+
+/// `child` coming in `rise` px from below, or from above if negative, and fading in, the first time it is drawn
+/// under `id`; at once where the system asks for less motion.
+pub fn enter(id: impl Into<ElementId>, rise: f32, child: impl IntoElement, cx: &App) -> AnyElement {
+    let panel = div().relative().size_full().child(child);
+    if cx.reduce_motion() {
+        return panel.into_any_element();
+    }
+    panel
+        .with_animation(
+            id,
+            Animation::new(SLIDE).with_easing(ease_out_quint()),
+            move |d, t| d.top(px(rise * (1. - t))).opacity(t),
+        )
+        .into_any_element()
+}

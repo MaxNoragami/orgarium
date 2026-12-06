@@ -1,21 +1,24 @@
-//! A binder's tab: a strip in a notebook's pastel at the spine's edge, with the notebook's name turned down it. It
-//! slides out a little under the pointer, and the open one stands out furthest, edged in the notebook's deeper shade.
+//! A binder's tab: a strip in a notebook's pastel against the window's left edge. Expanded, as the open notebook's
+//! or under the pointer, it reaches across the spine and shows the notebook's name, turned down it; the width moves
+//! there and back as a transition, so a tab coming out and another going back in cross over.
 use crate::{Palette, Probed, tooltip::tip};
 use gpui::{
-    App, ClickEvent, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
+    App, ClickEvent, Hsla, IntoElement, ParentElement, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, ease_out_quint, prelude::FluentBuilder, px,
 };
+use gpui_base::motion::{Transition, transition};
 use std::rc::Rc;
+use std::time::Duration;
 
 /// The name's size, and the most of its length a tab shows.
 pub const TEXT: f32 = 11.;
 pub const ROOM: f32 = 120.;
-/// The space around the name: across the tab, and at its ends.
-const ACROSS: f32 = 4.;
+/// How much of a retracted tab shows.
+pub const RETRACTED: f32 = 8.;
+/// How long a tab takes to come out or go back.
+pub const MOVE: Duration = Duration::from_millis(180);
+/// The space at a tab's ends, around the name.
 const ENDS: f32 = 10.;
-/// How much further a tab stands out under the pointer, and open.
-const HOVER: f32 = 3.;
-const OPEN: f32 = 6.;
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -26,16 +29,19 @@ pub struct BinderTab {
     about: Option<SharedString>,
     tint: (Hsla, Hsla),
     open: bool,
+    expanded: bool,
+    width: f32,
     p: Palette,
     font: Option<&'static [u8]>,
     handler: Option<Handler>,
 }
 
-/// The tab named `id` of the notebook `name`, in `tint`: its deeper shade and its pastel.
+/// The tab named `id` of the notebook `name`, in `tint`: its deeper shade and its pastel; `width` px wide expanded.
 pub fn binder_tab(
     id: impl Into<SharedString>,
     name: impl Into<SharedString>,
     tint: (Hsla, Hsla),
+    width: f32,
     p: Palette,
 ) -> BinderTab {
     BinderTab {
@@ -44,6 +50,8 @@ pub fn binder_tab(
         about: None,
         tint,
         open: false,
+        expanded: false,
+        width,
         p,
         font: None,
         handler: None,
@@ -51,9 +59,15 @@ pub fn binder_tab(
 }
 
 impl BinderTab {
-    /// The notebook it stands for is open beside it.
+    /// The notebook it stands for is the open one, for a screen reader.
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
+        self
+    }
+
+    /// Reach across the spine and show the name.
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = expanded;
         self
     }
 
@@ -76,40 +90,37 @@ impl BinderTab {
 }
 
 impl RenderOnce for BinderTab {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (deep, pastel) = self.tint;
         let tip_text = self.about.clone().unwrap_or_else(|| self.name.clone());
         let id = self.id.clone();
-        let open = self.open;
-        let label = self
-            .font
-            .and_then(|f| crate::sideways(f, &self.name, TEXT, ROOM, deep));
-        let turned = self
-            .font
-            .and_then(|f| crate::sideways::turn(f, &self.name, TEXT, ROOM));
-        let (across, along) = turned.map_or((10., 16.), |t| (t.width, t.height));
-        let rest = across + 2. * ACROSS;
+        let turned = (self.font).and_then(|f| crate::sideways::turn(f, &self.name, TEXT, ROOM));
+        let (across, along) = turned.as_ref().map_or((0., 16.), |t| (t.width, t.height));
+        let label = (self.font).and_then(|f| crate::sideways(f, &self.name, TEXT, ROOM, deep));
+        let target = if self.expanded { self.width } else { RETRACTED };
+        let policy = Transition::new(MOVE).ease(ease_out_quint());
+        let width = transition((self.id.clone(), "width"), px(target), policy, window, cx);
+        // The name stays put inside the tab, so the width uncovers it rather than moving it.
+        let name = div()
+            .absolute()
+            .top(px(ENDS))
+            .left(px((self.width - across) / 2.))
+            .children(label);
         gpui_base::Button::new(self.id.clone())
             .role(Role::Tab)
             .accessibility_label(self.name.clone())
-            .aria_selected(open)
+            .aria_selected(self.open)
+            .aria_expanded(self.expanded)
             .focusable(false)
             .tab_stop(false)
             .probe(move || id.clone())
             .relative()
+            .overflow_hidden()
             .h(px(along + 2. * ENDS))
-            .w(px(if open { rest + OPEN } else { rest }))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_l(px(5.))
+            .w(width)
+            .rounded_r(px(6.))
             .bg(pastel)
-            .when(!open, |b| b.hover(move |s| s.w(px(rest + HOVER))))
-            .when(open, |b| {
-                let edge = div().absolute().left_0().top_0().bottom_0().w(px(3.));
-                b.child(edge.rounded_l(px(5.)).bg(deep))
-            })
-            .children(label)
+            .child(name)
             .active(|s| s.opacity(0.85))
             .tooltip(tip(tip_text, self.p))
             .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)))
