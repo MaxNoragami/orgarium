@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use ui_kit::Controls;
 
 /// A notebook in `root` named Work: a note at its top, two in `meetings`, and one in `hiring/2025`.
-fn notebook(root: &Path) -> PathBuf {
+pub(super) fn notebook(root: &Path) -> PathBuf {
     let work = root.join("work");
     let write = |rel: &str, text: &str| {
         let path = work.join(rel);
@@ -33,7 +33,7 @@ fn notebook(root: &Path) -> PathBuf {
 }
 
 /// A dashboard window, with `work` listed in the config as Work.
-fn dashboard<'a>(
+pub(super) fn dashboard<'a>(
     app: &'a mut TestAppContext,
     work: &Path,
 ) -> (Entity<Frame>, &'a mut VisualTestContext) {
@@ -52,7 +52,7 @@ fn dashboard<'a>(
 }
 
 /// The page the window shows: its notes, sorted as listed, by title, folder, and tags.
-fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<String>)> {
+pub(super) fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<String>)> {
     let frame = frame(cx);
     cx.update(|_, cx| {
         let Shown::Notebook(p) = &frame.read(cx).shown else {
@@ -67,19 +67,19 @@ fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<String>)> {
     })
 }
 
-fn shows_notebook(cx: &mut VisualTestContext) -> bool {
+pub(super) fn shows_notebook(cx: &mut VisualTestContext) -> bool {
     let frame = frame(cx);
     cx.update(|_, cx| matches!(frame.read(cx).shown, Shown::Notebook(_)))
 }
 
-fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
+pub(super) fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     cx.update(|_, cx| Controls::get(cx, name)).is_some()
 }
 
 /// Tab to the notebooks, and open the first.
-fn open_first_notebook(cx: &mut VisualTestContext) {
+pub(super) fn open_first_notebook(cx: &mut VisualTestContext) {
     cx.simulate_keystrokes("tab enter");
     cx.run_until_parked();
 }
@@ -124,6 +124,7 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
         title: title.into(),
         folder: String::new(),
         tags: tags.iter().map(|t| t.to_string()).collect(),
+        id: None,
     };
     let plan = note("Quarterly planning", &["planning", "q1"]);
     assert!(matches(&plan, ""));

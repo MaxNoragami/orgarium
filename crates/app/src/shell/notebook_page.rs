@@ -44,6 +44,8 @@ pub(super) struct Note {
     /// Its folder inside the notebook, with `/` between names, and empty at the top.
     pub folder: String,
     pub tags: Vec<String>,
+    /// Its Org ID, for a link that lasts wherever it moves.
+    pub id: Option<String>,
 }
 
 pub struct NotebookPage {
@@ -60,6 +62,13 @@ pub struct NotebookPage {
     /// The row to select once the notes first have their times and so their order: the one left selected, or the
     /// first.
     pick: Option<Option<SharedString>>,
+    /// The commands shown for a row.
+    pub(super) menu: Option<super::notebook_commands::Open>,
+    /// Why the last command did not happen.
+    pub(super) error: Option<String>,
+    /// The row to select once the notebook shows it, such as one just renamed.
+    pub(super) reveal: Option<SharedString>,
+    pub(super) _work: Option<Task<()>>,
     _notebook: Entity<Notebook>,
     _events: [Subscription; 3],
     _read: Option<Task<()>>,
@@ -87,7 +96,9 @@ impl NotebookPage {
                     _ => {}
                 },
             ),
-            cx.subscribe(&list, |p, _, e: &ListEvent, cx| p.on_list(e, cx)),
+            cx.subscribe_in(&list, window, |p, _, e: &ListEvent, w, cx| {
+                p.on_list(e, w, cx)
+            }),
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
         ];
         let name = shown::notebook(&listing.root, &names(cx), shown::home().as_deref());
@@ -103,12 +114,21 @@ impl NotebookPage {
             ready: false,
             reading: false,
             pick: Some(listing.selected),
+            menu: None,
+            error: None,
+            reveal: None,
+            _work: None,
             _notebook: notebook.clone(),
             _events: events,
             _read: None,
         };
         page.load(&notebook.read(cx).snapshot(), cx);
         page
+    }
+
+    #[cfg(test)]
+    pub(super) fn notebook(&self) -> &Entity<Notebook> {
+        &self._notebook
     }
 
     /// The page as it is now, for the trail to put back.
@@ -131,7 +151,8 @@ impl NotebookPage {
         }
     }
 
-    fn on_list(&mut self, event: &ListEvent, cx: &mut Context<Self>) {
+    fn on_list(&mut self, event: &ListEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
         match event {
             ListEvent::Open(id) => {
                 if let Some(path) = runtime::decode_path(id) {
@@ -146,9 +167,10 @@ impl NotebookPage {
                 };
                 self.show(cx);
             }
-            // The page offers no commands on its rows yet: the list shows no ⋯ or × for them.
-            ListEvent::Menu { .. } | ListEvent::Remove(_) | ListEvent::Rename(_) => {}
-            ListEvent::Renamed { .. } => {}
+            ListEvent::Menu { id, at } => self.show_menu(id, *at, window, cx),
+            ListEvent::Remove(id) => self.trash(id, cx),
+            ListEvent::Rename(id) => self.start_rename(id, window, cx),
+            ListEvent::Renamed { id, to } => self.rename(id, to, cx),
         }
     }
 
@@ -170,6 +192,7 @@ impl NotebookPage {
             title: n.title.clone(),
             folder: inside(&root, &n.path),
             tags: n.tags.clone(),
+            id: n.id.clone(),
         };
         self.notes = index
             .notes()
@@ -218,10 +241,15 @@ impl NotebookPage {
             false => kept.iter().map(|n| row(n)).collect(),
         };
         let at = keys(self.tree).iter().position(|k| *k == key);
+        let shows = self.reveal.as_ref().is_some_and(|id| self.shows(id, &kept));
+        let reveal = if shows { self.reveal.take() } else { None };
         self.list.update(cx, |l, cx| {
             l.set_rows(&rows, cx);
             if let Some(at) = at {
                 l.sorted(at, last_first, cx);
+            }
+            if let Some(id) = reveal {
+                l.select(&id, cx);
             }
         });
         cx.notify();
@@ -245,6 +273,19 @@ impl NotebookPage {
         first
             .filter(|_| !self.tree)
             .map(|n| runtime::encode_path(&n.path).into())
+    }
+
+    /// Whether the rows of `kept` hold the row `id`: a note's, or a folder's that holds one.
+    fn shows(&self, id: &str, kept: &[&Note]) -> bool {
+        match id.strip_prefix(super::notebook_commands::FOLDER_ID) {
+            Some(rel) => {
+                self.tree
+                    && kept
+                        .iter()
+                        .any(|n| n.folder == rel || n.folder.starts_with(&format!("{rel}/")))
+            }
+            None => kept.iter().any(|n| runtime::encode_path(&n.path) == id),
+        }
     }
 
     /// What the list says when it shows no note.
@@ -280,10 +321,15 @@ impl Render for NotebookPage {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().min_w_0().flex().child(name))
+            .child(div().flex_none().child(name))
+            .child(self.failure())
             .child(div().w(px(240.)).child(field(&self.filter, &p, window, cx)))
-            .child(div().flex_none().w(px(80.)).child(view));
-        let notes = list(&self.list, p).empty(self.empty(cx));
+            .child(div().flex_none().w(px(80.)).child(view))
+            .child(self.new_note_button(cx));
+        let notes = list(&self.list, p)
+            .with_menu()
+            .removable_by_key()
+            .empty(self.empty(cx));
         div()
             .size_full()
             .flex()
@@ -294,6 +340,7 @@ impl Render for NotebookPage {
             .text_size(px(13.))
             .child(bar)
             .child(div().flex_1().min_h_0().child(notes))
+            .children(self.menu.as_ref().map(|m| m.menu.clone()))
     }
 }
 
@@ -375,7 +422,7 @@ fn folders(notes: &[&Note], row: &dyn Fn(&Note) -> Row) -> Vec<Row> {
                 format!("{at}/{name}")
             };
             Row {
-                id: SharedString::from(format!("folder:{path}")),
+                id: SharedString::from(format!("{}{path}", super::notebook_commands::FOLDER_ID)),
                 cells: vec![(*name).clone().into()],
                 children: rows(&dir.dirs[*name], &path, row),
             }

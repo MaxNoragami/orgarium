@@ -115,6 +115,11 @@ impl Dashboard {
         let _events = cx.subscribe_in(&menu, window, |d, _, e: &MenuEvent, w, cx| {
             d.on_menu(e, w, cx)
         });
+        let list = match row {
+            Row::Recent(_) => self.recent.clone(),
+            Row::Notebook(_) => self.notebooks.clone(),
+        };
+        list.update(cx, |l, cx| l.hold(true, cx));
         self.menu = Some(Open { menu, row, _events });
         cx.notify();
     }
@@ -127,7 +132,10 @@ impl Dashboard {
             Row::Recent(_) => self.recent.clone(),
             Row::Notebook(_) => self.notebooks.clone(),
         };
-        list.update(cx, |l, cx| l.focus(window, cx));
+        list.update(cx, |l, cx| {
+            l.hold(false, cx);
+            l.focus(window, cx);
+        });
         if let MenuEvent::Picked(n) = event {
             self.run(open.row, *n, window, cx);
         }
@@ -176,7 +184,7 @@ impl Dashboard {
 }
 
 /// Open the note at `path` in a window of its own, or bring forward the one that has it.
-fn open_new_window(path: PathBuf, cx: &mut Context<Dashboard>) {
+pub(super) fn open_new_window<T: 'static>(path: PathBuf, cx: &mut Context<T>) {
     let resolve = runtime::spawn_io(cx, move || CanonicalPath::resolve(&path));
     cx.spawn(async move |_, cx| {
         if let Ok(path) = resolve.await {

@@ -1,4 +1,8 @@
-//! Process-wide globals: document store, shared per-notebook index/watcher, window routing, quit flush, and the recent notes.
+//! Process-wide globals: document store, shared per-notebook index/watcher, window routing, and quit flush. The recent notes are in `recent_notes.rs`.
+#[cfg(test)]
+pub(super) use super::recent_notes::set_recent_file_for_test;
+pub use super::recent_notes::{caret_of, read_recent, set_recent};
+pub(super) use super::recent_notes::{forget, forget_under, left, moved, opened, recent};
 use super::{Arrival, Shell, doc::find};
 use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, Entity, EntityId, Global, PromptLevel, Task,
@@ -19,7 +23,7 @@ struct Store(Entity<DocumentStore>);
 impl Global for Store {}
 
 #[derive(Default)]
-struct Notebooks {
+pub(super) struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
     /// The folders `config.toml` lists, with symbolic links resolved.
     listed: Arc<Vec<PathBuf>>,
@@ -27,10 +31,12 @@ struct Notebooks {
     names: Arc<HashMap<PathBuf, String>>,
     /// The config the app edits: the user's, unless a test gives another.
     config: Option<ConfigFile>,
+    /// Where files go in place of the OS's trash, as a test asks.
+    bin: Option<PathBuf>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
-    recent: RecentNotes,
+    pub(super) recent: RecentNotes,
     /// None when the list did not read, so a broken file is never written over.
-    recent_writer: Option<RecentWriter>,
+    pub(super) recent_writer: Option<RecentWriter>,
     quit_task: Option<Task<()>>,
     use_os_watcher: bool,
     #[cfg(test)]
@@ -38,7 +44,7 @@ struct Notebooks {
 }
 impl Global for Notebooks {}
 
-fn notebooks_mut(cx: &mut App) -> Option<&mut Notebooks> {
+pub(super) fn notebooks_mut(cx: &mut App) -> Option<&mut Notebooks> {
     cx.has_global::<Notebooks>()
         .then(|| cx.global_mut::<Notebooks>())
 }
@@ -65,74 +71,23 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool) {
     }
 }
 
-/// The recent notes in the state folder, with a writer, or none if the list does not read, which is reported.
-pub fn read_recent() -> (RecentNotes, Option<RecentWriter>) {
-    let Some(file) = runtime::default_recent_path() else {
-        return Default::default();
-    };
-    read_recent_in(file)
-}
-
-fn read_recent_in(file: PathBuf) -> (RecentNotes, Option<RecentWriter>) {
-    match runtime::load_recent(&file) {
-        Ok(list) => (list, Some(RecentWriter::new(file))),
-        Err(e) => {
-            crate::report(format_args!("{}: {e}", file.display()));
-            Default::default()
-        }
-    }
-}
-
-/// Take `recent` as the recent notes, kept by its writer from now on.
-pub fn set_recent(recent: (RecentNotes, Option<RecentWriter>), cx: &mut App) {
-    if let Some(n) = notebooks_mut(cx) {
-        (n.recent, n.recent_writer) = recent;
-    }
+/// Where files go in place of the OS's trash: nowhere but the trash, unless a test gives a folder.
+pub(super) fn bin(cx: &App) -> Option<PathBuf> {
+    cx.try_global::<Notebooks>().and_then(|n| n.bin.clone())
 }
 
 #[cfg(test)]
-pub(super) fn set_recent_file_for_test(file: PathBuf, cx: &mut App) {
-    set_recent(read_recent_in(file), cx);
-}
-
-/// The recent notes, newest first.
-pub(super) fn recent(cx: &App) -> RecentNotes {
-    cx.try_global::<Notebooks>()
-        .map(|n| n.recent.clone())
-        .unwrap_or_default()
-}
-
-/// The caret `path` was left at, if the recent notes have it.
-pub fn caret_of(path: &CanonicalPath, cx: &App) -> Option<usize> {
-    cx.try_global::<Notebooks>()?
-        .recent
-        .caret_of(path.as_path())
-}
-
-/// `path` opened at `caret`: it goes first in the recent notes.
-pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
-    edit_recent(cx, |list| list.opened(path.as_path(), caret));
-}
-
-/// `path` left, or saved, at `caret`: it keeps its place in the recent notes.
-pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {
-    edit_recent(cx, |list| list.left(path.as_path(), caret));
-}
-
-/// Take `path` off the recent notes.
-pub(super) fn forget(path: &std::path::Path, cx: &mut App) {
-    edit_recent(cx, |list| _ = list.remove(path));
-}
-
-fn edit_recent(cx: &mut App, edit: impl FnOnce(&mut RecentNotes)) {
-    let bg = cx.background_executor().clone();
-    let Some(n) = notebooks_mut(cx) else {
-        return;
-    };
-    edit(&mut n.recent);
-    if let Some(writer) = n.recent_writer.as_mut() {
-        writer.enqueue(n.recent.0.clone(), &bg);
+pub(super) fn set_bin_for_test(dir: PathBuf, cx: &mut App) {
+    if let Some(n) = notebooks_mut(cx) {
+        n.bin = Some(dir);
     }
+}
+
+/// Whether a window has open the note at `path`, or one under it if it is a folder.
+pub(super) fn open_under(path: &std::path::Path, cx: &App) -> bool {
+    live_shells(None, cx)
+        .iter()
+        .any(|(_, s)| s.read(cx).path.as_path().starts_with(path))
 }
 
 #[cfg(test)]
