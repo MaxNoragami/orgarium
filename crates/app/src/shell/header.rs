@@ -3,6 +3,7 @@ use super::chrome;
 use super::dashboard::Dashboard;
 use super::frame::{Frame, Shown};
 use super::history::Step;
+use super::notebook_page::NotebookPage;
 use gpui::{
     App, Context, FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding,
     ParentElement, SharedString, Styled, Window, actions, div, prelude::FluentBuilder, px,
@@ -11,8 +12,8 @@ use note_page::style;
 
 actions!(app, [SwitchFocus, FocusPage, NextControl, PrevControl]);
 
-/// The width Back and Forward take together.
-pub(super) const STEPS: f32 = 76.;
+/// The width the sidebar button, Back, and Forward take together.
+pub(super) const STEPS: f32 = 116.;
 
 /// Key context of the header.
 pub const HEADER: &str = "Header";
@@ -20,6 +21,7 @@ pub const HEADER: &str = "Header";
 /// The header's buttons, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
+    Drawer,
     Back,
     Forward,
     Minimize,
@@ -28,7 +30,8 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 5] = [
+    pub const ALL: [Control; 6] = [
+        Control::Drawer,
         Control::Back,
         Control::Forward,
         Control::Minimize,
@@ -39,6 +42,7 @@ impl Control {
     /// The button's name, for tests and checks.
     pub fn id(self) -> &'static str {
         match self {
+            Control::Drawer => "sidebar",
             Control::Back => "back",
             Control::Forward => "forward",
             Control::Minimize => "minimize",
@@ -102,6 +106,7 @@ impl Frame {
     /// Whether `control` can be pressed now.
     pub fn enabled(&self, control: Control) -> bool {
         match control {
+            Control::Drawer => self.drawer.chosen.is_some(),
             Control::Back => self.history.can(Step::Back),
             Control::Forward => self.history.can(Step::Forward),
             _ => true,
@@ -147,6 +152,7 @@ impl Frame {
         match &self.shown {
             Shown::Note(shell) => window.focus(&shell.read(cx).page.focus_handle(cx), cx),
             Shown::Dashboard(d) => Dashboard::focus(d, window, cx),
+            Shown::Notebook(p) => NotebookPage::focus(p, window, cx),
         }
         cx.notify();
     }
@@ -195,8 +201,18 @@ impl Frame {
             .h(px(28.))
     }
 
-    /// Back and Forward, each with its key in the tooltip.
+    /// The sidebar button, then Back and Forward, each with its key in the tooltip. The drawer's header has them at
+    /// the same place as the page's, so they stay put as it comes and goes.
     pub(super) fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let key = if cfg!(target_os = "macos") {
+            "Cmd+\\"
+        } else {
+            "Ctrl+\\"
+        };
+        let sidebar = self
+            .control(Control::Drawer, ui_kit::Icon::PanelLeft, "Sidebar")
+            .about(format!("Sidebar ({key})"))
+            .on_click(cx.listener(|f, _, window, cx| f.toggle_drawer(window, cx)));
         let step = |f: &Self, s: Step, control, icon, name| {
             f.control(control, icon, name)
                 .about(about(s))
@@ -221,6 +237,7 @@ impl Frame {
             .w(px(STEPS))
             .flex()
             .gap_1()
+            .child(sidebar)
             .child(back)
             .child(forward)
     }

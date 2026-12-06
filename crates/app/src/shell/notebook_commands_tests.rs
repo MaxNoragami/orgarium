@@ -1,7 +1,7 @@
-//! File commands in a notebook's drawer.
-use super::frame::Frame;
+//! Notebook page file commands.
+use super::frame::{Frame, Shown};
+use super::notebook_page_tests::{dashboard, notebook, open_first_notebook, shows_notebook};
 use super::notebook_tree::NotebookTree;
-use super::notebook_view_tests::{dashboard, notebook, open_first_notebook, shows_notebook};
 use super::registry::{recent, set_bin_for_test, set_recent_file_for_test};
 use super::tests::{app, real};
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -45,8 +45,9 @@ pub(super) fn with_page<R>(
     cx: &mut VisualTestContext,
     f: impl FnOnce(&mut NotebookTree, &mut gpui::Context<NotebookTree>) -> R,
 ) -> R {
-    let tree = frame.read_with(cx, |f, _| {
-        f.drawer.tree().expect("the drawer shows no notebook")
+    let tree = frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Notebook(p) => p.read(cx).tree.clone(),
+        _ => panic!("the window shows no notebook"),
     });
     tree.update(cx, f)
 }

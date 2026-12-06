@@ -1,7 +1,8 @@
 //! One row of a list: its folder arrow, its cells, its mark, and the buttons it shows under the pointer.
 use super::view::{ICON, ICON_GAP, Look, named, sized};
 use super::{
-    ARROW, BUTTON, Cell, Column, Drawn, GAP, INDENT, ListEvent, ListState, ROW, ROW_GROUP, drag,
+    ARROW, BUTTON, Cell, Column, Drawn, GAP, INDENT, ListEvent, ListState, ROW, ROW_GROUP, SPACE,
+    drag,
 };
 use crate::{Button, Icon, Palette, Probed, look};
 use gpui::{
@@ -78,11 +79,8 @@ pub(super) fn row(
         cursor: p.chosen.1,
     };
     let name = named(list, format!("row-{id}"));
-    let el = div()
-        .id(name.clone())
-        .group(ROW_GROUP)
-        .probe(name.clone())
-        .h(px(ROW))
+    let fill = div()
+        .size_full()
         .px(px(8.))
         .flex()
         .items_center()
@@ -92,9 +90,18 @@ pub(super) fn row(
     let (opened, menu) = (ask.clone(), ask.clone());
     let wanted = look.menu;
     let one_click = look.open_on_click && !entry.is_folder() && !drawn.folder;
-    look::item(el, name, state_mark, fills, p.paper, true, p)
+    let fill = look::item(fill, name.clone(), state_mark, fills, p.paper, true, p)
         .children(cells)
-        .children(buttons(&id, selected, look, ask))
+        .children(buttons(&id, selected, look, ask));
+    // The fill sits inside the row with a gap above and below, so the pointer's and the selection's never touch; the
+    // gap still takes the row's clicks.
+    div()
+        .id(name.clone())
+        .group(ROW_GROUP)
+        .probe(name)
+        .h(px(ROW))
+        .py(px(SPACE))
+        .child(fill)
         .when(look.movable, |el| {
             let label = drawn.cells.first().map(Cell::text).unwrap_or_default();
             drag::row(el, state, &id, label, drawn.icon, *p)

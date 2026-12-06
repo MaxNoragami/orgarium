@@ -1,5 +1,6 @@
 //! A notebook's notes as a list or a tree of folders, filtered by title or tag and sorted, with the commands on its
-//! rows. The drawer draws one per notebook.
+//! rows. The notebook's page and a note's drawer each draw one.
+use super::history::Listing;
 pub(super) use super::notebook_rows::matches;
 use super::notebook_rows::{View, columns, compare, folders, inside, modified, note_row, relative};
 use super::registry::acquire_notebook;
@@ -48,9 +49,9 @@ pub struct NotebookTree {
     pub(super) root: PathBuf,
     pub(super) filter: Entity<InputState>,
     pub(super) view: View,
-    /// The note the window shows.
+    /// In a drawer, the note the window shows.
     current: Option<PathBuf>,
-    _blur: Subscription,
+    _blur: Option<Subscription>,
     pub(super) list: Entity<ListState>,
     pub(super) notes: Vec<Note>,
     /// Every folder in the notebook, inside its root, with notes or without.
@@ -59,6 +60,9 @@ pub struct NotebookTree {
     sort: (Key, bool),
     ready: bool,
     reading: bool,
+    /// The row to select once the notes first have their times and so their order: the one left selected, or the
+    /// first.
+    pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
     pub(super) error: Option<String>,
     /// Row to select once it appears, e.g. after a rename.
@@ -75,15 +79,13 @@ pub struct NotebookTree {
 impl EventEmitter<NotebookEvent> for NotebookTree {}
 
 impl NotebookTree {
-    /// The notebook at `root` as a tree of folders, by title, for the drawer.
-    pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let notebook = acquire_notebook(Scope::Folder(root.clone()), cx);
+    /// The notes as `listing` left them: filtered, as a tree or a list, and the row selected.
+    pub fn new(listing: Listing, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let notebook = acquire_notebook(Scope::Folder(listing.root.clone()), cx);
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter by title or #tag"));
-        let view = View {
-            tree: true,
-            width: super::drawer::WIDTH,
-        };
+        filter.update(cx, |f, cx| f.set_value(listing.filter.clone(), window, cx));
+        let view = View::page(listing.tree);
         let list = cx.new(|cx| ListState::new(columns(view), cx));
         let events = [
             cx.subscribe_in(
@@ -102,21 +104,20 @@ impl NotebookTree {
             }),
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
         ];
-        let within = list.read(cx).focus_handle();
-        let blur = cx.on_focus_out(&within, window, |p, _, _, cx| p.back_to_current(cx));
-        let mut tree = NotebookTree {
-            root,
+        let mut page = NotebookTree {
+            root: listing.root,
             filter,
             view,
             current: None,
-            _blur: blur,
+            _blur: None,
             list,
             notes: Vec::new(),
             folders: Vec::new(),
             modified: HashMap::new(),
-            sort: (Key::Title, false),
+            sort: (Key::Modified, true),
             ready: false,
             reading: false,
+            pick: Some(listing.selected),
             menu: None,
             error: None,
             reveal: None,
@@ -127,8 +128,31 @@ impl NotebookTree {
             _events: events,
             _read: None,
         };
-        tree.load(&notebook.read(cx).snapshot(), cx);
-        tree
+        page.load(&notebook.read(cx).snapshot(), cx);
+        page
+    }
+
+    /// The notebook's tree, by title, for a note's drawer.
+    pub fn side(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let listing = Listing {
+            root,
+            tree: true,
+            ..Listing::default()
+        };
+        let mut page = Self::new(listing, window, cx);
+        let view = View {
+            tree: true,
+            side: true,
+            width: super::drawer::WIDTH,
+        };
+        (page.view, page.sort, page.pick) = (view, (Key::Title, false), None);
+        page.list.update(cx, |l, cx| {
+            l.set_columns(columns(view), cx);
+        });
+        let within = page.list.read(cx).focus_handle();
+        page._blur = Some(cx.on_focus_out(&within, window, |p, _, _, cx| p.back_to_current(cx)));
+        page.show(cx);
+        page
     }
 
     /// The keys left the drawer: its selection goes back to the note the window shows, unless a menu or a name
@@ -146,7 +170,7 @@ impl NotebookTree {
     /// Show the columns a drawer `width` px wide has room for.
     pub(super) fn fit(&mut self, width: f32, cx: &mut Context<Self>) {
         let wider = View { width, ..self.view };
-        if wider.keys() != self.view.keys() {
+        if self.view.side && wider.keys() != self.view.keys() {
             self.view = wider;
             let columns = columns(wider);
             self.list.update(cx, |l, cx| l.set_columns(columns, cx));
@@ -185,17 +209,32 @@ impl NotebookTree {
         cx.notify();
     }
 
-    /// Give the keys to the list.
+    /// The notes as they are shown now, for the trail to put back.
+    pub fn listing(&self, cx: &App) -> Listing {
+        Listing {
+            root: self.root.clone(),
+            filter: self.filter.read(cx).value().to_string(),
+            tree: self.tree(),
+            selected: self.list.read(cx).selected(cx),
+        }
+    }
+
+    /// Give the keys to the list, or to the filter while the list is empty and the filter shows. In a drawer with
+    /// nothing selected, the keys start at the note the window shows.
     pub fn focus(tree: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let t = tree.read(cx);
-        let (list, current) = (t.list.clone(), t.current.clone());
-        list.update(cx, |l, cx| {
-            // With nothing selected, the keys start at the note the window shows.
-            if let Some(path) = current.filter(|_| l.selected(cx).is_none()) {
-                l.select(&runtime::encode_path(&path).into(), cx);
-            }
-            l.focus(window, cx)
-        });
+        let (list, filter, side) = (t.list.clone(), t.filter.clone(), t.view.side);
+        let current = t.current.clone().filter(|_| side);
+        if side || list.read(cx).selected(cx).is_some() {
+            list.update(cx, |l, cx| {
+                if let Some(path) = current.filter(|_| l.selected(cx).is_none()) {
+                    l.select(&runtime::encode_path(&path).into(), cx);
+                }
+                l.focus(window, cx)
+            });
+        } else {
+            filter.update(cx, |f, cx| f.focus(window, cx));
+        }
     }
 
     fn on_list(&mut self, event: &ListEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -266,6 +305,9 @@ impl NotebookTree {
                 let _ = this.update(cx, |p, cx| {
                     (p.modified, p.reading) = (read, false);
                     p.show(cx);
+                    if let Some(pick) = p.pick.take() {
+                        p.select(pick.or_else(|| p.first(cx)), cx);
+                    }
                 });
             }));
         }
@@ -330,6 +372,26 @@ impl NotebookTree {
         });
     }
 
+    fn select(&mut self, id: Option<SharedString>, cx: &mut Context<Self>) {
+        if let Some(id) = id {
+            self.list.update(cx, |l, cx| l.select(&id, cx));
+        }
+    }
+
+    /// The id of the first note listed.
+    fn first(&self, cx: &App) -> Option<SharedString> {
+        let filter = self.filter.read(cx).value().to_string();
+        let (key, last_first) = self.sort;
+        let kept = self.notes.iter().filter(|n| matches(n, &filter));
+        let first = kept.min_by(|a, b| {
+            let order = compare(key, a, b, &self.modified);
+            if last_first { order.reverse() } else { order }
+        });
+        first
+            .filter(|_| !self.tree())
+            .map(|n| runtime::encode_path(&n.path).into())
+    }
+
     /// Whether `id` is among the rows built from `kept` and `dirs`.
     fn shows(&self, id: &str, kept: &[&Note], dirs: &[String]) -> bool {
         match id.strip_prefix(super::notebook_commands::FOLDER_ID) {
@@ -368,11 +430,10 @@ impl Render for NotebookTree {
         } else {
             notes
         };
-        let notes = notes.named("drawer").open_on_click();
-        let notes = if self.view.keys().len() == 1 {
-            notes.headless()
-        } else {
-            notes
+        let notes = match self.view.side {
+            true if self.view.keys().len() == 1 => notes.named("drawer").headless().open_on_click(),
+            true => notes.named("drawer").open_on_click(),
+            false => notes,
         };
         div()
             .size_full()

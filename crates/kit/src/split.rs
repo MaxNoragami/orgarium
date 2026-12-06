@@ -7,7 +7,7 @@ use gpui::{
 use gpui_base::{h_resizable, resizable_panel};
 use std::rc::Rc;
 
-type OnResize = Rc<dyn Fn(f32, &mut App)>;
+type OnResize = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
 /// The panels' widths, kept while the split is drawn again.
 pub type SplitState = gpui_base::ResizableState;
@@ -48,7 +48,7 @@ pub fn split(
 
 impl Split {
     /// Tell `f` the side panel's width once a drag changes it.
-    pub fn on_resize(mut self, f: impl Fn(f32, &mut App) + 'static) -> Self {
+    pub fn on_resize(mut self, f: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_resize = Some(Rc::new(f));
         self
     }
@@ -79,9 +79,9 @@ impl RenderOnce for Split {
         h_resizable(self.id)
             .with_state(&self.state)
             .with_handle_appearance(line)
-            .on_resize(move |state, _, cx| {
+            .on_resize(move |state, window, cx| {
                 if let (Some(f), Some(w)) = (&on_resize, state.read(cx).sizes().first().copied()) {
-                    f(f32::from(w), cx);
+                    f(f32::from(w), window, cx);
                 }
             })
             .child(

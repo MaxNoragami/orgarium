@@ -1,8 +1,7 @@
-//! A notebook across the window, in the drawer stretched out: reached from the dashboard, its notes by folder and
-//! tag, the filter, the tree or the list, and the columns its width has room for.
+//! A notebook's page: reached from the dashboard, its notes by folder and tag, the filter, the tree, and Back to it.
 use super::frame::{Frame, Shown};
 use super::history::Step;
-use super::notebook_tree::{Note, NotebookTree, matches};
+use super::notebook_tree::{Note, matches};
 use super::tests::{app, folder, frame, real, step_key};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use std::fs;
@@ -48,24 +47,18 @@ pub(super) fn dashboard<'a>(
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.simulate_resize(size(px(980.), px(760.)));
-    // The drawer comes at once, as the test's clock does not run its fade.
-    cx.update(|_, cx| cx.set_reduce_motion(true));
     cx.run_until_parked();
     (frame, cx)
 }
 
-/// The tree the drawer shows.
-pub(super) fn drawer_tree(cx: &mut VisualTestContext) -> Entity<NotebookTree> {
-    let frame = frame(cx);
-    cx.update(|_, cx| frame.read(cx).drawer.tree())
-        .expect("the drawer shows no notebook")
-}
-
-/// The notes the drawer lists, sorted by title, by title, folder, and tags.
+/// The page the window shows: its notes, sorted as listed, by title, folder, and tags.
 pub(super) fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<String>)> {
-    let tree = drawer_tree(cx);
+    let frame = frame(cx);
     cx.update(|_, cx| {
-        let mut notes = tree.read(cx).notes.clone();
+        let Shown::Notebook(p) = &frame.read(cx).shown else {
+            panic!("the window shows no notebook");
+        };
+        let mut notes = p.read(cx).tree.read(cx).notes.clone();
         notes.sort_by(|a, b| a.title.cmp(&b.title));
         notes
             .into_iter()
@@ -74,13 +67,9 @@ pub(super) fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<Strin
     })
 }
 
-/// Whether the drawer is stretched across the window.
 pub(super) fn shows_notebook(cx: &mut VisualTestContext) -> bool {
     let frame = frame(cx);
-    cx.update(|window, cx| {
-        let f = frame.read(cx);
-        f.drawer.expanded && f.drawer_shown(window)
-    })
+    cx.update(|_, cx| matches!(frame.read(cx).shown, Shown::Notebook(_)))
 }
 
 pub(super) fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
@@ -96,7 +85,7 @@ pub(super) fn open_first_notebook(cx: &mut VisualTestContext) {
 }
 
 #[test]
-fn a_listed_notebook_opens_across_the_window_with_each_note_s_folder_inside_it_and_its_tags() {
+fn a_listed_notebook_opens_on_its_page_with_each_note_s_folder_inside_it_and_its_tags() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
@@ -151,65 +140,64 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
 }
 
 #[test]
-fn across_the_window_it_shows_the_columns_it_has_room_for_and_the_list_adds_the_folder() {
+fn the_tree_shows_folders_that_open_and_drops_the_folder_column() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
     let (_, cx) = dashboard(&mut app, &work);
     open_first_notebook(cx);
-    assert!(drawn(cx, "drawer-row-folder:meetings"), "a tree of folders");
-    assert!(drawn(cx, "drawer-column-2"), "title, tags and modified");
-    assert!(!drawn(cx, "drawer-column-3"));
-    let list = cx
-        .update(|_, cx| Controls::get(cx, "drawer-view-list"))
-        .unwrap();
-    cx.simulate_click(list.center(), gpui::Modifiers::none());
+    assert!(drawn(cx, "column-3"), "the list has four columns");
+    assert!(!drawn(cx, "row-folder:meetings"));
+    let tree = cx.update(|_, cx| Controls::get(cx, "view-tree")).unwrap();
+    cx.simulate_click(tree.center(), gpui::Modifiers::none());
     cx.run_until_parked();
-    assert!(!drawn(cx, "drawer-row-folder:meetings"));
-    assert!(drawn(cx, "drawer-column-3"), "and the folder");
-    let narrow = cx
-        .update(|_, cx| Controls::get(cx, "drawer-stretch"))
-        .unwrap();
-    cx.simulate_click(narrow.center(), gpui::Modifiers::none());
-    cx.run_until_parked();
-    assert!(!shows_notebook(cx));
-    let release = runtime::encode_path(&work.join("release.org"));
-    let release = format!("drawer-row-{release}");
-    assert!(drawn(cx, &release), "narrow, it still shows");
-    assert!(!drawn(cx, "drawer-column-0"), "titles only");
+    assert!(drawn(cx, "row-folder:meetings"));
+    assert!(drawn(cx, "row-folder:hiring"));
+    assert!(!drawn(cx, "column-3"), "and three");
 }
 
 #[test]
-fn a_note_opened_from_across_the_window_takes_its_place_and_back_returns_to_the_dashboard() {
+fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
     let (frame, cx) = dashboard(&mut app, &work);
     open_first_notebook(cx);
-    let tree = drawer_tree(cx);
-    let filter = cx.update(|_, cx| tree.read(cx).filter.clone());
-    cx.update(|window, cx| filter.update(cx, |f, cx| f.set_value("#planning", window, cx)));
-    tree.update(cx, |t, cx| t.set_tree(false, cx));
-    let plan = work.join("meetings/plan.org");
-    let row = format!("drawer-row-{}", runtime::encode_path(&plan));
-    assert!(drawn(cx, &row));
-    let at = cx.update(|_, cx| Controls::get(cx, &row)).unwrap();
-    cx.simulate_click(at.center(), gpui::Modifiers::none());
+    cx.simulate_input("#planning");
+    cx.simulate_keystrokes("enter enter");
     cx.run_until_parked();
     let shown = |cx: &mut VisualTestContext| {
         frame.read_with(cx, |f, cx| {
             f.shell().map(|s| s.read(cx).path.as_path().to_path_buf())
         })
     };
-    assert_eq!(shown(cx), Some(plan));
-    assert!(!shows_notebook(cx), "the drawer closes, its work done");
+    assert_eq!(shown(cx), Some(work.join("meetings/plan.org")));
     cx.simulate_keystrokes(step_key(Step::Back));
     cx.run_until_parked();
-    assert!(shown(cx).is_none(), "and Back is the dashboard");
+    assert!(shows_notebook(cx));
+    let (filter, selected) = frame.read_with(cx, |f, cx| {
+        let Shown::Notebook(p) = &f.shown else {
+            unreachable!()
+        };
+        let p = p.read(cx).tree.read(cx);
+        (
+            p.filter.read(cx).value().to_string(),
+            p.list.read(cx).selected(cx),
+        )
+    });
+    assert_eq!(filter, "#planning");
+    let plan = runtime::encode_path(&work.join("meetings/plan.org"));
+    assert_eq!(selected.as_deref(), Some(plan.as_str()));
+    cx.simulate_keystrokes(step_key(Step::Back));
+    cx.run_until_parked();
+    assert!(
+        !shows_notebook(cx) && shown(cx).is_none(),
+        "and Back again to the dashboard"
+    );
 }
 
 #[test]
-fn a_folder_opened_from_the_dashboard_is_listed_in_the_config_and_shows_across_the_window() {
+fn a_folder_opened_from_the_dashboard_is_listed_in_the_config_and_its_page_shows() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let config = runtime::ConfigFile {
@@ -222,10 +210,6 @@ fn a_folder_opened_from_the_dashboard_is_listed_in_the_config_and_shows_across_t
         super::registry::set_config_file_for_test(config.clone(), cx);
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
-    cx.update(|window, cx| {
-        window.activate_window();
-        cx.set_reduce_motion(true);
-    });
     cx.run_until_parked();
     let dashboard = frame.read_with(cx, |f, _| match &f.shown {
         Shown::Dashboard(d) => d.clone(),
@@ -241,11 +225,10 @@ fn a_folder_opened_from_the_dashboard_is_listed_in_the_config_and_shows_across_t
         .map(|n| n.path)
         .collect();
     assert_eq!(listed, std::slice::from_ref(&work), "the config lists it");
-    assert!(shows_notebook(cx), "and it shows across the window");
+    assert!(shows_notebook(cx), "and its page shows");
     assert_eq!(page(cx).len(), 4);
-    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes(step_key(Step::Back));
     cx.run_until_parked();
-    assert!(!shows_notebook(cx));
     let row = format!("notebooks-row-{}", runtime::encode_path(&work));
-    assert!(drawn(cx, &row), "and the dashboard lists it");
+    assert!(drawn(cx, &row), "and Back, the dashboard lists it");
 }

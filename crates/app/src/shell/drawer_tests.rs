@@ -1,7 +1,7 @@
 //! The spine and the drawer: a notebook's tree over the page or beside the note, opened by its tab or its key.
 use super::Shell;
-use super::frame::Frame;
-use super::notebook_view_tests::{dashboard, drawn, notebook};
+use super::frame::{Frame, Shown};
+use super::notebook_page_tests::{dashboard, drawn, notebook};
 use super::tests::{app, folder, frame, open, real, step_key};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use std::path::{Path, PathBuf};
@@ -131,8 +131,34 @@ fn a_note_clicked_in_the_drawer_opens_here_and_the_drawer_closes() {
     );
 }
 
+/// The page the window shows: a notebook's, by its folder's name.
+fn page_of(cx: &mut VisualTestContext) -> Option<String> {
+    frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
+        Shown::Notebook(p) => Some(p.read(cx).root.file_name()?.to_string_lossy().into_owned()),
+        _ => None,
+    })
+}
+
+/// The notebook the drawer shows, by its folder's name.
+fn showing(cx: &mut VisualTestContext) -> Option<String> {
+    drawer(cx);
+    let frame = frame(cx);
+    cx.update(|_, cx| {
+        let root = frame.read(cx).drawer.root()?;
+        Some(root.file_name()?.to_string_lossy().into_owned())
+    })
+}
+
+fn hover(cx: &mut VisualTestContext, root: &Path, over: bool) {
+    let (frame, root) = (frame(cx), root.to_path_buf());
+    cx.update(|_, cx| frame.update(cx, |f, cx| f.hover_tab(root, over, cx)));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(1000));
+    cx.run_until_parked();
+}
+
 #[test]
-fn pinned_the_drawer_stays_beside_the_note_until_a_narrow_window_floats_it() {
+fn pinned_the_drawer_docks_beside_the_note_and_its_button_puts_it_away_still_pinned() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (shell, work, cx) = plan(&mut app, &real(&dir));
@@ -152,12 +178,51 @@ fn pinned_the_drawer_stays_beside_the_note_until_a_narrow_window_floats_it() {
     cx.simulate_resize(size(px(600.), px(760.)));
     assert_eq!(drawer(cx), (false, false), "a narrow window docks none");
     cx.simulate_resize(size(px(980.), px(760.)));
+    assert_eq!(drawer(cx), (true, true));
+    click(cx, "sidebar");
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "the sidebar button puts it away"
+    );
+    assert!(
+        frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned),
+        "pinned still"
+    );
     cx.simulate_keystrokes(key());
-    assert_eq!(drawer(cx), (false, false), "the key hides it, unpinned");
+    assert_eq!(
+        drawer(cx),
+        (true, true),
+        "and the key brings it back, docked"
+    );
 }
 
 #[test]
-fn a_tab_opens_its_notebook_across_the_dashboard_and_a_note_opens_in_the_window() {
+fn a_tab_opens_its_notebook_in_the_drawer_and_a_second_click_opens_its_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let personal = root_of(&work).join("personal");
+    click(cx, &tab(&personal));
+    assert_eq!(drawer(cx), (true, false), "over the page");
+    assert_eq!(showing(cx).as_deref(), Some("personal"));
+    assert!(drawer_has_keys(cx));
+    click(cx, &tab(&work));
+    assert_eq!(showing(cx).as_deref(), Some("work"), "another tab moves it");
+    click(cx, &tab(&work));
+    assert_eq!(
+        page_of(cx).as_deref(),
+        Some("work"),
+        "its tab again: the page"
+    );
+    assert_eq!(drawer(cx), (false, false));
+    cx.simulate_keystrokes(step_key(super::history::Step::Back));
+    cx.run_until_parked();
+    assert_eq!(page_of(cx), None, "and Back returns to the note");
+}
+
+#[test]
+fn a_tab_opens_its_notebook_on_the_dashboard_and_a_note_opens_in_the_window() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
@@ -168,19 +233,6 @@ fn a_tab_opens_its_notebook_across_the_dashboard_and_a_note_opens_in_the_window(
     });
     click(cx, &tab(&work));
     assert_eq!(drawer(cx), (true, false));
-    assert!(across(cx), "across the window");
-    click(cx, &tab(&work));
-    assert_eq!(drawer(cx), (false, false), "its tab again closes it");
-    hover(cx, &work, true);
-    assert_eq!(
-        drawer(cx),
-        (false, false),
-        "and the pointer still on it does not open it again"
-    );
-    hover(cx, &work, false);
-    hover(cx, &work, true);
-    assert_eq!(drawer(cx), (true, false), "until it has left");
-    click(cx, &tab(&work));
     click(cx, &row(&work.join("release.org")));
     let path = frame.read_with(cx, |f: &Frame, cx| {
         f.shell().map(|s| s.read(cx).path.as_path().to_path_buf())
@@ -189,53 +241,116 @@ fn a_tab_opens_its_notebook_across_the_dashboard_and_a_note_opens_in_the_window(
 }
 
 #[test]
-fn resting_on_a_tab_opens_its_drawer_without_the_keys_until_the_pointer_leaves() {
+fn the_pointer_on_a_tab_opens_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (_, work, cx) = plan(&mut app, &real(&dir));
-    let frame = frame(cx);
-    let hover = |over: bool, cx: &mut VisualTestContext| {
-        let root = work.clone();
-        cx.update(|window, cx| frame.update(cx, |f, cx| f.hover_tab(root, over, window, cx)));
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(400));
-        cx.run_until_parked();
-    };
-    hover(true, cx);
-    assert_eq!(drawer(cx), (true, false));
-    assert!(!drawer_has_keys(cx), "the note keeps the keys");
-    hover(false, cx);
+    let personal = root_of(&work).join("personal");
+    hover(cx, &personal, true);
     assert_eq!(drawer(cx), (false, false));
-}
-
-/// Whether the drawer is stretched across the window.
-fn across(cx: &mut VisualTestContext) -> bool {
-    drawer(cx);
-    frame(cx).read_with(cx, |f: &Frame, _| f.drawer.expanded)
+    cx.simulate_keystrokes(key());
+    hover(cx, &personal, true);
+    assert_eq!(
+        showing(cx).as_deref(),
+        Some("work"),
+        "nor moves an open drawer"
+    );
 }
 
 #[test]
-fn a_tab_stretches_its_notebook_across_over_a_docked_drawer_and_the_page_s_strip_brings_it_back() {
+fn the_drawer_s_page_button_opens_the_notebook_s_page() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (_, work, cx) = plan(&mut app, &real(&dir));
     cx.simulate_keystrokes(key());
+    click(cx, "drawer-notebook");
+    let page = frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
+        Shown::Notebook(p) => Some((p.read(cx).root.clone(), p.read(cx).tree.read(cx).tree())),
+        _ => None,
+    });
+    assert_eq!(page, Some((work, true)));
+    assert_eq!(drawer(cx), (false, false));
+}
+
+#[test]
+fn the_docked_divider_dragged_far_left_floats_the_drawer_and_far_right_opens_the_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, _, cx) = plan(&mut app, &real(&dir));
+    cx.simulate_keystrokes(key());
     click(cx, "drawer-pin");
     assert_eq!(drawer(cx), (true, true));
-    click(cx, &tab(&work));
-    assert!(across(cx));
-    assert_eq!(drawer(cx), (true, false), "over the page");
-    assert!(drawer_has_keys(cx));
-    click(cx, "drawer-back");
-    assert!(!across(cx));
-    assert_eq!(drawer(cx), (true, true), "docked again");
-    click(cx, &tab(&work));
-    click(cx, &tab(&work));
-    assert_eq!(
-        drawer(cx),
-        (true, true),
-        "and its tab again brings the page back"
+    let frame = frame(cx);
+    let let_go = |w: f32, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| frame.update(cx, |f, cx| f.docked_resized(w, window, cx)));
+        cx.run_until_parked();
+    };
+    let_go(150., cx);
+    assert_eq!(drawer(cx), (true, false), "floating, open");
+    assert!(!frame.read_with(cx, |f, _| f.drawer.pinned));
+    click(cx, "drawer-pin");
+    assert_eq!(drawer(cx), (true, true));
+    let_go(300., cx);
+    assert_eq!(drawer(cx), (true, true), "an ordinary width stays");
+    let_go(700., cx);
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
+}
+
+#[test]
+fn the_floating_edge_dragged_past_the_page_s_room_says_so_and_on_letting_go_opens_the_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, _, cx) = plan(&mut app, &real(&dir));
+    cx.simulate_keystrokes(key());
+    drawer(cx);
+    let frame = frame(cx);
+    let left = frame.read_with(cx, |f, _| f.drawer.area.get().unwrap().left());
+    let drag = |x: f32, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| frame.update(cx, |f, cx| f.drag_float(left + px(x), window, cx)));
+    };
+    drag(400., cx);
+    assert!(!frame.read_with(cx, |f, _| f.drawer.beyond));
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.let_float(window, cx)));
+    assert!(drawn(cx, "drawer-column-0"), "wider, it shows the time");
+    drag(700., cx);
+    assert!(
+        frame.read_with(cx, |f, _| f.drawer.beyond),
+        "past the page's room"
     );
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.let_float(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
+    assert_eq!(
+        frame.read_with(cx, |f, _| f.drawer.float_width),
+        400.,
+        "the drawer keeps the width it had before"
+    );
+}
+
+#[test]
+fn a_tab_under_the_pointer_stands_out_and_the_page_s_tab_stays_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let personal = root_of(&work).join("personal");
+    let width = |cx: &mut VisualTestContext, root: &Path| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let name = tab(root);
+        cx.update(|_, cx| Controls::get(cx, &name))
+            .unwrap()
+            .size
+            .width
+    };
+    let at_rest = width(cx, &personal);
+    let page = width(cx, &work);
+    assert!(page > at_rest, "the tab of the page shown stands out");
+    hover(cx, &personal, true);
+    assert!(
+        width(cx, &personal) > at_rest,
+        "the one under the pointer comes out"
+    );
+    assert_eq!(width(cx, &work), page, "and the page's stays");
 }
 
 #[test]
@@ -281,140 +396,21 @@ fn a_click_on_no_row_selects_none_and_the_keys_come_back_to_the_note_shown() {
     );
 }
 
-/// The notebook the drawer shows, by its folder's name.
-fn showing(cx: &mut VisualTestContext) -> Option<String> {
-    drawer(cx);
-    let frame = frame(cx);
-    cx.update(|_, cx| {
-        let root = frame.read(cx).drawer.root()?;
-        Some(root.file_name()?.to_string_lossy().into_owned())
-    })
-}
-
-fn hover(cx: &mut VisualTestContext, root: &Path, over: bool) {
-    let (frame, root) = (frame(cx), root.to_path_buf());
-    cx.update(|window, cx| frame.update(cx, |f, cx| f.hover_tab(root, over, window, cx)));
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(400));
-    cx.run_until_parked();
-}
-
 #[test]
-fn with_the_drawer_pinned_the_pointer_on_another_tab_shows_that_notebook_until_it_leaves() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (_, work, cx) = plan(&mut app, &real(&dir));
-    let personal = root_of(&work).join("personal");
-    cx.simulate_keystrokes(key());
-    click(cx, "drawer-pin");
-    assert_eq!(showing(cx).as_deref(), Some("work"));
-    // Off the drawer, where the pin's click left the pointer: a preview stays while the pointer is on the drawer.
-    let off = |cx: &mut VisualTestContext| {
-        cx.simulate_mouse_move(gpui::point(px(900.), px(600.)), None, Modifiers::none());
-    };
-    off(cx);
-    hover(cx, &personal, true);
-    assert_eq!(
-        showing(cx).as_deref(),
-        Some("personal"),
-        "a glance shows it"
-    );
-    assert!(drawn(cx, &row(&personal.join("ideas.org"))));
-    assert_eq!(drawer(cx), (true, true), "docked still");
-    hover(cx, &personal, false);
-    assert_eq!(showing(cx).as_deref(), Some("work"), "and goes back");
-    click(cx, &tab(&personal));
-    off(cx);
-    hover(cx, &personal, false);
-    assert_eq!(showing(cx).as_deref(), Some("personal"), "a click keeps it");
-}
-
-#[test]
-fn a_tab_under_the_pointer_stands_out_and_the_page_s_tab_stays_out() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (_, work, cx) = plan(&mut app, &real(&dir));
-    let personal = root_of(&work).join("personal");
-    let width = |cx: &mut VisualTestContext, root: &Path| {
-        cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
-        let name = tab(root);
-        cx.update(|_, cx| Controls::get(cx, &name))
-            .unwrap()
-            .size
-            .width
-    };
-    let at_rest = width(cx, &personal);
-    let page = width(cx, &work);
-    assert!(page > at_rest, "the tab of the page shown stands out");
-    let frame = frame(cx);
-    let p = personal.clone();
-    cx.update(|window, cx| frame.update(cx, |f, cx| f.hover_tab(p, true, window, cx)));
-    assert!(
-        width(cx, &personal) > at_rest,
-        "the one under the pointer comes out"
-    );
-    assert_eq!(width(cx, &work), page, "and the page's stays");
-}
-
-#[test]
-fn moving_straight_from_one_tab_to_the_next_shows_the_next_whichever_way_the_move_is_heard() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (_, work, cx) = plan(&mut app, &real(&dir));
-    let personal = root_of(&work).join("personal");
-    hover(cx, &personal, true);
-    assert_eq!(showing(cx).as_deref(), Some("personal"));
-    let frame = frame(cx);
-    let (w, p) = (work.clone(), personal.clone());
-    cx.update(|window, cx| {
-        frame.update(cx, |f, cx| {
-            f.hover_tab(w, true, window, cx);
-            f.hover_tab(p, false, window, cx);
-        })
-    });
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(400));
-    cx.run_until_parked();
-    assert_eq!(showing(cx).as_deref(), Some("work"));
-    assert_eq!(
-        drawer(cx),
-        (true, false),
-        "still open, as the pointer is on a tab"
-    );
-}
-
-#[test]
-fn a_note_opened_by_a_name_with_no_file_and_left_empty_leaves_the_drawer_and_the_recent_notes() {
+fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let work = notebook(&root);
-    let mut app = app();
+    let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_recent_file_for_test(root.join("recent"), cx);
         super::registry::set_listed(vec![folder(work.clone())], cx);
     });
-    let fresh = work.join("fresh.org");
-    let (shell, cx) = open(&mut app, fresh.clone());
-    cx.update(|window, cx| {
-        window.activate_window();
-        cx.set_reduce_motion(true);
-    });
-    cx.run_until_parked();
-    // Listed as the window shows it, once the notebook's first scan is done, which would otherwise drop it.
-    let (notebook, path) = shell.read_with(cx, |s, _| (s.notebook.clone(), s.path.clone()));
-    notebook.update(cx, |nb, cx| nb.update_from_text(&path, "", cx));
-    cx.simulate_keystrokes(key());
-    assert!(drawn(cx, &row(&fresh)), "shown, it is listed");
-    cx.simulate_keystrokes("escape");
-    let frame = frame(cx);
-    cx.update(|window, cx| frame.update(cx, |f, cx| f.go_home(window, cx)));
-    cx.run_until_parked();
-    assert!(!fresh.exists());
-    let recent = cx.update(|_, cx| super::registry::recent(cx).caret_of(&fresh));
-    assert_eq!(recent, None, "the recent notes forget it");
-    click(cx, &tab(&work));
-    assert!(drawn(cx, &row(&work.join("release.org"))));
-    assert!(!drawn(cx, &row(&fresh)), "and so does the drawer");
+    let fresh = work.join("drafts/fresh.org");
+    let canon = runtime::CanonicalPath::resolve(&fresh).unwrap();
+    let opened = app.update(|cx| super::load_note(canon, false, cx));
+    app.run_until_parked();
+    drop(opened);
+    assert!(fresh.is_file(), "made, with its folder");
+    assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "");
 }

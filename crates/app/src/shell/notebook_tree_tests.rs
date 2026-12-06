@@ -1,6 +1,6 @@
-//! A notebook's tree in the drawer: empty folders, new folders, and moving rows.
+//! The notebook page's tree: empty folders, new folders, and moving rows.
 use super::notebook_commands_tests::{error, page_on_plan, rescan, selected, with_page};
-use super::notebook_view_tests::drawn;
+use super::notebook_page_tests::drawn;
 use super::registry::recent;
 use super::tests::{app, real};
 use gpui::VisualTestContext;
@@ -21,23 +21,23 @@ fn the_tree_shows_a_folder_with_no_notes_until_the_filter_asks_for_notes() {
     fs::create_dir_all(work.join("drafts/old")).unwrap();
     rescan(&frame, cx);
     tree(&frame, cx);
-    assert!(drawn(cx, "drawer-row-folder:drafts"));
+    assert!(drawn(cx, "row-folder:drafts"));
     with_page(&frame, cx, |p, cx| {
         p.list
             .update(cx, |l, cx| l.select(&"folder:drafts/old".into(), cx))
     });
     assert!(
-        drawn(cx, "drawer-row-folder:drafts/old"),
+        drawn(cx, "row-folder:drafts/old"),
         "and the empty folder inside it"
     );
     let filter = with_page(&frame, cx, |p, _| p.filter.clone());
     cx.update(|window, cx| filter.update(cx, |f, cx| f.set_value("plan", window, cx)));
     with_page(&frame, cx, |p, cx| p.show(cx));
     assert!(
-        !drawn(cx, "drawer-row-folder:drafts"),
+        !drawn(cx, "row-folder:drafts"),
         "filtered: only folders with notes that match"
     );
-    assert!(drawn(cx, "drawer-row-folder:meetings"));
+    assert!(drawn(cx, "row-folder:meetings"));
 }
 
 #[test]

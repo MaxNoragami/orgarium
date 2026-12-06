@@ -36,12 +36,13 @@ mod nav_tests;
 mod notebook_commands;
 #[cfg(test)]
 mod notebook_commands_tests;
+mod notebook_page;
+#[cfg(test)]
+mod notebook_page_tests;
 mod notebook_rows;
 mod notebook_tree;
 #[cfg(test)]
 mod notebook_tree_tests;
-#[cfg(test)]
-mod notebook_view_tests;
 mod notebooks;
 mod recent_notes;
 #[cfg(test)]

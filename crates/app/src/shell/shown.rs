@@ -60,7 +60,7 @@ pub(super) fn open_error(path: &Path, e: &std::io::Error) -> String {
         .unwrap_or(path.as_os_str())
         .to_string_lossy();
     match e.kind() {
-        std::io::ErrorKind::NotFound => format!("“{name}” was moved or deleted."),
-        _ => format!("“{name}” would not open: {e}"),
+        std::io::ErrorKind::NotFound => format!("\u{201c}{name}\u{201d} was moved or deleted."),
+        _ => format!("\u{201c}{name}\u{201d} would not open: {e}"),
     }
 }

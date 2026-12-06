@@ -53,9 +53,9 @@ impl Frame {
                 name,
                 notebook_color(root, cx),
                 cx.listener(move |f, _, window, cx| f.toggle_tab(&click, window, cx)),
-                move |over, window, cx| {
+                move |over, _, cx| {
                     let root = hover.clone();
-                    _ = weak.update(cx, |f, cx| f.hover_tab(root, over, window, cx));
+                    _ = weak.update(cx, |f, cx| f.hover_tab(root, over, cx));
                 },
             );
             let is = |r: &Option<std::path::PathBuf>| r.as_deref() == Some(root.as_path());

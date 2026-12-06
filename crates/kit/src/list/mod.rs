@@ -23,7 +23,9 @@ pub(crate) const BUTTON: f32 = 24.;
 pub const LIST: &str = gpui_base::tree_key_context();
 
 /// The height of a row and of the column titles.
-pub const ROW: f32 = 28.;
+pub const ROW: f32 = 30.;
+/// The gap above and below each row's fill.
+pub(crate) const SPACE: f32 = 2.;
 /// How far each level of folders sits in.
 pub(crate) const INDENT: f32 = 16.;
 /// The width of a folder's arrow, kept free on every row so the titles line up.

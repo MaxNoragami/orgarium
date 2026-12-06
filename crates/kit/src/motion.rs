@@ -160,18 +160,3 @@ impl RenderOnce for Grip {
             })
     }
 }
-
-/// An area that does `f` when clicked and draws nothing, such as the strip of page left showing beside a drawer
-/// stretched across the window, which brings it back.
-pub fn catch(
-    id: impl Into<SharedString>,
-    f: impl Fn(&mut Window, &mut App) + 'static,
-) -> gpui::Stateful<Div> {
-    let id = id.into();
-    div()
-        .id(id.clone())
-        .probe(id)
-        .occlude()
-        .cursor_pointer()
-        .on_click(move |_, window, cx| f(window, cx))
-}

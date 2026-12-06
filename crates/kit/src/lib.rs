@@ -27,7 +27,7 @@ pub use dropdown::{Dropdown, Item};
 pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
 pub use list::{Cell, Column, ListEvent, ListState, Row, list};
-pub use motion::{Grip, HoverZone, catch, grip, hover_zone, slide_in};
+pub use motion::{Grip, HoverZone, grip, hover_zone, slide_in};
 pub use segmented::Segmented;
 pub use sideways::sideways;
 pub use split::{Split, SplitState, split};
