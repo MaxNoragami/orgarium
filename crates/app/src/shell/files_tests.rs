@@ -1,5 +1,7 @@
 //! File operations.
-use super::files::{check_name, create_untitled, rename_no_overwrite, renamed_path, to_trash};
+use super::files::{
+    check_name, create_folder, create_untitled, rename_no_overwrite, renamed_path, to_trash,
+};
 use std::fs;
 use std::path::Path;
 
@@ -63,6 +65,15 @@ fn a_new_note_takes_the_first_free_name() {
     assert_eq!(first, dir.path().join("Untitled.org"));
     assert_eq!(second, dir.path().join("Untitled 2.org"));
     assert_eq!(fs::read_to_string(&first).unwrap(), "");
+}
+
+#[test]
+fn a_new_folder_takes_the_first_free_name_past_a_file_of_that_name() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("Untitled folder"), "").unwrap();
+    let made = create_folder(dir.path()).unwrap();
+    assert_eq!(made, dir.path().join("Untitled folder 2"));
+    assert!(made.is_dir());
 }
 
 #[test]

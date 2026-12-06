@@ -336,7 +336,7 @@ fn rows(entries: &[Entry]) -> Vec<Row> {
                 .unwrap_or_default()
                 .into(),
         ],
-        children: Vec::new(),
+        ..Row::default()
     };
     entries.iter().map(row).collect()
 }

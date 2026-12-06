@@ -35,6 +35,9 @@ mod notebook_commands_tests;
 mod notebook_page;
 #[cfg(test)]
 mod notebook_page_tests;
+mod notebook_rows;
+#[cfg(test)]
+mod notebook_tree_tests;
 mod notebooks;
 mod recent_notes;
 #[cfg(test)]

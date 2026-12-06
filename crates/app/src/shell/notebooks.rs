@@ -19,7 +19,7 @@ pub(super) fn rows(sort: Option<(usize, bool)>, cx: &App) -> Vec<Row> {
             shown::notebook(root, &names, home.as_deref()).into(),
             shown::folder(root, home.as_deref()).into(),
         ],
-        children: Vec::new(),
+        ..Row::default()
     };
     let mut rows: Vec<Row> = listed(cx).iter().map(row).collect();
     let (column, last_first) = sort.unwrap_or((0, false));

@@ -29,6 +29,14 @@ impl Row {
             Row::Note(p) | Row::Folder(p) => p,
         }
     }
+
+    /// The same kind of row at `path`.
+    fn at(&self, path: PathBuf) -> Row {
+        match self {
+            Row::Note(_) => Row::Note(path),
+            Row::Folder(_) => Row::Folder(path),
+        }
+    }
 }
 
 const NOTE: [&str; 6] = [
@@ -39,8 +47,9 @@ const NOTE: [&str; 6] = [
     "Show in file manager",
     "Copy link",
 ];
-const FOLDER: [&str; 4] = [
+const FOLDER: [&str; 5] = [
     "New note here",
+    "New folder here",
     "Rename",
     "Move to trash",
     "Show in file manager",
@@ -103,11 +112,13 @@ impl NotebookPage {
         match (row, n) {
             (Row::Note(p), 0) => cx.emit(NotebookEvent::Open(p)),
             (Row::Note(p), 1) => super::dashboard_commands::open_new_window(p, cx),
-            (Row::Note(_), 2) | (Row::Folder(_), 1) => self.start_rename(&id, window, cx),
-            (Row::Note(_), 3) | (Row::Folder(_), 2) => self.trash(&id, cx),
-            (Row::Note(p), 4) | (Row::Folder(p), 3) => cx.reveal_path(&p),
+            (Row::Folder(p), 0) => self.new_note(p, cx),
+            (Row::Folder(p), 1) => self.new_folder(p, cx),
+            (_, 2) => self.start_rename(&id, window, cx),
+            (_, 3) => self.trash(&id, cx),
+            (Row::Note(p) | Row::Folder(p), 4) => cx.reveal_path(&p),
             (Row::Note(p), _) => self.copy_link(&p, cx),
-            (Row::Folder(p), _) => self.new_note(p, cx),
+            (Row::Folder(_), _) => {}
         }
     }
 
@@ -153,12 +164,43 @@ impl NotebookPage {
         }
         let (f, t) = (from.clone(), to.clone());
         let renamed = runtime::spawn_io(cx, move || files::rename_no_overwrite(&f, &t));
-        let new = self.id(&match row {
-            Row::Note(_) => Row::Note(to.clone()),
-            Row::Folder(_) => Row::Folder(to.clone()),
-        });
+        let new = self.id(&row.at(to.clone()));
         self.after(
             renamed,
+            move |p, cx| {
+                moved(&from, &to, cx);
+                p.reveal = Some(new);
+            },
+            cx,
+        );
+    }
+
+    /// Moves the row's file or folder into the folder row `into`, or to the notebook's top.
+    pub(super) fn move_row(&mut self, id: &str, into: Option<&str>, cx: &mut Context<Self>) {
+        let (Some(row), dir) = (self.row(id), into.map(|i| self.row(i))) else {
+            return;
+        };
+        let dir = match dir {
+            None => self.root.clone(),
+            Some(Some(Row::Folder(dir))) => dir,
+            Some(_) => return,
+        };
+        let from = row.path().clone();
+        let Some(name) = from.file_name() else {
+            return;
+        };
+        let to = dir.join(name);
+        if dir.starts_with(&from) || to == from {
+            return;
+        }
+        if open_under(&from, cx) {
+            return self.fail("Close the note's window to move it.".into(), cx);
+        }
+        let (f, t) = (from.clone(), to.clone());
+        let done = runtime::spawn_io(cx, move || files::rename_no_overwrite(&f, &t));
+        let new = self.id(&row.at(to.clone()));
+        self.after(
+            done,
             move |p, cx| {
                 moved(&from, &to, cx);
                 p.reveal = Some(new);
@@ -189,6 +231,23 @@ impl NotebookPage {
             let made = made.await;
             let _ = this.update(cx, |p, cx| match made {
                 Ok(path) => cx.emit(NotebookEvent::Open(path)),
+                Err(e) => p.fail(e.to_string(), cx),
+            });
+        }));
+    }
+
+    /// Creates a folder in `dir`, shows it in the tree, and edits its name.
+    pub(super) fn new_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        let made = runtime::spawn_io(cx, move || files::create_folder(&dir));
+        self._work = Some(cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let _ = this.update(cx, |p, cx| match made {
+                Ok(path) => {
+                    p.reveal = Some(p.id(&Row::Folder(path)));
+                    p.edit_revealed = true;
+                    p.clear_filter(cx);
+                    p.set_tree(true, cx);
+                }
                 Err(e) => p.fail(e.to_string(), cx),
             });
         }));
@@ -255,5 +314,12 @@ impl NotebookPage {
         Button::new("new-note", "New note", style::palette())
             .icon(Icon::Plus)
             .on_click(cx.listener(move |p, _, _, cx| p.new_note(root.clone(), cx)))
+    }
+
+    pub(super) fn new_folder_button(&self, cx: &mut Context<Self>) -> Button {
+        let root = self.root.clone();
+        Button::new("new-folder", "New folder", style::palette())
+            .icon(Icon::FolderPlus)
+            .on_click(cx.listener(move |p, _, _, cx| p.new_folder(root.clone(), cx)))
     }
 }

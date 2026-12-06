@@ -49,7 +49,7 @@ impl Dashboard {
                     self.run(Row::Recent(p), 3, window, cx);
                 }
             }
-            ListEvent::Rename(_) | ListEvent::Renamed { .. } => {}
+            ListEvent::Rename(_) | ListEvent::Renamed { .. } | ListEvent::Moved { .. } => {}
         }
     }
 
@@ -89,6 +89,7 @@ impl Dashboard {
                     self.after(task, cx);
                 }
             }
+            ListEvent::Moved { .. } => {}
         }
     }
 

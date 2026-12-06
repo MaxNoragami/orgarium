@@ -1,22 +1,21 @@
 //! A notebook's page: its notes as a list or as a tree of folders, filtered by title or tag, sorted by any column.
 use super::history::Listing;
+pub(super) use super::notebook_rows::matches;
+use super::notebook_rows::{columns, compare, folders, inside, keys, modified, note_row, relative};
 use super::registry::{acquire_notebook, names};
 use super::shown;
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement, Render,
-    SharedString, Styled, Subscription, Task, Window, div, px,
+    AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement,
+    Render, SharedString, Styled, Subscription, Task, Window, div, px,
 };
 use note_page::style;
 use notebook::{Index, Scope};
 use runtime::Notebook;
-use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
-use ui_kit::{
-    Button, Cell, Column, Icon, InputEvent, InputState, ListEvent, ListState, Row, Segmented,
-    field, list,
-};
+use ui_kit::{Button, Icon, InputEvent, InputState, ListEvent, ListState, Segmented, field, list};
 
 /// How long the page waits after the notebook changes before it reads when its notes changed.
 const SETTLE: Duration = Duration::from_millis(250);
@@ -54,6 +53,8 @@ pub struct NotebookPage {
     pub(super) tree: bool,
     pub(super) list: Entity<ListState>,
     pub(super) notes: Vec<Note>,
+    /// Every folder in the notebook, inside its root, with notes or without.
+    folders: Vec<String>,
     modified: HashMap<PathBuf, SystemTime>,
     sort: (Key, bool),
     ready: bool,
@@ -65,6 +66,9 @@ pub struct NotebookPage {
     pub(super) error: Option<String>,
     /// Row to select once it appears, e.g. after a rename.
     pub(super) reveal: Option<SharedString>,
+    /// Edit the revealed row's name once it is selected, as for a new folder.
+    pub(super) edit_revealed: bool,
+    window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
     _notebook: Entity<Notebook>,
     _events: [Subscription; 3],
@@ -106,6 +110,7 @@ impl NotebookPage {
             tree: listing.tree,
             list,
             notes: Vec::new(),
+            folders: Vec::new(),
             modified: HashMap::new(),
             sort: (Key::Modified, true),
             ready: false,
@@ -114,6 +119,8 @@ impl NotebookPage {
             menu: None,
             error: None,
             reveal: None,
+            edit_revealed: false,
+            window: window.window_handle(),
             _work: None,
             _notebook: notebook.clone(),
             _events: events,
@@ -168,6 +175,7 @@ impl NotebookPage {
             ListEvent::Remove(id) => self.trash(id, cx),
             ListEvent::Rename(id) => self.start_rename(id, window, cx),
             ListEvent::Renamed { id, to } => self.rename(id, to, cx),
+            ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), cx),
         }
     }
 
@@ -197,6 +205,7 @@ impl NotebookPage {
             .filter(|n| !n.heading)
             .map(note)
             .collect();
+        self.folders = index.folders().iter().map(|f| relative(&root, f)).collect();
         self.ready = index.is_ready();
         self.show(cx);
         if !self.reading {
@@ -233,23 +242,51 @@ impl NotebookPage {
         });
         let now = chrono::Local::now();
         let row = |n: &Note| note_row(n, self.tree, self.modified.get(&n.path), now);
+        let dirs = match filter.trim().is_empty() {
+            true => &self.folders[..],
+            false => &[],
+        };
         let rows = match self.tree {
-            true => folders(&kept, &row),
+            true => folders(&kept, dirs, &row),
             false => kept.iter().map(|n| row(n)).collect(),
         };
         let at = keys(self.tree).iter().position(|k| *k == key);
-        let shows = self.reveal.as_ref().is_some_and(|id| self.shows(id, &kept));
+        let shows = (self.reveal.as_ref()).is_some_and(|id| self.shows(id, &kept, dirs));
         let reveal = if shows { self.reveal.take() } else { None };
         self.list.update(cx, |l, cx| {
             l.set_rows(&rows, cx);
             if let Some(at) = at {
                 l.sorted(at, last_first, cx);
             }
-            if let Some(id) = reveal {
-                l.select(&id, cx);
+            if let Some(id) = &reveal {
+                l.select(id, cx);
             }
         });
+        if let Some(id) = reveal.filter(|_| std::mem::take(&mut self.edit_revealed)) {
+            self.edit_later(id, cx);
+        }
         cx.notify();
+    }
+
+    /// Edits the row's name once the window can take the keys, as `show` runs where it has none.
+    fn edit_later(&mut self, id: SharedString, cx: &mut Context<Self>) {
+        let window = self.window;
+        cx.spawn(async move |this, cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                this.update(cx, |p, cx| p.start_rename(&id, window, cx))
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn clear_filter(&mut self, cx: &mut Context<Self>) {
+        let (window, filter, page) = (self.window, self.filter.clone(), cx.weak_entity());
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                filter.update(cx, |f, cx| f.set_value(String::new(), window, cx))
+            });
+            let _ = page.update(cx, |p, cx| p.show(cx));
+        });
     }
 
     fn select(&mut self, id: Option<SharedString>, cx: &mut Context<Self>) {
@@ -272,14 +309,13 @@ impl NotebookPage {
             .map(|n| runtime::encode_path(&n.path).into())
     }
 
-    /// Whether `id` is among the rows built from `kept`.
-    fn shows(&self, id: &str, kept: &[&Note]) -> bool {
+    /// Whether `id` is among the rows built from `kept` and `dirs`.
+    fn shows(&self, id: &str, kept: &[&Note], dirs: &[String]) -> bool {
         match id.strip_prefix(super::notebook_commands::FOLDER_ID) {
             Some(rel) => {
+                let under = |f: &str| f == rel || f.starts_with(&format!("{rel}/"));
                 self.tree
-                    && kept
-                        .iter()
-                        .any(|n| n.folder == rel || n.folder.starts_with(&format!("{rel}/")))
+                    && (dirs.iter().any(|d| d == rel) || kept.iter().any(|n| under(&n.folder)))
             }
             None => kept.iter().any(|n| runtime::encode_path(&n.path) == id),
         }
@@ -322,11 +358,15 @@ impl Render for NotebookPage {
             .child(self.failure())
             .child(div().w(px(240.)).child(field(&self.filter, &p, window, cx)))
             .child(div().flex_none().w(px(80.)).child(view))
-            .child(self.new_note_button(cx));
-        let notes = list(&self.list, p)
+            .child(self.new_note_button(cx))
+            .child(self.new_folder_button(cx));
+        let mut notes = list(&self.list, p)
             .with_menu()
             .removable_by_key()
             .empty(self.empty(cx));
+        if self.tree {
+            notes = notes.movable();
+        }
         div()
             .size_full()
             .flex()
@@ -356,128 +396,4 @@ impl NotebookPage {
             .on(self.tree == tree)
             .on_click(cx.listener(move |p, _, _, cx| p.set_tree(tree, cx)))
     }
-}
-
-/// The columns the list shows, and what each shows.
-fn keys(tree: bool) -> &'static [Key] {
-    match tree {
-        true => &[Key::Title, Key::Tags, Key::Modified],
-        false => &[Key::Title, Key::Folder, Key::Tags, Key::Modified],
-    }
-}
-
-fn columns(tree: bool) -> Vec<Column> {
-    let column = |k: &Key| match k {
-        Key::Title => Column::fill("Title"),
-        Key::Folder => Column::fixed("Folder", 160.),
-        Key::Tags => Column::fixed("Tags", 200.),
-        Key::Modified => Column::fixed("Modified", 100.).end(),
-    };
-    keys(tree).iter().map(column).collect()
-}
-
-fn note_row(
-    n: &Note,
-    tree: bool,
-    modified: Option<&SystemTime>,
-    now: chrono::DateTime<chrono::Local>,
-) -> Row {
-    let when = modified
-        .map(|t| shown::modified(*t, now))
-        .unwrap_or_default();
-    let tags = Cell::Tags(n.tags.iter().map(|t| t.clone().into()).collect());
-    let cells = match tree {
-        true => vec![n.title.clone().into(), tags, when.into()],
-        false => vec![
-            n.title.clone().into(),
-            n.folder.clone().into(),
-            tags,
-            when.into(),
-        ],
-    };
-    Row {
-        id: runtime::encode_path(&n.path).into(),
-        cells,
-        children: Vec::new(),
-    }
-}
-
-/// The notes under their folders: the folders first, by name, then the notes in their order.
-fn folders(notes: &[&Note], row: &dyn Fn(&Note) -> Row) -> Vec<Row> {
-    #[derive(Default)]
-    struct Dir<'a> {
-        dirs: BTreeMap<String, Dir<'a>>,
-        notes: Vec<&'a Note>,
-    }
-    fn rows(dir: &Dir, at: &str, row: &dyn Fn(&Note) -> Row) -> Vec<Row> {
-        let mut names: Vec<&String> = dir.dirs.keys().collect();
-        names.sort_by_key(|n| n.to_lowercase());
-        let folder = |name: &&String| {
-            let path = if at.is_empty() {
-                (*name).clone()
-            } else {
-                format!("{at}/{name}")
-            };
-            Row {
-                id: SharedString::from(format!("{}{path}", super::notebook_commands::FOLDER_ID)),
-                cells: vec![(*name).clone().into()],
-                children: rows(&dir.dirs[*name], &path, row),
-            }
-        };
-        let mut out: Vec<Row> = names.iter().map(folder).collect();
-        out.extend(dir.notes.iter().map(|n| row(n)));
-        out
-    }
-    let mut top = Dir::default();
-    for note in notes {
-        let mut dir = &mut top;
-        for name in note.folder.split('/').filter(|s| !s.is_empty()) {
-            dir = dir.dirs.entry(name.to_owned()).or_default();
-        }
-        dir.notes.push(note);
-    }
-    rows(&top, "", row)
-}
-
-/// Whether `note` is one the filter keeps: every word in its title, and every `#tag` among its tags, any case.
-pub(super) fn matches(note: &Note, filter: &str) -> bool {
-    let title = note.title.to_lowercase();
-    filter.split_whitespace().all(|word| {
-        let word = word.to_lowercase();
-        match word.strip_prefix('#') {
-            Some(tag) => note.tags.iter().any(|t| t.to_lowercase().starts_with(tag)),
-            None => title.contains(&word),
-        }
-    })
-}
-
-fn compare(
-    key: Key,
-    a: &Note,
-    b: &Note,
-    modified: &HashMap<PathBuf, SystemTime>,
-) -> std::cmp::Ordering {
-    let text = |s: &str| s.to_lowercase();
-    match key {
-        Key::Title => text(&a.title).cmp(&text(&b.title)),
-        Key::Folder => text(&a.folder).cmp(&text(&b.folder)),
-        Key::Tags => a.tags.cmp(&b.tags),
-        Key::Modified => modified.get(&a.path).cmp(&modified.get(&b.path)),
-    }
-}
-
-/// `note`'s folder inside `root`, with `/` between names, and empty at the top.
-fn inside(root: &Path, note: &Path) -> String {
-    let dir = note.parent().and_then(|d| d.strip_prefix(root).ok());
-    let names = dir
-        .into_iter()
-        .flat_map(|d| d.iter())
-        .map(|n| n.to_string_lossy());
-    names.collect::<Vec<_>>().join("/")
-}
-
-/// When each file at `paths` changed, for those that can be read.
-fn modified(paths: &[PathBuf]) -> HashMap<PathBuf, SystemTime> {
-    let changed = |p: &PathBuf| Some((p.clone(), std::fs::metadata(p).ok()?.modified().ok()?));
-    paths.iter().filter_map(changed).collect()
 }
