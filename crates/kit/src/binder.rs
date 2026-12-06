@@ -5,6 +5,7 @@
 use crate::shape::{Corner, corner, smooth};
 use crate::sideways::{Reading, turn};
 use crate::{Icon, Probed};
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Hsla, InteractiveElement, IntoElement, ParentElement,
     Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window, canvas,
@@ -288,6 +289,8 @@ pub struct Card {
     pub top: f32,
     pub width: f32,
     pub bottom: f32,
+    /// How far from the container's right edge it ends, in place of its width.
+    pub right: Option<f32>,
 }
 
 /// The sheet a tab opens: one shape with its tab, filled in `fill` and outlined in `edge`, its content laid in
@@ -342,7 +345,10 @@ impl RenderOnce for Sheet {
             move |b: Bounds<Pixels>, _, window, _| {
                 let (ox, oy) = (f32::from(b.left()), f32::from(b.top()));
                 let (l, t) = (ox + card.left, oy + card.top);
-                let (r, bot) = (l + card.width, f32::from(b.bottom()) - card.bottom);
+                let r = card
+                    .right
+                    .map_or(l + card.width, |r| f32::from(b.right()) - r);
+                let bot = f32::from(b.bottom()) - card.bottom;
                 let mut corners = vec![
                     corner(point(px(l), px(t)), round),
                     corner(point(px(r), px(t)), round),
@@ -372,8 +378,9 @@ impl RenderOnce for Sheet {
                 .absolute()
                 .left(px(card.left))
                 .top(px(card.top))
-                .w(px(card.width))
                 .bottom(px(card.bottom))
+                .when_some(card.right, |d, r| d.right(px(r)))
+                .when(card.right.is_none(), |d| d.w(px(card.width)))
                 .rounded(px(round))
                 .shadow(vec![fall])
         });
@@ -400,8 +407,9 @@ impl RenderOnce for Sheet {
             .absolute()
             .left(px(card.left))
             .top(px(card.top))
-            .w(px(card.width))
             .bottom(px(card.bottom))
+            .when_some(card.right, |d, r| d.right(px(r)))
+            .when(card.right.is_none(), |d| d.w(px(card.width)))
             .rounded(px(round))
             .overflow_hidden()
             // A press on the sheet is the sheet's, not the page's under it.

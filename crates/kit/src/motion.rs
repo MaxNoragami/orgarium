@@ -1,8 +1,9 @@
-//! Panels that come and go: an area that says when the pointer is over it, and a slide in from the left.
+//! Panels that come and go: an area that says when the pointer is over it, a slide in from the left, a fade, an
+//! entrance, and an edge to drag a panel's width by.
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Div, ElementId, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    ease_out_quint, px,
+    Animation, AnimationExt, AnyElement, App, AppContext, Div, ElementId, InteractiveElement,
+    IntoElement, ParentElement, Pixels, RenderOnce, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, ease_out_quint, px,
 };
 use std::rc::Rc;
 use std::time::Duration;
@@ -100,4 +101,72 @@ pub fn enter(id: impl Into<ElementId>, rise: f32, child: impl IntoElement, cx: &
             move |d, t| d.top(px(rise * (1. - t))).opacity(t),
         )
         .into_any_element()
+}
+
+/// What a grip carries while it is dragged; nothing is drawn under the pointer.
+struct Gripped;
+
+impl gpui::Render for Gripped {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+type OnMove = Rc<dyn Fn(Pixels, &mut Window, &mut App)>;
+type OnLet = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// An edge to drag, such as a panel's: it tells `on_move` where the pointer is across the window as it moves, and
+/// `on_let` when it is let go. The caller sizes and places it.
+#[derive(IntoElement)]
+pub struct Grip {
+    id: ElementId,
+    base: Div,
+    on_move: OnMove,
+    on_let: OnLet,
+}
+
+pub fn grip(
+    id: impl Into<ElementId>,
+    on_move: impl Fn(Pixels, &mut Window, &mut App) + 'static,
+    on_let: impl Fn(&mut Window, &mut App) + 'static,
+) -> Grip {
+    Grip {
+        id: id.into(),
+        base: div(),
+        on_move: Rc::new(on_move),
+        on_let: Rc::new(on_let),
+    }
+}
+
+impl Styled for Grip {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.base.style()
+    }
+}
+
+impl RenderOnce for Grip {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let (on_move, up, out) = (self.on_move, self.on_let.clone(), self.on_let);
+        self.base
+            .id(self.id)
+            .cursor_col_resize()
+            .on_drag(Gripped, |_, _, _, cx| cx.new(|_| Gripped))
+            .on_drag_move::<Gripped>(move |e, window, cx| on_move(e.event.position.x, window, cx))
+            .on_mouse_up(gpui::MouseButton::Left, move |_, window, cx| up(window, cx))
+            .on_mouse_up_out(gpui::MouseButton::Left, move |_, window, cx| {
+                out(window, cx)
+            })
+    }
+}
+
+/// An area that does `f` when clicked and draws nothing, such as the strip of page left showing beside a drawer
+/// stretched across the window, which brings it back.
+pub fn catch(
+    id: impl Into<ElementId>,
+    f: impl Fn(&mut Window, &mut App) + 'static,
+) -> gpui::Stateful<Div> {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .on_click(move |_, window, cx| f(window, cx))
 }
