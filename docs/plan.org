@@ -31,13 +31,13 @@ Replaces the launch screen of the old pull request #84 step by step; #95 (the sp
 
 ** To do on the branch
 
-1. The sidebar button pins without showing as pressed. Hovering it opens the drawer, as the spine does.
-2. Pinned means the notebook's view always shows:
+1. [done] The sidebar button pins without showing as pressed. Hovering it opens the drawer, as the spine does.
+2. [done] Pinned means the notebook's view always shows:
    - beside a note, the drawer docks;
    - with no note (the dashboard), pinning shows the notebook's page; the page is the drawer, so the hover drawer does not open while pinned;
    - pinned, a click on any notebook's tab shows that notebook's page; a note opened from the page shows with the drawer docked beside it;
    - reaching the page (a second click on the drawer's tab, or a drag) pins.
-3. Dragging, the same on the floating edge and the docked divider:
+3. [done] Dragging, the same on the floating edge and the docked divider:
    - the action to let go into shows as an overlay only while dragging, and only past its point: wide toward the page opens the notebook's page; docked, narrow toward the spine unpins and floats;
    - dragging back out of the zone dismisses the overlay, and in again shows it;
    - while dragging, the drawer never hides, however fast the pointer moves; on release it looks where the pointer is;

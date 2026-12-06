@@ -1,23 +1,16 @@
 //! How the drawer draws: its header, a part of the window's, over its tree. The sheet it lies on, with its tab, is
 //! drawn by the binder.
 use super::drawer::{DRAWER, INSET};
+use super::drawer_drag::{MIN, PAGE_ROOM, Zone};
 use super::frame::Frame;
 use super::notebook_tree::NotebookTree;
 use super::spine::{FONT, TOP, WIDTH};
 use gpui::{
-    AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    Pixels, Styled, Window, canvas, div, px,
+    AnyElement, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled, Window,
+    canvas, div, px,
 };
 use note_page::style;
 use ui_kit::{Button, Card, Icon};
-
-/// How much room a drawer leaves the page: widened past it, either way, it gives way to the notebook's page.
-const PAGE_ROOM: f32 = 360.;
-/// How narrow a docked drawer is dragged before it floats, and the least a floating one is wide.
-const UNDOCK: f32 = 200.;
-const MIN_FLOAT: f32 = 240.;
-/// How far short of the window's edge a drawer's edge can be dragged.
-const MARGIN: f32 = 80.;
 
 impl Frame {
     /// Show in the drawer the columns its `width` has room for.
@@ -27,61 +20,26 @@ impl Frame {
         }
     }
 
-    /// How wide a drawer can be before it gives way to the notebook's page.
-    fn page_at(window: &Window) -> f32 {
-        f32::from(window.viewport_size().width) - WIDTH - PAGE_ROOM
+    /// The drawer's width as drawn: as kept or dragged, within its least width and the page's room.
+    fn drawn_width(&self, window: &Window) -> f32 {
+        let room = f32::from(window.viewport_size().width) - WIDTH - PAGE_ROOM;
+        self.drawer_width(window).min(room).max(MIN)
     }
 
-    /// The docked divider was let go at `width`: dragged far left, the drawer unpins and goes; far right, the
-    /// notebook's page takes the window; else it keeps the width.
-    pub(super) fn docked_resized(
-        &mut self,
-        width: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if width < UNDOCK {
-            return self.set_pinned(false, window, cx);
-        }
-        if width > Self::page_at(window) {
-            self.drawer.split = cx.new(|_| ui_kit::SplitState::default());
-            if let Some(root) = self.drawer.root() {
-                self.show_notebook_page(root, window, cx);
-            }
-            return;
-        }
-        super::ui_state::update(|s| s.width = width, cx);
-        cx.notify();
-    }
-
-    /// The floating drawer's edge dragged to `x` across the window: it follows, and says when letting go would give
-    /// way to the notebook's page.
-    pub(super) fn drag_float(&mut self, x: Pixels, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(area) = self.drawer.area.get() else {
-            return;
-        };
-        let most = f32::from(window.viewport_size().width) - WIDTH - MARGIN;
-        let width = f32::from(x - area.left()).clamp(MIN_FLOAT, most.max(MIN_FLOAT));
-        self.drawer.drag_from.get_or_insert(self.drawer.float_width);
-        self.drawer.float_width = width;
-        self.drawer.beyond = width > Self::page_at(window);
-        cx.notify();
-    }
-
-    /// The floating drawer's edge let go: past the page's room, the notebook's page takes the window and the drawer
-    /// keeps the width it had; else it keeps the new one.
-    pub(super) fn let_float(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let from = self.drawer.drag_from.take();
-        if std::mem::take(&mut self.drawer.beyond) {
-            self.drawer.float_width = from.unwrap_or(self.drawer.float_width);
-            if let Some(root) = self.drawer.root() {
-                self.show_notebook_page(root, window, cx);
-            }
-            return;
-        }
-        let width = self.drawer.float_width;
-        super::ui_state::update(|s| s.float_width = width, cx);
-        cx.notify();
+    /// The drawer's edge at `left`, to drag its width.
+    fn edge(&self, left: f32, inset: f32, cx: &mut Context<Self>) -> AnyElement {
+        let (moved, let_go) = (cx.weak_entity(), cx.weak_entity());
+        ui_kit::grip(
+            "drawer-grip",
+            move |x, window, cx| _ = moved.update(cx, |f, cx| f.drag_edge(x, window, cx)),
+            move |window, cx| _ = let_go.update(cx, |f, cx| f.let_edge(window, cx)),
+        )
+        .absolute()
+        .top(px(inset))
+        .bottom(px(inset))
+        .w(px(8.))
+        .left(px(left - 4.))
+        .into_any_element()
     }
 
     /// The drawer's header, a part of the window's: the sidebar button, Back and Forward, and the note's name, where
@@ -231,7 +189,8 @@ impl Frame {
             .child(div().flex_1().min_h_0().overflow_hidden().child(body));
         let area = self.drawer.area.clone();
         let mark = canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});
-        let hint = self.drawer.beyond.then(|| {
+        let zone = self.drawer.drag.and_then(|d| d.zone);
+        let hint = zone.map(|zone| {
             div()
                 .absolute()
                 .inset_0()
@@ -240,12 +199,15 @@ impl Frame {
                 .justify_center()
                 .bg(style::paper().opacity(0.85))
                 .text_color(style::muted())
-                .child("Let go to open the notebook's page")
+                .child(match zone {
+                    Zone::Page => "Let go to open the notebook's page",
+                    Zone::Unpin => "Let go to unpin the sidebar",
+                })
         });
         let weak = cx.weak_entity();
         Some(
             ui_kit::hover_zone("drawer", move |over, window, cx| {
-                _ = weak.update(cx, |f, cx| f.hover_drawer_or_spine(false, over, window, cx));
+                _ = weak.update(cx, |f, cx| f.hover_area(false, over, window, cx));
             })
             .size_full()
             .relative()
@@ -282,21 +244,17 @@ impl Frame {
             .child(self.header(!docks && !card, card, cx))
             .child(div().flex_1().min_h_0().child(body));
         let colors = (style::paper(), style::edge());
+        let width = self.drawn_width(window);
+        if self.drawer_shown(window) {
+            self.fit_drawer(width, cx);
+        }
         let mut under = None;
-        let viewport = f32::from(window.viewport_size().width);
+        let mut grip = None;
         let main = match docks
             .then(|| self.drawer_panel(false, window, cx))
             .flatten()
         {
             Some(panel) => {
-                let kept = super::ui_state::get(cx).width;
-                let split = &self.drawer.split;
-                let width = split
-                    .read(cx)
-                    .sizes()
-                    .first()
-                    .map_or(kept, |w| f32::from(*w));
-                self.fit_drawer(width, cx);
                 let card = Card {
                     left: WIDTH,
                     top: 0.,
@@ -304,22 +262,16 @@ impl Frame {
                     bottom: 0.,
                 };
                 under = Some(ui_kit::sheet(joined.clone(), card, false, colors, FONT));
-                let weak = cx.weak_entity();
-                // The divider drags far enough either way to float the drawer, or to give way to the notebook's page.
-                let most = (viewport - WIDTH - MARGIN).max(UNDOCK);
-                ui_kit::split("drawer-split", split, panel, content, style::palette())
-                    .width(kept, UNDOCK - 80., most)
-                    .on_resize(move |w, window, cx| {
-                        _ = weak.update(cx, |f, cx| f.docked_resized(w, window, cx))
-                    })
+                grip = Some(self.edge(WIDTH + width, 0., cx));
+                div()
+                    .size_full()
+                    .flex()
+                    .child(div().flex_none().w(px(width)).h_full().child(panel))
+                    .child(content)
                     .into_any_element()
             }
             None => content.into_any_element(),
         };
-        let float = self.drawer.float_width;
-        if floats {
-            self.fit_drawer(float, cx);
-        }
         let over = card
             .then(|| self.drawer_panel(true, window, cx))
             .flatten()
@@ -327,27 +279,16 @@ impl Frame {
                 let card = Card {
                     left: WIDTH,
                     top: INSET,
-                    width: float,
+                    width,
                     bottom: INSET,
                 };
                 let sheet = ui_kit::sheet(joined.filter(|_| floats), card, true, colors, FONT);
-                let (moved, let_go) = (cx.weak_entity(), cx.weak_entity());
-                let grip = ui_kit::grip(
-                    "drawer-grip",
-                    move |x, window, cx| _ = moved.update(cx, |f, cx| f.drag_float(x, window, cx)),
-                    move |window, cx| _ = let_go.update(cx, |f, cx| f.let_float(window, cx)),
-                )
-                .absolute()
-                .top(px(INSET))
-                .bottom(px(INSET))
-                .w(px(8.))
-                .left(px(WIDTH + float - 4.));
                 div()
                     .absolute()
                     .size_full()
                     .opacity(presence)
                     .child(sheet.content(panel))
-                    .child(grip)
+                    .child(self.edge(WIDTH + width, INSET, cx))
             });
         div()
             .size_full()
@@ -357,7 +298,9 @@ impl Frame {
             .children(under)
             .child(self.spine(tabs, cx))
             .child(div().flex_1().min_w_0().h_full().flex().child(main))
+            .children(grip)
             .children(over)
+            .child(self.sidebar_button(cx))
             .into_any_element()
     }
 }

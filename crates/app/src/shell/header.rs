@@ -12,8 +12,9 @@ use note_page::style;
 
 actions!(app, [SwitchFocus, FocusPage, NextControl, PrevControl]);
 
-/// The width the sidebar button, Back, and Forward take together.
+/// The width the sidebar button, Back, and Forward take together, and the sidebar button alone.
 pub(super) const STEPS: f32 = 116.;
+const SIDEBAR: f32 = 36.;
 
 /// Key context of the header.
 pub const HEADER: &str = "Header";
@@ -204,16 +205,6 @@ impl Frame {
     /// The sidebar button, then Back and Forward, each with its key in the tooltip. The drawer's header has them at
     /// the same place as the page's, so they stay put as it comes and goes.
     pub(super) fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let key = if cfg!(target_os = "macos") {
-            "Cmd+\\"
-        } else {
-            "Ctrl+\\"
-        };
-        let sidebar = self
-            .control(Control::Drawer, ui_kit::Icon::PanelLeft, "Sidebar")
-            .about(format!("Keep the sidebar open ({key})"))
-            .on(self.drawer.pinned)
-            .on_click(cx.listener(|f, _, window, cx| f.toggle_drawer(window, cx)));
         let step = |f: &Self, s: Step, control, icon, name| {
             f.control(control, icon, name)
                 .about(about(s))
@@ -238,9 +229,39 @@ impl Frame {
             .w(px(STEPS))
             .flex()
             .gap_1()
-            .child(sidebar)
+            // The sidebar button's place: [`Frame::sidebar_button`] lies over it, the same in either header.
+            .child(div().flex_none().w(px(SIDEBAR)))
             .child(back)
             .child(forward)
+    }
+
+    /// The sidebar button, drawn once over the window's header at the place the headers keep for it, so it stays
+    /// one button as the drawer comes and goes over it. The pointer resting on it opens the drawer, as on the spine.
+    pub(super) fn sidebar_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let key = if cfg!(target_os = "macos") {
+            "Cmd+\\"
+        } else {
+            "Ctrl+\\"
+        };
+        let button = self
+            .control(Control::Drawer, ui_kit::Icon::PanelLeft, "Sidebar")
+            .about(format!("Pin or unpin the sidebar ({key})"))
+            .on_click(cx.listener(|f, _, window, cx| f.toggle_drawer(window, cx)));
+        // The pointer resting on it opens the drawer, as on the spine.
+        let area = self.drawer.button.clone();
+        let mark = gpui::canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});
+        let weak = cx.weak_entity();
+        let sidebar = ui_kit::hover_zone("sidebar-zone", move |over, window, cx| {
+            _ = weak.update(cx, |f, cx| f.hover_area(true, over, window, cx));
+        })
+        .relative()
+        .child(mark.absolute().size_full())
+        .child(button);
+        self.header_keys(div(), cx)
+            .absolute()
+            .left(px(super::spine::WIDTH + 12.))
+            .top((chrome::HEADER_HEIGHT - px(28.)) / 2.)
+            .child(sidebar)
     }
 
     /// The note's file name and the last thing that went wrong, on the part of the header that drags the window.

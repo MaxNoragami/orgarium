@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use ui_kit::Controls;
 
 /// `plan.org` of the work notebook, open in an active window 980 px wide.
-fn plan<'a>(
+pub(super) fn plan<'a>(
     app: &'a mut TestAppContext,
     root: &Path,
 ) -> (Entity<Shell>, PathBuf, &'a mut VisualTestContext) {
@@ -33,11 +33,11 @@ fn plan<'a>(
     (shell, work, cx)
 }
 
-fn root_of(work: &Path) -> PathBuf {
+pub(super) fn root_of(work: &Path) -> PathBuf {
     work.parent().unwrap().to_path_buf()
 }
 
-fn key() -> &'static str {
+pub(super) fn key() -> &'static str {
     if cfg!(target_os = "macos") {
         "cmd-\\"
     } else {
@@ -45,20 +45,20 @@ fn key() -> &'static str {
     }
 }
 
-fn row(path: &Path) -> String {
+pub(super) fn row(path: &Path) -> String {
     format!("drawer-row-{}", runtime::encode_path(path))
 }
 
-fn tab(root: &Path) -> String {
+pub(super) fn tab(root: &Path) -> String {
     format!("tab-{}", runtime::encode_path(root))
 }
 
-fn shown(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBuf {
+pub(super) fn shown(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBuf {
     shell.read_with(cx, |s, _| s.path.as_path().to_path_buf())
 }
 
 /// Whether the drawer shows, and docked beside the page rather than over it.
-fn drawer(cx: &mut VisualTestContext) -> (bool, bool) {
+pub(super) fn drawer(cx: &mut VisualTestContext) -> (bool, bool) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let frame = frame(cx);
@@ -68,7 +68,7 @@ fn drawer(cx: &mut VisualTestContext) -> (bool, bool) {
     })
 }
 
-fn selected(cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn selected(cx: &mut VisualTestContext) -> Option<String> {
     drawer(cx);
     let frame = frame(cx);
     cx.update(|_, cx| {
@@ -78,12 +78,12 @@ fn selected(cx: &mut VisualTestContext) -> Option<String> {
     })
 }
 
-fn drawer_has_keys(cx: &mut VisualTestContext) -> bool {
+pub(super) fn drawer_has_keys(cx: &mut VisualTestContext) -> bool {
     let frame = frame(cx);
     cx.update(|window, cx| frame.read(cx).drawer.focus.contains_focused(window, cx))
 }
 
-fn click(cx: &mut VisualTestContext, name: &str) {
+pub(super) fn click(cx: &mut VisualTestContext, name: &str) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let at = cx.update(|_, cx| Controls::get(cx, name)).unwrap();
@@ -92,7 +92,7 @@ fn click(cx: &mut VisualTestContext, name: &str) {
 }
 
 /// The page the window shows: a notebook's, by its folder's name.
-fn page_of(cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn page_of(cx: &mut VisualTestContext) -> Option<String> {
     frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
         Shown::Notebook(p) => Some(p.read(cx).root.file_name()?.to_string_lossy().into_owned()),
         _ => None,
@@ -100,7 +100,7 @@ fn page_of(cx: &mut VisualTestContext) -> Option<String> {
 }
 
 /// The notebook the drawer shows, by its folder's name.
-fn showing(cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn showing(cx: &mut VisualTestContext) -> Option<String> {
     drawer(cx);
     let frame = frame(cx);
     cx.update(|_, cx| {
@@ -110,7 +110,7 @@ fn showing(cx: &mut VisualTestContext) -> Option<String> {
 }
 
 /// The pointer moved to `(x, y)` and left there a while.
-fn rest(cx: &mut VisualTestContext, x: f32, y: f32) {
+pub(super) fn rest(cx: &mut VisualTestContext, x: f32, y: f32) {
     cx.simulate_mouse_move(gpui::point(px(x), px(y)), None, Modifiers::none());
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(500));
@@ -119,16 +119,16 @@ fn rest(cx: &mut VisualTestContext, x: f32, y: f32) {
 }
 
 /// The pointer on the spine, below its tabs.
-fn on_spine(cx: &mut VisualTestContext) {
+pub(super) fn on_spine(cx: &mut VisualTestContext) {
     rest(cx, 20., 600.);
 }
 
 /// The pointer away from the spine and the drawer, over the page.
-fn away(cx: &mut VisualTestContext) {
+pub(super) fn away(cx: &mut VisualTestContext) {
     rest(cx, 900., 600.);
 }
 
-fn hover(cx: &mut VisualTestContext, root: &Path, over: bool) {
+pub(super) fn hover(cx: &mut VisualTestContext, root: &Path, over: bool) {
     let (frame, root) = (frame(cx), root.to_path_buf());
     cx.update(|_, cx| frame.update(cx, |f, cx| f.hover_tab(root, over, cx)));
     cx.run_until_parked();
@@ -269,58 +269,6 @@ fn the_drawer_s_page_button_opens_the_notebook_s_page() {
     });
     assert_eq!(page, Some((work, true)));
     assert_eq!(drawer(cx), (false, false));
-}
-
-#[test]
-fn the_docked_divider_dragged_far_left_unpins_the_drawer_and_far_right_opens_the_page() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (_, _, cx) = plan(&mut app, &real(&dir));
-    cx.simulate_keystrokes(key());
-    assert_eq!(drawer(cx), (true, true));
-    let frame = frame(cx);
-    let let_go = |w: f32, cx: &mut VisualTestContext| {
-        cx.update(|window, cx| frame.update(cx, |f, cx| f.docked_resized(w, window, cx)));
-        cx.run_until_parked();
-    };
-    let_go(150., cx);
-    assert_eq!(drawer(cx), (false, false), "unpinned, gone");
-    assert!(!frame.read_with(cx, |f, _| f.drawer.pinned));
-    cx.simulate_keystrokes(key());
-    let_go(300., cx);
-    assert_eq!(drawer(cx), (true, true), "an ordinary width stays");
-    let_go(700., cx);
-    assert_eq!(page_of(cx).as_deref(), Some("work"));
-}
-
-#[test]
-fn the_floating_edge_dragged_past_the_page_s_room_says_so_and_on_letting_go_opens_the_page() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (_, _, cx) = plan(&mut app, &real(&dir));
-    on_spine(cx);
-    let frame = frame(cx);
-    let left = frame.read_with(cx, |f, _| f.drawer.area.get().unwrap().left());
-    let drag = |x: f32, cx: &mut VisualTestContext| {
-        cx.update(|window, cx| frame.update(cx, |f, cx| f.drag_float(left + px(x), window, cx)));
-    };
-    drag(400., cx);
-    assert!(!frame.read_with(cx, |f, _| f.drawer.beyond));
-    cx.update(|window, cx| frame.update(cx, |f, cx| f.let_float(window, cx)));
-    assert!(drawn(cx, "drawer-column-0"), "wider, it shows the time");
-    drag(700., cx);
-    assert!(
-        frame.read_with(cx, |f, _| f.drawer.beyond),
-        "past the page's room"
-    );
-    cx.update(|window, cx| frame.update(cx, |f, cx| f.let_float(window, cx)));
-    cx.run_until_parked();
-    assert_eq!(page_of(cx).as_deref(), Some("work"));
-    assert_eq!(
-        frame.read_with(cx, |f, _| f.drawer.float_width),
-        400.,
-        "the drawer keeps the width it had before"
-    );
 }
 
 #[test]

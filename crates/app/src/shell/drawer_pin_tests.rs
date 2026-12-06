@@ -1,0 +1,147 @@
+//! The drawer's edge dragged, floating or docked, and the drawer pinned: beside a note, or as the notebook's page.
+use super::drawer_drag::Zone;
+use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, rest, root_of, tab};
+use super::frame::Frame;
+use super::notebook_page_tests::drawn;
+use super::tests::{app, frame, real};
+use gpui::{Modifiers, VisualTestContext, px};
+use ui_kit::Controls;
+
+/// The drawer's edge dragged to `x` across the window, without letting go.
+fn drag_to(cx: &mut VisualTestContext, x: f32) {
+    let frame = frame(cx);
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.drag_edge(px(x), window, cx)));
+    cx.run_until_parked();
+}
+
+fn let_go(cx: &mut VisualTestContext) {
+    let frame = frame(cx);
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.let_edge(window, cx)));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+}
+
+/// What letting go would do now, as the drawer says it.
+fn zone(cx: &mut VisualTestContext) -> Option<super::drawer_drag::Zone> {
+    frame(cx).read_with(cx, |f: &Frame, _| f.drawer.drag.and_then(|d| d.zone))
+}
+
+#[test]
+fn the_docked_divider_dragged_far_left_unpins_the_drawer_and_far_right_opens_the_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, _, cx) = plan(&mut app, &real(&dir));
+    cx.simulate_keystrokes(key());
+    assert_eq!(drawer(cx), (true, true));
+    rest(cx, 150., 400.);
+    drag_to(cx, 360.);
+    assert_eq!(zone(cx), None, "an ordinary width says nothing");
+    let_go(cx);
+    assert_eq!(drawer(cx), (true, true), "and stays");
+    assert_eq!(frame(cx).read_with(cx, |f: &Frame, _| f.drawer.width), 320.);
+    drag_to(cx, 100.);
+    assert_eq!(zone(cx), Some(Zone::Unpin));
+    drag_to(cx, 300.);
+    assert_eq!(zone(cx), None, "back out of it, it says nothing");
+    drag_to(cx, 100.);
+    let_go(cx);
+    assert!(!frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned));
+    assert_eq!(
+        drawer(cx),
+        (true, false),
+        "unpinned, it floats under the pointer"
+    );
+    away(cx);
+    assert_eq!(drawer(cx), (false, false));
+    cx.simulate_keystrokes(key());
+    drag_to(cx, 700.);
+    assert_eq!(zone(cx), Some(Zone::Page));
+    let_go(cx);
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
+}
+
+#[test]
+fn the_floating_edge_dragged_past_the_page_s_room_says_so_and_on_letting_go_opens_the_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, _, cx) = plan(&mut app, &real(&dir));
+    on_spine(cx);
+    drag_to(cx, 440.);
+    assert_eq!(zone(cx), None);
+    let_go(cx);
+    assert!(drawn(cx, "drawer-column-0"), "wider, it shows the time");
+    on_spine(cx);
+    drag_to(cx, 60.);
+    assert_eq!(zone(cx), None, "floating, nothing toward the spine");
+    drag_to(cx, 700.);
+    assert_eq!(zone(cx), Some(Zone::Page), "past the page's room");
+    let_go(cx);
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
+    assert_eq!(
+        frame(cx).read_with(cx, |f: &Frame, _| f.drawer.float_width),
+        400.,
+        "the drawer keeps the width it had before"
+    );
+}
+
+#[test]
+fn while_its_edge_is_dragged_the_drawer_stays_wherever_the_pointer_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, _, cx) = plan(&mut app, &real(&dir));
+    on_spine(cx);
+    drag_to(cx, 400.);
+    away(cx);
+    assert_eq!(drawer(cx), (true, false), "the drag holds it");
+    let_go(cx);
+    assert_eq!(drawer(cx), (false, false), "let go away from it, it goes");
+}
+
+#[test]
+fn the_pointer_on_the_sidebar_button_opens_the_drawer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, _, cx) = plan(&mut app, &real(&dir));
+    drawer(cx);
+    let at = cx.update(|_, cx| Controls::get(cx, "sidebar")).unwrap();
+    rest(cx, f32::from(at.center().x), f32::from(at.center().y));
+    assert_eq!(drawer(cx), (true, false));
+    away(cx);
+    assert_eq!(drawer(cx), (false, false));
+}
+
+#[test]
+fn pinned_with_no_note_the_notebook_s_page_shows_and_the_pointer_opens_no_drawer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (shell, work, cx) = plan(&mut app, &real(&dir));
+    let personal = root_of(&work).join("personal");
+    click(cx, "tab-home");
+    click(cx, "sidebar");
+    assert_eq!(
+        page_of(cx).as_deref(),
+        Some("work"),
+        "the page is the drawer"
+    );
+    on_spine(cx);
+    assert_eq!(drawer(cx), (false, false), "so the pointer opens none");
+    click(cx, &tab(&personal));
+    assert_eq!(
+        page_of(cx).as_deref(),
+        Some("personal"),
+        "a tab shows its page"
+    );
+    let ideas = runtime::encode_path(&personal.join("ideas.org"));
+    let row = format!("row-{ideas}");
+    assert!(drawn(cx, &row));
+    let at = cx.update(|_, cx| Controls::get(cx, &row)).unwrap();
+    cx.simulate_click(at.center(), Modifiers::none());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let _ = shell;
+    assert_eq!(page_of(cx), None, "a note opened from the page");
+    assert_eq!(drawer(cx), (true, true), "shows with the drawer beside it");
+    click(cx, "sidebar");
+    assert_eq!(drawer(cx), (false, false), "and the button unpins");
+}

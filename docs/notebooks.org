@@ -85,13 +85,25 @@ The window is made of columns, each its full height with a header of its own: th
 
 The drawer floats by default, a card over the page: flush with the spine, where its tab runs into it, and on its other sides inset from the window's edges, rounded, outlined, and shadowed, fading in and out.
 
-- The pointer resting on the spine for 150 ms opens it on the notebook of what the window shows. The note keeps the keys.
+- The pointer resting on the spine or on the sidebar button for 150 ms opens it on the notebook of what the window shows. The note keeps the keys.
 - A click on another notebook's tab moves it to that notebook, its tree coming in from below or above as the tab is below or above. A click on the tab of the notebook it shows opens that notebook's page. The pointer on a tab lights the tab.
-- It stays while the pointer is on the spine or on it, notes opened from it and all, and goes once the pointer has been away from both for 300 ms, back to the notebook of what the window shows; a row's menu or a name typed in place keeps it until they are done. Escape and Home close it too. Ctrl+B is bold in a note.
+- It stays while the pointer is on the spine, the sidebar button, or it, notes opened from it and all, and goes once the pointer has been more than 8 px away from them for 200 ms, back to the notebook of what the window shows. A row's menu, a name typed in place, or a drag of its edge keeps it until they are done. Escape and Home close it too. Ctrl+B is bold in a note.
 - A note opened from it opens in the window, as a link does, so Back returns. A note gone from its folder since the drawer read it opens nothing: the drawer says it was moved or deleted, and reads the folder again.
-- Its edge drags its width, kept between launches, and the drawer shows the columns that width has room for: the title alone, then Modified from 380 px, Tags from 540 px, and Folder in the list from 700 px. Dragged so wide that the page would have less than 360 px, it says so, and letting go opens the notebook's page; the drawer keeps the width it had.
 
-The sidebar button, left of Back, or Ctrl+\, pins the drawer: it docks beside a note, flat, level with the page, and stays while the window moves between notes and the pointer goes where it likes, until they unpin it. Its divider drags its width. Let go narrower than 200 px, the drawer unpins; let go so wide that the page would have less than 360 px, the notebook's page opens. A window narrower than 640 px docks none: there, pinning opens the drawer floating with the keys. The pin and the widths are kept between launches in the state folder, in ~ui~.
+The sidebar button, left of Back, or Ctrl+\, pins the drawer, and again unpins it. The button does not stay pressed: it is drawn once over the headers, so it stays one button as the drawer comes and goes. Pinned, the notebook's view always shows:
+
+- beside a note, the drawer docks, flat, level with the page, and stays while the window moves between notes;
+- with no note, the notebook's page shows: the page is the drawer at full width;
+- the pointer opens no drawer over it, and a click on any notebook's tab shows that notebook's page; a note opened from the page shows with the drawer docked beside it;
+- reaching a notebook's page, by a second click on the drawer's tab or by a drag, pins;
+- a window narrower than 640 px docks none: there, pinning beside a note opens the drawer floating with the keys.
+
+The drawer's edge, floating or docked, drags its width, and the drawer shows the columns that width has room for: the title alone, then Modified from 380 px, Tags from 540 px, and Folder in the list from 700 px. Past a point, letting go does more, and the drawer says what while the pointer is there, and says nothing again once it is back:
+
+- so wide that the page would have less than 360 px: letting go opens the notebook's page;
+- docked, nearer the spine than 150 px: letting go unpins it, and it floats under the pointer.
+
+Either way the drawer keeps the width it had. The pin and the widths are kept between launches in the state folder, in ~ui~.
 
 The drawer shows the commands of the notebook's page: the menus, F2, Delete, dragging, New note, and New folder. With the keys, it marks its selection, which starts at the note the window shows, and a click on no row selects none. Without them, it marks only the note the window shows, faintly. Rows have a little space between them, so the pointer's mark and the selection's never touch.
 
