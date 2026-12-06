@@ -83,7 +83,7 @@ Every tab stands for a book with a drawer and a page. Home is the book of no fol
 - The tab of what the page shows runs into the page, in the page's colour, on soft feet. The tab of the book the drawer shows runs into the drawer instead, as one shape with it and one outline. The tab under the pointer comes out a little further, in its pastel, over the others with a soft shadow. Each tab's width moves as a transition.
 - The drawer's header carries the sidebar button, Back and Forward, and the note's name, at the very place the page's header has them, so they do not move when the drawer comes or goes; then an expand button that opens the book's page. A notebook's drawer has, under the header, the filter, the switch between the tree and the list, New note, and New folder.
 - The page's header has the sidebar button, Back, Forward, the note's name, and the window's buttons. Under a floating drawer it keeps their place; beside a docked one it leaves them to the drawer's header.
-- Each notebook's own colour for the whole window, its page and its controls, is the next step; until then the drawer is neutral.
+- Each window draws in the theme of the book it shows (~note_page::theme~). A notebook's theme comes from its colour's hue: the paper a faint pastel, very light but saturated, as a whiteboard's canvas colours are; chips, edges, and code a little deeper in the same hue; and the accent, for links, dates, checkboxes, picked choices, and the focus ring, a deep shade darkened until it reads at 4.5:1 on the paper and on a chip. Home, and a note in no notebook, keep the warm theme: sienna on warm paper. A floating drawer over the page draws in the page's theme, whichever notebook it shows.
 
 The drawer has three sizes, and each control moves it one step:
 

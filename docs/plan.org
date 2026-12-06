@@ -13,52 +13,27 @@ The work under way and what comes after it, kept here so it survives a change of
 - Keys: no F-keys for new features, only the obvious ones (Escape, Enter, arrows, Ctrl+\). The real key design comes later (see below).
 - Tooltips only where a control has no words: an icon alone gets its name and its key, nothing the control already shows (~docs/rendering.org~).
 
-* Now: the drawer is the notebook's view (branch ~drawer-view~)
+* Done
 
-Replaces the launch screen of the old pull request #84 step by step; #95 (the spine and the drawer) is merged.
+- #95: the spine of binder tabs and the drawer.
+- #96: the drawer as the notebook's view: floating, docked, and the page; Home as a book; the tab menu and the "+" tab.
 
-** Done on the branch
+* Now: per-notebook themes (branch ~notebook-themes~)
 
-- The drawer's columns follow its width: the title, then Modified from 380 px, Tags from 540 px, Folder in the list from 700 px.
-- The filter, the tree or list switch, New note, and New folder sit in a row under the drawer's header.
-- Hovering the spine opens the drawer over the page on the notebook of what the window shows; it stays, notes opened from it and all, while the pointer is on the spine or the drawer, and goes once the pointer is away. A row's menu or a rename keeps it. Home and Escape close it.
-- A click on another tab moves the drawer to that notebook; a click on the tab of the notebook it shows opens the notebook's page.
-- The sidebar button, left of Back, and Ctrl+\ pin the drawer beside the note.
-- Dragging the floating edge or the docked divider far enough opens the notebook's page; the docked divider dragged far left unpins.
-- A list row's fill sits inside a gap, so the pointer's mark and the selection never touch; a click on no row selects none; without the keys only the open note's row is marked, faintly.
-- A note gone from its folder opens nothing; the drawer says it was moved or deleted and reads the folder again.
-- A note opened by a name with no file gets its empty file and folders at once.
-
-** To do on the branch
-
-1. [done] The sidebar button pins without showing as pressed. Hovering it opens the drawer, as the spine does.
-2. [done] Pinned means the notebook's view always shows:
-   - beside a note, the drawer docks;
-   - with no note (the dashboard), pinning shows the notebook's page; the page is the drawer, so the hover drawer does not open while pinned;
-   - pinned, a click on any notebook's tab shows that notebook's page; a note opened from the page shows with the drawer docked beside it;
-   - reaching the page (a second click on the drawer's tab, or a drag) pins.
-3. [done] Dragging, the same on the floating edge and the docked divider:
-   - the action to let go into shows as an overlay only while dragging, and only past its point: wide toward the page opens the notebook's page; docked, narrow toward the spine unpins and floats;
-   - dragging back out of the zone dismisses the overlay, and in again shows it;
-   - while dragging, the drawer never hides, however fast the pointer moves; on release it looks where the pointer is;
-   - "away" needs a few pixels of margin past the spine and the drawer, and a short wait before the drawer hides.
-4. [done] The dashboard drops its list of notebooks. A "+" tab at the end of the spine adds a notebook (Open folder…). A right click on a notebook's tab shows Open page, Show in file manager, and Remove from notebooks. Renaming a notebook from there can come later.
-5. [done] Rework the drawer's code into its parts (mode, hover, drag, view) where it helps, each file under 500 lines.
-6. [done] Home is a book like a notebook: its drawer the recent notes, its page the dashboard; a note in no notebook shows under it. A page is the drawer at full width: no drawer opens over a page, and the sidebar button does nothing there. A notebook's page contracts to the notebook's note opened last, with the drawer docked; Home's page has no contract.
-7. Tests for each behaviour, ~make check~, screenshots, the pull request, then wait for the merge.
+- [done] Each window draws in the theme of the book it shows: a notebook's hue for its faint pastel paper, its chips and edges, and an accent that reads at 4.5:1; the warm theme for Home.
+- Later: a floating drawer in its own notebook's theme over another notebook's page, which needs a theme per view rather than per window.
 
 * Next steps
 
-1. Per-notebook themes: the whole window (editor paper, controls, accent, drawer) takes the notebook's colour.
-2. Link-safe moves and renames (step 4d): moving or renaming a note or folder rewrites ~file:~ links to it, and works for the note open in the window too.
-3. What is left of #84 (step 5), then close #84:
+1. Link-safe moves and renames (step 4d): moving or renaming a note or folder rewrites ~file:~ links to it, and works for the note open in the window too.
+2. What is left of #84 (step 5), then close #84:
    - the banner: the logo's woven O and r beginning "Orgarium", drawn by ~assets/logo/draw.py~ as two layers (wires in the accent, letters in the ink); maybe in the spine's header cell;
    - the header mark: the logo at icon weight, grey at rest, fading to its colours on hover;
    - the app's own dialog (~ui_kit::prompt~) for every ~window.prompt~, in place of GPUI's stock one on Linux;
    - naming a new note in place, rather than ~Untitled.org~ then a rename; decide.
-4. The dashboard as sections, so the agenda can join it; the agenda and calendar across notebooks (~docs/notebooks.org~).
-5. One model for commands and keys: a palette naming every command, keys as ways to run them, leader keys on top (~docs/vision.org~).
-6. Review the tooltips of the editor's date picker and link bar against the rule.
+3. The dashboard as sections, so the agenda can join it; the agenda and calendar across notebooks (~docs/notebooks.org~).
+4. One model for commands and keys: a palette naming every command, keys as ways to run them, leader keys on top (~docs/vision.org~).
+5. Review the tooltips of the editor's date picker and link bar against the rule.
 
 * Open problems
 

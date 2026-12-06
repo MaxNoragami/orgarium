@@ -48,10 +48,11 @@ impl Theme {
     }
 
     /// A notebook's theme, from its `hue`: the warm theme's lightness for each colour, in that hue, with the muted
-    /// text and the accent darkened until they read on the paper and on a chip.
+    /// text and the accent darkened until they read on the paper and on a chip. The paper is a faint pastel, very
+    /// light but saturated, as a whiteboard's canvas colours are, so the notebook shows without weighing on the text.
     pub fn of_hue(hue: f32) -> Self {
         let tone = |s: f32, l: f32| hsla(hue, s, l, 1.);
-        let (paper, chip) = (tone(0.4, 0.982), tone(0.3, 0.925));
+        let (paper, chip) = (tone(0.8, 0.978), tone(0.4, 0.925));
         let reads = |s: f32, from: f32| {
             let steps = (0..40).map(|n| from - n as f32 * 0.01);
             let ok = |l: &f32| {
@@ -65,11 +66,11 @@ impl Theme {
             ink: tone(0.1, 0.11),
             muted: reads(0.06, 0.42),
             faint: tone(0.12, 0.76),
-            edge: tone(0.2, 0.87),
+            edge: tone(0.25, 0.87),
             paper,
             accent: reads(0.55, 0.4),
             chip,
-            code_bg: tone(0.25, 0.945),
+            code_bg: tone(0.35, 0.945),
             quote_bg: hsla(hue, 0.5, 0.45, 0.075),
             selection: hsla(hue, 0.7, 0.55, 0.22),
             chosen: crate::chips::tint(hue),
