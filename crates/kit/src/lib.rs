@@ -16,11 +16,12 @@ pub mod menu;
 pub mod motion;
 pub mod probe;
 pub mod segmented;
+pub mod shape;
 pub mod sideways;
 pub mod split;
 pub mod tooltip;
 
-pub use binder::{BinderTab, binder_tab};
+pub use binder::{Binder, Card, Place, Sheet, Tab, binder, sheet};
 pub use button::Button;
 pub use dropdown::{Dropdown, Item};
 pub use field::{InputEvent, InputState, field};
