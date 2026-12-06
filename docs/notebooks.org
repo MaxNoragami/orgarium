@@ -41,7 +41,7 @@ Settings that should travel with the notes are Org's own: ~#+TODO~, ~#+FILETAGS~
 
 * A notebook is named by the user or by its folder
 
-A notebook shows its ~name~ from ~config.toml~. Without one, it shows its folder's name, such as =work= for =~/work=, and =~= shows as Home. Its full path shows in the dashboard's list of notebooks.
+A notebook shows its ~name~ from ~config.toml~. Without one, it shows its folder's name, such as =work= for =~/work=, and =~= shows as Home. Its tab's menu shows its folder in the file manager.
 
 A folder deep in a repository, such as =~/src/orgarium/docs=, shows as =docs=, and two folders with the same name look alike. A ~name~ in the config tells them apart. The app makes up no longer names, so one rule covers every notebook.
 
@@ -132,9 +132,8 @@ Each notebook keeps its own index, as now. The agenda and search merge the index
 
 * A new window opens the dashboard
 
-The app keeps no session of open windows. A new window, or a launch with no notes to open, shows the dashboard: the recent notes, the notebooks, and ways to open or start a note. A note opened again, from the dashboard or from anywhere else, opens at its last caret.
+The app keeps no session of open windows. A new window, or a launch with no notes to open, shows the dashboard: the recent notes, and a way to open others. The notebooks are the spine's tabs. A note opened again, from the dashboard or from anywhere else, opens at its last caret.
 
-The dashboard draws the recent notes and the notebooks with the same list as a notebook's page, so they select, open, and scroll the same way. Tab moves between the two.
+The dashboard draws the recent notes with the same list as a notebook's page, so they select, open, and scroll the same way. They show Title, Notebook, Tags, and Modified. Notebook names the note's notebook, and is empty for a loose note.
 
-- The recent notes show Title, Notebook, Tags, and Modified. Notebook names the note's notebook, and is empty for a loose note.
-- The notebooks show each listed notebook's name and folder. Open folder… lists one more in ~config.toml~ and shows its page.
+The spine's last tab, a "+", asks for a folder, lists it in ~config.toml~, and shows its page. A right click on a notebook's tab shows Open page, Show in file manager, and Remove from notebooks, which takes it off ~config.toml~ and leaves its folder as it is.

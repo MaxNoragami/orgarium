@@ -401,3 +401,17 @@ fn a_row_s_menu_keeps_the_drawer_while_the_pointer_is_on_it_and_the_drawer_goes_
         "and once it closes, the drawer goes"
     );
 }
+
+#[test]
+fn the_tab_running_into_the_open_drawer_shows_its_menu_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    on_spine(cx);
+    assert_eq!(showing(cx).as_deref(), Some("work"));
+    let at = cx.update(|_, cx| Controls::get(cx, &tab(&work))).unwrap();
+    cx.simulate_mouse_down(at.center(), gpui::MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at.center(), gpui::MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    assert!(drawn(cx, "menu-Open page"));
+}

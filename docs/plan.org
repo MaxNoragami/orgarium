@@ -42,8 +42,8 @@ Replaces the launch screen of the old pull request #84 step by step; #95 (the sp
    - dragging back out of the zone dismisses the overlay, and in again shows it;
    - while dragging, the drawer never hides, however fast the pointer moves; on release it looks where the pointer is;
    - "away" needs a few pixels of margin past the spine and the drawer, and a short wait before the drawer hides.
-4. The dashboard drops its list of notebooks. A "+" tab at the end of the spine adds a notebook (Open folder…). A right click on a notebook's tab shows Open page, Show in file manager, and Remove from notebooks. Renaming a notebook from there can come later.
-5. Rework the drawer's code into its parts (mode, hover, drag, view) where it helps, each file under 500 lines.
+4. [done] The dashboard drops its list of notebooks. A "+" tab at the end of the spine adds a notebook (Open folder…). A right click on a notebook's tab shows Open page, Show in file manager, and Remove from notebooks. Renaming a notebook from there can come later.
+5. [done] Rework the drawer's code into its parts (mode, hover, drag, view) where it helps, each file under 500 lines.
 6. Tests for each behaviour, ~make check~, screenshots, the pull request, then wait for the merge.
 
 * Next steps

@@ -1,10 +1,9 @@
-//! The dashboard: the notes opened lately, newest first, and a way to open others.
+//! The dashboard: the notes opened lately, newest first, and a way to open others. Notebooks are the spine's tabs.
 use super::registry::{listed, names, recent};
 use super::shown;
 use gpui::{
-    AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, PathPromptOptions, Render, SharedString, Styled, Subscription, Task, Window,
-    div, px,
+    AppContext, Context, Entity, EventEmitter, FontWeight, IntoElement, ParentElement,
+    PathPromptOptions, Render, SharedString, Styled, Subscription, Task, Window, div, px,
 };
 use note_page::style;
 use notebook::Scope;
@@ -17,14 +16,7 @@ use ui_kit::{Cell, Column, ListEvent, ListState, Row, list};
 pub enum DashboardEvent {
     /// Open these notes: the first in this window, the others in their own.
     Open(Vec<PathBuf>),
-    /// Show the page of the notebook in this folder.
-    OpenNotebook(PathBuf),
 }
-
-gpui::actions!(dashboard, [OtherList]);
-
-/// Key context of the dashboard, where Tab moves between its lists.
-pub const DASHBOARD: &str = "Dashboard";
 
 /// A recent note as the dashboard lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,18 +35,13 @@ const MODIFIED: usize = 3;
 
 pub struct Dashboard {
     pub(super) recent: Entity<ListState>,
-    pub(super) notebooks: Entity<ListState>,
-    /// The notebooks' sort: the column, and last first.
-    notebooks_sort: Option<(usize, bool)>,
-    /// Whether the notebooks have the keys, not the recent notes.
-    pub(super) on_notebooks: bool,
     /// The recent notes, newest first until sorted, as listed.
     pub(super) entries: Vec<Entry>,
     /// The column the rows are sorted by, last first when true. None keeps them newest first.
     pub(super) sort: Option<(usize, bool)>,
     /// The commands shown for a row, and the row they are for.
     pub(super) menu: Option<super::dashboard_commands::Open>,
-    _events: [Subscription; 2],
+    _events: Subscription,
     pub(super) _work: Option<Task<()>>,
     _read: Option<Task<()>>,
 }
@@ -73,22 +60,11 @@ impl Dashboard {
         let paths: Vec<PathBuf> = recent(cx).0.into_iter().map(|n| n.path).collect();
         let entries: Vec<Entry> = paths.iter().map(|p| unread(p)).collect();
         list.update(cx, |l, cx| l.set_rows(&rows(&entries), cx));
-        let notebooks = cx.new(|cx| ListState::new(super::notebooks::columns(), cx));
-        let shelf = super::notebooks::rows(None, cx);
-        notebooks.update(cx, |l, cx| l.set_rows(&shelf, cx));
-        let _events = [
-            cx.subscribe_in(&list, window, |d, _, e: &ListEvent, w, cx| {
-                d.on_recent(e, w, cx)
-            }),
-            cx.subscribe_in(&notebooks, window, |d, _, e: &ListEvent, w, cx| {
-                d.on_notebooks(e, w, cx)
-            }),
-        ];
+        let _events = cx.subscribe_in(&list, window, |d, _, e: &ListEvent, w, cx| {
+            d.on_recent(e, w, cx)
+        });
         let mut dashboard = Dashboard {
             recent: list,
-            notebooks,
-            notebooks_sort: None,
-            on_notebooks: false,
             entries,
             sort: None,
             menu: None,
@@ -118,80 +94,10 @@ impl Dashboard {
         }));
     }
 
-    /// Give the keys to the list that had them: the recent notes at first.
+    /// Give the keys to the recent notes.
     pub fn focus(dashboard: &Entity<Self>, window: &mut Window, cx: &mut gpui::App) {
-        let d = dashboard.read(cx);
-        let list = if d.on_notebooks {
-            d.notebooks.clone()
-        } else {
-            d.recent.clone()
-        };
+        let list = dashboard.read(cx).recent.clone();
         list.update(cx, |l, cx| l.focus(window, cx));
-    }
-
-    /// Tab: the keys go to the other list.
-    fn other_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.on_notebooks = !self.on_notebooks;
-        let list = if self.on_notebooks {
-            &self.notebooks
-        } else {
-            &self.recent
-        };
-        list.clone().update(cx, |l, cx| l.focus(window, cx));
-    }
-
-    pub(super) fn sort_notebooks(&mut self, column: usize, cx: &mut Context<Self>) {
-        self.notebooks_sort = match self.notebooks_sort {
-            Some((at, last_first)) if at == column => Some((column, !last_first)),
-            _ => Some((column, false)),
-        };
-        self.show_notebooks(cx);
-    }
-
-    pub(super) fn show_notebooks(&mut self, cx: &mut Context<Self>) {
-        let (rows, sort) = (
-            super::notebooks::rows(self.notebooks_sort, cx),
-            self.notebooks_sort,
-        );
-        self.notebooks.update(cx, |l, cx| {
-            l.set_rows(&rows, cx);
-            if let Some((column, last_first)) = sort {
-                l.sorted(column, last_first, cx);
-            }
-        });
-    }
-
-    /// Ask the OS for a folder, list it in `config.toml`, and show its page.
-    fn open_folder(&mut self, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("List".into()),
-        });
-        self._work = Some(cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(mut paths))) = picked.await else {
-                return;
-            };
-            if let Some(folder) = paths.pop() {
-                let _ = this.update(cx, |d, cx| d.list_folder(folder, cx));
-            }
-        }));
-    }
-
-    /// List `folder` in `config.toml` and show its page.
-    pub(super) fn list_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        let listed = super::notebooks::list_folder(folder, cx);
-        self._work = Some(cx.spawn(async move |this, cx| {
-            let listed = listed.await;
-            let _ = this.update(cx, |d, cx| match listed {
-                Ok(root) => {
-                    d.show_notebooks(cx);
-                    cx.emit(DashboardEvent::OpenNotebook(root));
-                }
-                Err(e) => crate::report(e),
-            });
-        }));
     }
 
     /// Sort by `column`, or the other way if it is the sorted one. Modified sorts newest first at first.
@@ -246,21 +152,12 @@ impl Render for Dashboard {
         let p = style::palette();
         let open_file = ui_kit::Button::new("open-file", "Open file…", p)
             .on_click(cx.listener(|d, _, _, cx| d.open_files(cx)));
-        let open_folder = ui_kit::Button::new("open-folder", "Open folder…", p)
-            .on_click(cx.listener(|d, _, _, cx| d.open_folder(cx)));
         let notes = list(&self.recent, p)
             .named("recent")
             .with_menu()
             .removable()
             .empty("The notes you open show up here.");
-        let shelf = list(&self.notebooks, p)
-            .named("notebooks")
-            .with_menu()
-            .removable()
-            .empty("Open a folder of notes to list it here.");
         div()
-            .key_context(DASHBOARD)
-            .on_action(cx.listener(|d, _: &OtherList, w, cx| d.other_list(w, cx)))
             .size_full()
             .flex()
             .flex_col()
@@ -268,8 +165,6 @@ impl Render for Dashboard {
             .pb(px(8.))
             .child(bar("Recent notes", open_file))
             .child(div().flex_1().min_h_0().child(notes))
-            .child(bar("Notebooks", open_folder))
-            .child(div().h(px(220.)).flex_none().child(shelf))
             .children(self.menu.as_ref().map(|m| m.menu.clone()))
     }
 }

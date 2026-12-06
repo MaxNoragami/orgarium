@@ -1,4 +1,4 @@
-//! Dashboard row commands.
+//! The dashboard's recent notes' commands, and a notebook's tab's.
 use super::frame::{Frame, Shown};
 use super::registry::{recent, set_config_file_for_test, set_recent_file_for_test};
 use super::tests::{app, real};
@@ -92,74 +92,78 @@ fn a_recent_note_s_menu_opens_it() {
     assert_eq!(shown, Some(b));
 }
 
-#[test]
-fn a_notebook_renamed_in_place_takes_the_name_in_the_config() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let mut app = app();
-    let (frame, config, cx) = dashboard(&mut app, &root);
-    let work = root.join("work");
-    press(cx, &row("notebooks", &work), MouseButton::Right);
-    press(cx, "menu-Rename", MouseButton::Left);
-    cx.simulate_input("Work notes");
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert_eq!(listed(&config), [(work.clone(), Some("Work notes".into()))]);
-    let names = cx.update(|_, cx| super::registry::names(cx));
-    assert_eq!(
-        names.get(&work).map(String::as_str),
-        Some("Work notes"),
-        "and the app knows it"
-    );
-    let notebooks = frame.read_with(cx, |f, cx| match &f.shown {
-        Shown::Dashboard(d) => (d.read(cx).entries.iter())
-            .map(|e| e.notebook.clone())
-            .collect::<Vec<_>>(),
-        _ => unreachable!(),
-    });
-    assert_eq!(
-        notebooks,
-        ["Work notes", "Work notes"],
-        "and the recent notes say it"
-    );
+fn tab(root: &Path) -> String {
+    format!("tab-{}", runtime::encode_path(root))
 }
 
 #[test]
-fn a_notebook_taken_off_the_list_leaves_its_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let mut app = app();
-    let (frame, config, cx) = dashboard(&mut app, &root);
-    let work = root.join("work");
-    press(cx, &row("notebooks", &work), MouseButton::Right);
-    press(cx, "menu-Remove from list", MouseButton::Left);
-    assert!(listed(&config).is_empty());
-    assert!(work.join("a.org").exists(), "its notes stay");
-    let rows = frame.read_with(cx, |f, cx| match &f.shown {
-        Shown::Dashboard(d) => d.read(cx).notebooks.read(cx).selected(cx),
-        _ => unreachable!(),
-    });
-    assert_eq!(rows, None, "and the dashboard lists none");
-}
-
-#[test]
-fn delete_on_a_notebook_takes_it_off_the_list_and_escape_closes_a_menu() {
+fn a_notebook_s_tab_menu_takes_it_off_the_list_and_leaves_its_folder() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let mut app = app();
     let (_, config, cx) = dashboard(&mut app, &root);
     let work = root.join("work");
-    press(cx, &row("notebooks", &work), MouseButton::Right);
+    press(cx, &tab(&work), MouseButton::Right);
+    press(cx, "menu-Remove from notebooks", MouseButton::Left);
+    assert!(listed(&config).is_empty());
+    assert!(work.join("a.org").exists(), "its notes stay");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(
+        cx.update(|_, cx| Controls::get(cx, &tab(&work))).is_none(),
+        "and its tab is gone"
+    );
+}
+
+#[test]
+fn a_notebook_s_tab_menu_opens_its_page_and_escape_closes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let mut app = app();
+    let (frame, config, cx) = dashboard(&mut app, &root);
+    let work = root.join("work");
+    press(cx, &tab(&work), MouseButton::Right);
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert!(
-        cx.update(|_, cx| Controls::get(cx, "menu-Open")).is_none(),
+        cx.update(|_, cx| Controls::get(cx, "menu-Open page"))
+            .is_none(),
         "Escape closes the menu"
     );
-    assert_eq!(listed(&config).len(), 1, "Escape does nothing to it");
-    cx.simulate_keystrokes("delete");
+    assert_eq!(listed(&config).len(), 1, "and does nothing to it");
+    press(cx, &tab(&work), MouseButton::Right);
+    press(cx, "menu-Open page", MouseButton::Left);
+    let page = frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Notebook(p) => Some(p.read(cx).root.clone()),
+        _ => None,
+    });
+    assert_eq!(page, Some(work));
+}
+
+#[test]
+fn the_dashboard_lists_no_notebooks_and_the_last_tab_adds_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let mut app = app();
+    let (frame, config, cx) = dashboard(&mut app, &root);
+    let work = root.join("work");
+    cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    assert!(listed(&config).is_empty());
+    assert!(
+        cx.update(|_, cx| Controls::get(cx, &row("notebooks", &work)))
+            .is_none()
+    );
+    assert!(cx.update(|_, cx| Controls::get(cx, "tab-add")).is_some());
+    let more = root.join("more");
+    fs::create_dir_all(&more).unwrap();
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.list_folder(more.clone(), window, cx)));
+    cx.run_until_parked();
+    assert_eq!(listed(&config).len(), 2, "the config lists it");
+    let page = frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Notebook(p) => Some(p.read(cx).root.clone()),
+        _ => None,
+    });
+    assert_eq!(page, Some(more), "and its page shows");
 }

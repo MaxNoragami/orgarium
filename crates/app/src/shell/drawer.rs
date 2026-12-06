@@ -208,9 +208,11 @@ impl Frame {
         }
     }
 
-    /// Whether a row's menu or a name typed in place is open in the drawer, or its edge is being dragged.
+    /// Whether a row's menu or a name typed in place is open in the drawer, a tab's menu is open, or the drawer's
+    /// edge is being dragged.
     pub(super) fn drawer_busy(&self, cx: &gpui::App) -> bool {
         self.drawer.drag.is_some()
+            || self.tab_menu.is_some()
             || self.drawer.tree().is_some_and(|t| {
                 let t = t.read(cx);
                 t.menu.is_some() || t.list.read(cx).editing().is_some()

@@ -1,4 +1,4 @@
-//! Row commands on the dashboard.
+//! The recent notes' commands on the dashboard.
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::registry::forget;
 use gpui::{AppContext, Context, Entity, Pixels, Point, SharedString, Subscription, Window};
@@ -17,7 +17,6 @@ pub(super) struct Open {
 #[derive(Clone, Debug)]
 enum Row {
     Recent(PathBuf),
-    Notebook(PathBuf),
 }
 
 const RECENT: [&str; 4] = [
@@ -26,7 +25,6 @@ const RECENT: [&str; 4] = [
     "Show in file manager",
     "Remove from recent",
 ];
-const NOTEBOOK: [&str; 4] = ["Open", "Show in file manager", "Rename", "Remove from list"];
 
 impl Dashboard {
     pub(super) fn on_recent(
@@ -46,50 +44,10 @@ impl Dashboard {
             }
             ListEvent::Remove(id) => {
                 if let Some(p) = path(id) {
-                    self.run(Row::Recent(p), 3, window, cx);
+                    self.run(Row::Recent(p), 3, cx);
                 }
             }
             ListEvent::Rename(_) | ListEvent::Renamed { .. } | ListEvent::Moved { .. } => {}
-        }
-    }
-
-    pub(super) fn on_notebooks(
-        &mut self,
-        event: &ListEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let root = |id: &SharedString| runtime::decode_path(id);
-        match event {
-            ListEvent::Open(id) => {
-                if let Some(r) = root(id) {
-                    cx.emit(DashboardEvent::OpenNotebook(r));
-                }
-            }
-            ListEvent::Sort(column) => self.sort_notebooks(*column, cx),
-            ListEvent::Menu { id, at } => {
-                if let Some(r) = root(id) {
-                    self.show_menu(Row::Notebook(r), *at, window, cx);
-                }
-            }
-            ListEvent::Remove(id) | ListEvent::Rename(id) => {
-                let n = if matches!(event, ListEvent::Remove(_)) {
-                    3
-                } else {
-                    2
-                };
-                if let Some(r) = root(id) {
-                    self.run(Row::Notebook(r), n, window, cx);
-                }
-            }
-            ListEvent::Renamed { id, to } => {
-                if let Some(r) = root(id) {
-                    let named = (!to.is_empty()).then(|| to.clone());
-                    let task = super::notebooks::rename(r, named, cx);
-                    self.after(task, cx);
-                }
-            }
-            ListEvent::Moved { .. } => {}
         }
     }
 
@@ -100,11 +58,7 @@ impl Dashboard {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let labels = match row {
-            Row::Recent(_) => RECENT,
-            Row::Notebook(_) => NOTEBOOK,
-        };
-        let items = labels
+        let items = RECENT
             .iter()
             .map(|l| (SharedString::from(*l), true))
             .collect();
@@ -113,11 +67,7 @@ impl Dashboard {
         let _events = cx.subscribe_in(&menu, window, |d, _, e: &MenuEvent, w, cx| {
             d.on_menu(e, w, cx)
         });
-        let list = match row {
-            Row::Recent(_) => self.recent.clone(),
-            Row::Notebook(_) => self.notebooks.clone(),
-        };
-        list.update(cx, |l, cx| l.hold(true, cx));
+        self.recent.update(cx, |l, cx| l.hold(true, cx));
         self.menu = Some(Open { menu, row, _events });
         cx.notify();
     }
@@ -126,57 +76,27 @@ impl Dashboard {
         let Some(open) = self.menu.take() else {
             return;
         };
-        let list = match open.row {
-            Row::Recent(_) => self.recent.clone(),
-            Row::Notebook(_) => self.notebooks.clone(),
-        };
-        list.update(cx, |l, cx| {
+        self.recent.update(cx, |l, cx| {
             l.hold(false, cx);
             l.focus(window, cx);
         });
         if let MenuEvent::Picked(n) = event {
-            self.run(open.row, *n, window, cx);
+            self.run(open.row, *n, cx);
         }
         cx.notify();
     }
 
-    fn run(&mut self, row: Row, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn run(&mut self, row: Row, n: usize, cx: &mut Context<Self>) {
         match (row, n) {
             (Row::Recent(p), 0) => cx.emit(DashboardEvent::Open(vec![p])),
             (Row::Recent(p), 1) => open_new_window(p, cx),
-            (Row::Recent(p), 2) | (Row::Notebook(p), 1) => cx.reveal_path(&p),
+            (Row::Recent(p), 2) => cx.reveal_path(&p),
             (Row::Recent(p), _) => {
                 forget(&p, cx);
                 self.entries.retain(|e| e.path != p);
                 self.show(cx);
             }
-            (Row::Notebook(r), 0) => cx.emit(DashboardEvent::OpenNotebook(r)),
-            (Row::Notebook(r), 2) => {
-                let home = super::shown::home();
-                let name = super::shown::notebook(&r, &super::registry::names(cx), home.as_deref());
-                let id = runtime::encode_path(&r).into();
-                self.notebooks
-                    .update(cx, |l, cx| l.edit(id, &name, window, cx));
-            }
-            (Row::Notebook(r), _) => {
-                let task = super::notebooks::unlist(r, cx);
-                self.after(task, cx);
-            }
         }
-    }
-
-    /// Re-lists the notebooks after a config change, or reports the error.
-    fn after(&mut self, task: gpui::Task<Result<(), String>>, cx: &mut Context<Self>) {
-        self._work = Some(cx.spawn(async move |this, cx| {
-            let done = task.await;
-            let _ = this.update(cx, |d, cx| match done {
-                Ok(()) => {
-                    d.show_notebooks(cx);
-                    d.read_entries(cx);
-                }
-                Err(e) => crate::report(e),
-            });
-        }));
     }
 }
 

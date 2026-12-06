@@ -301,6 +301,7 @@ impl Frame {
             .children(grip)
             .children(over)
             .child(self.sidebar_button(cx))
+            .children(self.tab_menu.as_ref().map(|m| m.menu.clone()))
             .into_any_element()
     }
 }

@@ -3,7 +3,7 @@ use super::dashboard::{Dashboard, DashboardEvent};
 use super::doc::{LoadedNote, load_note};
 use super::drawer::Drawer;
 use super::header::{Control, SwitchFocus};
-use super::history::{Listing, Moved, Screen, Step, Trail};
+use super::history::{Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
 use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleDrawer, chrome};
@@ -42,6 +42,12 @@ pub struct Frame {
     _shown_events: Subscription,
     /// The tree of the note's notebook, beside the note.
     pub(super) drawer: Drawer,
+    /// A notebook's tab's menu, open.
+    pub(super) tab_menu: Option<super::spine_menu::TabMenu>,
+    /// Listing or unlisting a notebook.
+    pub(super) work: Option<Task<()>>,
+    /// Some notebook is listed, as of the last frame drawn: the sidebar button has one to show.
+    pub(super) any_notebook: bool,
 }
 
 impl Frame {
@@ -74,6 +80,9 @@ impl Frame {
             error: None,
             pending: None,
             drawer: Drawer::new(cx),
+            tab_menu: None,
+            work: None,
+            any_notebook: false,
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -135,16 +144,7 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let paths = match event {
-            DashboardEvent::Open(paths) => paths,
-            DashboardEvent::OpenNotebook(root) => {
-                let listing = Listing {
-                    root: root.clone(),
-                    ..Listing::default()
-                };
-                return self.go(Screen::Notebook(listing), Move::New, window, cx);
-            }
-        };
+        let DashboardEvent::Open(paths) = event;
         let Some((first, rest)) = paths.split_first() else {
             return;
         };
@@ -349,6 +349,7 @@ impl Frame {
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
+        self.any_notebook = !super::registry::listed(cx).is_empty();
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),

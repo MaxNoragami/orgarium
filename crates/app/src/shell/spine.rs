@@ -58,12 +58,27 @@ impl Frame {
                     _ = weak.update(cx, |f, cx| f.hover_tab(root, over, cx));
                 },
             );
+            let (menu, weak) = (root.clone(), cx.weak_entity());
+            tab.on_menu = Some(std::rc::Rc::new(move |at, window, cx| {
+                let root = menu.clone();
+                _ = weak.update(cx, |f, cx| f.tab_menu(root, at, window, cx));
+            }));
             let is = |r: &Option<std::path::PathBuf>| r.as_deref() == Some(root.as_path());
             tab.front = is(&hovered);
             tab.joined = is(&shown);
             tab.merged = is(&page) && !tab.joined;
             tabs.push(tab);
         }
+        // The last tab lists one more notebook.
+        let mut add = Tab::new(
+            "tab-add",
+            "Add a notebook",
+            (style::muted(), style::chip()),
+            cx.listener(|f, _, window, cx| f.add_notebook(window, cx)),
+            |_, _, _| {},
+        );
+        add.icon = Some(Icon::Plus);
+        tabs.push(add);
         tabs
     }
 
