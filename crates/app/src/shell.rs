@@ -36,6 +36,7 @@ mod notebook_page;
 #[cfg(test)]
 mod notebook_page_tests;
 mod notebook_rows;
+mod notebook_side;
 #[cfg(test)]
 mod notebook_tree_tests;
 mod notebooks;
@@ -51,6 +52,9 @@ mod review_tests;
 mod shown;
 #[cfg(test)]
 mod shown_tests;
+mod sidebar;
+#[cfg(test)]
+mod sidebar_tests;
 #[cfg(test)]
 mod tests;
 
@@ -70,7 +74,10 @@ use gpui::{
 use note_page::TextPage;
 use runtime::{CanonicalPath, DocumentStore, Notebook};
 
-actions!(app, [Quit, SaveNow, GoBack, GoForward, GoHome]);
+actions!(
+    app,
+    [Quit, SaveNow, GoBack, GoForward, GoHome, ToggleSidebar]
+);
 
 /// A note's view: its page, saved through the store, with its notebook's index.
 pub struct Shell {

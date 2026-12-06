@@ -72,6 +72,18 @@ The bar has New note and New folder, for the notebook's top. F2 renames in place
 - Copy link copies =[[id:…][Title]]= when the note has an ID, else =[[file:~/…][Title]]=.
 - Nothing rewrites links yet. An ~id:~ link survives a rename or a move, as the index finds the ID wherever it is. A ~file:~ link to a renamed or moved note breaks.
 
+* A note shows its notebook beside it
+
+A note in a notebook has a sidebar on its left: the notebook's tree, by title, with the note selected. A note in no notebook has none.
+
+- One click opens a note in the window, as a link does, so Back returns. A folder opens or closes on one click.
+- The sidebar has the page's commands: the menus, F2, Delete, dragging, New note, and New folder. A new note opens in the window.
+- The notebook's name opens its page.
+- The header's sidebar button, or Ctrl+\ (Cmd+\ on macOS), shows or hides it. Ctrl+B is bold in a note. New windows show it as the last toggle left it.
+- F6 goes from the note to the sidebar, to the header, and back.
+- The divider drags between 180 and 480 px. A window narrower than 640 px shows the note alone.
+- When the keys leave the sidebar, its selection goes back to the note the window shows.
+
 * Writing stays inside a notebook, reading spans them
 
 Features that write into a note see only its notebook:

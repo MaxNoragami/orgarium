@@ -42,6 +42,8 @@ pub(super) fn open(
     path: PathBuf,
 ) -> (Entity<Shell>, &mut VisualTestContext) {
     app.update(crate::init);
+    // Most tests are of the note and the header; those of the sidebar open it.
+    app.update(|cx| super::sidebar::set_open_by_default(false, cx));
     // A note in no notebook gets its folder listed, as a user would, so links between the test's notes resolve.
     let canon = runtime::CanonicalPath::resolve(&path).unwrap();
     app.update(|cx| {

@@ -1,7 +1,9 @@
 //! A notebook's page: its notes as a list or as a tree of folders, filtered by title or tag, sorted by any column.
 use super::history::Listing;
 pub(super) use super::notebook_rows::matches;
-use super::notebook_rows::{columns, compare, folders, inside, keys, modified, note_row, relative};
+use super::notebook_rows::{
+    View, columns, compare, folders, inside, keys, modified, note_row, relative,
+};
 use super::registry::{acquire_notebook, names};
 use super::shown;
 use gpui::{
@@ -12,7 +14,7 @@ use note_page::style;
 use notebook::{Index, Scope};
 use runtime::Notebook;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use ui_kit::{Button, Icon, InputEvent, InputState, ListEvent, ListState, Segmented, field, list};
@@ -24,6 +26,8 @@ const SETTLE: Duration = Duration::from_millis(250);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotebookEvent {
     Open(PathBuf),
+    /// From the sidebar: show the notebook's own page.
+    ShowPage,
 }
 
 /// What a column shows.
@@ -51,6 +55,11 @@ pub struct NotebookPage {
     pub(super) name: String,
     pub(super) filter: Entity<InputState>,
     pub(super) tree: bool,
+    /// Shown in a note's sidebar: the tree, titles only, opening a note on one click.
+    pub(super) side: bool,
+    /// In the sidebar, the note the window shows.
+    current: Option<PathBuf>,
+    _blur: Option<Subscription>,
     pub(super) list: Entity<ListState>,
     pub(super) notes: Vec<Note>,
     /// Every folder in the notebook, inside its root, with notes or without.
@@ -84,7 +93,8 @@ impl NotebookPage {
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter by title or #tag"));
         filter.update(cx, |f, cx| f.set_value(listing.filter.clone(), window, cx));
-        let list = cx.new(|cx| ListState::new(columns(listing.tree), cx));
+        let view = if listing.tree { View::Tree } else { View::List };
+        let list = cx.new(|cx| ListState::new(columns(view), cx));
         let events = [
             cx.subscribe_in(
                 &filter,
@@ -108,6 +118,9 @@ impl NotebookPage {
             name,
             filter,
             tree: listing.tree,
+            side: false,
+            current: None,
+            _blur: None,
             list,
             notes: Vec::new(),
             folders: Vec::new(),
@@ -128,6 +141,52 @@ impl NotebookPage {
         };
         page.load(&notebook.read(cx).snapshot(), cx);
         page
+    }
+
+    /// The page as a note's sidebar: the notebook's tree, by title.
+    pub fn side(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let listing = Listing {
+            root,
+            tree: true,
+            ..Listing::default()
+        };
+        let mut page = Self::new(listing, window, cx);
+        (page.side, page.sort, page.pick) = (true, (Key::Title, false), None);
+        page.list.update(cx, |l, cx| {
+            l.set_columns(columns(View::Side), cx);
+            l.hold(true, cx);
+        });
+        let within = page.list.read(cx).focus_handle();
+        page._blur = Some(cx.on_focus_out(&within, window, |p, _, _, cx| p.back_to_current(cx)));
+        page.show(cx);
+        page
+    }
+
+    /// The keys left the sidebar: its selection goes back to the note the window shows, unless a menu or a name
+    /// typed in place took them.
+    fn back_to_current(&mut self, cx: &mut Context<Self>) {
+        if self.menu.is_some() || self.list.read(cx).editing().is_some() {
+            return;
+        }
+        if let Some(path) = &self.current {
+            let id = runtime::encode_path(path).into();
+            self.list.update(cx, |l, cx| l.select(&id, cx));
+        }
+    }
+
+    pub(super) fn view(&self) -> View {
+        match (self.side, self.tree) {
+            (true, _) => View::Side,
+            (false, true) => View::Tree,
+            (false, false) => View::List,
+        }
+    }
+
+    /// Select the note at `path` once the tree shows it, as the note the window shows.
+    pub fn reveal_note(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.current = Some(path.to_path_buf());
+        self.reveal = Some(runtime::encode_path(path).into());
+        self.show(cx);
     }
 
     #[cfg(test)]
@@ -164,7 +223,7 @@ impl NotebookPage {
                 }
             }
             ListEvent::Sort(at) => {
-                let key = keys(self.tree)[*at];
+                let key = keys(self.view())[*at];
                 self.sort = match self.sort {
                     (k, last_first) if k == key => (key, !last_first),
                     _ => (key, key == Key::Modified),
@@ -183,8 +242,8 @@ impl NotebookPage {
     pub(super) fn set_tree(&mut self, tree: bool, cx: &mut Context<Self>) {
         if self.tree != tree {
             self.tree = tree;
-            self.list
-                .update(cx, |l, cx| l.set_columns(columns(tree), cx));
+            let columns = columns(self.view());
+            self.list.update(cx, |l, cx| l.set_columns(columns, cx));
             self.show(cx);
         }
     }
@@ -241,7 +300,8 @@ impl NotebookPage {
             if last_first { order.reverse() } else { order }
         });
         let now = chrono::Local::now();
-        let row = |n: &Note| note_row(n, self.tree, self.modified.get(&n.path), now);
+        let view = self.view();
+        let row = |n: &Note| note_row(n, view, self.modified.get(&n.path), now);
         let dirs = match filter.trim().is_empty() {
             true => &self.folders[..],
             false => &[],
@@ -250,7 +310,7 @@ impl NotebookPage {
             true => folders(&kept, dirs, &row),
             false => kept.iter().map(|n| row(n)).collect(),
         };
-        let at = keys(self.tree).iter().position(|k| *k == key);
+        let at = keys(view).iter().position(|k| *k == key);
         let shows = (self.reveal.as_ref()).is_some_and(|id| self.shows(id, &kept, dirs));
         let reveal = if shows { self.reveal.take() } else { None };
         self.list.update(cx, |l, cx| {
@@ -322,7 +382,7 @@ impl NotebookPage {
     }
 
     /// What the list says when it shows no note.
-    fn empty(&self, cx: &App) -> &'static str {
+    pub(super) fn empty(&self, cx: &App) -> &'static str {
         match (
             self.ready,
             self.notes.is_empty(),
@@ -338,6 +398,9 @@ impl NotebookPage {
 
 impl Render for NotebookPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.side {
+            return self.render_side(cx);
+        }
         let p = style::palette();
         let root = self.root.clone();
         let name = Button::new("notebook-name", self.name.clone(), p)
@@ -378,6 +441,7 @@ impl Render for NotebookPage {
             .child(bar)
             .child(div().flex_1().min_h_0().child(notes))
             .children(self.menu.as_ref().map(|m| m.menu.clone()))
+            .into_any_element()
     }
 }
 

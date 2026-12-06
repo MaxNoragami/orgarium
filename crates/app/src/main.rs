@@ -13,7 +13,7 @@ mod shell;
 
 use gpui::{App, Global, KeyBinding, QuitMode, Task};
 use runtime::{CanonicalPath, InstanceGuard, InstanceRole, Request, SingleInstance};
-use shell::{GoBack, GoForward, GoHome, Quit, SaveNow};
+use shell::{GoBack, GoForward, GoHome, Quit, SaveNow, ToggleSidebar};
 use std::path::PathBuf;
 
 struct PrimaryLock(InstanceGuard);
@@ -239,6 +239,11 @@ fn init(cx: &mut App) {
         KeyBinding::new(
             shell::header::home_key(cfg!(target_os = "macos")),
             GoHome,
+            None,
+        ),
+        KeyBinding::new(
+            shell::header::sidebar_key(cfg!(target_os = "macos")),
+            ToggleSidebar,
             None,
         ),
     ]);

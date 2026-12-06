@@ -21,16 +21,18 @@ pub enum Control {
     Back,
     Forward,
     Home,
+    Sidebar,
     Minimize,
     Maximize,
     Close,
 }
 
 impl Control {
-    pub const ALL: [Control; 6] = [
+    pub const ALL: [Control; 7] = [
         Control::Back,
         Control::Forward,
         Control::Home,
+        Control::Sidebar,
         Control::Minimize,
         Control::Maximize,
         Control::Close,
@@ -39,6 +41,7 @@ impl Control {
     /// The button's name, for tests and checks.
     pub fn id(self) -> &'static str {
         match self {
+            Control::Sidebar => "sidebar",
             Control::Back => "back",
             Control::Forward => "forward",
             Control::Home => "home",
@@ -62,6 +65,11 @@ pub fn home_about() -> SharedString {
         "Alt+Home"
     };
     format!("The dashboard ({key})").into()
+}
+
+/// The key that shows or hides the sidebar: Ctrl+B is bold in the note.
+pub fn sidebar_key(mac: bool) -> &'static str {
+    if mac { "cmd-\\" } else { "ctrl-\\" }
 }
 
 /// The keys of Back and Forward on macOS or on Linux; the page uses Alt with the arrows for words on macOS.
@@ -111,6 +119,7 @@ impl Frame {
             Control::Back => self.history.can(Step::Back),
             Control::Forward => self.history.can(Step::Forward),
             Control::Home => !matches!(self.shown, Shown::Dashboard(_)),
+            Control::Sidebar => matches!(self.shown, Shown::Note(_)) && self.sidebar.is_some(),
             _ => true,
         }
     }
@@ -128,7 +137,8 @@ impl Frame {
             .find(|c| self.focus_of(*c).is_focused(window))
     }
 
-    /// F6: from the page to the header's first button that works, and from the header back to the page; nothing while the page has a menu, the picker, or the link field open, which keep the keys.
+    /// F6: from the page to the sidebar while it shows, to the header's first button that works, and back to the
+    /// page; nothing while the page has a menu, the picker, or the link field open, which keep the keys.
     pub fn switch_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Shown::Note(shell) = &self.shown
             && shell.read(cx).is_leased(cx)
@@ -137,6 +147,9 @@ impl Frame {
         }
         if self.focused(window).is_some() {
             return self.focus_page(window, cx);
+        }
+        if self.shows_sidebar(window) && !self.sidebar_has_keys(window, cx) {
+            return self.focus_sidebar(window, cx);
         }
         self.move_focus(0, 1, window, cx);
     }
@@ -222,7 +235,24 @@ impl Frame {
             .control(Control::Home, ui_kit::Icon::House, "Home")
             .about(home_about())
             .on_click(cx.listener(|f, _, window, cx| f.go_home(window, cx)));
-        div().flex().gap_1().child(back).child(forward).child(home)
+        let sidebar = self.enabled(Control::Sidebar).then(|| {
+            let key = if cfg!(target_os = "macos") {
+                "Cmd+\\"
+            } else {
+                "Ctrl+\\"
+            };
+            self.control(Control::Sidebar, ui_kit::Icon::PanelLeft, "Sidebar")
+                .about(format!("Sidebar ({key})"))
+                .on(self.side_open)
+                .on_click(cx.listener(|f, _, window, cx| f.toggle_sidebar(window, cx)))
+        });
+        div()
+            .flex()
+            .gap_1()
+            .child(back)
+            .child(forward)
+            .child(home)
+            .children(sidebar)
     }
 
     /// The note's file name and the last thing that went wrong, on the part of the header that drags the window.
