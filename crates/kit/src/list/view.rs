@@ -22,6 +22,8 @@ pub struct List {
     name: SharedString,
     menu: bool,
     removable: bool,
+    /// Delete takes a row away, with no × to show it.
+    by_key: bool,
 }
 
 /// Draw `state` in `p`.
@@ -33,6 +35,7 @@ pub fn list(state: &Entity<ListState>, p: Palette) -> List {
         name: SharedString::default(),
         menu: false,
         removable: false,
+        by_key: false,
     }
 }
 
@@ -52,6 +55,12 @@ impl List {
     /// Rows can be taken away: a × under the pointer and on the selected row, and Delete.
     pub fn removable(mut self) -> Self {
         self.removable = true;
+        self
+    }
+
+    /// Rows can be taken away by Delete alone, with no × to draw the eye, as for a step that asks more than a list.
+    pub fn removable_by_key(mut self) -> Self {
+        self.by_key = true;
         self
     }
 
@@ -99,6 +108,9 @@ impl RenderOnce for List {
         let scroll = tree.read(cx).scroll_handle().clone();
         let header = header(&self.state, &look, sort);
         let state = self.state.clone();
+        // A selection shows only while the list has the keys: elsewhere it would mark nothing the keys can act on.
+        let within = s.within.clone();
+        let focused = s.held || within.contains_focused(window, cx);
         let rows = Tree::new(&tree)
             .size_full()
             .list_style(StyleRefinement::default().size_full())
@@ -108,7 +120,8 @@ impl RenderOnce for List {
                     .get(&entry.item().id)
                     .cloned()
                     .unwrap_or_default();
-                row(entry, at.is_selected(), &cells, &state, &look).into_any_element()
+                let selected = at.is_selected() && focused;
+                row(entry, selected, &cells, &state, &look).into_any_element()
             });
         // An empty list still draws its tree, under the words, so it keeps the keys.
         let empty = (!has_rows).then(|| {
@@ -128,8 +141,9 @@ impl RenderOnce for List {
             .child(rows)
             .children(has_rows.then(|| Scrollbar::vertical(&scroll)))
             .children(empty);
-        let (menu, removable) = (self.menu, self.removable);
+        let (menu, removable) = (self.menu, self.removable || self.by_key);
         div()
+            .track_focus(&within)
             .size_full()
             .flex()
             .flex_col()

@@ -364,3 +364,31 @@ fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAp
     assert_eq!(events(&h, cx), [], "Escape renames nothing");
     assert_eq!(h.read_with(cx, |h, cx| h.list.read(cx).editing()), None);
 }
+
+/// Whether the row `name` was last drawn with a mark: the selection's fill.
+fn marked(cx: &mut VisualTestContext, name: &str) -> bool {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        cx.global::<Controls>()
+            .marks
+            .iter()
+            .any(|(n, _)| n.as_ref() == name)
+    })
+}
+
+#[gpui::test]
+fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
+    assert!(marked(cx, "row-a"), "focused: the selected row is marked");
+    cx.update(|window, cx| {
+        let elsewhere = cx.focus_handle();
+        window.focus(&elsewhere, cx);
+    });
+    assert!(!marked(cx, "row-a"), "the keys elsewhere: no row is");
+    assert_eq!(
+        selected(&h, cx).as_deref(),
+        Some("a"),
+        "and the list still knows which"
+    );
+}
