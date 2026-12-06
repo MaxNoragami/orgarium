@@ -39,6 +39,12 @@ pub(super) struct Drawer {
     pub preview: Option<PathBuf>,
     pub open: bool,
     pub pinned: bool,
+    /// Floating, stretched across the window but for a strip of the page, which brings it back.
+    pub expanded: bool,
+    /// Its width floating, as its edge was last dragged.
+    pub float_width: f32,
+    /// Its width floating when the drag of its edge began.
+    pub drag_from: Option<f32>,
     /// Opened by the pointer resting on a tab: it closes as the pointer leaves, and the keys stay where they were.
     pub peeking: bool,
     /// The tab under the pointer, which stands out in place of the open one.
@@ -64,6 +70,9 @@ impl Drawer {
             preview: None,
             open: false,
             pinned: ui_state::get(cx).pinned,
+            expanded: false,
+            float_width: ui_state::get(cx).float_width,
+            drag_from: None,
             peeking: false,
             hovered: None,
             over_cover: false,
@@ -241,7 +250,7 @@ impl Frame {
             ui_state::update(|s| s.pinned = false, cx);
         }
         let d = &mut self.drawer;
-        (d.open, d.peeking, d.hover, d.preview) = (false, false, None, None);
+        (d.open, d.peeking, d.hover, d.preview, d.expanded) = (false, false, None, None, false);
         if had_keys {
             self.focus_page(window, cx);
         }

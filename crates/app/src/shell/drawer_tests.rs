@@ -204,6 +204,7 @@ fn the_drawer_s_name_opens_the_notebook_s_page() {
     let mut app = app();
     let (_, work, cx) = plan(&mut app, &real(&dir));
     cx.simulate_keystrokes(key());
+    click(cx, "drawer-pin");
     click(cx, "drawer-notebook");
     let page = frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
         Shown::Notebook(p) => Some((p.read(cx).root.clone(), p.read(cx).tree.read(cx).tree())),

@@ -1,4 +1,5 @@
-//! What the window's frame keeps between launches: whether the drawer docks beside a note, and how wide it is.
+//! What the window's frame keeps between launches: whether the drawer docks beside a note, and how wide it is docked
+//! and floating.
 //! One `key = value` line each, in the state folder; a line that does not read is left out.
 use gpui::{App, Global};
 use std::path::PathBuf;
@@ -7,6 +8,7 @@ use std::path::PathBuf;
 pub struct UiState {
     pub pinned: bool,
     pub width: f32,
+    pub float_width: f32,
 }
 
 impl Default for UiState {
@@ -14,6 +16,7 @@ impl Default for UiState {
         UiState {
             pinned: false,
             width: 260.,
+            float_width: 280.,
         }
     }
 }
@@ -34,6 +37,7 @@ pub fn parse(text: &str) -> UiState {
             ("drawer", "pinned") => state.pinned = true,
             ("drawer", "floating") => state.pinned = false,
             ("drawer-width", w) => state.width = w.parse().unwrap_or(state.width),
+            ("drawer-float-width", w) => state.float_width = w.parse().unwrap_or(state.float_width),
             _ => {}
         }
     }
@@ -43,8 +47,9 @@ pub fn parse(text: &str) -> UiState {
 pub fn render(state: &UiState) -> String {
     let drawer = if state.pinned { "pinned" } else { "floating" };
     format!(
-        "drawer = {drawer}\ndrawer-width = {}\n",
-        state.width.round()
+        "drawer = {drawer}\ndrawer-width = {}\ndrawer-float-width = {}\n",
+        state.width.round(),
+        state.float_width.round()
     )
 }
 

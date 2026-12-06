@@ -2,9 +2,7 @@
 //! rows. The notebook's page and a note's drawer each draw one.
 use super::history::Listing;
 pub(super) use super::notebook_rows::matches;
-use super::notebook_rows::{
-    View, columns, compare, folders, inside, keys, modified, note_row, relative,
-};
+use super::notebook_rows::{View, columns, compare, folders, inside, modified, note_row, relative};
 use super::registry::acquire_notebook;
 use gpui::{
     AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement,
@@ -87,7 +85,7 @@ impl NotebookTree {
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter by title or #tag"));
         filter.update(cx, |f, cx| f.set_value(listing.filter.clone(), window, cx));
-        let view = if listing.tree { View::Tree } else { View::List };
+        let view = View::page(listing.tree);
         let list = cx.new(|cx| ListState::new(columns(view), cx));
         let events = [
             cx.subscribe_in(
@@ -142,9 +140,14 @@ impl NotebookTree {
             ..Listing::default()
         };
         let mut page = Self::new(listing, window, cx);
-        (page.view, page.sort, page.pick) = (View::Side, (Key::Title, false), None);
+        let view = View {
+            tree: true,
+            side: true,
+            width: super::drawer::WIDTH,
+        };
+        (page.view, page.sort, page.pick) = (view, (Key::Title, false), None);
         page.list.update(cx, |l, cx| {
-            l.set_columns(columns(View::Side), cx);
+            l.set_columns(columns(view), cx);
             l.hold(true, cx);
         });
         let within = page.list.read(cx).focus_handle();
@@ -165,9 +168,21 @@ impl NotebookTree {
         }
     }
 
-    /// Whether the notes show under their folders: in the drawer, or on the page as a tree.
+    /// Show the columns a drawer `width` px wide has room for.
+    pub(super) fn fit(&mut self, width: f32, cx: &mut Context<Self>) {
+        let wider = View { width, ..self.view };
+        if self.view.side && wider.keys() != self.view.keys() {
+            self.view = wider;
+            let columns = columns(wider);
+            self.list.update(cx, |l, cx| l.set_columns(columns, cx));
+            self.show(cx);
+        }
+        self.view.width = width;
+    }
+
+    /// Whether the notes show under their folders.
     pub(super) fn tree(&self) -> bool {
-        self.view != View::List
+        self.view.tree
     }
 
     /// Select the note at `path` once the tree shows it, as the note the window shows.
@@ -195,7 +210,7 @@ impl NotebookTree {
     /// Give the keys to the list, or to the filter while the list is empty and the filter shows.
     pub fn focus(tree: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let t = tree.read(cx);
-        let (list, filter, side) = (t.list.clone(), t.filter.clone(), t.view == View::Side);
+        let (list, filter, side) = (t.list.clone(), t.filter.clone(), t.view.side);
         if side || list.read(cx).selected(cx).is_some() {
             list.update(cx, |l, cx| l.focus(window, cx));
         } else {
@@ -212,7 +227,7 @@ impl NotebookTree {
                 }
             }
             ListEvent::Sort(at) => {
-                let key = keys(self.view)[*at];
+                let key = self.view.keys()[*at];
                 self.sort = match self.sort {
                     (k, last_first) if k == key => (key, !last_first),
                     _ => (key, key == Key::Modified),
@@ -229,8 +244,8 @@ impl NotebookTree {
 
     /// Show the notes as a tree of folders, or as one list.
     pub(super) fn set_tree(&mut self, tree: bool, cx: &mut Context<Self>) {
-        if self.view != View::Side && self.tree() != tree {
-            self.view = if tree { View::Tree } else { View::List };
+        if self.view.tree != tree {
+            self.view.tree = tree;
             let columns = columns(self.view);
             self.list.update(cx, |l, cx| l.set_columns(columns, cx));
             self.show(cx);
@@ -299,7 +314,7 @@ impl NotebookTree {
             true => folders(&kept, dirs, &row),
             false => kept.iter().map(|n| row(n)).collect(),
         };
-        let at = keys(view).iter().position(|k| *k == key);
+        let at = view.keys().iter().position(|k| *k == key);
         let shows = (self.reveal.as_ref()).is_some_and(|id| self.shows(id, &kept, dirs));
         let reveal = if shows { self.reveal.take() } else { None };
         self.list.update(cx, |l, cx| {
@@ -391,10 +406,15 @@ impl Render for NotebookTree {
             .with_menu()
             .removable_by_key()
             .empty(self.empty(cx));
-        let notes = match self.view {
-            View::List => notes,
-            View::Tree => notes.movable(),
-            View::Side => notes.named("drawer").headless().movable().open_on_click(),
+        let notes = if self.view.tree {
+            notes.movable()
+        } else {
+            notes
+        };
+        let notes = match self.view.side {
+            true if self.view.keys().len() == 1 => notes.named("drawer").headless().open_on_click(),
+            true => notes.named("drawer").open_on_click(),
+            false => notes,
         };
         div()
             .size_full()
