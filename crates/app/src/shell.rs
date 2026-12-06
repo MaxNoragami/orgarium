@@ -2,15 +2,18 @@
 #[cfg(test)]
 mod alias_tests;
 mod chrome;
-mod commands;
-#[cfg(test)]
-mod commands_tests;
 #[cfg(test)]
 mod corpus_tests;
 mod dashboard;
+mod dashboard_commands;
+#[cfg(test)]
+mod dashboard_commands_tests;
 #[cfg(test)]
 mod dashboard_tests;
 mod doc;
+mod files;
+#[cfg(test)]
+mod files_tests;
 mod frame;
 #[cfg(test)]
 mod guard_matrix_tests;
@@ -26,10 +29,14 @@ mod labels_tests;
 mod leave_tests;
 #[cfg(test)]
 mod nav_tests;
+mod notebook_commands;
+#[cfg(test)]
+mod notebook_commands_tests;
 mod notebook_page;
 #[cfg(test)]
 mod notebook_page_tests;
 mod notebooks;
+mod recent_notes;
 #[cfg(test)]
 mod recent_tests;
 mod registry;

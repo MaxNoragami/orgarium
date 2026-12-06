@@ -28,6 +28,7 @@ blocking = "1.7"
 interprocess = "2"
 notify = "8"
 sha2 = "0.10"
+trash = "5"
 toml_edit = "0.25"
 ignore = "0.4"
 gpui = { package = "gpui-pre", version = "=0.3.6" }

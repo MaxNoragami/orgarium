@@ -2,8 +2,8 @@
 mod view;
 use crate::{InputEvent, InputState};
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, Pixels, Point, ScrollStrategy, SharedString,
-    Subscription, Window, actions,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, ScrollStrategy,
+    SharedString, Subscription, Window, actions,
 };
 use gpui_base::actions::Confirm;
 use gpui_base::{TreeEvent, TreeItem, TreeState};
@@ -130,6 +130,9 @@ pub struct ListState {
     pub(crate) editing: Rc<RefCell<Option<Editing>>>,
     /// Where the selected row's ⋯ is, for Shift+F10 to show the menu there.
     pub(crate) anchor: Rc<Slot<Option<Point<Pixels>>>>,
+    /// Focus handle on the list's outer box, which contains the tree's focus.
+    pub(crate) within: FocusHandle,
+    pub(crate) held: bool,
     _expansion: Subscription,
 }
 
@@ -150,6 +153,8 @@ impl ListState {
             sort: None,
             editing: Rc::default(),
             anchor: Rc::default(),
+            within: cx.focus_handle(),
+            held: false,
             _expansion,
         }
     }
@@ -206,6 +211,12 @@ impl ListState {
     /// Show the rows sorted by the column at `column`, last first when `descending`, as its title's arrow.
     pub fn sorted(&mut self, column: usize, descending: bool, cx: &mut Context<Self>) {
         self.sort = Some((column, descending));
+        cx.notify();
+    }
+
+    /// Keeps the selection visible without focus, e.g. while a row menu is open.
+    pub fn hold(&mut self, held: bool, cx: &mut Context<Self>) {
+        self.held = held;
         cx.notify();
     }
 

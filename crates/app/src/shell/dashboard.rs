@@ -53,7 +53,7 @@ pub struct Dashboard {
     /// The column the rows are sorted by, last first when true. None keeps them newest first.
     pub(super) sort: Option<(usize, bool)>,
     /// The commands shown for a row, and the row they are for.
-    pub(super) menu: Option<super::commands::Open>,
+    pub(super) menu: Option<super::dashboard_commands::Open>,
     _events: [Subscription; 2],
     pub(super) _work: Option<Task<()>>,
     _read: Option<Task<()>>,

@@ -26,6 +26,7 @@ chrono.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
 gpui_platform.workspace = true
+trash.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
