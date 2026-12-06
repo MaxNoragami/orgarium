@@ -344,10 +344,10 @@ impl RenderOnce for Sheet {
                 let (l, t) = (ox + card.left, oy + card.top);
                 let (r, bot) = (l + card.width, f32::from(b.bottom()) - card.bottom);
                 let mut corners = vec![
-                    corner(point(px(l), px(t)), 0.),
+                    corner(point(px(l), px(t)), round),
                     corner(point(px(r), px(t)), round),
                     corner(point(px(r), px(bot)), round),
-                    corner(point(px(l), px(bot)), 0.),
+                    corner(point(px(l), px(bot)), round),
                 ];
                 if let Some((_, p)) = &tab {
                     corners.extend(outline(l, oy + p.top, p.forward, p.length, true));
@@ -374,7 +374,7 @@ impl RenderOnce for Sheet {
                 .top(px(card.top))
                 .w(px(card.width))
                 .bottom(px(card.bottom))
-                .rounded_r(px(round))
+                .rounded(px(round))
                 .shadow(vec![fall])
         });
         let tab = self.tab.map(|(t, p)| {
@@ -402,7 +402,7 @@ impl RenderOnce for Sheet {
             .top(px(card.top))
             .w(px(card.width))
             .bottom(px(card.bottom))
-            .rounded_r(px(round))
+            .rounded(px(round))
             .overflow_hidden()
             // A press on the sheet is the sheet's, not the page's under it.
             .occlude()
