@@ -211,7 +211,8 @@ impl Frame {
         };
         let sidebar = self
             .control(Control::Drawer, ui_kit::Icon::PanelLeft, "Sidebar")
-            .about(format!("Sidebar ({key})"))
+            .about(format!("Keep the sidebar open ({key})"))
+            .on(self.drawer.pinned)
             .on_click(cx.listener(|f, _, window, cx| f.toggle_drawer(window, cx)));
         let step = |f: &Self, s: Step, control, icon, name| {
             f.control(control, icon, name)

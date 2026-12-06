@@ -32,8 +32,8 @@ impl Frame {
         f32::from(window.viewport_size().width) - WIDTH - PAGE_ROOM
     }
 
-    /// The docked divider was let go at `width`: dragged far left, the drawer floats; far right, the notebook's page
-    /// takes the window; else it keeps the width.
+    /// The docked divider was let go at `width`: dragged far left, the drawer unpins and goes; far right, the
+    /// notebook's page takes the window; else it keeps the width.
     pub(super) fn docked_resized(
         &mut self,
         width: f32,
@@ -85,7 +85,7 @@ impl Frame {
     }
 
     /// The drawer's header, a part of the window's: the sidebar button, Back and Forward, and the note's name, where
-    /// the page's header has them, then the notebook's page and the pin.
+    /// the page's header has them, then the notebook's page.
     fn drawer_header(&self, floating: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let quiet = ui_kit::Palette {
             ink: style::muted(),
@@ -99,11 +99,6 @@ impl Frame {
                     f.show_notebook_page(root, w, cx)
                 }
             }));
-        let pin = Button::new("drawer-pin", "", quiet)
-            .icon(Icon::Pin)
-            .label("Keep beside the note")
-            .on(self.drawer.pinned)
-            .on_click(cx.listener(|f, _, w, cx| f.toggle_pin(w, cx)));
         // Back and Forward land where the page's header has them: the card's inset and border move them, the padding
         // and height move them back.
         let (pad, height) = match floating {
@@ -130,7 +125,6 @@ impl Frame {
                     .child(self.title(true, cx)),
             )
             .child(page)
-            .child(pin)
     }
 
     /// The filter, the switch between the list and the tree, and New note and New folder.
@@ -248,14 +242,17 @@ impl Frame {
                 .text_color(style::muted())
                 .child("Let go to open the notebook's page")
         });
+        let weak = cx.weak_entity();
         Some(
-            div()
-                .size_full()
-                .relative()
-                .child(mark.absolute().size_full())
-                .child(panel)
-                .children(hint)
-                .into_any_element(),
+            ui_kit::hover_zone("drawer", move |over, window, cx| {
+                _ = weak.update(cx, |f, cx| f.hover_drawer_or_spine(false, over, window, cx));
+            })
+            .size_full()
+            .relative()
+            .child(mark.absolute().size_full())
+            .child(panel)
+            .children(hint)
+            .into_any_element(),
         )
     }
 
@@ -358,7 +355,7 @@ impl Frame {
             .flex()
             .child(Self::spine_ground())
             .children(under)
-            .child(self.spine(tabs))
+            .child(self.spine(tabs, cx))
             .child(div().flex_1().min_w_0().h_full().flex().child(main))
             .children(over)
             .into_any_element()

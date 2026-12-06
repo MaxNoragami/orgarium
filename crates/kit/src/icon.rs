@@ -22,7 +22,6 @@ pub enum Icon {
     ListTree,
     Minus,
     PanelLeft,
-    Pin,
     Pencil,
     Plus,
     Repeat,
@@ -32,7 +31,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 24] = [
+    pub const ALL: [Icon; 23] = [
         Icon::Check,
         Icon::ChevronDown,
         Icon::ChevronLeft,
@@ -50,7 +49,6 @@ impl Icon {
         Icon::ListTree,
         Icon::Minus,
         Icon::PanelLeft,
-        Icon::Pin,
         Icon::Pencil,
         Icon::Plus,
         Icon::Repeat,
@@ -78,7 +76,6 @@ impl Icon {
             Icon::List => include_bytes!("../icons/list.svg"),
             Icon::ListTree => include_bytes!("../icons/list-tree.svg"),
             Icon::Minus => include_bytes!("../icons/minus.svg"),
-            Icon::Pin => include_bytes!("../icons/pin.svg"),
             Icon::PanelLeft => include_bytes!("../icons/panel-left.svg"),
             Icon::Pencil => include_bytes!("../icons/pencil.svg"),
             Icon::Plus => include_bytes!("../icons/plus.svg"),

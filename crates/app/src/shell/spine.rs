@@ -81,31 +81,38 @@ impl Frame {
             .into_any_element()
     }
 
-    pub(super) fn spine(&self, tabs: Vec<Tab>) -> AnyElement {
+    /// The spine: its tabs under a strip that drags the window. The pointer resting on it opens the drawer.
+    pub(super) fn spine(&self, tabs: Vec<Tab>, cx: &mut Context<Self>) -> AnyElement {
         let top = chrome::drag_area()
             .flex_none()
             .w_full()
             .h(chrome::HEADER_HEIGHT);
-        div()
-            .flex_none()
-            .relative()
-            .w(px(WIDTH))
-            .h_full()
-            .child(top)
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .child(ui_kit::binder(
-                        tabs,
-                        WIDTH,
-                        TOP,
-                        FONT,
-                        (style::paper(), style::edge()),
-                    )),
-            )
-            .into_any_element()
+        let area = self.drawer.spine.clone();
+        let mark = gpui::canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});
+        let weak = cx.weak_entity();
+        ui_kit::hover_zone("spine", move |over, window, cx| {
+            _ = weak.update(cx, |f, cx| f.hover_drawer_or_spine(true, over, window, cx));
+        })
+        .flex_none()
+        .child(mark.absolute().size_full())
+        .relative()
+        .w(px(WIDTH))
+        .h_full()
+        .child(top)
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(ui_kit::binder(
+                    tabs,
+                    WIDTH,
+                    TOP,
+                    FONT,
+                    (style::paper(), style::edge()),
+                )),
+        )
+        .into_any_element()
     }
 }
