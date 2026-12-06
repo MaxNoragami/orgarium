@@ -1,16 +1,18 @@
 //! A window: its frame and header, Back and Forward through what it showed, and the screen it shows now.
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::doc::{LoadedNote, load_note};
+use super::drawer::Drawer;
 use super::header::{Control, SwitchFocus};
 use super::history::{Listing, Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
-use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleSidebar, chrome};
+use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleDrawer, chrome};
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds,
     WindowDecorations, WindowOptions, div, px, size,
 };
+use note_page::style;
 use runtime::CanonicalPath;
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -40,10 +42,7 @@ pub struct Frame {
     pending: Option<Task<()>>,
     _shown_events: Subscription,
     /// The tree of the note's notebook, beside the note.
-    pub(super) sidebar: Option<Entity<NotebookPage>>,
-    pub(super) _sidebar_events: Option<Subscription>,
-    pub(super) split: Entity<ui_kit::SplitState>,
-    pub(super) side_open: bool,
+    pub(super) drawer: Drawer,
 }
 
 impl Frame {
@@ -57,7 +56,7 @@ impl Frame {
         let shell = new_shell(loaded, caret, window, cx);
         let here = Screen::Note(shell.read(cx).here(cx));
         let mut frame = Self::showing(Shown::Note(shell), here, window, cx);
-        frame.sync_sidebar(window, cx);
+        frame.sync_drawer(window, cx);
         frame
     }
 
@@ -75,10 +74,7 @@ impl Frame {
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
             error: None,
             pending: None,
-            sidebar: None,
-            _sidebar_events: None,
-            split: cx.new(|_| ui_kit::SplitState::default()),
-            side_open: super::sidebar::open_by_default(cx),
+            drawer: Drawer::new(cx),
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -105,7 +101,7 @@ impl Frame {
     fn show(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
         self._shown_events = Self::listen(&shown, window, cx);
         (self.shown, self.error) = (shown, None);
-        self.sync_sidebar(window, cx);
+        self.sync_drawer(window, cx);
         self.focus_page(window, cx);
     }
 
@@ -129,7 +125,7 @@ impl Frame {
                 self.settle_focus(window, cx);
             }
         }
-        self.sync_sidebar(window, cx);
+        self.sync_drawer(window, cx);
         cx.notify();
     }
 
@@ -174,9 +170,7 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let NotebookEvent::Open(path) = event else {
-            return;
-        };
+        let NotebookEvent::Open(path) = event;
         let here = self.here(cx);
         self.open_here(path.clone(), Move::New, None, here, window, cx);
     }
@@ -323,6 +317,12 @@ impl Frame {
         cx.notify();
     }
 
+    /// Open the note at `path` in place of what the window shows, as a new screen after it.
+    pub(super) fn open_note(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let here = self.here(cx);
+        self.open_here(path, Move::New, None, here, window, cx);
+    }
+
     /// What the window shows now, as the trail keeps it.
     fn here(&self, cx: &App) -> Screen {
         match &self.shown {
@@ -345,13 +345,38 @@ impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
         let body = match &self.shown {
-            Shown::Note(_) => self
-                .note_body(window)
-                .unwrap_or_else(|| div().into_any_element()),
+            Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
         };
-        let page = chrome::framed(self.header(cx), body, window);
+        let content = div().flex_1().min_w_0().h_full().child(body);
+        let panel = self
+            .drawer_shown(window)
+            .then(|| self.drawer_panel(cx))
+            .flatten();
+        let (main, over) = match (panel, self.docks(window)) {
+            (Some(panel), true) => {
+                let split = &self.drawer.split;
+                let width = super::ui_state::get(cx).width;
+                let docked = ui_kit::split("drawer-split", split, panel, content, style::palette())
+                    .width(width, 180., 480.)
+                    .on_resize(|w, cx| super::ui_state::update(|s| s.width = w, cx));
+                (docked.into_any_element(), None)
+            }
+            (panel, _) => (
+                content.into_any_element(),
+                panel.map(|p| super::drawer::floating(p, cx)),
+            ),
+        };
+        // The header runs the window's width, so a drawer never covers Back, Forward, or the title.
+        let below = div()
+            .size_full()
+            .relative()
+            .flex()
+            .child(self.spine(window, cx))
+            .child(div().flex_1().min_w_0().h_full().flex().child(main))
+            .children(over);
+        let page = chrome::framed(self.header(cx), below.into_any_element(), window);
         let root = div()
             .key_context("App")
             .size_full()
@@ -363,7 +388,7 @@ impl Render for Frame {
             .on_action(cx.listener(|f, _: &GoBack, w, cx| f.step(Step::Back, w, cx)))
             .on_action(cx.listener(|f, _: &GoForward, w, cx| f.step(Step::Forward, w, cx)))
             .on_action(cx.listener(|f, _: &GoHome, w, cx| f.go_home(w, cx)))
-            .on_action(cx.listener(|f, _: &ToggleSidebar, w, cx| f.toggle_sidebar(w, cx)))
+            .on_action(cx.listener(|f, _: &ToggleDrawer, w, cx| f.toggle_drawer(w, cx)))
             .on_action(cx.listener(|f, _: &SwitchFocus, w, cx| f.switch_focus(w, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.defer(super::registry::request_quit)))
             .child(page);

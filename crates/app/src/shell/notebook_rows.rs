@@ -1,6 +1,6 @@
 //! The rows of a notebook's page: its notes as a list, or under their folders, filtered and sorted.
 use super::notebook_commands::FOLDER_ID;
-use super::notebook_page::{Key, Note};
+use super::notebook_tree::{Key, Note};
 use super::shown;
 use gpui::SharedString;
 use std::collections::{BTreeMap, HashMap};

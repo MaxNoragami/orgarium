@@ -15,24 +15,22 @@ actions!(app, [SwitchFocus, FocusPage, NextControl, PrevControl]);
 /// Key context of the header.
 pub const HEADER: &str = "Header";
 
-/// The header's buttons, left to right.
+/// The window's buttons, left to right: Home at the top of the spine, then the header's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
+    Home,
     Back,
     Forward,
-    Home,
-    Sidebar,
     Minimize,
     Maximize,
     Close,
 }
 
 impl Control {
-    pub const ALL: [Control; 7] = [
+    pub const ALL: [Control; 6] = [
+        Control::Home,
         Control::Back,
         Control::Forward,
-        Control::Home,
-        Control::Sidebar,
         Control::Minimize,
         Control::Maximize,
         Control::Close,
@@ -41,7 +39,6 @@ impl Control {
     /// The button's name, for tests and checks.
     pub fn id(self) -> &'static str {
         match self {
-            Control::Sidebar => "sidebar",
             Control::Back => "back",
             Control::Forward => "forward",
             Control::Home => "home",
@@ -67,8 +64,8 @@ pub fn home_about() -> SharedString {
     format!("The dashboard ({key})").into()
 }
 
-/// The key that shows or hides the sidebar: Ctrl+B is bold in the note.
-pub fn sidebar_key(mac: bool) -> &'static str {
+/// The key that opens or closes the drawer: Ctrl+B is bold in the note.
+pub fn drawer_key(mac: bool) -> &'static str {
     if mac { "cmd-\\" } else { "ctrl-\\" }
 }
 
@@ -119,7 +116,6 @@ impl Frame {
             Control::Back => self.history.can(Step::Back),
             Control::Forward => self.history.can(Step::Forward),
             Control::Home => !matches!(self.shown, Shown::Dashboard(_)),
-            Control::Sidebar => matches!(self.shown, Shown::Note(_)) && self.sidebar.is_some(),
             _ => true,
         }
     }
@@ -137,8 +133,8 @@ impl Frame {
             .find(|c| self.focus_of(*c).is_focused(window))
     }
 
-    /// F6: from the page to the sidebar while it shows, to the header's first button that works, and back to the
-    /// page; nothing while the page has a menu, the picker, or the link field open, which keep the keys.
+    /// F6: from the page to the first button that works, and back to the page; nothing while the page has a menu,
+    /// the picker, or the link field open, which keep the keys.
     pub fn switch_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Shown::Note(shell) = &self.shown
             && shell.read(cx).is_leased(cx)
@@ -147,9 +143,6 @@ impl Frame {
         }
         if self.focused(window).is_some() {
             return self.focus_page(window, cx);
-        }
-        if self.shows_sidebar(window) && !self.sidebar_has_keys(window, cx) {
-            return self.focus_sidebar(window, cx);
         }
         self.move_focus(0, 1, window, cx);
     }
@@ -193,10 +186,15 @@ impl Frame {
     }
 }
 
-/// How the header draws: Back, Forward, and Home, the note's name and the last failure, and the window's buttons.
+/// How the header draws: Back and Forward, the note's name and the last failure, and the window's buttons.
 impl Frame {
     /// The icon button for `control`, named `name`, focusable from the keyboard.
-    fn control(&self, control: Control, icon: ui_kit::Icon, name: &'static str) -> ui_kit::Button {
+    pub(super) fn control(
+        &self,
+        control: Control,
+        icon: ui_kit::Icon,
+        name: &'static str,
+    ) -> ui_kit::Button {
         let pal = ui_kit::Palette {
             ink: style::muted(),
             ..style::palette()
@@ -210,7 +208,7 @@ impl Frame {
             .h(px(28.))
     }
 
-    /// Back, Forward, and Home, each with its key in the tooltip.
+    /// Back and Forward, each with its key in the tooltip.
     fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let step = |f: &Self, s: Step, control, icon, name| {
             f.control(control, icon, name)
@@ -231,28 +229,7 @@ impl Frame {
             ui_kit::Icon::ChevronRight,
             "Forward",
         );
-        let home = self
-            .control(Control::Home, ui_kit::Icon::House, "Home")
-            .about(home_about())
-            .on_click(cx.listener(|f, _, window, cx| f.go_home(window, cx)));
-        let sidebar = self.enabled(Control::Sidebar).then(|| {
-            let key = if cfg!(target_os = "macos") {
-                "Cmd+\\"
-            } else {
-                "Ctrl+\\"
-            };
-            self.control(Control::Sidebar, ui_kit::Icon::PanelLeft, "Sidebar")
-                .about(format!("Sidebar ({key})"))
-                .on(self.side_open)
-                .on_click(cx.listener(|f, _, window, cx| f.toggle_sidebar(window, cx)))
-        });
-        div()
-            .flex()
-            .gap_1()
-            .child(back)
-            .child(forward)
-            .child(home)
-            .children(sidebar)
+        div().flex().gap_1().child(back).child(forward)
     }
 
     /// The note's file name and the last thing that went wrong, on the part of the header that drags the window.
@@ -279,6 +256,14 @@ impl Frame {
             }))
     }
 
+    /// `el` taking the header's keys: Tab and the arrows between the window's buttons, and Escape to the page.
+    pub(super) fn header_keys<E: InteractiveElement>(&self, el: E, cx: &mut Context<Self>) -> E {
+        el.key_context(HEADER)
+            .on_action(cx.listener(|f, _: &NextControl, w, cx| f.next_control(1, w, cx)))
+            .on_action(cx.listener(|f, _: &PrevControl, w, cx| f.next_control(-1, w, cx)))
+            .on_action(cx.listener(|f, _: &FocusPage, w, cx| f.focus_page(w, cx)))
+    }
+
     pub(super) fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let conflict = match &self.shown {
             Shown::Note(shell) if shell.read(cx).is_conflict(cx) => {
@@ -286,12 +271,8 @@ impl Frame {
             }
             _ => None,
         };
-        div()
-            .id("header")
-            .key_context(HEADER)
-            .on_action(cx.listener(|f, _: &NextControl, w, cx| f.next_control(1, w, cx)))
-            .on_action(cx.listener(|f, _: &PrevControl, w, cx| f.next_control(-1, w, cx)))
-            .on_action(cx.listener(|f, _: &FocusPage, w, cx| f.focus_page(w, cx)))
+        let header = div().id("header");
+        self.header_keys(header, cx)
             .h(chrome::HEADER_HEIGHT)
             .w_full()
             .flex()
@@ -300,6 +281,7 @@ impl Frame {
             .px_3()
             .font_family(style::SANS)
             .text_size(px(13.))
+            .child(self.home_button(cx))
             .child(self.steps(cx))
             .child(self.title(cx))
             .children(conflict)

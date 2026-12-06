@@ -1,16 +1,14 @@
-//! The sidebar beside a note: its notebook's tree, opening notes in the window, and its keys.
+//! The spine and the drawer: a notebook's tree over the page or beside the note, opened by its tab or its key.
 use super::Shell;
 use super::frame::{Frame, Shown};
-use super::header::Control;
-use super::nav_tests::focused;
-use super::notebook_page_tests::{drawn, notebook};
+use super::notebook_page_tests::{dashboard, drawn, notebook};
 use super::tests::{app, folder, frame, open, real, step_key};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use std::path::{Path, PathBuf};
 use ui_kit::Controls;
 
-/// `plan.org` of the work notebook, open in a window 980 px wide, with the sidebar shown by Ctrl+\.
-fn plan_with_sidebar<'a>(
+/// `plan.org` of the work notebook, open in an active window 980 px wide.
+fn plan<'a>(
     app: &'a mut TestAppContext,
     root: &Path,
 ) -> (Entity<Shell>, PathBuf, &'a mut VisualTestContext) {
@@ -21,18 +19,21 @@ fn plan_with_sidebar<'a>(
     });
     let (shell, cx) = open(app, work.join("meetings/plan.org"));
     cx.simulate_resize(size(px(980.), px(760.)));
-    // Focus leaves a list only in the window that has the keys, as on a desktop.
-    cx.update(|window, _| window.activate_window());
+    // Focus leaves the drawer only in the window that has the keys, as on a desktop; and the drawer comes at once,
+    // as the test's clock does not run its slide.
+    cx.update(|window, cx| {
+        window.activate_window();
+        cx.set_reduce_motion(true);
+    });
     cx.run_until_parked();
-    assert!(
-        !drawn(cx, "sidebar-row-folder:meetings"),
-        "the tests start with it closed"
-    );
-    cx.simulate_keystrokes(toggle());
     (shell, work, cx)
 }
 
-fn toggle() -> &'static str {
+fn root_of(work: &Path) -> PathBuf {
+    work.parent().unwrap().to_path_buf()
+}
+
+fn key() -> &'static str {
     if cfg!(target_os = "macos") {
         "cmd-\\"
     } else {
@@ -41,22 +42,41 @@ fn toggle() -> &'static str {
 }
 
 fn row(path: &Path) -> String {
-    format!("sidebar-row-{}", runtime::encode_path(path))
+    format!("drawer-row-{}", runtime::encode_path(path))
+}
+
+fn tab(root: &Path) -> String {
+    format!("tab-{}", runtime::encode_path(root))
 }
 
 fn shown(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBuf {
     shell.read_with(cx, |s, _| s.path.as_path().to_path_buf())
 }
 
-fn selected(cx: &mut VisualTestContext) -> Option<String> {
+/// Whether the drawer shows, and docked beside the page rather than over it.
+fn drawer(cx: &mut VisualTestContext) -> (bool, bool) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let frame = frame(cx);
+    cx.update(|window, cx| {
+        let f = frame.read(cx);
+        (f.drawer_shown(window), f.docks(window))
+    })
+}
+
+fn selected(cx: &mut VisualTestContext) -> Option<String> {
+    drawer(cx);
+    let frame = frame(cx);
     cx.update(|_, cx| {
-        let side = frame.read(cx).sidebar.clone()?;
-        let list = side.read(cx).list.clone();
+        let tree = frame.read(cx).drawer.tree.clone()?;
+        let list = tree.read(cx).list.clone();
         list.read(cx).selected(cx).map(|s| s.to_string())
     })
+}
+
+fn drawer_has_keys(cx: &mut VisualTestContext) -> bool {
+    let frame = frame(cx);
+    cx.update(|window, cx| frame.read(cx).drawer.focus.contains_focused(window, cx))
 }
 
 fn click(cx: &mut VisualTestContext, name: &str) {
@@ -68,44 +88,36 @@ fn click(cx: &mut VisualTestContext, name: &str) {
 }
 
 #[test]
-fn the_sidebar_shows_the_note_s_notebook_with_the_note_selected_and_hides_again() {
+fn the_key_opens_the_note_s_notebook_over_the_page_with_the_keys_and_escape_closes_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
-    let (_, work, cx) = plan_with_sidebar(&mut app, &real(&dir));
-    assert!(drawn(cx, "sidebar-row-folder:meetings"));
-    assert!(drawn(cx, "sidebar-row-folder:hiring"));
-    assert!(
-        drawn(cx, &row(&work.join("meetings/plan.org"))),
-        "its folder open"
-    );
-    assert!(
-        !drawn(cx, "sidebar-column-0"),
-        "titles only, with no column titles"
-    );
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    assert_eq!(drawer(cx), (false, false), "it starts closed");
+    assert!(drawn(cx, &tab(&work)), "and the notebook has its tab");
+    cx.simulate_keystrokes(key());
+    assert_eq!(drawer(cx), (true, false), "over the page");
+    assert!(drawn(cx, "drawer-row-folder:hiring"));
+    assert!(!drawn(cx, "drawer-column-0"), "titles only");
     assert_eq!(
         selected(cx),
         Some(runtime::encode_path(&work.join("meetings/plan.org")))
     );
-    assert!(drawn(cx, "sidebar"), "and its toggle in the header");
-    cx.simulate_keystrokes(toggle());
-    assert!(!drawn(cx, "sidebar-row-folder:meetings"));
-    cx.simulate_keystrokes(toggle());
-    cx.simulate_resize(size(px(600.), px(760.)));
-    assert!(
-        !drawn(cx, "sidebar-row-folder:meetings"),
-        "a narrow window shows the note alone"
-    );
+    assert!(drawer_has_keys(cx));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(drawer(cx), (false, false));
+    assert!(!drawer_has_keys(cx), "the note has the keys again");
 }
 
 #[test]
-fn a_click_opens_a_note_in_the_window_and_back_returns_with_the_selection() {
+fn a_note_clicked_in_the_drawer_opens_here_and_the_drawer_closes() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
-    let (shell, work, cx) = plan_with_sidebar(&mut app, &real(&dir));
+    let (shell, work, cx) = plan(&mut app, &real(&dir));
+    cx.simulate_keystrokes(key());
     let release = work.join("release.org");
     click(cx, &row(&release));
     assert_eq!(shown(&shell, cx), release);
-    assert_eq!(selected(cx), Some(runtime::encode_path(&release)));
+    assert_eq!(drawer(cx), (false, false), "its work done");
     cx.simulate_keystrokes(step_key(super::history::Step::Back));
     cx.run_until_parked();
     assert_eq!(shown(&shell, cx), work.join("meetings/plan.org"));
@@ -116,51 +128,83 @@ fn a_click_opens_a_note_in_the_window_and_back_returns_with_the_selection() {
 }
 
 #[test]
-fn new_note_in_the_sidebar_opens_in_the_window_and_the_name_opens_the_page() {
+fn pinned_the_drawer_stays_beside_the_note_until_a_narrow_window_floats_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
-    let (shell, work, cx) = plan_with_sidebar(&mut app, &real(&dir));
-    click(cx, "sidebar-new-note");
-    assert_eq!(shown(&shell, cx), work.join("Untitled.org"));
-    click(cx, "sidebar-notebook");
-    let page = frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
-        Shown::Notebook(p) => Some((p.read(cx).root.clone(), p.read(cx).tree)),
-        _ => None,
-    });
-    assert_eq!(page, Some((work, true)), "the notebook's page, as a tree");
+    let (shell, work, cx) = plan(&mut app, &real(&dir));
+    let ui = root_of(&work).join("ui");
+    cx.update(|_, cx| super::ui_state::load_for_test(ui.clone(), cx));
+    cx.simulate_keystrokes(key());
+    click(cx, "drawer-pin");
+    assert_eq!(drawer(cx), (true, true), "docked");
+    let kept = std::fs::read_to_string(&ui).unwrap_or_default();
+    assert!(
+        kept.contains("drawer = pinned"),
+        "and kept for the next launch: {kept}"
+    );
+    click(cx, &row(&work.join("release.org")));
+    assert_eq!(shown(&shell, cx), work.join("release.org"));
+    assert_eq!(drawer(cx), (true, true), "it stays");
+    cx.simulate_resize(size(px(600.), px(760.)));
+    assert_eq!(drawer(cx), (false, false), "a narrow window docks none");
+    cx.simulate_resize(size(px(980.), px(760.)));
+    cx.simulate_keystrokes(key());
+    assert_eq!(drawer(cx), (false, false), "the key hides it, unpinned");
 }
 
 #[test]
-fn f6_goes_from_the_note_to_the_sidebar_to_the_header_and_back() {
+fn a_tab_opens_its_notebook_on_the_dashboard_and_a_note_opens_in_the_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = notebook(&real(&dir));
+    let mut app = app();
+    let (frame, cx) = dashboard(&mut app, &work);
+    cx.update(|window, cx| {
+        window.activate_window();
+        cx.set_reduce_motion(true);
+    });
+    click(cx, &tab(&work));
+    assert_eq!(drawer(cx), (true, false));
+    click(cx, &tab(&work));
+    assert_eq!(drawer(cx), (false, false), "its tab again closes it");
+    click(cx, &tab(&work));
+    click(cx, &row(&work.join("release.org")));
+    let path = frame.read_with(cx, |f: &Frame, cx| {
+        f.shell().map(|s| s.read(cx).path.as_path().to_path_buf())
+    });
+    assert_eq!(path, Some(work.join("release.org")));
+}
+
+#[test]
+fn resting_on_a_tab_opens_its_drawer_without_the_keys_until_the_pointer_leaves() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
-    let (shell, work, cx) = plan_with_sidebar(&mut app, &real(&dir));
-    let plan = work.join("meetings/plan.org");
+    let (_, work, cx) = plan(&mut app, &real(&dir));
     let frame = frame(cx);
-    let in_sidebar = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| frame.read(cx).sidebar_has_keys(window, cx))
+    let hover = |over: bool, cx: &mut VisualTestContext| {
+        let root = work.clone();
+        cx.update(|window, cx| frame.update(cx, |f, cx| f.hover_tab(root, over, window, cx)));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(400));
+        cx.run_until_parked();
     };
-    cx.simulate_keystrokes("f6");
-    assert!(in_sidebar(cx));
-    cx.simulate_keystrokes("down");
-    assert_ne!(selected(cx), Some(runtime::encode_path(&plan)));
-    cx.simulate_keystrokes("f6");
-    assert!(!in_sidebar(cx));
-    assert_eq!(
-        selected(cx),
-        Some(runtime::encode_path(&plan)),
-        "leaving, the selection goes back to the note shown"
-    );
-    assert_eq!(
-        focused(&shell, cx),
-        Some(Control::Home),
-        "the first button that works"
-    );
-    cx.simulate_keystrokes("f6");
-    assert_eq!(focused(&shell, cx), None);
-    let page = cx.update(|window, cx| {
-        let page = shell.read(cx).page.clone();
-        gpui::Focusable::focus_handle(page.read(cx), cx).is_focused(window)
+    hover(true, cx);
+    assert_eq!(drawer(cx), (true, false));
+    assert!(!drawer_has_keys(cx), "the note keeps the keys");
+    hover(false, cx);
+    assert_eq!(drawer(cx), (false, false));
+}
+
+#[test]
+fn the_drawer_s_name_opens_the_notebook_s_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    cx.simulate_keystrokes(key());
+    click(cx, "drawer-notebook");
+    let page = frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
+        Shown::Notebook(p) => Some((p.read(cx).root.clone(), p.read(cx).tree.read(cx).tree())),
+        _ => None,
     });
-    assert!(page, "back on the note");
+    assert_eq!(page, Some((work, true)));
+    assert_eq!(drawer(cx), (false, false));
 }
