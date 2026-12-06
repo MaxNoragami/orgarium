@@ -39,7 +39,6 @@ pub(super) fn stacks(
             .map(|s| match s {
                 Screen::Note(v) => v.path.as_path().to_path_buf(),
                 Screen::Dashboard => PathBuf::from("dashboard"),
-                Screen::Notebook(l) => l.root.clone(),
             })
             .collect()
     };

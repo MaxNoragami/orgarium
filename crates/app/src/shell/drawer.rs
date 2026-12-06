@@ -1,8 +1,9 @@
 //! The drawer: a notebook's tree beside the spine, full height, with a header of its own. It floats over the page as
-//! an outlined card, opened from a notebook's tab or by its key, and closes once used; pinned, it docks beside a
-//! note, flat. With the drawer shown, the pointer on another tab previews that notebook in it.
-use super::frame::{Frame, Move, Shown};
-use super::history::{Listing, Screen};
+//! an outlined card, opened by its key or by the pointer resting on a notebook's tab, and closes once used; pinned, it
+//! docks beside a note, flat. A click on a tab stretches it across the window, the notebook's whole view, with a
+//! strip of the page left showing that brings the page back. With the drawer shown, the pointer on another tab
+//! previews that notebook in it.
+use super::frame::{Frame, Shown};
 use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::registry::listed;
 use super::ui_state;
@@ -49,6 +50,8 @@ pub(super) struct Drawer {
     pub peeking: bool,
     /// The tab under the pointer, which stands out in place of the open one.
     pub hovered: Option<PathBuf>,
+    /// The tab whose click just put the drawer away: the pointer still on it opens nothing until it leaves.
+    pub hushed: Option<PathBuf>,
     /// The pointer is on the binder's cover, which then stands out.
     pub over_cover: bool,
     /// Where the drawer was last drawn, to tell whether the pointer is on it: the drawer moves between floating and
@@ -75,6 +78,7 @@ impl Drawer {
             drag_from: None,
             peeking: false,
             hovered: None,
+            hushed: None,
             over_cover: false,
             area: Rc::default(),
             rise: RISE,
@@ -97,14 +101,13 @@ impl Drawer {
 }
 
 impl Frame {
-    /// The notebook of what the window shows: the note's, or the page's.
+    /// The notebook of what the window shows: the note's.
     pub(super) fn context_notebook(&self, cx: &App) -> Option<PathBuf> {
         match &self.shown {
             Shown::Note(shell) => match shell.read(cx).notebook.read(cx).scope() {
                 Scope::Folder(root) => Some(root.clone()),
                 Scope::Loose(_) => None,
             },
-            Shown::Notebook(page) => Some(page.read(cx).root.clone()),
             Shown::Dashboard(_) => None,
         }
     }
@@ -112,6 +115,7 @@ impl Frame {
     /// After a move: the drawer shows the notebook of what the window shows, with its note selected, and a floating
     /// drawer closes, its work done.
     pub(super) fn sync_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drawer.expanded = false;
         if !self.docks(window) {
             (self.drawer.open, self.drawer.peeking) = (false, false);
         }
@@ -130,7 +134,7 @@ impl Frame {
         if self.drawer.trees.contains_key(root) {
             return;
         }
-        let tree = cx.new(|cx| NotebookTree::side(root.to_path_buf(), window, cx));
+        let tree = cx.new(|cx| NotebookTree::new(root.to_path_buf(), window, cx));
         if self.drawer._events.is_empty() {
             let focus = self.drawer.focus.clone();
             let left =
@@ -168,18 +172,30 @@ impl Frame {
         }
     }
 
+    /// A note chosen in the drawer opens in place of what the window shows; one gone from its folder since the
+    /// drawer read it is not opened, and the drawer reads the folder again.
     fn on_drawer(
         &mut self,
-        _: &Entity<NotebookTree>,
+        tree: &Entity<NotebookTree>,
         event: &NotebookEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let NotebookEvent::Open(path) = event;
-        match self.shell().cloned() {
-            Some(shell) => shell.update(cx, |s, cx| s.open(path.clone(), window, cx)),
-            None => self.open_note(path.clone(), window, cx),
-        }
+        let (path, tree) = (path.clone(), tree.downgrade());
+        let there = runtime::spawn_io(cx, {
+            let path = path.clone();
+            move || path.is_file()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let there = there.await;
+            let _ = this.update_in(cx, |f, window, cx| match (there, f.shell().cloned()) {
+                (false, _) => _ = tree.update(cx, |t, cx| t.gone(&path, cx)),
+                (true, Some(shell)) => shell.update(cx, |s, cx| s.open(path, window, cx)),
+                (true, None) => f.open_note(path, window, cx),
+            });
+        })
+        .detach();
     }
 
     /// The keys left a floating drawer for the page: it closes, unless its menu or a name typed in it has them.
@@ -189,14 +205,16 @@ impl Frame {
             t.menu.is_some() || t.list.read(cx).editing().is_some()
         });
         if !busy && !self.drawer.peeking && !self.docks(window) {
-            self.drawer.open = false;
+            (self.drawer.open, self.drawer.expanded) = (false, false);
             cx.notify();
         }
     }
 
-    /// Whether the drawer is docked beside the page: pinned, beside a note, in a window wide enough.
+    /// Whether the drawer is docked beside the page: pinned, beside a note, in a window wide enough, and not stretched
+    /// across it.
     pub(super) fn docks(&self, window: &Window) -> bool {
         self.drawer.pinned
+            && !self.drawer.expanded
             && matches!(self.shown, Shown::Note(_))
             && self.drawer.tree().is_some()
             && window.viewport_size().width >= px(MIN_WINDOW)
@@ -207,16 +225,22 @@ impl Frame {
         self.drawer.tree().is_some() && (self.drawer.open || self.docks(window))
     }
 
-    /// A click on the tab of `root`: the drawer shows that notebook, with the keys; a floating one showing it already
-    /// closes.
+    /// A click on the tab of `root`: the drawer stretches across the window on that notebook, with the keys; a second
+    /// click brings the page back.
     pub(super) fn toggle_tab(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let showing = self.drawer.chosen.as_deref() == Some(root) && self.drawer.preview.is_none();
-        let floating = self.drawer_shown(window) && !self.docks(window);
-        if showing && floating && !self.drawer.peeking {
+        if showing && self.drawer.expanded && self.drawer_shown(window) {
+            self.drawer.hushed = Some(root.to_path_buf());
             return self.close_drawer(window, cx);
         }
+        self.drawer.hushed = None;
+        self.open_across(root, window, cx);
+    }
+
+    /// The notebook at `root` across the window, in the drawer stretched out.
+    pub(super) fn open_across(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
         self.choose(root, window, cx);
-        self.open_drawer(window, cx);
+        self.set_expanded(true, window, cx);
     }
 
     /// The drawer's key: open it on the notebook of what the window shows, or close it.
@@ -233,7 +257,7 @@ impl Frame {
         self.open_drawer(window, cx);
     }
 
-    fn open_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.drawer.tree() else {
             return;
         };
@@ -245,6 +269,15 @@ impl Frame {
 
     pub(super) fn close_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let had_keys = self.drawer.focus.contains_focused(window, cx);
+        if self.drawer.expanded {
+            // Stretched across, it closes to what it was: docked if pinned, else gone.
+            let d = &mut self.drawer;
+            (d.open, d.peeking, d.hover, d.preview, d.expanded) = (false, false, None, None, false);
+            if had_keys {
+                self.focus_page(window, cx);
+            }
+            return cx.notify();
+        }
         if self.docks(window) {
             self.drawer.pinned = false;
             ui_state::update(|s| s.pinned = false, cx);
@@ -282,7 +315,10 @@ impl Frame {
     ) {
         match over {
             true => self.drawer.hovered = Some(root.clone()),
-            false if self.drawer.hovered.as_ref() == Some(&root) => self.drawer.hovered = None,
+            false if self.drawer.hovered.as_ref() == Some(&root) => {
+                self.drawer.hovered = None;
+                self.drawer.hushed = None;
+            }
             // One move leaves a tab and comes onto the next in either order: leaving this one must not undo that.
             false => return,
         }
@@ -302,6 +338,9 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if over && self.drawer.hushed.as_ref() == Some(&root) {
+            return;
+        }
         if over {
             self.tree_of(&root, window, cx);
             if !self.drawer_shown(window) {
@@ -328,19 +367,5 @@ impl Frame {
             true => self.drawer.hover = None,
             false => self.hover_tab(PathBuf::new(), false, window, cx),
         }
-    }
-
-    /// The notebook's page, as a tree, in place of what the window shows.
-    pub(super) fn show_notebook_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.drawer.root() else {
-            return;
-        };
-        self.close_drawer(window, cx);
-        let listing = Listing {
-            root,
-            tree: true,
-            ..Listing::default()
-        };
-        self.go(Screen::Notebook(listing), Move::New, window, cx);
     }
 }

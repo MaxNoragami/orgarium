@@ -67,14 +67,23 @@ impl Frame {
         super::ui_state::update(|s| s.float_width = width, cx);
     }
 
-    /// Stretch the floating drawer across the window, or bring it back to its width.
-    pub(super) fn set_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
+    /// Stretch the drawer across the window, floating over the page even when pinned, with the keys; or bring it
+    /// back to its width.
+    pub(super) fn set_expanded(
+        &mut self,
+        expanded: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.drawer.expanded = expanded;
+        if expanded {
+            self.open_drawer(window, cx);
+        }
         cx.notify();
     }
 
     /// The drawer's header, a part of the window's: Back and Forward and the note's name, where the page's header has
-    /// them, then New note, New folder, the notebook's page, and the pin.
+    /// them, then New note, New folder, stretching across, and the pin.
     fn drawer_header(
         &self,
         tree: &Entity<NotebookTree>,
@@ -86,10 +95,6 @@ impl Frame {
             ..style::palette()
         };
         let root = tree.read(cx).root.clone();
-        let page = Button::new("drawer-notebook", "", quiet)
-            .icon(Icon::ListTree)
-            .label("Notebook page")
-            .on_click(cx.listener(|f, _, w, cx| f.show_notebook_page(w, cx)));
         let new = |id: &'static str, icon, label: &'static str, folder: bool| {
             let (tree, root) = (tree.clone(), root.clone());
             Button::new(id, "", quiet)
@@ -103,7 +108,6 @@ impl Frame {
                     })
                 })
         };
-        // Floating, it stretches across the window and back; docked, its divider widens it.
         let expanded = self.drawer.expanded;
         let stretch = Button::new("drawer-stretch", "", quiet)
             .icon(if expanded {
@@ -112,11 +116,7 @@ impl Frame {
                 Icon::Maximize
             })
             .label(if expanded { "Narrow" } else { "Stretch across" })
-            .on_click(cx.listener(move |f, _, _, cx| f.set_expanded(!expanded, cx)));
-        let page = match floating {
-            true => stretch,
-            false => page,
-        };
+            .on_click(cx.listener(move |f, _, w, cx| f.set_expanded(!expanded, w, cx)));
         let pin = Button::new("drawer-pin", "", quiet)
             .icon(Icon::PanelLeft)
             .label("Keep beside the note")
@@ -153,7 +153,7 @@ impl Frame {
                 "New folder",
                 true,
             ))
-            .child(page)
+            .child(stretch)
             .child(pin)
     }
 
@@ -345,8 +345,8 @@ impl Frame {
                 // Stretched across, the strip of page left showing brings it back.
                 let back = expanded.then(|| {
                     let weak = cx.weak_entity();
-                    ui_kit::catch("drawer-back", move |_, cx| {
-                        _ = weak.update(cx, |f, cx| f.set_expanded(false, cx))
+                    ui_kit::catch("drawer-back", move |window, cx| {
+                        _ = weak.update(cx, |f, cx| f.close_drawer(window, cx))
                     })
                     .absolute()
                     .top(super::chrome::HEADER_HEIGHT)

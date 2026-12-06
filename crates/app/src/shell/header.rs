@@ -3,7 +3,6 @@ use super::chrome;
 use super::dashboard::Dashboard;
 use super::frame::{Frame, Shown};
 use super::history::Step;
-use super::notebook_page::NotebookPage;
 use gpui::{
     App, Context, FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding,
     ParentElement, SharedString, Styled, Window, actions, div, prelude::FluentBuilder, px,
@@ -148,7 +147,6 @@ impl Frame {
         match &self.shown {
             Shown::Note(shell) => window.focus(&shell.read(cx).page.focus_handle(cx), cx),
             Shown::Dashboard(d) => Dashboard::focus(d, window, cx),
-            Shown::Notebook(p) => NotebookPage::focus(p, window, cx),
         }
         cx.notify();
     }

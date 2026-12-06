@@ -3,8 +3,7 @@ use super::dashboard::{Dashboard, DashboardEvent};
 use super::doc::{LoadedNote, load_note};
 use super::drawer::Drawer;
 use super::header::{Control, SwitchFocus};
-use super::history::{Listing, Moved, Screen, Step, Trail};
-use super::notebook_page::{NotebookEvent, NotebookPage};
+use super::history::{Moved, Screen, Step, Trail};
 use super::registry::{caret_of, focus_existing};
 use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleDrawer, chrome};
 use gpui::{
@@ -20,7 +19,6 @@ use std::path::PathBuf;
 pub(super) enum Shown {
     Note(Entity<Shell>),
     Dashboard(Entity<Dashboard>),
-    Notebook(Entity<NotebookPage>),
 }
 
 /// How a move enters the trail: one step back or forward, or as a new screen after the one shown.
@@ -85,7 +83,6 @@ impl Frame {
         match shown {
             Shown::Note(shell) => cx.subscribe_in(shell, window, Self::on_moved),
             Shown::Dashboard(d) => cx.subscribe_in(d, window, Self::on_dashboard),
-            Shown::Notebook(p) => cx.subscribe_in(p, window, Self::on_notebook),
         }
     }
 
@@ -137,13 +134,7 @@ impl Frame {
     ) {
         let paths = match event {
             DashboardEvent::Open(paths) => paths,
-            DashboardEvent::OpenNotebook(root) => {
-                let listing = Listing {
-                    root: root.clone(),
-                    ..Listing::default()
-                };
-                return self.go(Screen::Notebook(listing), Move::New, window, cx);
-            }
+            DashboardEvent::OpenNotebook(root) => return self.open_across(root, window, cx),
         };
         let Some((first, rest)) = paths.split_first() else {
             return;
@@ -160,18 +151,6 @@ impl Frame {
             })
             .detach();
         }
-    }
-
-    fn on_notebook(
-        &mut self,
-        _: &Entity<NotebookPage>,
-        event: &NotebookEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let NotebookEvent::Open(path) = event;
-        let here = self.here(cx);
-        self.open_here(path.clone(), Move::New, None, here, window, cx);
     }
 
     /// Back or Forward, to whatever the window showed there.
@@ -232,10 +211,6 @@ impl Frame {
                 return self.open_here(path, how, Some(v.caret), here, window, cx);
             }
             Screen::Dashboard => Shown::Dashboard(cx.new(|cx| Dashboard::new(window, cx))),
-            Screen::Notebook(listing) => {
-                let listing = listing.clone();
-                Shown::Notebook(cx.new(|cx| NotebookPage::new(listing, window, cx)))
-            }
         };
         self.show(shown, window, cx);
         self.record(how, here, to);
@@ -273,7 +248,8 @@ impl Frame {
                     let Some(load) = load else {
                         return;
                     };
-                    load.await.map_err(|e| (format!("{path}: {e}"), e.kind()))
+                    load.await
+                        .map_err(|e| (super::shown::open_error(path.as_path(), &e), e.kind()))
                 }
                 Err(e) => Err((e.to_string(), e.kind())),
             };
@@ -327,7 +303,6 @@ impl Frame {
         match &self.shown {
             Shown::Note(shell) => Screen::Note(shell.read(cx).here(cx)),
             Shown::Dashboard(_) => Screen::Dashboard,
-            Shown::Notebook(page) => Screen::Notebook(page.read(cx).listing(cx)),
         }
     }
 
@@ -346,7 +321,6 @@ impl Render for Frame {
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),
-            Shown::Notebook(p) => p.clone().into_any_element(),
         };
         let below = self.columns(body, window, cx);
         let page = chrome::framed(below.into_any_element(), window);

@@ -11,7 +11,6 @@ fn names(trail: &Trail) -> (Vec<String>, Vec<String>) {
     let name = |s: &&Screen| match s {
         Screen::Note(v) => v.path.file_stem(),
         Screen::Dashboard => "dashboard".to_owned(),
-        Screen::Notebook(l) => l.root.display().to_string(),
     };
     let (back, ahead) = trail.stacks();
     (

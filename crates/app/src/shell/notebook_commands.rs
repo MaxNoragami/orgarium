@@ -1,10 +1,10 @@
-//! Row commands on the notebook page.
+//! Row commands in a notebook's drawer.
 use super::files;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::registry::{bin, forget_under, moved, open_under};
 use gpui::{
-    AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
-    SharedString, Styled, Subscription, Task, Window, div,
+    AppContext, ClipboardItem, Context, Entity, Pixels, Point, SharedString, Subscription, Task,
+    Window,
 };
 use note_page::style;
 use std::path::PathBuf;
@@ -295,16 +295,5 @@ impl NotebookTree {
     fn fail(&mut self, why: String, cx: &mut Context<Self>) {
         self.error = Some(why);
         cx.notify();
-    }
-
-    pub(super) fn failure(&self) -> impl IntoElement + use<> {
-        div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
-            .text_color(style::warn())
-            .children(self.error.clone())
     }
 }

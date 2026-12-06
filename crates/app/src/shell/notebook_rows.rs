@@ -13,27 +13,17 @@ const MODIFIED_FROM: f32 = 380.;
 const TAGS_FROM: f32 = 540.;
 const FOLDER_FROM: f32 = 700.;
 
-/// How the notes are shown: as one list or as a tree of folders; and in a drawer, how wide it is, which decides the
+/// How the notes are shown: as one list or as a tree of folders; and how wide the drawer is, which decides the
 /// columns beyond the title.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct View {
     pub tree: bool,
-    /// In a drawer: a note opens on one click, and the columns follow its width.
-    pub side: bool,
     pub width: f32,
 }
 
 impl View {
-    pub(super) fn page(tree: bool) -> Self {
-        View {
-            tree,
-            side: false,
-            width: f32::INFINITY,
-        }
-    }
-
-    /// The columns shown, and what each shows: in a drawer, more as it widens; the folder only in the list, as the
-    /// tree's rows say it.
+    /// The columns shown, and what each shows: more as the drawer widens; the folder only in the list, as the tree's
+    /// rows say it.
     pub(super) fn keys(self) -> Vec<Key> {
         let at = |from: f32| self.width >= from;
         let mut keys = vec![Key::Title];

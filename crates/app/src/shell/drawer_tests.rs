@@ -1,7 +1,7 @@
 //! The spine and the drawer: a notebook's tree over the page or beside the note, opened by its tab or its key.
 use super::Shell;
-use super::frame::{Frame, Shown};
-use super::notebook_page_tests::{dashboard, drawn, notebook};
+use super::frame::Frame;
+use super::notebook_view_tests::{dashboard, drawn, notebook};
 use super::tests::{app, folder, frame, open, real, step_key};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use std::path::{Path, PathBuf};
@@ -157,7 +157,7 @@ fn pinned_the_drawer_stays_beside_the_note_until_a_narrow_window_floats_it() {
 }
 
 #[test]
-fn a_tab_opens_its_notebook_on_the_dashboard_and_a_note_opens_in_the_window() {
+fn a_tab_opens_its_notebook_across_the_dashboard_and_a_note_opens_in_the_window() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
@@ -168,8 +168,18 @@ fn a_tab_opens_its_notebook_on_the_dashboard_and_a_note_opens_in_the_window() {
     });
     click(cx, &tab(&work));
     assert_eq!(drawer(cx), (true, false));
+    assert!(across(cx), "across the window");
     click(cx, &tab(&work));
     assert_eq!(drawer(cx), (false, false), "its tab again closes it");
+    hover(cx, &work, true);
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "and the pointer still on it does not open it again"
+    );
+    hover(cx, &work, false);
+    hover(cx, &work, true);
+    assert_eq!(drawer(cx), (true, false), "until it has left");
     click(cx, &tab(&work));
     click(cx, &row(&work.join("release.org")));
     let path = frame.read_with(cx, |f: &Frame, cx| {
@@ -198,20 +208,77 @@ fn resting_on_a_tab_opens_its_drawer_without_the_keys_until_the_pointer_leaves()
     assert_eq!(drawer(cx), (false, false));
 }
 
+/// Whether the drawer is stretched across the window.
+fn across(cx: &mut VisualTestContext) -> bool {
+    drawer(cx);
+    frame(cx).read_with(cx, |f: &Frame, _| f.drawer.expanded)
+}
+
 #[test]
-fn the_drawer_s_name_opens_the_notebook_s_page() {
+fn a_tab_stretches_its_notebook_across_over_a_docked_drawer_and_the_page_s_strip_brings_it_back() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (_, work, cx) = plan(&mut app, &real(&dir));
     cx.simulate_keystrokes(key());
     click(cx, "drawer-pin");
-    click(cx, "drawer-notebook");
-    let page = frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
-        Shown::Notebook(p) => Some((p.read(cx).root.clone(), p.read(cx).tree.read(cx).tree())),
-        _ => None,
-    });
-    assert_eq!(page, Some((work, true)));
-    assert_eq!(drawer(cx), (false, false));
+    assert_eq!(drawer(cx), (true, true));
+    click(cx, &tab(&work));
+    assert!(across(cx));
+    assert_eq!(drawer(cx), (true, false), "over the page");
+    assert!(drawer_has_keys(cx));
+    click(cx, "drawer-back");
+    assert!(!across(cx));
+    assert_eq!(drawer(cx), (true, true), "docked again");
+    click(cx, &tab(&work));
+    click(cx, &tab(&work));
+    assert_eq!(
+        drawer(cx),
+        (true, true),
+        "and its tab again brings the page back"
+    );
+}
+
+#[test]
+fn a_note_gone_from_its_folder_is_not_opened_and_the_drawer_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (shell, work, cx) = plan(&mut app, &real(&dir));
+    cx.simulate_keystrokes(key());
+    let release = work.join("release.org");
+    let name = row(&release);
+    assert!(drawn(cx, &name));
+    std::fs::remove_file(&release).unwrap();
+    click(cx, &name);
+    assert_eq!(shown(&shell, cx), work.join("meetings/plan.org"));
+    let tree = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.tree().unwrap());
+    let error = tree.read_with(cx, |t, _| t.error.clone());
+    assert_eq!(
+        error.as_deref(),
+        Some("\u{201c}release\u{201d} was moved or deleted.")
+    );
+    assert!(!drawn(cx, &name), "and its row is gone");
+}
+
+#[test]
+fn a_click_on_no_row_selects_none_and_the_keys_come_back_to_the_note_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    cx.simulate_keystrokes(key());
+    assert!(selected(cx).is_some());
+    let body = cx.update(|_, cx| Controls::get(cx, "drawer-body"));
+    let body = body.expect("the list's body is drawn");
+    let below = gpui::point(body.center().x, body.bottom() - px(20.));
+    cx.simulate_click(below, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(selected(cx), None);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes(key());
+    assert_eq!(
+        selected(cx),
+        Some(runtime::encode_path(&work.join("meetings/plan.org"))),
+        "opened again, the keys start at the note shown"
+    );
 }
 
 /// The notebook the drawer shows, by its folder's name.
