@@ -306,3 +306,42 @@ async fn a_loose_note_follows_only_itself(cx: &mut TestAppContext) {
         Some("Note again")
     );
 }
+
+#[gpui::test]
+async fn an_empty_folder_made_or_removed_reaches_the_index(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (tx, rx) = async_channel::unbounded();
+    let store = cx.new(|_| DocumentStore::new());
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store,
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let folders =
+        |cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().folders().to_vec());
+    assert!(folders(cx).is_empty());
+
+    let empty = root.join("empty");
+    fs::create_dir(&empty).unwrap();
+    tx.try_send(Ok(
+        Event::new(EventKind::Create(CreateKind::Folder)).add_path(empty.clone())
+    ))
+    .unwrap();
+    cx.executor().advance_clock(WATCH_DEBOUNCE);
+    cx.run_until_parked();
+    assert_eq!(folders(cx), std::slice::from_ref(&empty));
+
+    fs::remove_dir(&empty).unwrap();
+    tx.try_send(Ok(
+        Event::new(EventKind::Remove(RemoveKind::Folder)).add_path(empty)
+    ))
+    .unwrap();
+    cx.executor().advance_clock(WATCH_DEBOUNCE);
+    cx.run_until_parked();
+    assert!(folders(cx).is_empty());
+}

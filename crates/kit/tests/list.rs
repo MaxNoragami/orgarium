@@ -1,7 +1,8 @@
 //! The list: selection and opening by keys and by mouse, folders, rows that change, sorting, and long lists.
 use gpui::{
-    AppContext, Context, Entity, InteractiveElement, IntoElement, Modifiers, ParentElement, Render,
-    SharedString, Styled, TestAppContext, VisualTestContext, Window, div, hsla, px, size,
+    AppContext, Context, Entity, InteractiveElement, IntoElement, Modifiers, MouseButton,
+    ParentElement, Pixels, Point, Render, SharedString, Styled, TestAppContext, VisualTestContext,
+    Window, div, hsla, point, px, size,
 };
 use ui_kit::{Cell, Column, Controls, ListEvent, ListState, Palette, Row, list};
 
@@ -43,6 +44,7 @@ impl Render for Harness {
                 list(&self.list, palette())
                     .with_menu()
                     .removable()
+                    .movable()
                     .empty("No notes"),
             )
     }
@@ -56,7 +58,7 @@ fn leaf(id: &str) -> Row {
             Cell::Tags(Vec::new()),
             "today".into(),
         ],
-        children: Vec::new(),
+        ..Row::default()
     }
 }
 
@@ -391,4 +393,83 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
         Some("a"),
         "and the list still knows which"
     );
+}
+
+fn center(cx: &mut VisualTestContext, name: &str) -> Point<Pixels> {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|_, cx| Controls::get(cx, name)).unwrap().center()
+}
+
+/// Press on the row `from`, move onto `to`, and let go there.
+fn drag(cx: &mut VisualTestContext, from: &str, to: Point<Pixels>) {
+    let at = center(cx, from);
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(at, MouseButton::Left, none);
+    cx.simulate_mouse_move(at + point(px(0.), px(6.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+}
+
+fn moved(id: &str, into: Option<&str>) -> ListEvent {
+    ListEvent::Moved {
+        id: id.into(),
+        into: into.map(SharedString::from),
+    }
+}
+
+#[gpui::test]
+fn a_row_dragged_onto_a_folder_moves_into_it_and_onto_a_row_into_that_row_s_folder(
+    cx: &mut TestAppContext,
+) {
+    let empty = Row {
+        folder: true,
+        ..leaf("e")
+    };
+    let (h, cx) = open(cx, vec![folder("f", vec![leaf("c")]), leaf("a"), empty]);
+    cx.simulate_keystrokes("right");
+    events(&h, cx);
+    let to = center(cx, "row-f");
+    drag(cx, "row-a", to);
+    assert_eq!(events(&h, cx), [moved("a", Some("f"))]);
+    let to = center(cx, "row-e");
+    drag(cx, "row-a", to);
+    assert_eq!(
+        events(&h, cx),
+        [moved("a", Some("e"))],
+        "a folder with no rows in it"
+    );
+    let to = center(cx, "row-a");
+    drag(cx, "row-c", to);
+    assert_eq!(
+        events(&h, cx),
+        [moved("c", None)],
+        "onto a top-level row: the top"
+    );
+    drag(cx, "row-c", point(px(250.), px(280.)));
+    assert_eq!(
+        events(&h, cx),
+        [moved("c", None)],
+        "below the rows: the top"
+    );
+}
+
+#[gpui::test]
+fn a_row_dropped_where_it_is_or_a_folder_dropped_inside_itself_does_not_move(
+    cx: &mut TestAppContext,
+) {
+    let (h, cx) = open(cx, vec![folder("f", vec![leaf("c"), leaf("d")]), leaf("a")]);
+    cx.simulate_keystrokes("right");
+    events(&h, cx);
+    for (from, to) in [
+        ("row-c", "row-d"),
+        ("row-f", "row-c"),
+        ("row-f", "row-f"),
+        ("row-a", "row-a"),
+    ] {
+        let at = center(cx, to);
+        drag(cx, from, at);
+        assert_eq!(events(&h, cx), [], "{from} onto {to}");
+    }
 }

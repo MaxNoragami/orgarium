@@ -20,8 +20,9 @@ fn write(root: &Path, rel: &str, text: &str) -> PathBuf {
 
 fn found(scope: &Scope) -> Vec<String> {
     let root = scope.root();
-    let (files, _) = scope.scan(|| false);
-    files
+    scope
+        .scan(|| false)
+        .notes
         .iter()
         .map(|f| {
             f.strip_prefix(root)
@@ -61,11 +62,11 @@ fn a_note_outside_any_notebook_is_loose_and_covers_only_itself() {
     let scope = Scope::for_note(&note, &[]);
     assert_eq!(scope, Scope::Loose(note.clone()));
     assert_eq!(scope.root(), root.join("downloads"));
-    let (files, filter) = scope.scan(|| false);
-    assert_eq!(files, std::slice::from_ref(&note));
-    assert!(filter.covers(&note, false));
-    assert!(!filter.covers(&root.join("downloads/other.org"), false));
-    assert!(!filter.is_rule(&root.join("downloads/.gitignore")));
+    let scan = scope.scan(|| false);
+    assert_eq!(scan.notes, std::slice::from_ref(&note));
+    assert!(scan.filter.covers(&note, false));
+    assert!(!scan.filter.covers(&root.join("downloads/other.org"), false));
+    assert!(!scan.filter.is_rule(&root.join("downloads/.gitignore")));
 }
 
 #[test]
@@ -78,7 +79,12 @@ fn outside_a_repository_ignore_files_are_not_followed() {
     write(&root, "d.txt", "");
     let scope = Scope::Folder(root.clone());
     assert_eq!(found(&scope), ["a.org", "sub/b.org"]);
-    assert!(!scope.scan(|| false).1.is_rule(&root.join(".gitignore")));
+    assert!(
+        !scope
+            .scan(|| false)
+            .filter
+            .is_rule(&root.join(".gitignore"))
+    );
 }
 
 #[test]
@@ -107,7 +113,7 @@ fn in_a_repository_the_scan_follows_its_ignore_files() {
         ["keep.tmp.org", "n.org"],
         "the rules above a listed folder apply"
     );
-    let (_, filter) = repo.scan(|| false);
+    let filter = repo.scan(|| false).filter;
     assert!(filter.is_rule(&root.join("docs/.gitignore")));
     assert!(!filter.covers(&root.join("target/new.org"), false));
     assert!(!filter.covers(&root.join("target"), true));
@@ -189,7 +195,7 @@ fn the_scan_and_the_filter_ignore_what_git_ignores() {
         got.sort();
         let ignores = describe(&root);
         assert_eq!(got, want, "case {case}\n{ignores}");
-        let (_, filter) = scope.scan(|| false);
+        let filter = scope.scan(|| false).filter;
         notes.sort();
         notes.dedup();
         for rel in notes.iter().filter(|n| n.ends_with(".org")) {
@@ -215,4 +221,27 @@ fn describe(root: &Path) -> String {
         }
     }
     out
+}
+
+#[test]
+fn the_scan_lists_every_folder_it_covers_with_notes_or_without() {
+    let (_dir, root) = tree();
+    fs::create_dir_all(root.join(".git")).unwrap();
+    write(&root, ".gitignore", "build/\n");
+    write(&root, "a/b/n.org", "");
+    for empty in ["empty/inner", ".hidden", "build/out"] {
+        fs::create_dir_all(root.join(empty)).unwrap();
+    }
+    let scan = Scope::Folder(root.clone()).scan(|| false);
+    let rel: Vec<_> = scan
+        .folders
+        .iter()
+        .map(|f| {
+            f.strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    assert_eq!(rel, ["a", "a/b", "empty", "empty/inner"]);
 }

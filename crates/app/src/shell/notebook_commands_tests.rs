@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Opens the work notebook with `plan.org` recent and selected, and a test trash folder.
-fn page_on_plan<'a>(
+pub(super) fn page_on_plan<'a>(
     app: &'a mut TestAppContext,
     root: &Path,
 ) -> (Entity<Frame>, PathBuf, &'a mut VisualTestContext) {
@@ -40,7 +40,7 @@ fn page_on_plan<'a>(
     (frame, work, cx)
 }
 
-fn with_page<R>(
+pub(super) fn with_page<R>(
     frame: &Entity<Frame>,
     cx: &mut VisualTestContext,
     f: impl FnOnce(&mut NotebookPage, &mut gpui::Context<NotebookPage>) -> R,
@@ -53,7 +53,7 @@ fn with_page<R>(
 }
 
 /// Stands in for the file watcher.
-fn rescan(frame: &Entity<Frame>, cx: &mut VisualTestContext) {
+pub(super) fn rescan(frame: &Entity<Frame>, cx: &mut VisualTestContext) {
     with_page(frame, cx, |p, cx| {
         p.notebook().clone().update(cx, |nb, cx| {
             nb.dispatch_watch_event(&WatchEvent::Rescan, cx)
@@ -62,11 +62,11 @@ fn rescan(frame: &Entity<Frame>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn error(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn error(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<String> {
     with_page(frame, cx, |p, _| p.error.clone())
 }
 
-fn selected(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn selected(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<String> {
     with_page(frame, cx, |p, cx| {
         p.list.read(cx).selected(cx).map(|s| s.to_string())
     })

@@ -1,7 +1,7 @@
 //! How a list draws: its column titles, its rows and their cells, and the buttons a row shows under the pointer.
 use super::{
-    ARROW, BUTTON, Cell, Column, Editing, GAP, INDENT, ListEvent, ListState, Menu, Open, ROW,
-    ROW_GROUP, Remove, Rename, TITLE_PAD,
+    ARROW, BUTTON, Cell, Column, Drawn, Editing, GAP, INDENT, ListEvent, ListState, Menu, Open,
+    ROW, ROW_GROUP, Remove, Rename, TITLE_PAD, drag,
 };
 use crate::{Button, Icon, Palette, Probed, look};
 use gpui::{
@@ -23,6 +23,7 @@ pub struct List {
     menu: bool,
     removable: bool,
     by_key: bool,
+    movable: bool,
 }
 
 /// Draw `state` in `p`.
@@ -35,6 +36,7 @@ pub fn list(state: &Entity<ListState>, p: Palette) -> List {
         menu: false,
         removable: false,
         by_key: false,
+        movable: false,
     }
 }
 
@@ -63,6 +65,12 @@ impl List {
         self
     }
 
+    /// Rows can be dragged onto folders, or to the space below the rows for the top level.
+    pub fn movable(mut self) -> Self {
+        self.movable = true;
+        self
+    }
+
     /// What the list says when it has no rows.
     pub fn empty(mut self, text: impl Into<SharedString>) -> Self {
         self.empty = text.into();
@@ -78,6 +86,9 @@ struct Look {
     name: SharedString,
     menu: bool,
     removable: bool,
+    movable: bool,
+    /// Whether any row has an icon, so the first title leaves room for it.
+    icons: bool,
     editing: Rc<RefCell<Option<Editing>>>,
     anchor: Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
 }
@@ -93,13 +104,16 @@ impl RenderOnce for List {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.p;
         let s = self.state.read(cx);
-        let (tree, cells, sort) = (s.tree.clone(), s.cells.clone(), s.sort);
+        let (tree, drawn, sort) = (s.tree.clone(), s.drawn.clone(), s.sort);
+        let icons = drawn.borrow().values().any(|d| d.icon.is_some());
         let look = Look {
             columns: s.columns.clone(),
             p,
             name: self.name.clone(),
             menu: self.menu,
             removable: self.removable,
+            movable: self.movable,
+            icons,
             editing: s.editing.clone(),
             anchor: s.anchor.clone(),
         };
@@ -113,13 +127,13 @@ impl RenderOnce for List {
             .size_full()
             .list_style(StyleRefinement::default().size_full())
             .item(move |_, entry, at, _, _| {
-                let cells = cells
+                let drawn = drawn
                     .borrow()
                     .get(&entry.item().id)
                     .cloned()
                     .unwrap_or_default();
                 let selected = at.is_selected() && focused;
-                row(entry, selected, &cells, &state, &look).into_any_element()
+                row(entry, selected, &drawn, &state, &look).into_any_element()
             });
         // An empty list still draws its tree, under the words, so it keeps the keys.
         let empty = (!has_rows).then(|| {
@@ -138,7 +152,8 @@ impl RenderOnce for List {
             .relative()
             .child(rows)
             .children(has_rows.then(|| Scrollbar::vertical(&scroll)))
-            .children(empty);
+            .children(empty)
+            .when(self.movable, |d| drag::top(d, &self.state));
         let (menu, removable) = (self.menu, self.removable || self.by_key);
         div()
             .track_focus(&within)
@@ -196,7 +211,7 @@ fn header(
             .mx(px(-TITLE_PAD))
             .flex()
             .when(c.end, |d| d.justify_end())
-            .when(i == 0, |d| d.pl(px(ARROW)))
+            .when(i == 0, |d| d.pl(px(lead(look.icons))))
             .child(title)
     });
     div()
@@ -228,10 +243,14 @@ fn sized<E: Styled>(el: E, column: &Column, more: f32) -> E {
 fn row(
     entry: &TreeEntry,
     selected: bool,
-    cells: &[Cell],
+    drawn: &Drawn,
     state: &Entity<ListState>,
     look: &Look,
 ) -> impl IntoElement + use<> {
+    let icon = match (drawn.icon, entry.is_expanded()) {
+        (Some(Icon::Folder), true) => Some(Icon::FolderOpen),
+        (icon, _) => icon,
+    };
     let (p, list) = (&look.p, look.name.as_ref());
     let id = entry.item().id.clone();
     let arrow = match (entry.is_folder(), entry.is_expanded()) {
@@ -248,15 +267,18 @@ fn row(
     let cells = look
         .columns
         .iter()
-        .zip(cells)
+        .zip(&drawn.cells)
         .enumerate()
         .map(|(i, (c, cell))| {
             let lead = (i == 0).then(|| {
                 let slot = div().flex_none().w(px(ARROW)).flex().items_center();
                 div()
                     .flex_none()
+                    .flex()
+                    .items_center()
                     .pl(px(INDENT * entry.depth() as f32))
                     .child(slot.children(arrow.map(|a| a.draw(12., p.muted))))
+                    .children(icon.map(|i| div().mr(px(ICON_GAP)).child(i.draw(ICON, p.muted))))
             });
             let name = || named(list, format!("row-{id}-{i}"));
             let shown = match (i, &editing) {
@@ -298,6 +320,10 @@ fn row(
     look::item(el, name, state_mark, fills, p.paper, true, p)
         .children(cells)
         .children(buttons(&id, selected, look, ask))
+        .when(look.movable, |el| {
+            let label = drawn.cells.first().map(Cell::text).unwrap_or_default();
+            drag::row(el, state, &id, label, drawn.icon, *p)
+        })
         .on_click(move |e, _, cx| {
             if e.click_count() == 2 {
                 opened(Ask::Open, cx);
@@ -422,6 +448,17 @@ fn content(
                     .probe(SharedString::from(format!("{}-tag-{n}", name())))
                     .when(!selected, |d| d.group_hover(ROW_GROUP, |s| s.bg(lit)))
             })),
+    }
+}
+
+const ICON: f32 = 14.;
+const ICON_GAP: f32 = 6.;
+
+/// How far the first column's text sits in on a top-level row.
+fn lead(icons: bool) -> f32 {
+    match icons {
+        true => ARROW + ICON + ICON_GAP,
+        false => ARROW,
     }
 }
 

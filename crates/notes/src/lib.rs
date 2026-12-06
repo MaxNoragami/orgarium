@@ -1,7 +1,7 @@
 //! Notes in a folder tree: titles, Org IDs, in-memory link resolution, and incremental index state.
 mod scope;
 use org_model::{BlockKind, Document, DrawerBody};
-pub use scope::{Filter, Scope};
+pub use scope::{Filter, Scan, Scope};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -22,6 +22,7 @@ pub struct Note {
 pub struct Index {
     root: PathBuf,
     notes: Vec<Note>,
+    folders: Vec<PathBuf>,
     by_id: HashMap<String, usize>,
     ready: bool,
 }
@@ -207,20 +208,27 @@ impl Index {
         Self {
             root,
             notes,
+            folders: Vec::new(),
             by_id,
             ready,
         }
     }
 
+    pub fn with_folders(mut self, folders: Vec<PathBuf>) -> Self {
+        self.folders = folders;
+        self
+    }
+
     /// Synchronously read every note the folder `root` covers (used by tests and reference checks).
     pub fn scan(root: &Path) -> Self {
         let mut notes = Vec::new();
-        for path in Scope::Folder(root.to_path_buf()).scan(|| false).0 {
+        let scan = Scope::Folder(root.to_path_buf()).scan(|| false);
+        for path in scan.notes {
             if let Ok(src) = std::fs::read_to_string(&path) {
                 notes.extend(notes_in(&org_syntax::parse(&src), &path));
             }
         }
-        Self::from_notes(root.to_path_buf(), notes, true)
+        Self::from_notes(root.to_path_buf(), notes, true).with_folders(scan.folders)
     }
 
     pub fn root(&self) -> &Path {
@@ -229,6 +237,11 @@ impl Index {
 
     pub fn notes(&self) -> &[Note] {
         &self.notes
+    }
+
+    /// The folders under the root, sorted, including those with no notes.
+    pub fn folders(&self) -> &[PathBuf] {
+        &self.folders
     }
 
     pub fn is_ready(&self) -> bool {

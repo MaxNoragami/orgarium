@@ -1,4 +1,4 @@
-//! File operations for the notebook page: name checks, rename, new notes, trash.
+//! File operations for the notebook page: name checks, rename, new notes and folders, trash.
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -54,15 +54,34 @@ pub(super) fn rename_no_overwrite(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Creates an empty `Untitled.org` in `dir`, or `Untitled N.org` if taken.
 pub(super) fn create_untitled(dir: &Path) -> io::Result<PathBuf> {
+    first_free(dir, "Untitled", ".org", |path| {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map(drop)
+    })
+}
+
+/// Creates `Untitled folder` in `dir`, or `Untitled folder N` if taken.
+pub(super) fn create_folder(dir: &Path) -> io::Result<PathBuf> {
+    first_free(dir, "Untitled folder", "", |path| fs::create_dir(path))
+}
+
+/// Runs `create` on `stem` + `ext` in `dir`, then on `stem 2` + `ext` and on, until one is not taken.
+fn first_free(
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+    create: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<PathBuf> {
     for n in 1.. {
-        let name = if n == 1 {
-            "Untitled.org".to_owned()
-        } else {
-            format!("Untitled {n}.org")
+        let path = match n {
+            1 => dir.join(format!("{stem}{ext}")),
+            n => dir.join(format!("{stem} {n}{ext}")),
         };
-        let path = dir.join(name);
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(_) => return Ok(path),
+        match create(&path) {
+            Ok(()) => return Ok(path),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
