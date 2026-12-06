@@ -1,9 +1,18 @@
-//! Text turned a quarter turn clockwise, read top to bottom with the letters' tops to the right, as on a book's
-//! spine. GPUI lays text out only across, so the text is drawn from the font's own outlines as an SVG path, which
+//! Text turned a quarter turn: read down, with the letters' tops to the right, as on an English book's spine; or read
+//! up, with their tops to the left, as on a label down a window's left edge. GPUI lays text out only across, so the text is drawn from the font's own outlines as an SVG path, which
 //! GPUI then paints in the text's colour, as an icon.
 use gpui::{AnyElement, Hsla, IntoElement, Styled, px, svg};
 use std::fmt::Write;
 use ttf_parser::{Face, OutlineBuilder};
+
+/// Which way turned text reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// Top to bottom, the letters' tops to the right: a quarter turn clockwise.
+    Down,
+    /// Bottom to top, the letters' tops to the left: a quarter turn the other way.
+    Up,
+}
 
 /// The text, turned: its SVG, and its width and height in px.
 #[derive(Clone, Debug, PartialEq)]
@@ -15,7 +24,7 @@ pub struct Turned {
 
 /// `text` in the face `font` at `size` px, turned, cut short with an ellipsis to fit in `room` px. None if the font
 /// does not read or has none of the text's letters.
-pub fn turn(font: &[u8], text: &str, size: f32, room: f32) -> Option<Turned> {
+pub fn turn(font: &[u8], text: &str, size: f32, room: f32, reading: Reading) -> Option<Turned> {
     let face = Face::parse(font, 0).ok()?;
     let scale = size / face.units_per_em() as f32;
     let advance = |c: char| {
@@ -39,8 +48,11 @@ pub fn turn(font: &[u8], text: &str, size: f32, room: f32) -> Option<Turned> {
     let mut path = Turn {
         out: String::new(),
         scale,
+        ascent,
         descent,
         pen: 0.,
+        length: length(&glyphs),
+        reading,
     };
     for (glyph, step) in &glyphs {
         face.outline_glyph(*glyph, &mut path);
@@ -59,8 +71,15 @@ pub fn turn(font: &[u8], text: &str, size: f32, room: f32) -> Option<Turned> {
 }
 
 /// `text` turned, in `color`, as [`turn`] makes it; nothing where it cannot be made.
-pub fn sideways(font: &[u8], text: &str, size: f32, room: f32, color: Hsla) -> Option<AnyElement> {
-    let t = turn(font, text, size, room)?;
+pub fn sideways(
+    font: &[u8],
+    text: &str,
+    size: f32,
+    room: f32,
+    reading: Reading,
+    color: Hsla,
+) -> Option<AnyElement> {
+    let t = turn(font, text, size, room, reading)?;
     Some(
         svg()
             .data(&t.svg)
@@ -72,19 +91,28 @@ pub fn sideways(font: &[u8], text: &str, size: f32, room: f32, color: Hsla) -> O
     )
 }
 
-/// Glyph outlines, from font units with y up across the line, to px turned clockwise: a point at `x` along the line
-/// and `y` above the baseline lands `y - descent` from the left and `x` from the top.
+/// Glyph outlines, from font units with y up across the line, to px turned a quarter turn. Read down, a point at
+/// `x` along the line and `y` above the baseline lands `y - descent` from the left and `x` from the top; read up, it
+/// lands `ascent - y` from the left and `x` from the bottom.
 struct Turn {
     out: String,
     scale: f32,
+    ascent: f32,
     descent: f32,
     /// How far along the line the glyph being drawn starts, in px.
     pen: f32,
+    /// The whole line's length, in px.
+    length: f32,
+    reading: Reading,
 }
 
 impl Turn {
     fn at(&self, x: f32, y: f32) -> (f32, f32) {
-        ((y - self.descent) * self.scale, self.pen + x * self.scale)
+        let along = self.pen + x * self.scale;
+        match self.reading {
+            Reading::Down => ((y - self.descent) * self.scale, along),
+            Reading::Up => ((self.ascent - y) * self.scale, self.length - along),
+        }
     }
 
     fn point(&mut self, x: f32, y: f32) {

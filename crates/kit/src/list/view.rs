@@ -221,7 +221,6 @@ fn header(
         let weak = state.downgrade();
         let title = Button::new(named(name, format!("column-{i}")), c.title.clone(), p)
             .when_some(arrow, Button::end_icon)
-            .about(format!("Sort by {}", c.title))
             .tab_stop(false)
             .px(px(TITLE_PAD))
             .on_click(move |_, _, cx| _ = weak.update(cx, |_, cx| cx.emit(ListEvent::Sort(i))));

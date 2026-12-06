@@ -89,7 +89,6 @@ impl Render for NotebookPage {
         let p = style::palette();
         let root = self.root.clone();
         let name = Button::new("notebook-name", self.name.clone(), p)
-            .about(shown::folder(&self.root, shown::home().as_deref()))
             .on_click(move |_, _, cx| cx.reveal_path(&root));
         let view = Segmented::new("view", "View", p)
             .tabs()

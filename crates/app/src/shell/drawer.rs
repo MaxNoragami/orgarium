@@ -4,8 +4,7 @@
 use super::frame::{Frame, Move, Shown};
 use super::history::{Listing, Screen};
 use super::notebook_tree::{NotebookEvent, NotebookTree};
-use super::registry::{listed, names};
-use super::shown;
+use super::registry::listed;
 use super::ui_state;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement,
@@ -349,11 +348,9 @@ impl Frame {
             ..style::palette()
         };
         let root = tree.read(cx).root.clone();
-        let notebook = shown::notebook(&root, &names(cx), shown::home().as_deref());
         let page = Button::new("drawer-notebook", "", quiet)
             .icon(Icon::ListTree)
-            .label(format!("{notebook}'s page"))
-            .about(format!("Open {notebook}'s page"))
+            .label("Notebook page")
             .on_click(cx.listener(|f, _, w, cx| f.show_notebook_page(w, cx)));
         let new = |id: &'static str, icon, label: &'static str, folder: bool| {
             let (tree, root) = (tree.clone(), root.clone());

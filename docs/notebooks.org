@@ -41,7 +41,7 @@ Settings that should travel with the notes are Org's own: ~#+TODO~, ~#+FILETAGS~
 
 * A notebook is named by the user or by its folder
 
-A notebook shows its ~name~ from ~config.toml~. Without one, it shows its folder's name, such as =work= for =~/work=, and =~= shows as Home. Its full path shows in a tooltip over the name.
+A notebook shows its ~name~ from ~config.toml~. Without one, it shows its folder's name, such as =work= for =~/work=, and =~= shows as Home. Its full path shows in the dashboard's list of notebooks.
 
 A folder deep in a repository, such as =~/src/orgarium/docs=, shows as =docs=, and two folders with the same name look alike. A ~name~ in the config tells them apart. The app makes up no longer names, so one rule covers every notebook.
 

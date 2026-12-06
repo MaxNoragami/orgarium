@@ -1,10 +1,12 @@
 //! A binder's tab: a strip in a notebook's pastel against the window's left edge. Expanded, as the open notebook's
 //! or under the pointer, it reaches across the spine and shows the notebook's name, turned down it; the width moves
-//! there and back as a transition, so a tab coming out and another going back in cross over.
-use crate::{Palette, Probed, tooltip::tip};
+//! there and back as a transition, so a tab coming out and another going back in cross over. It has no tooltip: it
+//! shows its name when it stands out, and a screen reader reads the name.
+use crate::Probed;
 use gpui::{
-    App, ClickEvent, Hsla, IntoElement, ParentElement, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, ease_out_quint, prelude::FluentBuilder, px,
+    App, Bounds, ClickEvent, Hsla, IntoElement, ParentElement, Path, PathBuilder, Pixels,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div,
+    ease_out_quint, point, prelude::FluentBuilder, px,
 };
 use gpui_base::motion::{Transition, transition};
 use std::rc::Rc;
@@ -14,24 +16,37 @@ use std::time::Duration;
 pub const TEXT: f32 = 11.;
 pub const ROOM: f32 = 120.;
 /// How much of a retracted tab shows.
-pub const RETRACTED: f32 = 8.;
+pub const RETRACTED: f32 = 12.;
 /// How long a tab takes to come out or go back.
 pub const MOVE: Duration = Duration::from_millis(180);
 /// The space at a tab's ends, around the name.
 const ENDS: f32 = 10.;
+/// How much of each outer corner is cut away, as on an index tab: a little across, more along the side, so the
+/// outer edge tapers; and how softly the cuts meet the sides.
+const CUT_ACROSS: f32 = 5.;
+const CUT_ALONG: f32 = 12.;
+const SOFT: f32 = 1.5;
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// Which side a tab is fixed to: it is flat there, grows away from it, and has its cut corners on the other side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attach {
+    /// The page's side, so the tab sticks out of the notes toward the window's edge, as a bookmark does.
+    Page,
+    /// The window's edge.
+    Edge,
+}
 
 #[derive(IntoElement)]
 pub struct BinderTab {
     id: SharedString,
     name: SharedString,
-    about: Option<SharedString>,
     tint: (Hsla, Hsla),
     open: bool,
     expanded: bool,
+    attach: Attach,
     width: f32,
-    p: Palette,
     font: Option<&'static [u8]>,
     handler: Option<Handler>,
 }
@@ -42,17 +57,15 @@ pub fn binder_tab(
     name: impl Into<SharedString>,
     tint: (Hsla, Hsla),
     width: f32,
-    p: Palette,
 ) -> BinderTab {
     BinderTab {
         id: id.into(),
         name: name.into(),
-        about: None,
         tint,
         open: false,
         expanded: false,
+        attach: Attach::Page,
         width,
-        p,
         font: None,
         handler: None,
     }
@@ -71,15 +84,15 @@ impl BinderTab {
         self
     }
 
-    /// Draw the name, turned, in the face `font`; without one the tab is a plain strip.
-    pub fn font(mut self, font: &'static [u8]) -> Self {
-        self.font = Some(font);
+    /// Fix the tab to `attach`, the page's side unless said otherwise.
+    pub fn attach(mut self, attach: Attach) -> Self {
+        self.attach = attach;
         self
     }
 
-    /// Its tooltip, in place of the name.
-    pub fn about(mut self, about: impl Into<SharedString>) -> Self {
-        self.about = Some(about.into());
+    /// Draw the name, turned, in the face `font`; without one the tab is a plain strip.
+    pub fn font(mut self, font: &'static [u8]) -> Self {
+        self.font = Some(font);
         self
     }
 
@@ -92,11 +105,12 @@ impl BinderTab {
 impl RenderOnce for BinderTab {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (deep, pastel) = self.tint;
-        let tip_text = self.about.clone().unwrap_or_else(|| self.name.clone());
         let id = self.id.clone();
-        let turned = (self.font).and_then(|f| crate::sideways::turn(f, &self.name, TEXT, ROOM));
+        let up = crate::sideways::Reading::Up;
+        let turned = (self.font).and_then(|f| crate::sideways::turn(f, &self.name, TEXT, ROOM, up));
         let (across, along) = turned.as_ref().map_or((0., 16.), |t| (t.width, t.height));
-        let label = (self.font).and_then(|f| crate::sideways(f, &self.name, TEXT, ROOM, deep));
+        let label = (self.font).and_then(|f| crate::sideways(f, &self.name, TEXT, ROOM, up, deep));
+        let attach = self.attach;
         let target = if self.expanded { self.width } else { RETRACTED };
         let policy = Transition::new(MOVE).ease(ease_out_quint());
         let width = transition((self.id.clone(), "width"), px(target), policy, window, cx);
@@ -118,11 +132,57 @@ impl RenderOnce for BinderTab {
             .overflow_hidden()
             .h(px(along + 2. * ENDS))
             .w(width)
-            .rounded_r(px(6.))
-            .bg(pastel)
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |b, _, window, _| {
+                        if let Some(path) = shape(b) {
+                            window.paint_path(path, pastel);
+                        }
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
             .child(name)
             .active(|s| s.opacity(0.85))
-            .tooltip(tip(tip_text, self.p))
             .when_some(self.handler, |b, f| b.on_click(move |e, w, cx| f(e, w, cx)))
     }
+}
+
+/// The tab's outline in `b`: flat against the window's edge, its outer edge tapering to cut corners, each joint
+/// softened by a short curve.
+fn shape(b: Bounds<Pixels>) -> Option<Path<Pixels>> {
+    let (x, y, w, h) = (b.left(), b.top(), b.size.width, b.size.height);
+    let across = px(CUT_ACROSS).min(w * 0.45);
+    let along = px(CUT_ALONG).min(h * 0.3);
+    let soft = px(SOFT);
+    // A short step along the cut from each of its ends, where a joint's curve meets it.
+    let len = (f32::from(across).powi(2) + f32::from(along).powi(2))
+        .sqrt()
+        .max(1.);
+    let (sx, sy) = (
+        soft * (f32::from(across) / len),
+        soft * (f32::from(along) / len),
+    );
+    let (right, bottom) = (x + w, y + h);
+    let mut p = PathBuilder::fill();
+    p.move_to(point(x, y));
+    p.line_to(point(right - across - soft, y));
+    p.curve_to(point(right - across + sx, y + sy), point(right - across, y));
+    p.line_to(point(right - sx, y + along - sy));
+    p.curve_to(point(right, y + along + soft), point(right, y + along));
+    p.line_to(point(right, bottom - along - soft));
+    p.curve_to(
+        point(right - sx, bottom - along + sy),
+        point(right, bottom - along),
+    );
+    p.line_to(point(right - across + sx, bottom - sy));
+    p.curve_to(
+        point(right - across - soft, bottom),
+        point(right - across, bottom),
+    );
+    p.line_to(point(x, bottom));
+    p.close();
+    p.build().ok()
 }
