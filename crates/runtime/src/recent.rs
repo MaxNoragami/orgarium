@@ -45,6 +45,26 @@ impl RecentNotes {
         self.0.len() != before
     }
 
+    /// `from` moved to `to`: a note there, or every note under a folder there, keeps its place under its new path.
+    pub fn moved(&mut self, from: &Path, to: &Path) {
+        for note in &mut self.0 {
+            if let Ok(rest) = note.path.strip_prefix(from) {
+                note.path = if rest.as_os_str().is_empty() {
+                    to.to_path_buf()
+                } else {
+                    to.join(rest)
+                };
+            }
+        }
+    }
+
+    /// Take `path` off the list, and every note under it if it is a folder. True if the list changed.
+    pub fn remove_under(&mut self, path: &Path) -> bool {
+        let before = self.0.len();
+        self.0.retain(|n| !n.path.starts_with(path));
+        self.0.len() != before
+    }
+
     /// The caret `path` was left at, if the list has it.
     pub fn caret_of(&self, path: &Path) -> Option<usize> {
         self.0.iter().find(|n| n.path == path).map(|n| n.caret)

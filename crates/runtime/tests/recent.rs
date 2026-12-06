@@ -194,3 +194,21 @@ async fn two_concurrent_flushes_both_wait_for_in_flight_write(cx: &mut TestAppCo
     assert!(done2.load(Ordering::Acquire));
     assert_eq!(load_recent(&file).unwrap().0, mk(2));
 }
+
+#[test]
+fn a_moved_note_or_folder_keeps_its_notes_in_place_under_their_new_paths() {
+    let mut list = RecentNotes::default();
+    for (path, caret) in [("/w/a.org", 1), ("/w/m/b.org", 2), ("/w/mm/c.org", 3)] {
+        list.opened(Path::new(path), caret);
+    }
+    list.moved(Path::new("/w/m"), Path::new("/w/meetings"));
+    assert_eq!(
+        paths(&list),
+        ["/w/mm/c.org", "/w/meetings/b.org", "/w/a.org"].map(Path::new),
+        "m/ only, not mm/"
+    );
+    list.moved(Path::new("/w/a.org"), Path::new("/w/alpha.org"));
+    assert_eq!(list.caret_of(Path::new("/w/alpha.org")), Some(1));
+    assert!(list.remove_under(Path::new("/w/meetings")));
+    assert_eq!(paths(&list), ["/w/mm/c.org", "/w/alpha.org"].map(Path::new));
+}
