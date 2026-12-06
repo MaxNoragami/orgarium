@@ -6,11 +6,14 @@ use super::history::Step;
 use super::notebook_page::NotebookPage;
 use gpui::{
     App, Context, FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding,
-    ParentElement, SharedString, Styled, Window, actions, div, px,
+    ParentElement, SharedString, Styled, Window, actions, div, prelude::FluentBuilder, px,
 };
 use note_page::style;
 
 actions!(app, [SwitchFocus, FocusPage, NextControl, PrevControl]);
+
+/// The width Back and Forward take together.
+pub(super) const STEPS: f32 = 76.;
 
 /// Key context of the header.
 pub const HEADER: &str = "Header";
@@ -209,7 +212,7 @@ impl Frame {
     }
 
     /// Back and Forward, each with its key in the tooltip.
-    fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let step = |f: &Self, s: Step, control, icon, name| {
             f.control(control, icon, name)
                 .about(about(s))
@@ -229,11 +232,17 @@ impl Frame {
             ui_kit::Icon::ChevronRight,
             "Forward",
         );
-        div().flex().gap_1().child(back).child(forward)
+        div()
+            .flex_none()
+            .w(px(STEPS))
+            .flex()
+            .gap_1()
+            .child(back)
+            .child(forward)
     }
 
     /// The note's file name and the last thing that went wrong, on the part of the header that drags the window.
-    fn title(&self, cx: &App) -> impl IntoElement {
+    pub(super) fn title(&self, named: bool, cx: &App) -> impl IntoElement + use<> {
         let (name, error) = match &self.shown {
             Shown::Note(shell) => {
                 let s = shell.read(cx);
@@ -241,6 +250,7 @@ impl Frame {
             }
             _ => (None, self.error.clone()),
         };
+        let name = name.filter(|_| named);
         chrome::drag_area()
             .flex()
             .gap_2()
@@ -264,7 +274,16 @@ impl Frame {
             .on_action(cx.listener(|f, _: &FocusPage, w, cx| f.focus_page(w, cx)))
     }
 
-    pub(super) fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The page's header: Back and Forward unless the drawer, open over or beside it, has them in its own header at
+    /// the same place, or their place where it is over them; the note's name; and the window's buttons.
+    pub(super) fn header(
+        &self,
+        steps: bool,
+        spaced: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        // Docked, the drawer's header names the note, at the place the page's would.
+        let named = steps || spaced;
         let conflict = match &self.shown {
             Shown::Note(shell) if shell.read(cx).is_conflict(cx) => {
                 Some(chrome::conflict(shell, cx))
@@ -281,9 +300,10 @@ impl Frame {
             .px_3()
             .font_family(style::SANS)
             .text_size(px(13.))
-            .child(self.home_button(cx))
-            .child(self.steps(cx))
-            .child(self.title(cx))
+            .when(steps, |d| d.child(self.steps(cx)))
+            // Under the floating drawer, their place is kept, so the note's name does not move.
+            .when(spaced, |d| d.child(div().flex_none().w(px(STEPS))))
+            .child(self.title(named, cx))
             .children(conflict)
             .child(self.window_controls(cx))
     }

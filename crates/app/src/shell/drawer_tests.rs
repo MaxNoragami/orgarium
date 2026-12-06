@@ -13,9 +13,13 @@ fn plan<'a>(
     root: &Path,
 ) -> (Entity<Shell>, PathBuf, &'a mut VisualTestContext) {
     let work = notebook(root);
+    let personal = root.join("personal");
+    std::fs::create_dir_all(&personal).unwrap();
+    std::fs::write(personal.join("ideas.org"), "#+title: Ideas\n").unwrap();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_listed(vec![folder(work.clone())], cx);
+        let listed = vec![folder(work.clone()), folder(personal)];
+        super::registry::set_listed(listed, cx);
     });
     let (shell, cx) = open(app, work.join("meetings/plan.org"));
     cx.simulate_resize(size(px(980.), px(760.)));
@@ -68,7 +72,7 @@ fn selected(cx: &mut VisualTestContext) -> Option<String> {
     drawer(cx);
     let frame = frame(cx);
     cx.update(|_, cx| {
-        let tree = frame.read(cx).drawer.tree.clone()?;
+        let tree = frame.read(cx).drawer.tree()?;
         let list = tree.read(cx).list.clone();
         list.read(cx).selected(cx).map(|s| s.to_string())
     })
@@ -207,4 +211,107 @@ fn the_drawer_s_name_opens_the_notebook_s_page() {
     });
     assert_eq!(page, Some((work, true)));
     assert_eq!(drawer(cx), (false, false));
+}
+
+/// The notebook the drawer shows, by its folder's name.
+fn showing(cx: &mut VisualTestContext) -> Option<String> {
+    drawer(cx);
+    let frame = frame(cx);
+    cx.update(|_, cx| {
+        let root = frame.read(cx).drawer.root()?;
+        Some(root.file_name()?.to_string_lossy().into_owned())
+    })
+}
+
+fn hover(cx: &mut VisualTestContext, root: &Path, over: bool) {
+    let (frame, root) = (frame(cx), root.to_path_buf());
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.hover_tab(root, over, window, cx)));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+}
+
+#[test]
+fn with_the_drawer_pinned_the_pointer_on_another_tab_shows_that_notebook_until_it_leaves() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let personal = root_of(&work).join("personal");
+    cx.simulate_keystrokes(key());
+    click(cx, "drawer-pin");
+    assert_eq!(showing(cx).as_deref(), Some("work"));
+    // Off the drawer, where the pin's click left the pointer: a preview stays while the pointer is on the drawer.
+    let off = |cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(gpui::point(px(900.), px(600.)), None, Modifiers::none());
+    };
+    off(cx);
+    hover(cx, &personal, true);
+    assert_eq!(
+        showing(cx).as_deref(),
+        Some("personal"),
+        "a glance shows it"
+    );
+    assert!(drawn(cx, &row(&personal.join("ideas.org"))));
+    assert_eq!(drawer(cx), (true, true), "docked still");
+    hover(cx, &personal, false);
+    assert_eq!(showing(cx).as_deref(), Some("work"), "and goes back");
+    click(cx, &tab(&personal));
+    off(cx);
+    hover(cx, &personal, false);
+    assert_eq!(showing(cx).as_deref(), Some("personal"), "a click keeps it");
+}
+
+#[test]
+fn a_tab_under_the_pointer_stands_out_in_place_of_the_open_notebook_s() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let personal = root_of(&work).join("personal");
+    let width = |cx: &mut VisualTestContext, root: &Path| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let name = tab(root);
+        cx.update(|_, cx| Controls::get(cx, &name))
+            .unwrap()
+            .size
+            .width
+    };
+    assert!(
+        width(cx, &work) > width(cx, &personal),
+        "the open notebook's stands out"
+    );
+    let frame = frame(cx);
+    let p = personal.clone();
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.hover_tab(p, true, window, cx)));
+    assert!(
+        width(cx, &personal) > width(cx, &work),
+        "the one under the pointer, in its place"
+    );
+}
+
+#[test]
+fn moving_straight_from_one_tab_to_the_next_shows_the_next_whichever_way_the_move_is_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let personal = root_of(&work).join("personal");
+    hover(cx, &personal, true);
+    assert_eq!(showing(cx).as_deref(), Some("personal"));
+    let frame = frame(cx);
+    let (w, p) = (work.clone(), personal.clone());
+    cx.update(|window, cx| {
+        frame.update(cx, |f, cx| {
+            f.hover_tab(w, true, window, cx);
+            f.hover_tab(p, false, window, cx);
+        })
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    cx.run_until_parked();
+    assert_eq!(showing(cx).as_deref(), Some("work"));
+    assert_eq!(
+        drawer(cx),
+        (true, false),
+        "still open, as the pointer is on a tab"
+    );
 }

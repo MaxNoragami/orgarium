@@ -349,34 +349,39 @@ impl Render for Frame {
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
         };
-        let content = div().flex_1().min_w_0().h_full().child(body);
-        let panel = self
-            .drawer_shown(window)
-            .then(|| self.drawer_panel(cx))
-            .flatten();
-        let (main, over) = match (panel, self.docks(window)) {
-            (Some(panel), true) => {
-                let split = &self.drawer.split;
+        // Back and Forward sit at one place: in the page's header, or in the drawer's when it is over or beside it.
+        let docks = self.docks(window);
+        let floats = self.drawer_shown(window) && !docks;
+        let presence = ui_kit::motion::presence("drawer", floats, window, cx);
+        let card = !docks && presence > 0.001;
+        let content = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(self.header(!docks && !card, card, cx))
+            .child(div().flex_1().min_h_0().child(body));
+        let main = match docks.then(|| self.drawer_panel(false, cx)).flatten() {
+            Some(panel) => {
                 let width = super::ui_state::get(cx).width;
-                let docked = ui_kit::split("drawer-split", split, panel, content, style::palette())
+                let split = &self.drawer.split;
+                ui_kit::split("drawer-split", split, panel, content, style::palette())
                     .width(width, 180., 480.)
-                    .on_resize(|w, cx| super::ui_state::update(|s| s.width = w, cx));
-                (docked.into_any_element(), None)
+                    .on_resize(|w, cx| super::ui_state::update(|s| s.width = w, cx))
+                    .into_any_element()
             }
-            (panel, _) => (
-                content.into_any_element(),
-                panel.map(|p| super::drawer::floating(p, cx)),
-            ),
+            None => content.into_any_element(),
         };
-        // The header runs the window's width, so a drawer never covers Back, Forward, or the title.
+        let over = card.then(|| self.drawer_panel(true, cx)).flatten();
         let below = div()
             .size_full()
             .relative()
             .flex()
             .child(self.spine(window, cx))
             .child(div().flex_1().min_w_0().h_full().flex().child(main))
-            .children(over);
-        let page = chrome::framed(self.header(cx), below.into_any_element(), window);
+            .children(over.map(|p| super::drawer::floating(p, presence)));
+        let page = chrome::framed(below.into_any_element(), window);
         let root = div()
             .key_context("App")
             .size_full()
