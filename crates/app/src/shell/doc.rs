@@ -283,6 +283,9 @@ impl Shell {
                 })?
                 .or_else(|| (path != self.path).then(|| caret_of(&path, cx)).flatten()),
         };
+        if path != self.path {
+            self.forget_if_unwritten(cx);
+        }
         if *self.notebook.read(cx).scope() != scope {
             self.notebook = acquire_notebook(scope, cx);
             self._notebook_events = cx.subscribe(&self.notebook, Self::on_index);
@@ -319,6 +322,7 @@ impl Shell {
     }
 
     fn finish_close(&mut self, path: &CanonicalPath, discard: bool, cx: &mut Context<Self>) {
+        self.forget_if_unwritten(cx);
         self.store.update(cx, |st, cx| {
             if discard {
                 st.discard(path);
@@ -327,6 +331,27 @@ impl Shell {
             }
         });
         left(path, self.caret(cx), cx);
+    }
+
+    /// The note shown is being left. One never written, such as a note opened by a name with no file yet and left
+    /// empty, leaves its notebook and the recent notes, as there is nothing there to open.
+    fn forget_if_unwritten(&self, cx: &mut Context<Self>) {
+        if !self.store.read(cx).is_clean(&self.path, cx) {
+            return;
+        }
+        let (path, notebook) = (self.path.clone(), self.notebook.downgrade());
+        let file = path.as_path().to_path_buf();
+        let there = runtime::spawn_io(cx, move || file.exists());
+        cx.spawn(async move |_, cx| {
+            if there.await {
+                return;
+            }
+            cx.update(|cx| {
+                _ = notebook.update(cx, |nb, cx| nb.forget(path.as_path(), cx));
+                super::recent_notes::forget(path.as_path(), cx);
+            })
+        })
+        .detach();
     }
 
     /// Save the note and let it go, so the window can show something else. The caret it was left at, once done.

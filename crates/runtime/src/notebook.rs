@@ -345,6 +345,13 @@ impl Notebook {
         }));
     }
 
+    /// Drop `path` from the index, as for a note shown but never written.
+    pub fn forget(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.index.remove(path.to_path_buf()) {
+            self.publish(cx);
+        }
+    }
+
     fn publish(&mut self, cx: &mut Context<Self>) {
         let snap = self.index.snapshot();
         self.snapshot = Arc::clone(&snap);

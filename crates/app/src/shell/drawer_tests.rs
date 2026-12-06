@@ -383,3 +383,38 @@ fn moving_straight_from_one_tab_to_the_next_shows_the_next_whichever_way_the_mov
         "still open, as the pointer is on a tab"
     );
 }
+
+#[test]
+fn a_note_opened_by_a_name_with_no_file_and_left_empty_leaves_the_drawer_and_the_recent_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = notebook(&root);
+    let mut app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        super::registry::set_recent_file_for_test(root.join("recent"), cx);
+        super::registry::set_listed(vec![folder(work.clone())], cx);
+    });
+    let fresh = work.join("fresh.org");
+    let (shell, cx) = open(&mut app, fresh.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        cx.set_reduce_motion(true);
+    });
+    cx.run_until_parked();
+    // Listed as the window shows it, once the notebook's first scan is done, which would otherwise drop it.
+    let (notebook, path) = shell.read_with(cx, |s, _| (s.notebook.clone(), s.path.clone()));
+    notebook.update(cx, |nb, cx| nb.update_from_text(&path, "", cx));
+    cx.simulate_keystrokes(key());
+    assert!(drawn(cx, &row(&fresh)), "shown, it is listed");
+    cx.simulate_keystrokes("escape");
+    let frame = frame(cx);
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.go_home(window, cx)));
+    cx.run_until_parked();
+    assert!(!fresh.exists());
+    let recent = cx.update(|_, cx| super::registry::recent(cx).caret_of(&fresh));
+    assert_eq!(recent, None, "the recent notes forget it");
+    click(cx, &tab(&work));
+    assert!(drawn(cx, &row(&work.join("release.org"))));
+    assert!(!drawn(cx, &row(&fresh)), "and so does the drawer");
+}
