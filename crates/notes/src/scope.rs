@@ -40,17 +40,21 @@ impl Scope {
         }
     }
 
-    /// The notes in scope, sorted, and the filter for changes after the scan. Stops early once `cancelled`.
-    pub fn scan(&self, mut cancelled: impl FnMut() -> bool) -> (Vec<PathBuf>, Filter) {
+    /// Reads what the scope covers. Stops early once `cancelled`.
+    pub fn scan(&self, mut cancelled: impl FnMut() -> bool) -> Scan {
         let mut filter = self.filter();
         let root = match self {
             Scope::Loose(file) => {
-                let files = if file.is_file() {
+                let notes = if file.is_file() {
                     vec![file.clone()]
                 } else {
                     Vec::new()
                 };
-                return (files, filter);
+                return Scan {
+                    notes,
+                    folders: Vec::new(),
+                    filter,
+                };
             }
             Scope::Folder(root) => root,
         };
@@ -69,7 +73,7 @@ impl Scope {
                 filter.read_rules(dir, &dir.join(".gitignore"));
             }
         }
-        let mut files = Vec::new();
+        let (mut notes, mut folders) = (Vec::new(), Vec::new());
         let mut stack = vec![root.clone()];
         while let Some(dir) = stack.pop() {
             if cancelled() {
@@ -89,15 +93,30 @@ impl Scope {
                     continue;
                 }
                 if kind.is_dir() {
+                    folders.push(path.clone());
                     stack.push(path);
                 } else {
-                    files.push(path);
+                    notes.push(path);
                 }
             }
         }
-        files.sort();
-        (files, filter)
+        notes.sort();
+        folders.sort();
+        Scan {
+            notes,
+            folders,
+            filter,
+        }
     }
+}
+
+/// What a scan found, sorted, and the filter for changes after it.
+#[derive(Debug)]
+pub struct Scan {
+    pub notes: Vec<PathBuf>,
+    /// Every folder under the root that the notebook covers, with notes or without.
+    pub folders: Vec<PathBuf>,
+    pub filter: Filter,
 }
 
 /// Which paths a scanned notebook covers, so its watcher skips the rest.

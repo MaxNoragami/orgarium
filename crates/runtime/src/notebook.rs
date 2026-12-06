@@ -27,6 +27,7 @@ impl Drop for CancelOnDrop {
 pub struct LiveIndex {
     root: PathBuf,
     files: BTreeMap<PathBuf, (u64, Option<Vec<Note>>)>,
+    folders: Vec<PathBuf>,
     gen_seq: u64,
     scan_floor: u64,
     ready: bool,
@@ -37,6 +38,7 @@ impl LiveIndex {
         Self {
             root,
             files: BTreeMap::new(),
+            folders: Vec::new(),
             gen_seq: 0,
             scan_floor: 0,
             ready: false,
@@ -90,6 +92,13 @@ impl LiveIndex {
         changed
     }
 
+    /// Takes the folders a scan found; returns `true` if they changed.
+    pub fn set_folders(&mut self, folders: Vec<PathBuf>) -> bool {
+        let changed = self.folders != folders;
+        self.folders = folders;
+        changed
+    }
+
     /// Prune entries absent from `seen` at or before `scan_gen` and mark the index ready.
     pub fn finish_scan(&mut self, scan_gen: u64, seen: &HashSet<PathBuf>) -> bool {
         let mut changed = false;
@@ -119,7 +128,8 @@ impl LiveIndex {
             .flatten()
             .cloned()
             .collect();
-        Arc::new(Index::from_notes(self.root.clone(), notes, self.ready))
+        let index = Index::from_notes(self.root.clone(), notes, self.ready);
+        Arc::new(index.with_folders(self.folders.clone()))
     }
 }
 
@@ -264,11 +274,16 @@ impl Notebook {
                 cx.background_executor().clone(),
                 Arc::clone(&cancel),
             );
-            let (files, filter) =
-                unblock(&bg, move || scope.scan(|| wc.load(Ordering::Acquire))).await;
+            let scan = unblock(&bg, move || scope.scan(|| wc.load(Ordering::Acquire))).await;
+            let (files, folders, filter) = (scan.notes, scan.folders, scan.filter);
             if cancel.load(Ordering::Acquire)
                 || this
-                    .update(cx, |nb, _| nb.filter = Arc::new(filter))
+                    .update(cx, |nb, cx| {
+                        nb.filter = Arc::new(filter);
+                        if nb.index.set_folders(folders) {
+                            nb.publish(cx);
+                        }
+                    })
                     .is_err()
             {
                 return;
