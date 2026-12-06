@@ -201,6 +201,7 @@ impl Frame {
             .size_full()
             .relative()
             .flex()
+            .child(Self::spine_ground())
             .children(under)
             .child(self.spine(tabs))
             .child(div().flex_1().min_w_0().h_full().flex().child(main))

@@ -67,6 +67,20 @@ impl Frame {
         tabs
     }
 
+    /// The spine's faint tint, as a binder's, so the page's own tab shows white against it. It lies under everything
+    /// in the spine's column, the sheet a docked drawer's tab runs into among it.
+    pub(super) fn spine_ground() -> AnyElement {
+        let tint = ui_kit::solid(style::ink().opacity(0.035), style::paper());
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .w(px(WIDTH))
+            .bg(tint)
+            .into_any_element()
+    }
+
     pub(super) fn spine(&self, tabs: Vec<Tab>) -> AnyElement {
         let top = chrome::drag_area()
             .flex_none()

@@ -2,7 +2,7 @@
 //! the sheet a tab opens. Each tab is a trapezoid with smooth corners, fixed to the page's side and narrowing toward
 //! the window's edge, its name turned up it. The front tab, open or under the pointer, stands out a little further
 //! and over its neighbours. A tab whose drawer is open is drawn by [`sheet`] instead, as one shape with the drawer.
-use crate::shape::{Corner, corner, smooth, smooth_line};
+use crate::shape::{Corner, corner, smooth};
 use crate::sideways::{Reading, turn};
 use crate::{Icon, Probed};
 use gpui::{
@@ -104,9 +104,10 @@ pub fn layout(tabs: &[Tab], font: &[u8], top: f32) -> Vec<Place> {
             None => turn(font, &t.name, TEXT, ROOM, Reading::Up)
                 .map_or((ICON, ICON), |n| (n.width, n.height)),
         };
-        let rest = across + 2. * ACROSS;
+        // Whole pixels, so the tabs' straight edges fall on one column and stay crisp.
+        let rest = (across + 2. * ACROSS).round();
         let forward = rest + FORWARD;
-        let length = along + 2. * (Place::slope(forward) + ENDS);
+        let length = (along + 2. * (Place::slope(forward) + ENDS)).round();
         places.push(Place {
             top: at,
             length,
@@ -149,8 +150,9 @@ impl RenderOnce for Binder {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let places = layout(&self.tabs, self.font, self.top);
         // Back to front: the tabs in order, then the page's, then the one under the pointer over them all.
+        // The tabs from the bottom up, so each lies over the one below and casts its shadow on it.
         let rank = |t: &Tab| (t.merged as u8) + 2 * (t.front as u8);
-        let mut order: Vec<usize> = (0..self.tabs.len()).collect();
+        let mut order: Vec<usize> = (0..self.tabs.len()).rev().collect();
         order.sort_by_key(|i| rank(&self.tabs[*i]));
         let policy = Transition::new(MOVE).ease(ease_out_quint());
         let mut drawn = Vec::new();
@@ -191,6 +193,16 @@ fn outline(right: f32, top: f32, w: f32, length: f32, feet: bool) -> Vec<Corner>
     ]
 }
 
+/// `corners` moved half a pixel in, so a 1 px line along a whole-pixel edge covers one column rather than smearing
+/// over two.
+fn crisp(corners: &[Corner]) -> Vec<Corner> {
+    let half = px(0.5);
+    corners
+        .iter()
+        .map(|c| corner(point(c.at.x - half, c.at.y + half), c.radius))
+        .collect()
+}
+
 /// One tab, laid at `p` and `w` px out: its shade and outline, its name, and its click and hover. The page's tab, in
 /// `page`'s fill and outline, runs into the page on soft feet, outlined round the tab alone.
 fn tab(t: &Tab, p: Place, w: f32, font: &[u8], page: Option<(Hsla, Hsla)>) -> AnyElement {
@@ -200,37 +212,32 @@ fn tab(t: &Tab, p: Place, w: f32, font: &[u8], page: Option<(Hsla, Hsla)>) -> An
         |_, _, _| {},
         move |b: Bounds<Pixels>, _, window, _| {
             let (right, top) = (f32::from(b.right()), f32::from(b.top()));
-            if let Some((fill, line)) = page {
-                let edge = outline(right, top, w, p.length, true);
-                // Past the feet the line runs on along the page's edge, so they curve into it, then stops.
-                let mut open = vec![corner(point(px(right), px(top + p.length + FOOT * 2.)), 0.)];
-                open.extend(edge.iter().copied());
-                open.push(corner(point(px(right), px(top - FOOT * 2.)), 0.));
-                if let Some(path) = smooth(&edge, None) {
-                    window.paint_path(path, fill);
-                }
-                if let Some(path) = smooth_line(&open, 1.) {
-                    window.paint_path(path, line);
-                }
-                return;
-            }
             let edge = outline(right, top, w, p.length, false);
-            if front {
-                for (dy, a) in [(1.5, 0.07), (3., 0.04)] {
-                    let fall: Vec<_> = edge
-                        .iter()
-                        .map(|c| corner(point(c.at.x, c.at.y + px(dy)), c.radius))
-                        .collect();
-                    if let Some(path) = smooth(&fall, None) {
-                        window.paint_path(path, hsla(0., 0., 0., a));
-                    }
+            // No outline, as paper tabs have none: a soft shadow below and toward the window's edge, built of
+            // copies of the tab each a little further and fainter, as GPUI blurs boxes alone. The front tab and the
+            // page's lift a little more.
+            let lifted = front || page.is_some();
+            let fall: &[(f32, f32, f32)] = match lifted {
+                true => &[
+                    (-0.5, 1., 0.06),
+                    (-1., 2., 0.045),
+                    (-1.5, 3.5, 0.03),
+                    (-2., 5., 0.018),
+                ],
+                false => &[(-0.5, 1., 0.05), (-1., 2., 0.03), (-1.5, 3., 0.015)],
+            };
+            for &(dx, dy, a) in fall {
+                let moved: Vec<_> = edge
+                    .iter()
+                    .map(|c| corner(point(c.at.x + px(dx), c.at.y + px(dy)), c.radius))
+                    .collect();
+                if let Some(path) = smooth(&moved, None) {
+                    window.paint_path(path, hsla(0., 0., 0., a));
                 }
             }
+            let fill = page.map_or(pastel, |(fill, _)| fill);
             if let Some(path) = smooth(&edge, None) {
-                window.paint_path(path, pastel);
-            }
-            if let Some(path) = smooth(&edge, Some(1.)) {
-                window.paint_path(path, deep.opacity(0.28));
+                window.paint_path(path, fill);
             }
         },
     );
@@ -348,7 +355,7 @@ impl RenderOnce for Sheet {
                 if let Some(path) = smooth(&corners, None) {
                     window.paint_path(path, fill);
                 }
-                if let Some(path) = smooth(&corners, Some(1.)) {
+                if let Some(path) = smooth(&crisp(&corners), Some(1.)) {
                     window.paint_path(path, edge);
                 }
             },
