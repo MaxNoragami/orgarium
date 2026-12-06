@@ -14,6 +14,7 @@ pub mod look;
 pub mod menu;
 pub mod probe;
 pub mod segmented;
+pub mod split;
 pub mod tooltip;
 
 pub use button::Button;
@@ -22,6 +23,7 @@ pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
 pub use list::{Cell, Column, ListEvent, ListState, Row, list};
 pub use segmented::Segmented;
+pub use split::{Split, SplitState, split};
 
 pub use probe::{Controls, Probed};
 
