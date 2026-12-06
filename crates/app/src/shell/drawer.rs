@@ -301,8 +301,26 @@ impl Frame {
     }
 
     /// Whether the drawer is docked beside the page: pinned, beside a note, in a window wide enough.
+    /// Home's drawer never docks: Home has no notes of its own to sit beside.
     pub(super) fn docks(&self, window: &Window) -> bool {
-        self.drawer.pinned && self.room_to_dock(window) && self.drawer.has_view()
+        self.drawer.pinned
+            && self.room_to_dock(window)
+            && self.drawer.chosen != Book::Home
+            && self.drawer.has_view()
+    }
+
+    /// The book the sidebar button would pin: the one the floating drawer shows, else the note's.
+    fn book_to_pin(&self, window: &Window, cx: &gpui::App) -> Book {
+        match self.drawer_shown(window) && !self.docks(window) {
+            true => self.drawer.chosen.clone(),
+            false => self.context_book(cx),
+        }
+    }
+
+    /// Whether the sidebar button does something: beside a note, pinning a notebook's drawer or unpinning it. A page
+    /// is the drawer already, and Home's drawer does not dock.
+    pub(super) fn sidebar_works(&self, window: &Window, cx: &gpui::App) -> bool {
+        !self.on_page() && (self.docks(window) || self.book_to_pin(window, cx) != Book::Home)
     }
 
     /// Whether the drawer is shown now, docked or floating.
@@ -331,10 +349,10 @@ impl Frame {
     /// The sidebar button and Ctrl+\\: beside a note, dock the drawer, or let it float again. A page is the drawer at
     /// full width, with no drawer to pin, so there they do nothing.
     pub(super) fn toggle_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.on_page() {
+        if !self.sidebar_works(window, cx) {
             return;
         }
-        let book = self.context_book(cx);
+        let book = self.book_to_pin(window, cx);
         if self.pinned_view(window) {
             return self.set_pinned(false, window, cx);
         }

@@ -46,7 +46,7 @@ pub struct Frame {
     pub(super) tab_menu: Option<super::spine_menu::TabMenu>,
     /// Listing or unlisting a notebook.
     pub(super) work: Option<Task<()>>,
-    /// The sidebar button does something, as of the last frame drawn: beside a note, not on a page.
+    /// The sidebar button does something, as of the last frame drawn.
     pub(super) sidebar_works: bool,
 }
 
@@ -346,7 +346,7 @@ impl Frame {
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
-        self.sidebar_works = !self.on_page();
+        self.sidebar_works = self.sidebar_works(window, cx);
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),

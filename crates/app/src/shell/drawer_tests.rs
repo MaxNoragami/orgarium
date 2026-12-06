@@ -378,6 +378,17 @@ fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_
     assert_eq!(showing(cx).as_deref(), Some("Home"));
     let plan = runtime::encode_path(&work.join("meetings/plan.org"));
     assert!(drawn(cx, &format!("home-row-{plan}")), "the recent notes");
+    let pins = frame(cx).read_with(cx, |f: &Frame, _| f.enabled(super::header::Control::Drawer));
+    assert!(
+        !pins,
+        "Home's drawer does not dock, so the sidebar button rests"
+    );
+    cx.simulate_keystrokes(key());
+    assert_eq!(
+        drawer(cx),
+        (true, false),
+        "nor does its key pin the note's notebook"
+    );
     click(cx, "tab-home");
     let home = frame(cx).read_with(cx, |f: &Frame, _| matches!(f.shown, Shown::Dashboard(_)));
     assert!(home, "its tab again: its page, the dashboard");

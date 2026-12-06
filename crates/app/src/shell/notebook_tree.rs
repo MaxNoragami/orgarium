@@ -62,8 +62,7 @@ pub struct NotebookTree {
     sort: (Key, bool),
     ready: bool,
     reading: bool,
-    /// The row to select once the notes first have their times and so their order: the one left selected, or the
-    /// first.
+    /// The row left selected, to select again once the notebook is read.
     pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
     pub(super) error: Option<String>,
@@ -292,6 +291,12 @@ impl NotebookTree {
         self.folders = index.folders().iter().map(|f| relative(&root, f)).collect();
         self.ready = index.is_ready();
         self.show(cx);
+        // Once the notebook is read, its rows are all there to pick the one left selected from.
+        if self.ready
+            && let Some(pick) = self.pick.take()
+        {
+            self.select(pick, cx);
+        }
         if !self.reading {
             self.reading = true;
             self._read = Some(cx.spawn(async move |this, cx| {
@@ -307,9 +312,6 @@ impl NotebookTree {
                 let _ = this.update(cx, |p, cx| {
                     (p.modified, p.reading) = (read, false);
                     p.show(cx);
-                    if let Some(pick) = p.pick.take() {
-                        p.select(pick.or_else(|| p.first(cx)), cx);
-                    }
                 });
             }));
         }
@@ -378,20 +380,6 @@ impl NotebookTree {
         if let Some(id) = id {
             self.list.update(cx, |l, cx| l.select(&id, cx));
         }
-    }
-
-    /// The id of the first note listed.
-    fn first(&self, cx: &App) -> Option<SharedString> {
-        let filter = self.filter.read(cx).value().to_string();
-        let (key, last_first) = self.sort;
-        let kept = self.notes.iter().filter(|n| matches(n, &filter));
-        let first = kept.min_by(|a, b| {
-            let order = compare(key, a, b, &self.modified);
-            if last_first { order.reverse() } else { order }
-        });
-        first
-            .filter(|_| !self.tree())
-            .map(|n| runtime::encode_path(&n.path).into())
     }
 
     /// Whether `id` is among the rows built from `kept` and `dirs`.

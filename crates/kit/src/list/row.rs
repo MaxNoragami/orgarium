@@ -90,7 +90,13 @@ pub(super) fn row(
     let (opened, menu) = (ask.clone(), ask.clone());
     let wanted = look.menu;
     let one_click = look.open_on_click && !entry.is_folder() && !drawn.folder;
-    let fill = look::item(fill, name.clone(), state_mark, fills, p.paper, true, p)
+    // The pointer lights the fill while it is anywhere on the row, gap included, so it passes from row to row with
+    // no unlit gap between them.
+    let lit = look::hover(p);
+    let fill = look::item(fill, name.clone(), state_mark, fills, p.paper, false, p)
+        .when(!selected && !here, |f| {
+            f.group_hover(ROW_GROUP, move |s| s.bg(lit))
+        })
         .children(cells)
         .children(buttons(&id, selected, look, ask));
     // The fill sits inside the row with a gap above and below, so the pointer's and the selection's never touch; the

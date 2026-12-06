@@ -3,9 +3,17 @@ mod list_support;
 use list_support::*;
 
 #[gpui::test]
-fn the_first_row_starts_selected_and_the_arrows_and_enter_open_another(cx: &mut TestAppContext) {
+fn no_row_starts_selected_down_starts_at_the_first_and_enter_opens_another(
+    cx: &mut TestAppContext,
+) {
     let (h, cx) = open(cx, vec![leaf("a"), leaf("b"), leaf("c")]);
-    assert_eq!(selected(&h, cx).as_deref(), Some("a"));
+    assert_eq!(selected(&h, cx), None);
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        selected(&h, cx).as_deref(),
+        Some("a"),
+        "Down starts at the first"
+    );
     cx.simulate_keystrokes("down down up");
     assert_eq!(selected(&h, cx).as_deref(), Some("b"));
     cx.simulate_keystrokes("enter");
@@ -13,10 +21,17 @@ fn the_first_row_starts_selected_and_the_arrows_and_enter_open_another(cx: &mut 
 }
 
 #[gpui::test]
+fn up_with_no_row_selected_starts_at_the_last(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![leaf("a"), leaf("b"), leaf("c")]);
+    cx.simulate_keystrokes("up");
+    assert_eq!(selected(&h, cx).as_deref(), Some("c"));
+}
+
+#[gpui::test]
 fn a_folder_opens_by_enter_or_right_and_closes_by_left(cx: &mut TestAppContext) {
     let (h, cx) = open(cx, vec![folder("f", vec![leaf("f/a")]), leaf("b")]);
     assert!(!drawn(cx, "row-f/a"));
-    cx.simulate_keystrokes("enter");
+    cx.simulate_keystrokes("down enter");
     assert!(drawn(cx, "row-f/a"), "Enter opens a folder");
     assert_eq!(events(&h, cx), [], "and opens nothing else");
     cx.simulate_keystrokes("left");
@@ -51,7 +66,7 @@ fn a_double_click_opens_a_row_and_a_single_click_selects_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn new_rows_keep_the_selection_and_the_open_folders_or_select_the_first(cx: &mut TestAppContext) {
+fn new_rows_keep_the_selection_and_the_open_folders_or_select_none(cx: &mut TestAppContext) {
     let rows = || {
         vec![
             leaf("a"),
@@ -60,17 +75,13 @@ fn new_rows_keep_the_selection_and_the_open_folders_or_select_the_first(cx: &mut
         ]
     };
     let (h, cx) = open(cx, rows());
-    cx.simulate_keystrokes("down right down down");
+    cx.simulate_keystrokes("down down right down down");
     assert_eq!(selected(&h, cx).as_deref(), Some("f/y"));
     set_rows(&h, rows().into_iter().skip(1).collect(), cx);
     assert_eq!(selected(&h, cx).as_deref(), Some("f/y"), "kept by its id");
     assert!(drawn(cx, "row-f/x"), "and the folder stays open");
     set_rows(&h, vec![leaf("c"), leaf("d")], cx);
-    assert_eq!(
-        selected(&h, cx).as_deref(),
-        Some("c"),
-        "the first, once it is gone"
-    );
+    assert_eq!(selected(&h, cx), None, "none, once it is gone");
     set_rows(&h, Vec::new(), cx);
     assert_eq!(selected(&h, cx), None);
     assert!(!drawn(cx, "row-c"));
@@ -149,7 +160,7 @@ fn an_empty_list_keeps_the_keys_and_passes_on_those_it_does_not_take(cx: &mut Te
         "a key bound around the list reaches it"
     );
     set_rows(&h, vec![leaf("a"), leaf("b")], cx);
-    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("down down");
     assert_eq!(selected(&h, cx).as_deref(), Some("b"));
 }
 
@@ -263,6 +274,8 @@ fn marked(cx: &mut VisualTestContext, name: &str) -> bool {
 #[gpui::test]
 fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext) {
     let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
+    assert!(!marked(cx, "row-a"), "none selected, none marked");
+    cx.simulate_keystrokes("down");
     assert!(marked(cx, "row-a"), "focused: the selected row is marked");
     cx.update(|window, cx| {
         let elsewhere = cx.focus_handle();

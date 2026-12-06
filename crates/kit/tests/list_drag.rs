@@ -30,7 +30,7 @@ fn a_row_dragged_onto_a_folder_moves_into_it_and_onto_a_row_into_that_row_s_fold
         ..leaf("e")
     };
     let (h, cx) = open(cx, vec![folder("f", vec![leaf("c")]), leaf("a"), empty]);
-    cx.simulate_keystrokes("right");
+    cx.simulate_keystrokes("down right");
     events(&h, cx);
     let to = center(cx, "row-f");
     drag(cx, "row-a", to);
@@ -62,7 +62,7 @@ fn a_row_dropped_where_it_is_or_a_folder_dropped_inside_itself_does_not_move(
     cx: &mut TestAppContext,
 ) {
     let (h, cx) = open(cx, vec![folder("f", vec![leaf("c"), leaf("d")]), leaf("a")]);
-    cx.simulate_keystrokes("right");
+    cx.simulate_keystrokes("down right");
     events(&h, cx);
     for (from, to) in [
         ("row-c", "row-d"),

@@ -182,8 +182,16 @@ impl RenderOnce for List {
             .children(empty)
             .when(self.movable, |d| drag::top(d, &self.state));
         let (menu, removable) = (self.menu, self.removable || self.by_key);
+        // With no row selected, Down starts at the first row and Up at the last, rather than one past them.
+        let (down, up) = (self.state.clone(), self.state.clone());
         div()
             .track_focus(&within)
+            .capture_action(move |_: &gpui_base::actions::SelectDown, _, cx| {
+                down.update(cx, |s, cx| s.select_end(false, cx));
+            })
+            .capture_action(move |_: &gpui_base::actions::SelectUp, _, cx| {
+                up.update(cx, |s, cx| s.select_end(true, cx));
+            })
             .size_full()
             .flex()
             .flex_col()
