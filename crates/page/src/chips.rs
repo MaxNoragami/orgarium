@@ -205,7 +205,8 @@ pub fn selected_bg(bg: Hsla) -> Hsla {
     .into()
 }
 
-fn tint(hue: f32) -> (Hsla, Hsla) {
+/// A chip's colours in `hue`: deep text on a pale fill.
+pub fn tint(hue: f32) -> (Hsla, Hsla) {
     (hsla(hue, 0.55, 0.3, 1.), hsla(hue, 0.6, 0.93, 1.))
 }
 
@@ -228,16 +229,18 @@ pub const NOTEBOOK_COLORS: [(&str, f32); 12] = [
 /// A notebook's colour: the one `config.toml` names, else one picked by the folder's name with FNV-1a, a fixed hash,
 /// so a repository takes the same colour wherever it is cloned. None if `named` is not one of the 12.
 pub fn notebook(named: Option<&str>, folder: &str) -> Option<(Hsla, Hsla)> {
-    let hue = match named {
-        Some(name) => {
-            NOTEBOOK_COLORS
-                .iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case(name))?
-                .1
-        }
-        None => NOTEBOOK_COLORS[(fnv1a(folder) % 12) as usize].1,
-    };
-    Some(tint(hue))
+    notebook_hue(named, folder).map(tint)
+}
+
+/// A notebook's hue, as [`notebook`] picks it.
+pub fn notebook_hue(named: Option<&str>, folder: &str) -> Option<f32> {
+    match named {
+        Some(name) => NOTEBOOK_COLORS
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, hue)| *hue),
+        None => Some(NOTEBOOK_COLORS[(fnv1a(folder) % 12) as usize].1),
+    }
 }
 
 /// The 32-bit FNV-1a hash of `text`.
@@ -287,9 +290,9 @@ pub fn due_today() -> (Hsla, Hsla) {
     tint(0.09)
 }
 
-/// A chosen option in a control: the accent's hue, as a pastel.
+/// A chosen option in a control: the theme's hue, as a pastel.
 pub fn chosen() -> (Hsla, Hsla) {
-    tint(0.045)
+    crate::theme::current().chosen
 }
 
 pub fn date() -> (Hsla, Hsla) {

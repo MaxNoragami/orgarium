@@ -205,6 +205,19 @@ pub(super) fn notebook_color(root: &std::path::Path, cx: &App) -> (gpui::Hsla, g
         .unwrap_or_default()
 }
 
+/// The theme of the notebook at `root`: its hue's.
+pub(super) fn notebook_theme(root: &std::path::Path, cx: &App) -> note_page::theme::Theme {
+    let named = cx
+        .try_global::<Notebooks>()
+        .and_then(|n| n.colors.get(root).cloned());
+    let folder = root.file_name().map(|n| n.to_string_lossy().into_owned());
+    let folder = folder.unwrap_or_default();
+    let hue = note_page::chips::notebook_hue(named.as_deref(), &folder)
+        .or_else(|| note_page::chips::notebook_hue(None, &folder))
+        .unwrap_or_default();
+    note_page::theme::Theme::of_hue(hue)
+}
+
 pub(super) fn listed(cx: &App) -> Arc<Vec<PathBuf>> {
     cx.try_global::<Notebooks>()
         .map(|n| Arc::clone(&n.listed))

@@ -346,6 +346,11 @@ impl Frame {
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
+        // The window draws in the theme of the book it shows: its notebook's, or the warm one for Home.
+        note_page::theme::set(match self.context_book(cx) {
+            super::drawer::Book::Folder(root) => super::registry::notebook_theme(&root, cx),
+            super::drawer::Book::Home => note_page::theme::Theme::warm(),
+        });
         self.sidebar_works = self.sidebar_works(window, cx);
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),
