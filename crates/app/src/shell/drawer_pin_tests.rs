@@ -121,7 +121,7 @@ fn the_pointer_on_the_sidebar_button_opens_the_drawer() {
 }
 
 #[test]
-fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_the_button_opens_the_latest_note_alone()
+fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_its_notebook_s_last_note()
  {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
@@ -150,6 +150,10 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_the_button_opens_t
         Some("personal"),
         "a tab shows its page"
     );
+    assert!(
+        !drawn(cx, "contract"),
+        "no note of it opened yet: nothing to contract to"
+    );
     let ideas = runtime::encode_path(&personal.join("ideas.org"));
     let row = format!("row-{ideas}");
     assert!(drawn(cx, &row));
@@ -161,12 +165,24 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_the_button_opens_t
     assert_eq!(drawer(cx), (true, true), "shows with the drawer beside it");
     click(cx, &tab(&work));
     assert_eq!(page_of(cx).as_deref(), Some("work"));
-    click(cx, "sidebar");
+    let sidebar = frame(cx).read_with(cx, |f: &Frame, _| f.enabled(super::header::Control::Drawer));
+    assert!(!sidebar, "on a page, the sidebar button does nothing");
+    click(cx, "contract");
     let plan = work.join("meetings/plan.org");
     assert_eq!(
         shell.read_with(cx, |s, _| s.path.as_path().to_path_buf()),
         plan,
-        "on a page, the button opens the notebook's latest note"
+        "contracted, the page goes back to the notebook's note opened last"
     );
-    assert_eq!(drawer(cx), (false, false), "alone, unpinned");
+    assert_eq!(drawer(cx), (true, true), "with the drawer docked beside it");
+    click(cx, "tab-home");
+    assert!(drawn(cx, "tab-home"));
+    let home = frame(cx).read_with(cx, |f: &Frame, _| {
+        matches!(f.shown, super::frame::Shown::Dashboard(_))
+    });
+    assert!(home);
+    assert!(
+        !drawn(cx, "contract"),
+        "Home's page has no notes of its own to contract to"
+    );
 }

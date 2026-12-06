@@ -328,23 +328,34 @@ impl Frame {
         cx.notify();
     }
 
-    /// The sidebar button and Ctrl+\\. Beside a note, it pins the drawer or unpins it. On a page, which is the drawer
-    /// pinned, it unpins by opening the book's latest note alone.
+    /// The sidebar button and Ctrl+\\: beside a note, dock the drawer, or let it float again. A page is the drawer at
+    /// full width, with no drawer to pin, so there they do nothing.
     pub(super) fn toggle_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let book = self.context_book(cx);
         if self.on_page() {
-            if let Some(note) = self.latest_note(&book, cx) {
-                self.drawer.pinned = false;
-                ui_state::update(|s| s.pinned = false, cx);
-                self.open_note(note, window, cx);
-            }
             return;
         }
+        let book = self.context_book(cx);
         if self.pinned_view(window) {
             return self.set_pinned(false, window, cx);
         }
         self.choose(&book, window, cx);
         self.set_pinned(true, window, cx);
+    }
+
+    /// The note a notebook's page contracts to: the notebook's note opened last, which is the note the page was
+    /// expanded from if it was. Home has none, as it has no notes of its own.
+    pub(super) fn contract_to(&self, cx: &gpui::App) -> Option<PathBuf> {
+        match (&self.shown, self.context_book(cx)) {
+            (Shown::Notebook(_), book @ Book::Folder(_)) => self.latest_note(&book, cx),
+            _ => None,
+        }
+    }
+
+    /// Contract a notebook's page back to its note, with the drawer docked beside it, the way the page was expanded.
+    pub(super) fn contract(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(note) = self.contract_to(cx) {
+            self.open_note(note, window, cx);
+        }
     }
 
     /// The note of `book` opened last: any for Home.

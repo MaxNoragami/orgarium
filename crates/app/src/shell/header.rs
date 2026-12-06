@@ -328,7 +328,26 @@ impl Frame {
             .when(spaced, |d| d.child(div().flex_none().w(px(STEPS))))
             .child(self.title(named, cx))
             .children(conflict)
+            .children(self.contract_button(cx))
             .child(self.window_controls(cx))
+    }
+
+    /// On a notebook's page, the button that contracts it to the notebook's note opened last, which it names.
+    fn contract_button(&self, cx: &mut Context<Self>) -> Option<ui_kit::Button> {
+        let note = self.contract_to(cx)?;
+        let name = note.file_stem()?.to_string_lossy().into_owned();
+        let pal = ui_kit::Palette {
+            ink: style::muted(),
+            ..style::palette()
+        };
+        let button = ui_kit::Button::new("contract", "", pal)
+            .icon(ui_kit::Icon::Minimize)
+            .label("Back to the note")
+            .about(format!("Back to {name}"))
+            .min_w(px(36.))
+            .h(px(28.))
+            .on_click(cx.listener(|f, _, window, cx| f.contract(window, cx)));
+        Some(button)
     }
 
     fn window_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
