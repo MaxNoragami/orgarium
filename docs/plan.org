@@ -1,0 +1,66 @@
+#+title: Plan
+
+The work under way and what comes after it, kept here so it survives a change of hands. Update it as steps land.
+
+* How the work goes
+
+- One pull request per step, from a branch off ~main~. Merge only when the owner says so.
+- Run ~make check~ before each commit: rustfmt, clippy with ~-D warnings~, every test, files at most 500 lines, functions at most 80.
+- Commit messages are one line, with no co-author lines or notes about tools.
+- A pull request that changes the UI shows screenshots of the real app, pushed to the orphan ~screenshots~ branch and linked by their raw.githubusercontent.com URLs.
+- Before reporting UI work, look at zoomed screenshots of the real app, not only the tests.
+- Every control and icon lives in ~crates/kit~. App code builds no clickable element of its own; ~crates/page/tests/controls.rs~ enforces it, and only ~chrome.rs~ may handle the mouse.
+- Keys: no F-keys for new features, only the obvious ones (Escape, Enter, arrows, Ctrl+\). The real key design comes later (see below).
+- Tooltips only where a control has no words: an icon alone gets its name and its key, nothing the control already shows (~docs/rendering.org~).
+
+* Now: the drawer is the notebook's view (branch ~drawer-view~)
+
+Replaces the launch screen of the old pull request #84 step by step; #95 (the spine and the drawer) is merged.
+
+** Done on the branch
+
+- The drawer's columns follow its width: the title, then Modified from 380 px, Tags from 540 px, Folder in the list from 700 px.
+- The filter, the tree or list switch, New note, and New folder sit in a row under the drawer's header.
+- Hovering the spine opens the drawer over the page on the notebook of what the window shows; it stays, notes opened from it and all, while the pointer is on the spine or the drawer, and goes once the pointer is away. A row's menu or a rename keeps it. Home and Escape close it.
+- A click on another tab moves the drawer to that notebook; a click on the tab of the notebook it shows opens the notebook's page.
+- The sidebar button, left of Back, and Ctrl+\ pin the drawer beside the note.
+- Dragging the floating edge or the docked divider far enough opens the notebook's page; the docked divider dragged far left unpins.
+- A list row's fill sits inside a gap, so the pointer's mark and the selection never touch; a click on no row selects none; without the keys only the open note's row is marked, faintly.
+- A note gone from its folder opens nothing; the drawer says it was moved or deleted and reads the folder again.
+- A note opened by a name with no file gets its empty file and folders at once.
+
+** To do on the branch
+
+1. The sidebar button pins without showing as pressed. Hovering it opens the drawer, as the spine does.
+2. Pinned means the notebook's view always shows:
+   - beside a note, the drawer docks;
+   - with no note (the dashboard), pinning shows the notebook's page; the page is the drawer, so the hover drawer does not open while pinned;
+   - pinned, a click on any notebook's tab shows that notebook's page; a note opened from the page shows with the drawer docked beside it;
+   - reaching the page (a second click on the drawer's tab, or a drag) pins.
+3. Dragging, the same on the floating edge and the docked divider:
+   - the action to let go into shows as an overlay only while dragging, and only past its point: wide toward the page opens the notebook's page; docked, narrow toward the spine unpins and floats;
+   - dragging back out of the zone dismisses the overlay, and in again shows it;
+   - while dragging, the drawer never hides, however fast the pointer moves; on release it looks where the pointer is;
+   - "away" needs a few pixels of margin past the spine and the drawer, and a short wait before the drawer hides.
+4. The dashboard drops its list of notebooks. A "+" tab at the end of the spine adds a notebook (Open folder…). A right click on a notebook's tab shows Open page, Show in file manager, and Remove from notebooks. Renaming a notebook from there can come later.
+5. Rework the drawer's code into its parts (mode, hover, drag, view) where it helps, each file under 500 lines.
+6. Tests for each behaviour, ~make check~, screenshots, the pull request, then wait for the merge.
+
+* Next steps
+
+1. Per-notebook themes: the whole window (editor paper, controls, accent, drawer) takes the notebook's colour.
+2. Link-safe moves and renames (step 4d): moving or renaming a note or folder rewrites ~file:~ links to it, and works for the note open in the window too.
+3. What is left of #84 (step 5), then close #84:
+   - the banner: the logo's woven O and r beginning "Orgarium", drawn by ~assets/logo/draw.py~ as two layers (wires in the accent, letters in the ink); maybe in the spine's header cell;
+   - the header mark: the logo at icon weight, grey at rest, fading to its colours on hover;
+   - the app's own dialog (~ui_kit::prompt~) for every ~window.prompt~, in place of GPUI's stock one on Linux;
+   - naming a new note in place, rather than ~Untitled.org~ then a rename; decide.
+4. The dashboard as sections, so the agenda can join it; the agenda and calendar across notebooks (~docs/notebooks.org~).
+5. One model for commands and keys: a palette naming every command, keys as ways to run them, leader keys on top (~docs/vision.org~).
+6. Review the tooltips of the editor's date picker and link bar against the rule.
+
+* Open problems
+
+- Windows: ~cargo run~ without ~-f~ starts the app in the background, and the launcher sometimes reports "no answer after 10s" though the window opens. The log is in ~%LOCALAPPDATA%\orgarium\log~. Not yet looked into.
+- WSLg: GPUI's Wayland client panics when the compositor offers no seat yet (~wayland/client.rs:923~). A fall back to X11 could follow. On the owner's machine WSLg's Weston crashes every 1 m 45 s anyway.
+- A note's index entry made while the window shows it is dropped by the first scan if the scan ends later; with files made at once this matters less.
