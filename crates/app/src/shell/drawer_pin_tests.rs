@@ -45,15 +45,24 @@ fn the_docked_divider_dragged_far_left_unpins_the_drawer_and_far_right_opens_the
     drag_to(cx, 300.);
     assert_eq!(zone(cx), None, "back out of it, it says nothing");
     drag_to(cx, 100.);
+    // The pointer leaves the window as the drag goes on.
+    away(cx);
     let_go(cx);
     assert!(!frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned));
+    assert_eq!(drawer(cx), (true, false), "unpinned, it floats");
+    away(cx);
     assert_eq!(
         drawer(cx),
         (true, false),
-        "unpinned, it floats under the pointer"
+        "and stays, though let go away from it"
     );
+    rest(cx, 150., 400.);
     away(cx);
-    assert_eq!(drawer(cx), (false, false));
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "until the pointer has been on it and left"
+    );
     cx.simulate_keystrokes(key());
     drag_to(cx, 700.);
     assert_eq!(zone(cx), Some(Zone::Page));
@@ -112,20 +121,29 @@ fn the_pointer_on_the_sidebar_button_opens_the_drawer() {
 }
 
 #[test]
-fn pinned_with_no_note_the_notebook_s_page_shows_and_the_pointer_opens_no_drawer() {
+fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_the_button_opens_the_latest_note_alone()
+ {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (shell, work, cx) = plan(&mut app, &real(&dir));
     let personal = root_of(&work).join("personal");
-    click(cx, "tab-home");
-    click(cx, "sidebar");
+    click(cx, &tab(&work));
+    click(cx, &tab(&work));
     assert_eq!(
         page_of(cx).as_deref(),
         Some("work"),
-        "the page is the drawer"
+        "its tab again: the page"
+    );
+    assert!(
+        frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned),
+        "which pins"
     );
     on_spine(cx);
-    assert_eq!(drawer(cx), (false, false), "so the pointer opens none");
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "the pointer opens no drawer over a page"
+    );
     click(cx, &tab(&personal));
     assert_eq!(
         page_of(cx).as_deref(),
@@ -139,9 +157,16 @@ fn pinned_with_no_note_the_notebook_s_page_shows_and_the_pointer_opens_no_drawer
     cx.simulate_click(at.center(), Modifiers::none());
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    let _ = shell;
     assert_eq!(page_of(cx), None, "a note opened from the page");
     assert_eq!(drawer(cx), (true, true), "shows with the drawer beside it");
+    click(cx, &tab(&work));
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
     click(cx, "sidebar");
-    assert_eq!(drawer(cx), (false, false), "and the button unpins");
+    let plan = work.join("meetings/plan.org");
+    assert_eq!(
+        shell.read_with(cx, |s, _| s.path.as_path().to_path_buf()),
+        plan,
+        "on a page, the button opens the notebook's latest note"
+    );
+    assert_eq!(drawer(cx), (false, false), "alone, unpinned");
 }

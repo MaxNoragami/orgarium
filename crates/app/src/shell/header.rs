@@ -107,7 +107,7 @@ impl Frame {
     /// Whether `control` can be pressed now.
     pub fn enabled(&self, control: Control) -> bool {
         match control {
-            Control::Drawer => self.drawer.chosen.is_some() || self.any_notebook,
+            Control::Drawer => self.sidebar_works,
             Control::Back => self.history.can(Step::Back),
             Control::Forward => self.history.can(Step::Forward),
             _ => true,

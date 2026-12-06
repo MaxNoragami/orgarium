@@ -27,7 +27,7 @@ impl Frame {
             return;
         }
         if over && (self.drawer_shown(window) || !opener) {
-            self.drawer.hover = None;
+            (self.drawer.hover, self.drawer.stay) = (None, false);
             return;
         }
         if over && self.pinned_view(window) {
@@ -61,20 +61,20 @@ impl Frame {
         let shown = self.drawer_shown(window);
         let on_drawer = shown && Self::pointer_on(&self.drawer.area, window);
         if on_opener && !shown && !self.pinned_view(window) {
-            if let Some(root) = self.notebook_to_show(cx) {
-                self.choose(&root, window, cx);
-            }
-            (self.drawer.open, self.drawer.peeking) = (self.drawer.tree().is_some(), true);
-        } else if !on_opener && !on_drawer {
+            let book = self.context_book(cx);
+            self.choose(&book, window, cx);
+            (self.drawer.open, self.drawer.peeking) = (true, true);
+        } else if on_opener || on_drawer {
+            self.drawer.stay = false;
+        } else if !self.drawer.stay {
             if self.drawer_busy(cx) {
                 return self.look_again(window, cx);
             }
             if self.drawer.peeking {
                 (self.drawer.open, self.drawer.peeking) = (false, false);
             }
-            if let Some(root) = self.context_notebook(cx) {
-                self.choose(&root, window, cx);
-            }
+            let book = self.context_book(cx);
+            self.choose(&book, window, cx);
         }
         cx.notify();
     }

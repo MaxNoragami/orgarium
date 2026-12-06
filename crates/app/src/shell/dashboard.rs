@@ -16,6 +16,8 @@ use ui_kit::{Cell, Column, ListEvent, ListState, Row, list};
 pub enum DashboardEvent {
     /// Open these notes: the first in this window, the others in their own.
     Open(Vec<PathBuf>),
+    /// A row's menu closed.
+    MenuClosed,
 }
 
 /// A recent note as the dashboard lists it.
@@ -31,10 +33,40 @@ pub(super) struct Entry {
 }
 
 const TITLE: usize = 0;
+const NOTEBOOK: usize = 1;
+const TAGS: usize = 2;
 const MODIFIED: usize = 3;
+
+/// How wide Home's drawer is before it shows each column beyond the title.
+const MODIFIED_FROM: f32 = 380.;
+const NOTEBOOK_FROM: f32 = 540.;
+const TAGS_FROM: f32 = 700.;
+
+/// The columns, by key: the title, the notebook, the tags, and when the note changed.
+fn column(key: usize) -> Column {
+    match key {
+        TITLE => Column::fill("Title"),
+        NOTEBOOK => Column::fixed("Notebook", 160.),
+        TAGS => Column::fixed("Tags", 200.),
+        _ => Column::fixed("Modified", 100.).end(),
+    }
+}
+
+/// The columns Home's drawer `width` px wide has room for, by key.
+fn keys_for(width: f32) -> Vec<usize> {
+    let mut keys = vec![TITLE];
+    keys.extend((width >= NOTEBOOK_FROM).then_some(NOTEBOOK));
+    keys.extend((width >= TAGS_FROM).then_some(TAGS));
+    keys.extend((width >= MODIFIED_FROM).then_some(MODIFIED));
+    keys
+}
 
 pub struct Dashboard {
     pub(super) recent: Entity<ListState>,
+    /// In Home's drawer: notes open on one click, and the columns follow its width.
+    side: bool,
+    /// The columns shown, by key.
+    keys: Vec<usize>,
     /// The recent notes, newest first until sorted, as listed.
     pub(super) entries: Vec<Entry>,
     /// The column the rows are sorted by, last first when true. None keeps them newest first.
@@ -50,21 +82,29 @@ impl EventEmitter<DashboardEvent> for Dashboard {}
 
 impl Dashboard {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let columns = vec![
-            Column::fill("Title"),
-            Column::fixed("Notebook", 160.),
-            Column::fixed("Tags", 200.),
-            Column::fixed("Modified", 100.).end(),
-        ];
+        Self::with_keys(vec![TITLE, NOTEBOOK, TAGS, MODIFIED], window, cx)
+    }
+
+    /// Home's drawer: the recent notes, by title, more columns as it widens.
+    pub fn side(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut home = Self::with_keys(keys_for(super::drawer::WIDTH), window, cx);
+        home.side = true;
+        home
+    }
+
+    fn with_keys(keys: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let columns = keys.iter().map(|k| column(*k)).collect();
         let list = cx.new(|cx| ListState::new(columns, cx));
         let paths: Vec<PathBuf> = recent(cx).0.into_iter().map(|n| n.path).collect();
         let entries: Vec<Entry> = paths.iter().map(|p| unread(p)).collect();
-        list.update(cx, |l, cx| l.set_rows(&rows(&entries), cx));
+        list.update(cx, |l, cx| l.set_rows(&rows(&entries, &keys), cx));
         let _events = cx.subscribe_in(&list, window, |d, _, e: &ListEvent, w, cx| {
             d.on_recent(e, w, cx)
         });
         let mut dashboard = Dashboard {
             recent: list,
+            side: false,
+            keys,
             entries,
             sort: None,
             menu: None,
@@ -100,6 +140,22 @@ impl Dashboard {
         list.update(cx, |l, cx| l.focus(window, cx));
     }
 
+    /// Show the columns Home's drawer `width` px wide has room for.
+    pub(super) fn fit(&mut self, width: f32, cx: &mut Context<Self>) {
+        let keys = keys_for(width);
+        if keys != self.keys {
+            self.keys = keys;
+            let columns = self.keys.iter().map(|k| column(*k)).collect();
+            self.recent.update(cx, |l, cx| l.set_columns(columns, cx));
+            self.show(cx);
+        }
+    }
+
+    /// The key of the shown column at `at`.
+    pub(super) fn key_at(&self, at: usize) -> usize {
+        self.keys.get(at).copied().unwrap_or(TITLE)
+    }
+
     /// Sort by `column`, or the other way if it is the sorted one. Modified sorts newest first at first.
     pub(super) fn sort_by(&mut self, column: usize, cx: &mut Context<Self>) {
         self.sort = match self.sort {
@@ -116,16 +172,19 @@ impl Dashboard {
                 let order = match column {
                     TITLE => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
                     MODIFIED => a.modified.cmp(&b.modified),
-                    1 => a.notebook.to_lowercase().cmp(&b.notebook.to_lowercase()),
+                    NOTEBOOK => a.notebook.to_lowercase().cmp(&b.notebook.to_lowercase()),
                     _ => a.tags.cmp(&b.tags),
                 };
                 if last_first { order.reverse() } else { order }
             });
         }
-        let (sort, entries) = (self.sort, &self.entries);
+        let (sort, entries, keys) = (self.sort, &self.entries, &self.keys);
+        let rows = rows(entries, keys);
+        let shown = sort
+            .and_then(|(key, last_first)| Some((keys.iter().position(|k| *k == key)?, last_first)));
         self.recent.update(cx, |l, cx| {
-            l.set_rows(&rows(entries), cx);
-            if let Some((column, last_first)) = sort {
+            l.set_rows(&rows, cx);
+            if let Some((column, last_first)) = shown {
                 l.sorted(column, last_first, cx);
             }
         });
@@ -153,10 +212,22 @@ impl Render for Dashboard {
         let open_file = ui_kit::Button::new("open-file", "Open file…", p)
             .on_click(cx.listener(|d, _, _, cx| d.open_files(cx)));
         let notes = list(&self.recent, p)
-            .named("recent")
             .with_menu()
             .removable()
             .empty("The notes you open show up here.");
+        if self.side {
+            let notes = notes.named("home").open_on_click();
+            let notes = if self.keys.len() == 1 {
+                notes.headless()
+            } else {
+                notes
+            };
+            return div()
+                .size_full()
+                .child(notes)
+                .children(self.menu.as_ref().map(|m| m.menu.clone()));
+        }
+        let notes = notes.named("recent");
         div()
             .size_full()
             .flex()
@@ -216,20 +287,22 @@ fn entry(
     e
 }
 
-/// One row a note: its title, notebook, tags, and when it changed.
-fn rows(entries: &[Entry]) -> Vec<Row> {
+/// One row a note, with the cells of the columns `keys`: its title, notebook, tags, and when it changed.
+fn rows(entries: &[Entry], keys: &[usize]) -> Vec<Row> {
     let now = chrono::Local::now();
+    let cell = |e: &Entry, key: usize| match key {
+        TITLE => e.title.clone().into(),
+        NOTEBOOK => e.notebook.clone().into(),
+        TAGS => Cell::Tags(e.tags.iter().map(|t| t.clone().into()).collect()),
+        _ => e
+            .modified
+            .map(|t| shown::modified(t, now))
+            .unwrap_or_default()
+            .into(),
+    };
     let row = |e: &Entry| Row {
         id: SharedString::from(runtime::encode_path(&e.path)),
-        cells: vec![
-            e.title.clone().into(),
-            e.notebook.clone().into(),
-            Cell::Tags(e.tags.iter().map(|t| t.clone().into()).collect()),
-            e.modified
-                .map(|t| shown::modified(t, now))
-                .unwrap_or_default()
-                .into(),
-        ],
+        cells: keys.iter().map(|k| cell(e, *k)).collect(),
         ..Row::default()
     };
     entries.iter().map(row).collect()

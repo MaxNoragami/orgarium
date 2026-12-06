@@ -104,7 +104,10 @@ pub(super) fn showing(cx: &mut VisualTestContext) -> Option<String> {
     drawer(cx);
     let frame = frame(cx);
     cx.update(|_, cx| {
-        let root = frame.read(cx).drawer.root()?;
+        let root = match &frame.read(cx).drawer.chosen {
+            super::drawer::Book::Home => return Some("Home".to_owned()),
+            super::drawer::Book::Folder(root) => root.clone(),
+        };
         Some(root.file_name()?.to_string_lossy().into_owned())
     })
 }
@@ -130,7 +133,8 @@ pub(super) fn away(cx: &mut VisualTestContext) {
 
 pub(super) fn hover(cx: &mut VisualTestContext, root: &Path, over: bool) {
     let (frame, root) = (frame(cx), root.to_path_buf());
-    cx.update(|_, cx| frame.update(cx, |f, cx| f.hover_tab(root, over, cx)));
+    let book = super::drawer::Book::Folder(root);
+    cx.update(|_, cx| frame.update(cx, |f, cx| f.hover_tab(book, over, cx)));
     cx.run_until_parked();
 }
 
@@ -238,7 +242,7 @@ fn the_sidebar_button_pins_the_drawer_beside_the_note_until_it_is_pressed_again(
 }
 
 #[test]
-fn a_tab_opens_its_notebook_on_the_dashboard_and_a_note_opens_in_the_window() {
+fn on_the_dashboard_a_tab_shows_its_notebook_s_page() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
@@ -248,12 +252,13 @@ fn a_tab_opens_its_notebook_on_the_dashboard_and_a_note_opens_in_the_window() {
         cx.set_reduce_motion(true);
     });
     click(cx, &tab(&work));
-    assert_eq!(drawer(cx), (true, false));
-    click(cx, &row(&work.join("release.org")));
-    let path = frame.read_with(cx, |f: &Frame, cx| {
-        f.shell().map(|s| s.read(cx).path.as_path().to_path_buf())
-    });
-    assert_eq!(path, Some(work.join("release.org")));
+    assert_eq!(
+        page_of(cx).as_deref(),
+        Some("work"),
+        "from Home's page, a tab shows its page"
+    );
+    assert_eq!(drawer(cx), (false, false));
+    let _ = frame;
 }
 
 #[test]
@@ -338,7 +343,10 @@ fn a_click_on_no_row_selects_none() {
 /// The release note of the notebook the drawer shows.
 fn root_of_plan(cx: &mut VisualTestContext) -> PathBuf {
     let frame = frame(cx);
-    cx.update(|_, cx| frame.read(cx).drawer.root().unwrap().join("release.org"))
+    cx.update(|_, cx| {
+        let book = frame.read(cx).drawer.chosen.clone();
+        book.folder().unwrap().join("release.org")
+    })
 }
 
 #[test]
@@ -361,14 +369,20 @@ fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
 }
 
 #[test]
-fn home_puts_the_drawer_away() {
+fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_dashboard() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
-    let (_, _, cx) = plan(&mut app, &real(&dir));
-    on_spine(cx);
-    assert_eq!(drawer(cx), (true, false));
+    let (shell, work, cx) = plan(&mut app, &real(&dir));
     click(cx, "tab-home");
+    assert_eq!(drawer(cx), (true, false), "its drawer, over the note");
+    assert_eq!(showing(cx).as_deref(), Some("Home"));
+    let plan = runtime::encode_path(&work.join("meetings/plan.org"));
+    assert!(drawn(cx, &format!("home-row-{plan}")), "the recent notes");
+    click(cx, "tab-home");
+    let home = frame(cx).read_with(cx, |f: &Frame, _| matches!(f.shown, Shown::Dashboard(_)));
+    assert!(home, "its tab again: its page, the dashboard");
     assert_eq!(drawer(cx), (false, false));
+    let _ = shell;
 }
 
 #[test]

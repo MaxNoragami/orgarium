@@ -65,13 +65,12 @@ impl Frame {
             let done = task.await;
             let _ = this.update_in(cx, |f, window, cx| match done {
                 Ok(()) => {
-                    if f.context_notebook(cx).as_ref() == Some(&root)
-                        && !matches!(f.shown, super::frame::Shown::Note(_))
-                    {
+                    let gone = super::drawer::Book::Folder(root);
+                    if f.on_page() && f.context_book(cx) == gone {
                         f.go_home(window, cx);
                     }
-                    if f.drawer.chosen.as_ref() == Some(&root) {
-                        f.drawer.chosen = None;
+                    if f.drawer.chosen == gone {
+                        f.drawer.chosen = super::drawer::Book::Home;
                     }
                     cx.notify();
                 }

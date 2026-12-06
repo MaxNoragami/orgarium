@@ -46,8 +46,9 @@ pub struct Frame {
     pub(super) tab_menu: Option<super::spine_menu::TabMenu>,
     /// Listing or unlisting a notebook.
     pub(super) work: Option<Task<()>>,
-    /// Some notebook is listed, as of the last frame drawn: the sidebar button has one to show.
-    pub(super) any_notebook: bool,
+    /// The sidebar button does something, as of the last frame drawn: beside a note it always does; on a page, if the
+    /// page's book has a note to open.
+    pub(super) sidebar_works: bool,
 }
 
 impl Frame {
@@ -82,7 +83,7 @@ impl Frame {
             drawer: Drawer::new(cx),
             tab_menu: None,
             work: None,
-            any_notebook: false,
+            sidebar_works: true,
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -144,7 +145,9 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let DashboardEvent::Open(paths) = event;
+        let DashboardEvent::Open(paths) = event else {
+            return;
+        };
         let Some((first, rest)) = paths.split_first() else {
             return;
         };
@@ -189,14 +192,9 @@ impl Frame {
         }
     }
 
-    /// Home: the dashboard, as a new screen after this one.
+    /// Home's page, the dashboard, as a new screen after this one.
     pub fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.shown, Shown::Dashboard(_)) {
-            self.go(Screen::Dashboard, Move::New, window, cx);
-        }
-        // Home puts away a floating drawer: the dashboard is no notebook's.
-        (self.drawer.open, self.drawer.peeking) = (false, false);
-        cx.notify();
+        self.show_page(super::drawer::Book::Home, window, cx);
     }
 
     /// Show `to` in place of what the window shows, saving the note there and letting it go first.
@@ -349,7 +347,10 @@ impl Frame {
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
-        self.any_notebook = !super::registry::listed(cx).is_empty();
+        self.sidebar_works = !self.on_page() || {
+            let book = self.context_book(cx);
+            self.latest_note(&book, cx).is_some()
+        };
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),

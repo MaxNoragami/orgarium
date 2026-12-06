@@ -36,7 +36,10 @@ impl Dashboard {
         let path = |id: &SharedString| runtime::decode_path(id);
         match event {
             ListEvent::Open(id) => cx.emit(DashboardEvent::Open(path(id).into_iter().collect())),
-            ListEvent::Sort(column) => self.sort_by(*column, cx),
+            ListEvent::Sort(column) => {
+                let key = self.key_at(*column);
+                self.sort_by(key, cx)
+            }
             ListEvent::Menu { id, at } => {
                 if let Some(p) = path(id) {
                     self.show_menu(Row::Recent(p), *at, window, cx);
@@ -83,6 +86,7 @@ impl Dashboard {
         if let MenuEvent::Picked(n) = event {
             self.run(open.row, *n, cx);
         }
+        cx.emit(DashboardEvent::MenuClosed);
         cx.notify();
     }
 

@@ -18,6 +18,9 @@ impl Frame {
         if let Some(tree) = self.drawer.tree() {
             tree.update(cx, |t, cx| t.fit(width, cx));
         }
+        if let Some(home) = self.drawer.home() {
+            home.update(cx, |h, cx| h.fit(width, cx));
+        }
     }
 
     /// The drawer's width as drawn: as kept or dragged, within its least width and the page's room.
@@ -50,12 +53,11 @@ impl Frame {
             ..style::palette()
         };
         let page = Button::new("drawer-notebook", "", quiet)
-            .icon(Icon::ListTree)
-            .label("Notebook page")
+            .icon(Icon::Maximize)
+            .label("Open as a page")
             .on_click(cx.listener(|f, _, w, cx| {
-                if let Some(root) = f.drawer.root() {
-                    f.show_notebook_page(root, w, cx)
-                }
+                let book = f.drawer.chosen.clone();
+                f.show_page(book, w, cx)
             }));
         // Back and Forward land where the page's header has them: the card's inset and border move them, the padding
         // and height move them back.
@@ -159,19 +161,32 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let tree = self.drawer.tree()?;
-        let t = tree.read(cx);
-        let id = format!("drawer-tree-{}", runtime::encode_path(&t.root));
-        let error = t.error.clone().map(|e| {
-            div()
-                .flex_none()
-                .px(px(8.))
-                .pb(px(4.))
-                .text_size(px(12.))
-                .text_color(style::warn())
-                .child(e)
-        });
-        let body = ui_kit::motion::enter(id, self.drawer.rise, tree.clone(), cx);
+        // A notebook's drawer: its tools and its tree. Home's: the recent notes.
+        let (id, tools, error, view) = match (self.drawer.tree(), self.drawer.home()) {
+            (Some(tree), _) => {
+                let t = tree.read(cx);
+                let id = format!("drawer-tree-{}", runtime::encode_path(&t.root));
+                let error = t.error.clone().map(|e| {
+                    div()
+                        .flex_none()
+                        .px(px(8.))
+                        .pb(px(4.))
+                        .text_size(px(12.))
+                        .text_color(style::warn())
+                        .child(e)
+                });
+                let tools = self.drawer_tools(&tree, window, cx).into_any_element();
+                (id, Some(tools), error, tree.into_any_element())
+            }
+            (None, Some(home)) => (
+                "drawer-home".to_owned(),
+                None,
+                None,
+                home.into_any_element(),
+            ),
+            (None, None) => return None,
+        };
+        let body = ui_kit::motion::enter(id, self.drawer.rise, view, cx);
         let panel = div()
             .key_context(DRAWER)
             .track_focus(&self.drawer.focus)
@@ -184,7 +199,7 @@ impl Frame {
             .font_family(style::SANS)
             .text_size(px(13.))
             .child(self.drawer_header(floating, cx))
-            .child(self.drawer_tools(&tree, window, cx))
+            .children(tools)
             .children(error)
             .child(div().flex_1().min_h_0().overflow_hidden().child(body));
         let area = self.drawer.area.clone();

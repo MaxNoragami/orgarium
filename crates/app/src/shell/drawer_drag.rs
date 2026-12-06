@@ -85,13 +85,13 @@ impl Frame {
         }
         match drag.zone {
             Some(Zone::Page) => {
-                if let Some(root) = self.drawer.root() {
-                    self.show_notebook_page(root, window, cx);
-                }
+                let book = self.drawer.chosen.clone();
+                self.show_page(book, window, cx);
             }
             Some(Zone::Unpin) => {
                 self.set_pinned(false, window, cx);
-                (self.drawer.open, self.drawer.peeking) = (true, true);
+                let d = &mut self.drawer;
+                (d.open, d.peeking, d.stay) = (true, true, true);
             }
             None => {
                 let (docked, width) = (self.drawer.width, self.drawer.float_width);
