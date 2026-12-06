@@ -232,7 +232,11 @@ fn home_dir() -> Option<PathBuf> {
 
 fn config_dir(home: Option<&Path>) -> Option<PathBuf> {
     #[cfg(windows)]
-    return Some(PathBuf::from(std::env::var_os("APPDATA")?).join("orgarium"));
+    {
+        // Windows keeps settings in the roaming app data folder, not under the home folder.
+        let _ = home;
+        Some(PathBuf::from(std::env::var_os("APPDATA")?).join("orgarium"))
+    }
     #[cfg(not(windows))]
     match std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()) {
         Some(dir) => Some(PathBuf::from(dir).join("orgarium")),

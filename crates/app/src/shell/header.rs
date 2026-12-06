@@ -12,8 +12,9 @@ use note_page::style;
 
 actions!(app, [SwitchFocus, FocusPage, NextControl, PrevControl]);
 
-/// The width Back and Forward take together.
-pub(super) const STEPS: f32 = 76.;
+/// The width the sidebar button, Back, and Forward take together, and the sidebar button alone.
+pub(super) const STEPS: f32 = 116.;
+const SIDEBAR: f32 = 36.;
 
 /// Key context of the header.
 pub const HEADER: &str = "Header";
@@ -21,6 +22,7 @@ pub const HEADER: &str = "Header";
 /// The header's buttons, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
+    Drawer,
     Back,
     Forward,
     Minimize,
@@ -29,7 +31,8 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 5] = [
+    pub const ALL: [Control; 6] = [
+        Control::Drawer,
         Control::Back,
         Control::Forward,
         Control::Minimize,
@@ -40,6 +43,7 @@ impl Control {
     /// The button's name, for tests and checks.
     pub fn id(self) -> &'static str {
         match self {
+            Control::Drawer => "sidebar",
             Control::Back => "back",
             Control::Forward => "forward",
             Control::Minimize => "minimize",
@@ -103,6 +107,7 @@ impl Frame {
     /// Whether `control` can be pressed now.
     pub fn enabled(&self, control: Control) -> bool {
         match control {
+            Control::Drawer => self.sidebar_works,
             Control::Back => self.history.can(Step::Back),
             Control::Forward => self.history.can(Step::Forward),
             _ => true,
@@ -197,7 +202,8 @@ impl Frame {
             .h(px(28.))
     }
 
-    /// Back and Forward, each with its key in the tooltip.
+    /// The sidebar button, then Back and Forward, each with its key in the tooltip. The drawer's header has them at
+    /// the same place as the page's, so they stay put as it comes and goes.
     pub(super) fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let step = |f: &Self, s: Step, control, icon, name| {
             f.control(control, icon, name)
@@ -223,8 +229,39 @@ impl Frame {
             .w(px(STEPS))
             .flex()
             .gap_1()
+            // The sidebar button's place: [`Frame::sidebar_button`] lies over it, the same in either header.
+            .child(div().flex_none().w(px(SIDEBAR)))
             .child(back)
             .child(forward)
+    }
+
+    /// The sidebar button, drawn once over the window's header at the place the headers keep for it, so it stays
+    /// one button as the drawer comes and goes over it. The pointer resting on it opens the drawer, as on the spine.
+    pub(super) fn sidebar_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let key = if cfg!(target_os = "macos") {
+            "Cmd+\\"
+        } else {
+            "Ctrl+\\"
+        };
+        let button = self
+            .control(Control::Drawer, ui_kit::Icon::PanelLeft, "Sidebar")
+            .about(format!("Pin or unpin the sidebar ({key})"))
+            .on_click(cx.listener(|f, _, window, cx| f.toggle_drawer(window, cx)));
+        // The pointer resting on it opens the drawer, as on the spine.
+        let area = self.drawer.button.clone();
+        let mark = gpui::canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});
+        let weak = cx.weak_entity();
+        let sidebar = ui_kit::hover_zone("sidebar-zone", move |over, window, cx| {
+            _ = weak.update(cx, |f, cx| f.hover_area(true, over, window, cx));
+        })
+        .relative()
+        .child(mark.absolute().size_full())
+        .child(button);
+        self.header_keys(div(), cx)
+            .absolute()
+            .left(px(super::spine::WIDTH + 12.))
+            .top((chrome::HEADER_HEIGHT - px(28.)) / 2.)
+            .child(sidebar)
     }
 
     /// The note's file name and the last thing that went wrong, on the part of the header that drags the window.
@@ -291,7 +328,26 @@ impl Frame {
             .when(spaced, |d| d.child(div().flex_none().w(px(STEPS))))
             .child(self.title(named, cx))
             .children(conflict)
+            .children(self.contract_button(cx))
             .child(self.window_controls(cx))
+    }
+
+    /// On a notebook's page, the button that contracts it to the notebook's note opened last, which it names.
+    fn contract_button(&self, cx: &mut Context<Self>) -> Option<ui_kit::Button> {
+        let note = self.contract_to(cx)?;
+        let name = note.file_stem()?.to_string_lossy().into_owned();
+        let pal = ui_kit::Palette {
+            ink: style::muted(),
+            ..style::palette()
+        };
+        let button = ui_kit::Button::new("contract", "", pal)
+            .icon(ui_kit::Icon::Minimize)
+            .label("Back to the note")
+            .about(format!("Back to {name}"))
+            .min_w(px(36.))
+            .h(px(28.))
+            .on_click(cx.listener(|f, _, window, cx| f.contract(window, cx)));
+        Some(button)
     }
 
     fn window_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {

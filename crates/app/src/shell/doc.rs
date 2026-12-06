@@ -54,11 +54,25 @@ pub(crate) fn load_note(
         let base = if require_existing {
             runtime::read_existing(&path)?
         } else {
+            // A note opened by a name with no file gets its file at once, empty, so its folder lists it as any other
+            // note; where it cannot be made, it is made on the first save, or says why not.
+            create_empty(path.as_path());
             runtime::read_note(&path)?
         };
         let scope = Scope::for_note(path.as_path(), &listed);
         Ok(LoadedNote { path, scope, base })
     })
+}
+
+/// Make an empty file at `path`, and its folders, unless something is there.
+fn create_empty(path: &Path) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path);
 }
 
 impl Shell {

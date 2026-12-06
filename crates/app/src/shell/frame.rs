@@ -3,7 +3,7 @@ use super::dashboard::{Dashboard, DashboardEvent};
 use super::doc::{LoadedNote, load_note};
 use super::drawer::Drawer;
 use super::header::{Control, SwitchFocus};
-use super::history::{Listing, Moved, Screen, Step, Trail};
+use super::history::{Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
 use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleDrawer, chrome};
@@ -42,6 +42,12 @@ pub struct Frame {
     _shown_events: Subscription,
     /// The tree of the note's notebook, beside the note.
     pub(super) drawer: Drawer,
+    /// A notebook's tab's menu, open.
+    pub(super) tab_menu: Option<super::spine_menu::TabMenu>,
+    /// Listing or unlisting a notebook.
+    pub(super) work: Option<Task<()>>,
+    /// The sidebar button does something, as of the last frame drawn.
+    pub(super) sidebar_works: bool,
 }
 
 impl Frame {
@@ -74,6 +80,9 @@ impl Frame {
             error: None,
             pending: None,
             drawer: Drawer::new(cx),
+            tab_menu: None,
+            work: None,
+            sidebar_works: true,
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -135,15 +144,8 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let paths = match event {
-            DashboardEvent::Open(paths) => paths,
-            DashboardEvent::OpenNotebook(root) => {
-                let listing = Listing {
-                    root: root.clone(),
-                    ..Listing::default()
-                };
-                return self.go(Screen::Notebook(listing), Move::New, window, cx);
-            }
+        let DashboardEvent::Open(paths) = event else {
+            return;
         };
         let Some((first, rest)) = paths.split_first() else {
             return;
@@ -169,7 +171,9 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let NotebookEvent::Open(path) = event;
+        let NotebookEvent::Open(path) = event else {
+            return;
+        };
         let here = self.here(cx);
         self.open_here(path.clone(), Move::New, None, here, window, cx);
     }
@@ -187,11 +191,9 @@ impl Frame {
         }
     }
 
-    /// Home: the dashboard, as a new screen after this one.
+    /// Home's page, the dashboard, as a new screen after this one.
     pub fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.shown, Shown::Dashboard(_)) {
-            self.go(Screen::Dashboard, Move::New, window, cx);
-        }
+        self.show_page(super::drawer::Book::Home, window, cx);
     }
 
     /// Show `to` in place of what the window shows, saving the note there and letting it go first.
@@ -273,7 +275,8 @@ impl Frame {
                     let Some(load) = load else {
                         return;
                     };
-                    load.await.map_err(|e| (format!("{path}: {e}"), e.kind()))
+                    load.await
+                        .map_err(|e| (super::shown::open_error(path.as_path(), &e), e.kind()))
                 }
                 Err(e) => Err((e.to_string(), e.kind())),
             };
@@ -343,6 +346,7 @@ impl Frame {
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
+        self.sidebar_works = self.sidebar_works(window, cx);
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),

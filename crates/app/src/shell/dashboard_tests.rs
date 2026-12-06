@@ -77,6 +77,13 @@ fn the_dashboard_lists_the_recent_notes_by_title_and_enter_opens_one_where_it_wa
     let (_, cx) = dashboard(&mut app, &real(&dir), &[(&b, 0), (&a, 18)]);
     assert_eq!(shown(cx), None);
     assert_eq!(rows(cx).0, ["Beta", "Alpha"]);
+    assert_eq!(selected_row(cx), None, "none is selected until asked");
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        selected_row(cx).as_deref(),
+        Some("Beta"),
+        "Down starts at the first"
+    );
     cx.simulate_keystrokes("down enter");
     cx.run_until_parked();
     assert_eq!(shown(cx).as_deref(), Some(a.as_path()));
@@ -90,7 +97,7 @@ fn back_returns_to_the_dashboard_and_forward_to_the_note_where_it_was_left() {
     let (a, b) = two_notes(&real(&dir));
     let mut app = app();
     let (_, cx) = dashboard(&mut app, &real(&dir), &[(&a, 0), (&b, 0)]);
-    cx.simulate_keystrokes("enter");
+    cx.simulate_keystrokes("down enter");
     cx.run_until_parked();
     let page = frame(cx).read_with(cx, |f, cx| f.shell().unwrap().read(cx).page.clone());
     page.update(cx, |p, cx| p.set_caret(5, cx));
@@ -156,7 +163,7 @@ fn a_recent_note_that_is_gone_says_so_and_the_dashboard_stays() {
     let mut app = app();
     let (frame, cx) = dashboard(&mut app, &real(&dir), &[(&a, 0), (&b, 0)]);
     fs::remove_file(&a).unwrap();
-    cx.simulate_keystrokes("enter");
+    cx.simulate_keystrokes("down enter");
     cx.run_until_parked();
     assert_eq!(shown(cx), None);
     assert!(
@@ -255,4 +262,21 @@ fn a_column_title_sorts_by_it_and_again_the_other_way() {
     assert_eq!(rows(cx).0, ["Alpha", "Beta"]);
     sort(cx);
     assert_eq!(rows(cx).0, ["Beta", "Alpha"]);
+}
+
+/// The title of the recent note selected.
+fn selected_row(cx: &mut VisualTestContext) -> Option<String> {
+    let frame = frame(cx);
+    cx.update(|_, cx| {
+        let Shown::Dashboard(d) = &frame.read(cx).shown else {
+            return None;
+        };
+        let d = d.read(cx);
+        let id = d.recent.read(cx).selected(cx)?;
+        let path = runtime::decode_path(&id)?;
+        d.entries
+            .iter()
+            .find(|e| e.path == path)
+            .map(|e| e.title.clone())
+    })
 }

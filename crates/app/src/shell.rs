@@ -12,6 +12,10 @@ mod dashboard_commands_tests;
 mod dashboard_tests;
 mod doc;
 mod drawer;
+mod drawer_drag;
+mod drawer_hover;
+#[cfg(test)]
+mod drawer_pin_tests;
 #[cfg(test)]
 mod drawer_tests;
 mod drawer_view;
@@ -57,6 +61,7 @@ mod shown;
 #[cfg(test)]
 mod shown_tests;
 mod spine;
+mod spine_menu;
 #[cfg(test)]
 mod tests;
 pub mod ui_state;
@@ -139,16 +144,12 @@ impl Render for Shell {
     }
 }
 
-/// The keys of the header and the dashboard.
+/// The keys of the header and the drawer.
 pub fn bind_keys(cx: &mut gpui::App) {
     header::bind_keys(cx);
-    cx.bind_keys([
-        gpui::KeyBinding::new("escape", CloseDrawer, Some(drawer::DRAWER)),
-        gpui::KeyBinding::new("tab", dashboard::OtherList, Some(dashboard::DASHBOARD)),
-        gpui::KeyBinding::new(
-            "shift-tab",
-            dashboard::OtherList,
-            Some(dashboard::DASHBOARD),
-        ),
-    ]);
+    cx.bind_keys([gpui::KeyBinding::new(
+        "escape",
+        CloseDrawer,
+        Some(drawer::DRAWER),
+    )]);
 }

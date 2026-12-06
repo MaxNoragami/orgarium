@@ -78,23 +78,27 @@ pub(super) fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
     cx.update(|_, cx| Controls::get(cx, name)).is_some()
 }
 
-/// Tab to the notebooks, and open the first.
+/// Open the first listed notebook's page.
 pub(super) fn open_first_notebook(cx: &mut VisualTestContext) {
-    cx.simulate_keystrokes("tab enter");
+    let frame = frame(cx);
+    cx.update(|window, cx| {
+        let root = super::registry::listed(cx)[0].clone();
+        frame.update(cx, |f, cx| f.show_notebook_page(root, window, cx))
+    });
     cx.run_until_parked();
 }
 
 #[test]
-fn a_listed_notebook_opens_on_its_page_with_each_note_s_folder_inside_it_and_its_tags() {
+fn a_listed_notebook_s_page_shows_each_note_s_folder_inside_it_and_its_tags() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
     let (_, cx) = dashboard(&mut app, &work);
-    let row = format!(
-        "notebooks-row-{}",
+    let tab = format!(
+        "tab-{}",
         runtime::encode_path(&work.canonicalize().unwrap())
     );
-    assert!(drawn(cx, &row), "the dashboard lists the notebook");
+    assert!(drawn(cx, &tab), "the spine has the notebook's tab");
     open_first_notebook(cx);
     assert!(shows_notebook(cx));
     let tags = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -140,20 +144,20 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
 }
 
 #[test]
-fn the_tree_shows_folders_that_open_and_drops_the_folder_column() {
+fn a_page_opens_as_the_tree_which_drops_the_folder_column_and_the_list_shows_it() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
     let (_, cx) = dashboard(&mut app, &work);
     open_first_notebook(cx);
-    assert!(drawn(cx, "column-3"), "the list has four columns");
-    assert!(!drawn(cx, "row-folder:meetings"));
-    let tree = cx.update(|_, cx| Controls::get(cx, "view-tree")).unwrap();
-    cx.simulate_click(tree.center(), gpui::Modifiers::none());
-    cx.run_until_parked();
-    assert!(drawn(cx, "row-folder:meetings"));
+    assert!(drawn(cx, "row-folder:meetings"), "it opens as the tree");
     assert!(drawn(cx, "row-folder:hiring"));
-    assert!(!drawn(cx, "column-3"), "and three");
+    assert!(!drawn(cx, "column-3"), "with three columns");
+    let list = cx.update(|_, cx| Controls::get(cx, "view-list")).unwrap();
+    cx.simulate_click(list.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(drawn(cx, "column-3"), "the list has four");
+    assert!(!drawn(cx, "row-folder:meetings"));
 }
 
 #[test]
@@ -163,8 +167,25 @@ fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
     let mut app = app();
     let (frame, cx) = dashboard(&mut app, &work);
     open_first_notebook(cx);
-    cx.simulate_input("#planning");
-    cx.simulate_keystrokes("enter enter");
+    let list = cx.update(|_, cx| Controls::get(cx, "view-list")).unwrap();
+    cx.simulate_click(list.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let tree = frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Notebook(p) => p.read(cx).tree.clone(),
+        _ => unreachable!(),
+    });
+    let filter = tree.read_with(cx, |t, _| t.filter.clone());
+    cx.update(|window, cx| filter.update(cx, |f, cx| f.set_value("#planning", window, cx)));
+    tree.update(cx, |t, cx| t.show(cx));
+    let list = tree.read_with(cx, |t, _| t.list.clone());
+    let plan = runtime::encode_path(&work.join("meetings/plan.org"));
+    cx.update(|window, cx| {
+        list.update(cx, |l, cx| {
+            l.select(&plan.clone().into(), cx);
+            l.focus(window, cx);
+        })
+    });
+    cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let shown = |cx: &mut VisualTestContext| {
         frame.read_with(cx, |f, cx| {
@@ -197,7 +218,7 @@ fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
 }
 
 #[test]
-fn a_folder_opened_from_the_dashboard_is_listed_in_the_config_and_its_page_shows() {
+fn a_folder_added_from_the_spine_is_listed_in_the_config_and_its_page_shows() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let config = runtime::ConfigFile {
@@ -211,11 +232,7 @@ fn a_folder_opened_from_the_dashboard_is_listed_in_the_config_and_its_page_shows
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.run_until_parked();
-    let dashboard = frame.read_with(cx, |f, _| match &f.shown {
-        Shown::Dashboard(d) => d.clone(),
-        _ => unreachable!(),
-    });
-    dashboard.update(cx, |d, cx| d.list_folder(work.clone(), cx));
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.list_folder(work.clone(), window, cx)));
     cx.run_until_parked();
     let listed: Vec<_> = config
         .load()
@@ -229,6 +246,9 @@ fn a_folder_opened_from_the_dashboard_is_listed_in_the_config_and_its_page_shows
     assert_eq!(page(cx).len(), 4);
     cx.simulate_keystrokes(step_key(Step::Back));
     cx.run_until_parked();
-    let row = format!("notebooks-row-{}", runtime::encode_path(&work));
-    assert!(drawn(cx, &row), "and Back, the dashboard lists it");
+    let tab = format!("tab-{}", runtime::encode_path(&work));
+    assert!(
+        drawn(cx, &tab),
+        "and Back, on the dashboard, the spine has its tab"
+    );
 }

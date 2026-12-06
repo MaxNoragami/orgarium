@@ -1,6 +1,7 @@
 //! How the drawer draws: its header, a part of the window's, over its tree. The sheet it lies on, with its tab, is
 //! drawn by the binder.
 use super::drawer::{DRAWER, INSET};
+use super::drawer_drag::{MIN, PAGE_ROOM, Zone};
 use super::frame::Frame;
 use super::notebook_tree::NotebookTree;
 use super::spine::{FONT, TOP, WIDTH};
@@ -12,41 +13,52 @@ use note_page::style;
 use ui_kit::{Button, Card, Icon};
 
 impl Frame {
-    /// The drawer's header, a part of the window's: Back and Forward and the note's name, where the page's header has
-    /// them, then New note, New folder, the notebook's page, and the pin.
-    fn drawer_header(
-        &self,
-        tree: &Entity<NotebookTree>,
-        floating: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    /// Show in the drawer the columns its `width` has room for.
+    fn fit_drawer(&self, width: f32, cx: &mut Context<Self>) {
+        if let Some(tree) = self.drawer.tree() {
+            tree.update(cx, |t, cx| t.fit(width, cx));
+        }
+        if let Some(home) = self.drawer.home() {
+            home.update(cx, |h, cx| h.fit(width, cx));
+        }
+    }
+
+    /// The drawer's width as drawn: as kept or dragged, within its least width and the page's room.
+    fn drawn_width(&self, window: &Window) -> f32 {
+        let room = f32::from(window.viewport_size().width) - WIDTH - PAGE_ROOM;
+        self.drawer_width(window).min(room).max(MIN)
+    }
+
+    /// The drawer's edge at `left`, to drag its width.
+    fn edge(&self, left: f32, inset: f32, cx: &mut Context<Self>) -> AnyElement {
+        let (moved, let_go) = (cx.weak_entity(), cx.weak_entity());
+        ui_kit::grip(
+            "drawer-grip",
+            move |x, window, cx| _ = moved.update(cx, |f, cx| f.drag_edge(x, window, cx)),
+            move |window, cx| _ = let_go.update(cx, |f, cx| f.let_edge(window, cx)),
+        )
+        .absolute()
+        .top(px(inset))
+        .bottom(px(inset))
+        .w(px(8.))
+        .left(px(left - 4.))
+        .into_any_element()
+    }
+
+    /// The drawer's header, a part of the window's: the sidebar button, Back and Forward, and the note's name, where
+    /// the page's header has them, then the notebook's page.
+    fn drawer_header(&self, floating: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let quiet = ui_kit::Palette {
             ink: style::muted(),
             ..style::palette()
         };
-        let root = tree.read(cx).root.clone();
         let page = Button::new("drawer-notebook", "", quiet)
-            .icon(Icon::ListTree)
-            .label("Notebook page")
-            .on_click(cx.listener(|f, _, w, cx| f.show_notebook_page(w, cx)));
-        let new = |id: &'static str, icon, label: &'static str, folder: bool| {
-            let (tree, root) = (tree.clone(), root.clone());
-            Button::new(id, "", quiet)
-                .icon(icon)
-                .label(label)
-                .on_click(move |_, _, cx| {
-                    let root = root.clone();
-                    tree.update(cx, |t, cx| match folder {
-                        true => t.new_folder(root, cx),
-                        false => t.new_note(root, cx),
-                    })
-                })
-        };
-        let pin = Button::new("drawer-pin", "", quiet)
-            .icon(Icon::PanelLeft)
-            .label("Keep beside the note")
-            .on(self.drawer.pinned)
-            .on_click(cx.listener(|f, _, w, cx| f.toggle_pin(w, cx)));
+            .icon(Icon::Maximize)
+            .label("Open as a page")
+            .on_click(cx.listener(|f, _, w, cx| {
+                let book = f.drawer.chosen.clone();
+                f.show_page(book, w, cx)
+            }));
         // Back and Forward land where the page's header has them: the card's inset and border move them, the padding
         // and height move them back.
         let (pad, height) = match floating {
@@ -55,6 +67,7 @@ impl Frame {
         };
         self.header_keys(div(), cx)
             .flex_none()
+            .overflow_hidden()
             .pl(px(pad))
             .h(px(height))
             .flex()
@@ -71,6 +84,67 @@ impl Frame {
                     .flex()
                     .child(self.title(true, cx)),
             )
+            .child(page)
+    }
+
+    /// The filter, the switch between the list and the tree, and New note and New folder.
+    fn drawer_tools(
+        &self,
+        tree: &Entity<NotebookTree>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let p = style::palette();
+        let (filter, is_tree) = {
+            let t = tree.read(cx);
+            (t.filter.clone(), t.tree())
+        };
+        let view = |id: &'static str, icon, name: &'static str, to: bool| {
+            let tree = tree.clone();
+            Button::new(id, "", p)
+                .icon(icon)
+                .label(name)
+                .on(is_tree == to)
+                .on_click(move |_, _, cx| tree.update(cx, |t, cx| t.set_tree(to, cx)))
+        };
+        let root = tree.read(cx).root.clone();
+        let new = |id: &'static str, icon, label: &'static str, folder: bool| {
+            let (tree, root) = (tree.clone(), root.clone());
+            Button::new(id, "", p)
+                .icon(icon)
+                .label(label)
+                .on_click(move |_, _, cx| {
+                    let root = root.clone();
+                    tree.update(cx, |t, cx| match folder {
+                        true => t.new_folder(root, cx),
+                        false => t.new_note(root, cx),
+                    })
+                })
+        };
+        let views = ui_kit::Segmented::new("drawer-view", "View", p)
+            .tabs()
+            .item(view("drawer-view-list", Icon::List, "List", false))
+            .item(view(
+                "drawer-view-tree",
+                Icon::ListTree,
+                "Tree, by folder",
+                true,
+            ));
+        div()
+            .flex_none()
+            .h(px(32.))
+            .px(px(4.))
+            .pb(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(ui_kit::field(&filter, &p, window, cx)),
+            )
+            .child(div().flex_none().w(px(64.)).child(views))
             .child(new("drawer-new-note", Icon::Plus, "New note", false))
             .child(new(
                 "drawer-new-folder",
@@ -78,29 +152,41 @@ impl Frame {
                 "New folder",
                 true,
             ))
-            .child(page)
-            .child(pin)
     }
 
     /// The drawer: its header over its tree, coming in from below or above as the notebook shown changes.
     pub(super) fn drawer_panel(
         &self,
         floating: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let tree = self.drawer.tree()?;
-        let t = tree.read(cx);
-        let id = format!("drawer-tree-{}", runtime::encode_path(&t.root));
-        let error = t.error.clone().map(|e| {
-            div()
-                .flex_none()
-                .px(px(8.))
-                .pb(px(4.))
-                .text_size(px(12.))
-                .text_color(style::warn())
-                .child(e)
-        });
-        let body = ui_kit::motion::enter(id, self.drawer.rise, tree.clone(), cx);
+        // A notebook's drawer: its tools and its tree. Home's: the recent notes.
+        let (id, tools, error, view) = match (self.drawer.tree(), self.drawer.home()) {
+            (Some(tree), _) => {
+                let t = tree.read(cx);
+                let id = format!("drawer-tree-{}", runtime::encode_path(&t.root));
+                let error = t.error.clone().map(|e| {
+                    div()
+                        .flex_none()
+                        .px(px(8.))
+                        .pb(px(4.))
+                        .text_size(px(12.))
+                        .text_color(style::warn())
+                        .child(e)
+                });
+                let tools = self.drawer_tools(&tree, window, cx).into_any_element();
+                (id, Some(tools), error, tree.into_any_element())
+            }
+            (None, Some(home)) => (
+                "drawer-home".to_owned(),
+                None,
+                None,
+                home.into_any_element(),
+            ),
+            (None, None) => return None,
+        };
+        let body = ui_kit::motion::enter(id, self.drawer.rise, view, cx);
         let panel = div()
             .key_context(DRAWER)
             .track_focus(&self.drawer.focus)
@@ -112,20 +198,37 @@ impl Frame {
             .pb(px(8.))
             .font_family(style::SANS)
             .text_size(px(13.))
-            .child(self.drawer_header(&tree, floating, cx))
+            .child(self.drawer_header(floating, cx))
+            .children(tools)
             .children(error)
             .child(div().flex_1().min_h_0().overflow_hidden().child(body));
         let area = self.drawer.area.clone();
         let mark = canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});
+        let zone = self.drawer.drag.and_then(|d| d.zone);
+        let hint = zone.map(|zone| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(style::paper().opacity(0.85))
+                .text_color(style::muted())
+                .child(match zone {
+                    Zone::Page => "Let go to open the notebook's page",
+                    Zone::Unpin => "Let go to unpin the sidebar",
+                })
+        });
         let weak = cx.weak_entity();
         Some(
             ui_kit::hover_zone("drawer", move |over, window, cx| {
-                _ = weak.update(cx, |f, cx| f.hover_drawer(over, window, cx));
+                _ = weak.update(cx, |f, cx| f.hover_area(false, over, window, cx));
             })
             .size_full()
             .relative()
             .child(mark.absolute().size_full())
             .child(panel)
+            .children(hint)
             .into_any_element(),
         )
     }
@@ -156,16 +259,17 @@ impl Frame {
             .child(self.header(!docks && !card, card, cx))
             .child(div().flex_1().min_h_0().child(body));
         let colors = (style::paper(), style::edge());
+        let width = self.drawn_width(window);
+        if self.drawer_shown(window) {
+            self.fit_drawer(width, cx);
+        }
         let mut under = None;
-        let main = match docks.then(|| self.drawer_panel(false, cx)).flatten() {
+        let mut grip = None;
+        let main = match docks
+            .then(|| self.drawer_panel(false, window, cx))
+            .flatten()
+        {
             Some(panel) => {
-                let kept = super::ui_state::get(cx).width;
-                let split = &self.drawer.split;
-                let width = split
-                    .read(cx)
-                    .sizes()
-                    .first()
-                    .map_or(kept, |w| f32::from(*w));
                 let card = Card {
                     left: WIDTH,
                     top: 0.,
@@ -173,21 +277,24 @@ impl Frame {
                     bottom: 0.,
                 };
                 under = Some(ui_kit::sheet(joined.clone(), card, false, colors, FONT));
-                ui_kit::split("drawer-split", split, panel, content, style::palette())
-                    .width(kept, 180., 480.)
-                    .on_resize(|w, cx| super::ui_state::update(|s| s.width = w, cx))
+                grip = Some(self.edge(WIDTH + width, 0., cx));
+                div()
+                    .size_full()
+                    .flex()
+                    .child(div().flex_none().w(px(width)).h_full().child(panel))
+                    .child(content)
                     .into_any_element()
             }
             None => content.into_any_element(),
         };
         let over = card
-            .then(|| self.drawer_panel(true, cx))
+            .then(|| self.drawer_panel(true, window, cx))
             .flatten()
             .map(|panel| {
                 let card = Card {
                     left: WIDTH,
                     top: INSET,
-                    width: super::drawer::WIDTH,
+                    width,
                     bottom: INSET,
                 };
                 let sheet = ui_kit::sheet(joined.filter(|_| floats), card, true, colors, FONT);
@@ -196,6 +303,7 @@ impl Frame {
                     .size_full()
                     .opacity(presence)
                     .child(sheet.content(panel))
+                    .child(self.edge(WIDTH + width, INSET, cx))
             });
         div()
             .size_full()
@@ -203,9 +311,12 @@ impl Frame {
             .flex()
             .child(Self::spine_ground())
             .children(under)
-            .child(self.spine(tabs))
+            .child(self.spine(tabs, cx))
             .child(div().flex_1().min_w_0().h_full().flex().child(main))
+            .children(grip)
             .children(over)
+            .child(self.sidebar_button(cx))
+            .children(self.tab_menu.as_ref().map(|m| m.menu.clone()))
             .into_any_element()
     }
 }

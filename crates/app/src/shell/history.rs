@@ -221,7 +221,7 @@ impl Shell {
                         Ok(p) => (p, Arrival::Id(id), None),
                         Err(e) => {
                             let _ = this
-                                .update(cx, |s, cx| s.fail(format!("{}: {e}", raw.display()), cx));
+                                .update(cx, |s, cx| s.fail(super::shown::open_error(&raw, &e), cx));
                             return;
                         }
                     }
@@ -246,7 +246,7 @@ impl Shell {
                 match read {
                     Ok(loaded) => moved = s.commit_open(loaded, arrival, window, cx).is_ok(),
                     Err(e) => {
-                        s.fail(format!("{path}: {e}"), cx);
+                        s.fail(super::shown::open_error(path.as_path(), &e), cx);
                         gone = e.kind() == std::io::ErrorKind::NotFound;
                     }
                 }

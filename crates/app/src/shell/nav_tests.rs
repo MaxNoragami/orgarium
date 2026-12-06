@@ -274,15 +274,21 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     cx.simulate_keystrokes("f6");
     assert_eq!(
         focused(&shell, cx),
+        Some(Control::Drawer),
+        "the sidebar first"
+    );
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        focused(&shell, cx),
         Some(Control::Minimize),
         "skips disabled buttons"
     );
-    cx.simulate_keystrokes("shift-tab");
+    cx.simulate_keystrokes("shift-tab shift-tab");
     assert_eq!(focused(&shell, cx), Some(Control::Close), "wraps around");
     cx.simulate_keystrokes("escape");
     assert_eq!(focused(&shell, cx), None);
     follow(&shell, cx, "to b");
-    cx.simulate_keystrokes("f6");
+    cx.simulate_keystrokes("f6 tab");
     assert_eq!(focused(&shell, cx), Some(Control::Back));
     let ring = cx.update(|_, cx| {
         (cx.global::<Controls>().marks.iter().rev())
@@ -293,7 +299,7 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     assert!(contrast(color, ground) >= 3., "the ring has 3:1");
     key(cx, "enter");
     assert_eq!(path(&shell, cx), a);
-    cx.simulate_keystrokes("f6");
+    cx.simulate_keystrokes("f6 tab");
     assert_eq!(
         focused(&shell, cx),
         Some(Control::Forward),
@@ -372,7 +378,7 @@ fn a_header_press_leaves_the_focus_on_the_page_or_the_next_button_that_works() {
             gpui::Focusable::focus_handle(page.read(cx), cx).is_focused(window)
         })
     };
-    cx.simulate_keystrokes("f6");
+    cx.simulate_keystrokes("f6 tab");
     key(cx, "enter");
     assert_eq!(path(&shell, cx), b);
     assert!(
@@ -380,7 +386,7 @@ fn a_header_press_leaves_the_focus_on_the_page_or_the_next_button_that_works() {
         "a step puts the focus on the page it opens"
     );
     fs::remove_file(&a).unwrap();
-    cx.simulate_keystrokes("f6");
+    cx.simulate_keystrokes("f6 tab");
     assert_eq!(focused(&shell, cx), Some(Control::Back));
     key(cx, "enter");
     assert_eq!(path(&shell, cx), b, "a is gone");

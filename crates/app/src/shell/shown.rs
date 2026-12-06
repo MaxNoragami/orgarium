@@ -52,3 +52,15 @@ pub(super) fn modified(time: SystemTime, now: DateTime<Local>) -> String {
         at.format("%-d %b %Y").to_string()
     }
 }
+
+/// Why the note at `path` would not open, by its name: gone, or what the OS said.
+pub(super) fn open_error(path: &Path, e: &std::io::Error) -> String {
+    let name = path
+        .file_stem()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    match e.kind() {
+        std::io::ErrorKind::NotFound => format!("\u{201c}{name}\u{201d} was moved or deleted."),
+        _ => format!("\u{201c}{name}\u{201d} would not open: {e}"),
+    }
+}

@@ -8,20 +8,45 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use ui_kit::{Cell, Column, Icon, Row};
 
-/// How the notes are shown: as one list, as a tree of folders, or as the tree in a note's sidebar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum View {
-    List,
-    Tree,
-    Side,
+/// How wide a drawer is before it shows each column beyond the title.
+const MODIFIED_FROM: f32 = 380.;
+const TAGS_FROM: f32 = 540.;
+const FOLDER_FROM: f32 = 700.;
+
+/// How the notes are shown: as one list or as a tree of folders; and in a drawer, how wide it is, which decides the
+/// columns beyond the title.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct View {
+    pub tree: bool,
+    /// In a drawer: a note opens on one click, and the columns follow its width.
+    pub side: bool,
+    pub width: f32,
 }
 
-/// The columns the list shows, and what each shows.
-pub(super) fn keys(view: View) -> &'static [Key] {
-    match view {
-        View::Side => &[Key::Title],
-        View::Tree => &[Key::Title, Key::Tags, Key::Modified],
-        View::List => &[Key::Title, Key::Folder, Key::Tags, Key::Modified],
+impl View {
+    pub(super) fn page(tree: bool) -> Self {
+        View {
+            tree,
+            side: false,
+            width: f32::INFINITY,
+        }
+    }
+
+    /// The columns shown, and what each shows: in a drawer, more as it widens; the folder only in the list, as the
+    /// tree's rows say it.
+    pub(super) fn keys(self) -> Vec<Key> {
+        let at = |from: f32| self.width >= from;
+        let mut keys = vec![Key::Title];
+        if !self.tree && at(FOLDER_FROM) {
+            keys.push(Key::Folder);
+        }
+        if at(TAGS_FROM) {
+            keys.push(Key::Tags);
+        }
+        if at(MODIFIED_FROM) {
+            keys.push(Key::Modified);
+        }
+        keys
     }
 }
 
@@ -32,7 +57,7 @@ pub(super) fn columns(view: View) -> Vec<Column> {
         Key::Tags => Column::fixed("Tags", 200.),
         Key::Modified => Column::fixed("Modified", 100.).end(),
     };
-    keys(view).iter().map(column).collect()
+    view.keys().iter().map(column).collect()
 }
 
 pub(super) fn note_row(
@@ -44,21 +69,16 @@ pub(super) fn note_row(
     let when = modified
         .map(|t| shown::modified(*t, now))
         .unwrap_or_default();
-    let tags = Cell::Tags(n.tags.iter().map(|t| t.clone().into()).collect());
-    let cells = match view {
-        View::Side => vec![n.title.clone().into()],
-        View::Tree => vec![n.title.clone().into(), tags, when.into()],
-        View::List => vec![
-            n.title.clone().into(),
-            n.folder.clone().into(),
-            tags,
-            when.into(),
-        ],
+    let cell = |k: Key| match k {
+        Key::Title => n.title.clone().into(),
+        Key::Folder => n.folder.clone().into(),
+        Key::Tags => Cell::Tags(n.tags.iter().map(|t| t.clone().into()).collect()),
+        Key::Modified => when.clone().into(),
     };
     Row {
         id: runtime::encode_path(&n.path).into(),
-        cells,
-        icon: (view != View::List).then_some(Icon::FileText),
+        cells: view.keys().into_iter().map(cell).collect(),
+        icon: view.tree.then_some(Icon::FileText),
         ..Row::default()
     }
 }

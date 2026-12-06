@@ -1,5 +1,6 @@
 //! Rows in columns, with folders that open, on GPUI Kit's headless tree. Enter or a double click opens a row.
 mod drag;
+mod row;
 mod view;
 use crate::{Icon, InputEvent, InputState};
 use gpui::{
@@ -22,7 +23,9 @@ pub(crate) const BUTTON: f32 = 24.;
 pub const LIST: &str = gpui_base::tree_key_context();
 
 /// The height of a row and of the column titles.
-pub const ROW: f32 = 28.;
+pub const ROW: f32 = 30.;
+/// The gap above and below each row's fill.
+pub(crate) const SPACE: f32 = 2.;
 /// How far each level of folders sits in.
 pub(crate) const INDENT: f32 = 16.;
 /// The width of a folder's arrow, kept free on every row so the titles line up.
@@ -154,6 +157,9 @@ pub struct ListState {
     /// Focus handle on the list's outer box, which contains the tree's focus.
     pub(crate) within: FocusHandle,
     pub(crate) held: bool,
+    /// The row that stands for what the window shows, marked while the keys are elsewhere, as an editor marks the
+    /// file open.
+    pub(crate) current: Option<SharedString>,
     _expansion: Subscription,
 }
 
@@ -178,11 +184,12 @@ impl ListState {
             anchor: Rc::default(),
             within: cx.focus_handle(),
             held: false,
+            current: None,
             _expansion,
         }
     }
 
-    /// Show `rows`, keeping the selected row and the open folders still among them. With none selected, the first.
+    /// Show `rows`, keeping the selected row and the open folders still among them. None is selected unless one was.
     pub fn set_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
         let selected = self.selected(cx);
         let mut drawn = HashMap::new();
@@ -197,9 +204,6 @@ impl ListState {
             tree.set_items(items, cx);
             if let Some(id) = selected {
                 tree.set_selected_item(Some(&TreeItem::new(id, "")), cx);
-            }
-            if tree.selected_index().is_none() && tree.entry(0).is_some() {
-                tree.set_selected_index(Some(0), cx);
             }
             if let Some(ix) = tree.selected_index() {
                 tree.scroll_to_item(ix, ScrollStrategy::Nearest);
@@ -259,6 +263,35 @@ impl ListState {
     /// Show the rows sorted by the column at `column`, last first when `descending`, as its title's arrow.
     pub fn sorted(&mut self, column: usize, descending: bool, cx: &mut Context<Self>) {
         self.sort = Some((column, descending));
+        cx.notify();
+    }
+
+    /// Mark the row `id` as what the window shows, or none.
+    pub fn set_current(&mut self, id: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.current != id {
+            self.current = id;
+            cx.notify();
+        }
+    }
+
+    /// With no row selected, select the first, or the last: the arrow keys then go on from it. The key stops here.
+    pub(crate) fn select_end(&mut self, last: bool, cx: &mut Context<Self>) {
+        let none = self.tree.read(cx).selected_index().is_none();
+        let tree = self.tree.read(cx);
+        let count = (0..).take_while(|ix| tree.entry(*ix).is_some()).count();
+        if none && count > 0 {
+            let at = if last { count - 1 } else { 0 };
+            self.tree
+                .update(cx, |tree, cx| tree.set_selected_index(Some(at), cx));
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
+
+    /// Select no row.
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        self.tree
+            .update(cx, |tree, cx| tree.set_selected_index(None, cx));
         cx.notify();
     }
 

@@ -53,7 +53,11 @@ pub struct Tab {
     pub merged: bool,
     pub on_click: Handler,
     pub on_hover: Hover,
+    /// A right click on it, at the pointer: it shows the tab's commands.
+    pub on_menu: Option<OnMenu>,
 }
+
+pub type OnMenu = Rc<dyn Fn(gpui::Point<Pixels>, &mut Window, &mut App)>;
 
 impl Tab {
     pub fn new(
@@ -73,6 +77,7 @@ impl Tab {
             merged: false,
             on_click: Rc::new(on_click),
             on_hover: Rc::new(on_hover),
+            on_menu: None,
         }
     }
 }
@@ -242,7 +247,7 @@ fn tab(t: &Tab, p: Place, w: f32, font: &[u8], page: Option<(Hsla, Hsla)>) -> An
         },
     );
     let id = t.id.clone();
-    let (click, hover) = (t.on_click.clone(), t.on_hover.clone());
+    let (click, hover, menu) = (t.on_click.clone(), t.on_hover.clone(), t.on_menu.clone());
     gpui_base::Button::new(t.id.clone())
         .role(Role::Tab)
         .accessibility_label(t.name.clone())
@@ -259,6 +264,11 @@ fn tab(t: &Tab, p: Place, w: f32, font: &[u8], page: Option<(Hsla, Hsla)>) -> An
         .child(label(t, p, w, font, deep))
         .on_click(move |e, window, cx| click(e, window, cx))
         .on_hover(move |over, window, cx| hover(*over, window, cx))
+        .on_mouse_down(gpui::MouseButton::Right, move |e, window, cx| {
+            if let Some(menu) = &menu {
+                menu(e.position, window, cx);
+            }
+        })
         .into_any_element()
 }
 
@@ -342,7 +352,8 @@ impl RenderOnce for Sheet {
             move |b: Bounds<Pixels>, _, window, _| {
                 let (ox, oy) = (f32::from(b.left()), f32::from(b.top()));
                 let (l, t) = (ox + card.left, oy + card.top);
-                let (r, bot) = (l + card.width, f32::from(b.bottom()) - card.bottom);
+                let r = l + card.width;
+                let bot = f32::from(b.bottom()) - card.bottom;
                 let mut corners = vec![
                     corner(point(px(l), px(t)), round),
                     corner(point(px(r), px(t)), round),
@@ -372,13 +383,13 @@ impl RenderOnce for Sheet {
                 .absolute()
                 .left(px(card.left))
                 .top(px(card.top))
-                .w(px(card.width))
                 .bottom(px(card.bottom))
+                .w(px(card.width))
                 .rounded(px(round))
                 .shadow(vec![fall])
         });
         let tab = self.tab.map(|(t, p)| {
-            let (click, hover) = (t.on_click.clone(), t.on_hover.clone());
+            let (click, hover, menu) = (t.on_click.clone(), t.on_hover.clone(), t.on_menu.clone());
             let id = t.id.clone();
             gpui_base::Button::new(t.id.clone())
                 .role(Role::Tab)
@@ -395,13 +406,18 @@ impl RenderOnce for Sheet {
                 .child(label(&t, p, p.forward, self.font, t.tint.0))
                 .on_click(move |e, window, cx| click(e, window, cx))
                 .on_hover(move |over, window, cx| hover(*over, window, cx))
+                .on_mouse_down(gpui::MouseButton::Right, move |e, window, cx| {
+                    if let Some(menu) = &menu {
+                        menu(e.position, window, cx);
+                    }
+                })
         });
         let content = div()
             .absolute()
             .left(px(card.left))
             .top(px(card.top))
-            .w(px(card.width))
             .bottom(px(card.bottom))
+            .w(px(card.width))
             .rounded(px(round))
             .overflow_hidden()
             // A press on the sheet is the sheet's, not the page's under it.
