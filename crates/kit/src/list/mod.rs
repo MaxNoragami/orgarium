@@ -1,6 +1,7 @@
 //! Rows in columns, with folders that open, on GPUI Kit's headless tree. Enter or a double click opens a row.
+mod drag;
 mod view;
-use crate::{InputEvent, InputState};
+use crate::{Icon, InputEvent, InputState};
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, ScrollStrategy,
     SharedString, Subscription, Window, actions,
@@ -94,6 +95,17 @@ pub struct Row {
     pub id: SharedString,
     pub cells: Vec<Cell>,
     pub children: Vec<Row>,
+    /// Drawn before the first cell. `Icon::Folder` shows as `Icon::FolderOpen` while the folder is open.
+    pub icon: Option<Icon>,
+    /// A folder even with no rows inside, so dragged rows can be dropped on it.
+    pub folder: bool,
+}
+
+/// What a row draws.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Drawn {
+    pub cells: Vec<Cell>,
+    pub icon: Option<Icon>,
 }
 
 /// What the person asks of the list.
@@ -111,6 +123,11 @@ pub enum ListEvent {
     Rename(SharedString),
     /// A row's new name, typed in its place: by Enter, or by leaving the field.
     Renamed { id: SharedString, to: String },
+    /// Move the row into the folder `into`, or to the top level when `None`: by dragging it there.
+    Moved {
+        id: SharedString,
+        into: Option<SharedString>,
+    },
 }
 
 /// A row's name being typed in its place.
@@ -124,7 +141,10 @@ pub(crate) struct Editing {
 pub struct ListState {
     tree: Entity<TreeState>,
     columns: Rc<Vec<Column>>,
-    cells: Rc<RefCell<HashMap<SharedString, Vec<Cell>>>>,
+    drawn: Rc<RefCell<HashMap<SharedString, Drawn>>>,
+    /// Each row's folder; top-level rows have none.
+    parents: HashMap<SharedString, SharedString>,
+    folders: HashSet<SharedString>,
     expanded: HashSet<SharedString>,
     sort: Option<(usize, bool)>,
     pub(crate) editing: Rc<RefCell<Option<Editing>>>,
@@ -148,7 +168,9 @@ impl ListState {
         ListState {
             tree,
             columns: Rc::new(columns),
-            cells: Rc::default(),
+            drawn: Rc::default(),
+            parents: HashMap::new(),
+            folders: HashSet::new(),
             expanded: HashSet::new(),
             sort: None,
             editing: Rc::default(),
@@ -162,9 +184,14 @@ impl ListState {
     /// Show `rows`, keeping the selected row and the open folders still among them. With none selected, the first.
     pub fn set_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
         let selected = self.selected(cx);
-        let mut cells = HashMap::new();
-        let items: Vec<TreeItem> = rows.iter().map(|r| self.item(r, &mut cells)).collect();
-        *self.cells.borrow_mut() = cells;
+        let mut drawn = HashMap::new();
+        self.parents.clear();
+        self.folders.clear();
+        let items: Vec<TreeItem> = rows
+            .iter()
+            .map(|r| self.item(r, None, &mut drawn))
+            .collect();
+        *self.drawn.borrow_mut() = drawn;
         self.tree.update(cx, |tree, cx| {
             tree.set_items(items, cx);
             if let Some(id) = selected {
@@ -180,10 +207,29 @@ impl ListState {
         cx.notify();
     }
 
-    fn item(&self, row: &Row, cells: &mut HashMap<SharedString, Vec<Cell>>) -> TreeItem {
-        cells.insert(row.id.clone(), row.cells.clone());
+    fn item(
+        &mut self,
+        row: &Row,
+        parent: Option<&SharedString>,
+        drawn: &mut HashMap<SharedString, Drawn>,
+    ) -> TreeItem {
+        let shown = Drawn {
+            cells: row.cells.clone(),
+            icon: row.icon,
+        };
+        drawn.insert(row.id.clone(), shown);
+        if let Some(parent) = parent {
+            self.parents.insert(row.id.clone(), parent.clone());
+        }
+        if row.folder || !row.children.is_empty() {
+            self.folders.insert(row.id.clone());
+        }
         let label = row.cells.first().map(Cell::text).unwrap_or_default();
-        let children: Vec<TreeItem> = row.children.iter().map(|c| self.item(c, cells)).collect();
+        let children: Vec<TreeItem> = row
+            .children
+            .iter()
+            .map(|c| self.item(c, Some(&row.id), drawn))
+            .collect();
         TreeItem::new(row.id.clone(), label)
             .expanded(self.expanded.contains(&row.id))
             .children(children)
@@ -279,6 +325,34 @@ impl ListState {
             && let Some(event) = ask(id, self.anchor.get())
         {
             cx.emit(event);
+        }
+    }
+
+    /// `id` dropped on the row `onto`, or on no row: it moves into that folder, the folder that holds that row, or
+    /// to the top. Nothing happens if it is already there, or if the folder is `id` or inside it.
+    pub(crate) fn drop_onto(
+        &mut self,
+        id: &SharedString,
+        onto: Option<&SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let into = match onto {
+            Some(row) if self.folders.contains(row) => Some(row.clone()),
+            Some(row) => self.parents.get(row).cloned(),
+            None => None,
+        };
+        let mut up = into.clone();
+        while let Some(folder) = up {
+            if &folder == id {
+                return;
+            }
+            up = self.parents.get(&folder).cloned();
+        }
+        if self.parents.get(id) != into.as_ref() {
+            cx.emit(ListEvent::Moved {
+                id: id.clone(),
+                into,
+            });
         }
     }
 
