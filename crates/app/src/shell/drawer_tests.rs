@@ -411,3 +411,45 @@ fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
     assert!(fresh.is_file(), "made, with its folder");
     assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "");
 }
+
+#[test]
+fn home_puts_the_drawer_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, _, cx) = plan(&mut app, &real(&dir));
+    on_spine(cx);
+    assert_eq!(drawer(cx), (true, false));
+    click(cx, "tab-home");
+    assert_eq!(drawer(cx), (false, false));
+}
+
+#[test]
+fn a_row_s_menu_keeps_the_drawer_while_the_pointer_is_on_it_and_the_drawer_goes_once_it_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    on_spine(cx);
+    let release = runtime::encode_path(&work.join("release.org"));
+    rest(cx, 150., 233.);
+    click(cx, &format!("drawer-row-{release}-menu"));
+    let tree = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.tree().unwrap());
+    assert!(
+        tree.read_with(cx, |t, _| t.menu.is_some()),
+        "the menu is open"
+    );
+    away(cx);
+    assert_eq!(drawer(cx), (true, false), "the menu keeps it");
+    cx.simulate_click(gpui::point(px(900.), px(600.)), Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(
+        tree.read_with(cx, |t, _| t.menu.is_none()),
+        "a press outside closes the menu"
+    );
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "and once it closes, the drawer goes"
+    );
+}

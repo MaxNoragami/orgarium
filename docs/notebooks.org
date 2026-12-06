@@ -87,7 +87,7 @@ The drawer floats by default, a card over the page: flush with the spine, where 
 
 - The pointer resting on the spine for 150 ms opens it on the notebook of what the window shows. The note keeps the keys.
 - A click on another notebook's tab moves it to that notebook, its tree coming in from below or above as the tab is below or above. A click on the tab of the notebook it shows opens that notebook's page. The pointer on a tab lights the tab.
-- It stays while the pointer is on the spine or on it, notes opened from it and all, and goes once the pointer has been away from both for 300 ms, back to the notebook of what the window shows. Escape closes it too. Ctrl+B is bold in a note.
+- It stays while the pointer is on the spine or on it, notes opened from it and all, and goes once the pointer has been away from both for 300 ms, back to the notebook of what the window shows; a row's menu or a name typed in place keeps it until they are done. Escape and Home close it too. Ctrl+B is bold in a note.
 - A note opened from it opens in the window, as a link does, so Back returns. A note gone from its folder since the drawer read it opens nothing: the drawer says it was moved or deleted, and reads the folder again.
 - Its edge drags its width, kept between launches, and the drawer shows the columns that width has room for: the title alone, then Modified from 380 px, Tags from 540 px, and Folder in the list from 700 px. Dragged so wide that the page would have less than 360 px, it says so, and letting go opens the notebook's page; the drawer keeps the width it had.
 

@@ -23,6 +23,8 @@ const SETTLE: Duration = Duration::from_millis(250);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotebookEvent {
     Open(PathBuf),
+    /// A row's menu closed: it lay over the drawer, so the drawer looks again where the pointer is.
+    MenuClosed,
 }
 
 /// What a column shows.

@@ -96,6 +96,7 @@ impl NotebookTree {
         let Some(open) = self.menu.take() else {
             return;
         };
+        cx.emit(NotebookEvent::MenuClosed);
         self.list.clone().update(cx, |l, cx| {
             l.hold(false, cx);
             l.focus(window, cx);

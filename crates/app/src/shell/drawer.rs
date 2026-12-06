@@ -168,7 +168,12 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let NotebookEvent::Open(path) = event;
+        let path = match event {
+            NotebookEvent::Open(path) => path,
+            NotebookEvent::MenuClosed => {
+                return self.hover_drawer_or_spine(false, false, window, cx);
+            }
+        };
         let (path, tree) = (path.clone(), tree.downgrade());
         let there = runtime::spawn_io(cx, {
             let path = path.clone();
@@ -187,14 +192,18 @@ impl Frame {
 
     /// The keys left a floating drawer for the page: it closes, unless its menu or a name typed in it has them.
     fn drawer_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let busy = self.drawer.tree().is_some_and(|t| {
-            let t = t.read(cx);
-            t.menu.is_some() || t.list.read(cx).editing().is_some()
-        });
-        if !busy && !self.drawer.peeking && !self.docks(window) {
+        if !self.drawer_busy(cx) && !self.drawer.peeking && !self.docks(window) {
             self.drawer.open = false;
             cx.notify();
         }
+    }
+
+    /// Whether a row's menu or a name typed in place is open in the drawer.
+    fn drawer_busy(&self, cx: &gpui::App) -> bool {
+        self.drawer.tree().is_some_and(|t| {
+            let t = t.read(cx);
+            t.menu.is_some() || t.list.read(cx).editing().is_some()
+        })
     }
 
     /// Whether the drawer is docked beside the page: pinned, beside a note, in a window wide enough.
@@ -304,6 +313,10 @@ impl Frame {
             }
             (self.drawer.open, self.drawer.peeking) = (self.drawer.tree().is_some(), true);
         } else if !over && !on(&self.drawer.spine) && !on_drawer {
+            // A row's menu or a name typed in place keeps the drawer, and it looks again once they are done.
+            if self.drawer_busy(cx) {
+                return self.hover_drawer_or_spine(false, false, window, cx);
+            }
             if self.drawer.peeking {
                 (self.drawer.open, self.drawer.peeking) = (false, false);
             }

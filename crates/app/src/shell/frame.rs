@@ -169,7 +169,9 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let NotebookEvent::Open(path) = event;
+        let NotebookEvent::Open(path) = event else {
+            return;
+        };
         let here = self.here(cx);
         self.open_here(path.clone(), Move::New, None, here, window, cx);
     }
@@ -192,6 +194,9 @@ impl Frame {
         if !matches!(self.shown, Shown::Dashboard(_)) {
             self.go(Screen::Dashboard, Move::New, window, cx);
         }
+        // Home puts away a floating drawer: the dashboard is no notebook's.
+        (self.drawer.open, self.drawer.peeking) = (false, false);
+        cx.notify();
     }
 
     /// Show `to` in place of what the window shows, saving the note there and letting it go first.
