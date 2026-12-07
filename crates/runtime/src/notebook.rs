@@ -1,5 +1,6 @@
 //! Unified notebook entity owning the watcher, generation-ordered index, and store event routing.
 use crate::io::unblock;
+pub use crate::live_index::LiveIndex;
 use crate::path::CanonicalPath;
 use crate::store::DocumentStore;
 use crate::watch::{WatchEvent, WatchSource, debounce_loop, start_os_watcher};
@@ -7,7 +8,7 @@ use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Task};
 use notebook::{Filter, Index, Note, Scope, notes_in};
 use notify::RecommendedWatcher;
 use org_model::Document;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,117 +20,6 @@ struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Release);
-    }
-}
-
-/// Pure, generation-ordered index state producing immutable `Arc<Index>` snapshots.
-#[derive(Clone, Debug)]
-pub struct LiveIndex {
-    root: PathBuf,
-    files: BTreeMap<PathBuf, (u64, Option<Vec<Note>>)>,
-    folders: Vec<PathBuf>,
-    gen_seq: u64,
-    scan_floor: u64,
-    ready: bool,
-}
-
-impl LiveIndex {
-    pub fn new(root: PathBuf) -> Self {
-        Self {
-            root,
-            files: BTreeMap::new(),
-            folders: Vec::new(),
-            gen_seq: 0,
-            scan_floor: 0,
-            ready: false,
-        }
-    }
-
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub fn next_gen(&mut self) -> u64 {
-        self.gen_seq += 1;
-        self.gen_seq
-    }
-
-    /// Record a live edit for `path` at a fresh generation; returns `true` only if entries changed.
-    pub fn upsert(&mut self, path: PathBuf, entries: Vec<Note>) -> bool {
-        let g = self.next_gen();
-        self.apply_changes(g, vec![(path, entries)], Vec::new())
-    }
-
-    /// Remove `path` at a fresh generation; returns `true` if it held indexed entries.
-    pub fn remove(&mut self, path: PathBuf) -> bool {
-        let g = self.next_gen();
-        self.apply_changes(g, Vec::new(), vec![path])
-    }
-
-    /// Apply parsed files and removals from `op_gen`, ignoring any path with a newer generation.
-    pub fn apply_changes(
-        &mut self,
-        op_gen: u64,
-        parsed: Vec<(PathBuf, Vec<Note>)>,
-        removed: Vec<PathBuf>,
-    ) -> bool {
-        let mut changed = false;
-        let updates = parsed
-            .into_iter()
-            .map(|(p, v)| (p, Some(v)))
-            .chain(removed.into_iter().map(|p| (p, None)));
-        for (path, next) in updates {
-            let floor = self
-                .files
-                .get(&path)
-                .map_or(self.scan_floor, |(g, _)| (*g).max(self.scan_floor));
-            if floor > op_gen {
-                continue;
-            }
-            changed |= self.files.get(&path).and_then(|(_, v)| v.as_ref()) != next.as_ref();
-            self.files.insert(path, (op_gen, next));
-        }
-        changed
-    }
-
-    /// Takes the folders a scan found; returns `true` if they changed.
-    pub fn set_folders(&mut self, folders: Vec<PathBuf>) -> bool {
-        let changed = self.folders != folders;
-        self.folders = folders;
-        changed
-    }
-
-    /// Prune entries absent from `seen` at or before `scan_gen` and mark the index ready.
-    pub fn finish_scan(&mut self, scan_gen: u64, seen: &HashSet<PathBuf>) -> bool {
-        let mut changed = false;
-        self.scan_floor = self.scan_floor.max(scan_gen);
-        self.files.retain(|p, (g, v)| {
-            if *g > scan_gen {
-                return true;
-            }
-            if !seen.contains(p) {
-                changed |= v.is_some();
-                return false;
-            }
-            v.is_some()
-        });
-        if !self.ready {
-            self.ready = true;
-            changed = true;
-        }
-        changed
-    }
-
-    pub fn snapshot(&self) -> Arc<Index> {
-        let notes = self
-            .files
-            .values()
-            .filter_map(|(_, v)| v.as_ref())
-            .flatten()
-            .cloned()
-            .collect();
-        let index = Index::from_notes(self.root.clone(), notes, self.ready);
-        Arc::new(index.with_folders(self.folders.clone()))
     }
 }
 
@@ -160,7 +50,10 @@ impl Notebook {
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx| {
-            let index = LiveIndex::new(scope.root().to_path_buf());
+            let mut index = LiveIndex::new(scope.root().to_path_buf());
+            // Reserve generation 1 synchronously so any live update before the OS watcher starts
+            // outranks the initial scan and is never dropped by `finish_scan`.
+            let initial_gen = index.next_gen();
             let snapshot = index.snapshot();
             let watched = scope.clone();
             let _watch_task = cx.spawn(async move |this, cx| {
@@ -182,7 +75,10 @@ impl Notebook {
                         }
                     }
                 };
-                if this.update(cx, |nb, cx| nb.start_scan(cx)).is_err() {
+                if this
+                    .update(cx, |nb, cx| nb.start_scan_at(initial_gen, cx))
+                    .is_err()
+                {
                     return;
                 }
                 if let Some(rx) = rx {
@@ -249,6 +145,30 @@ impl Notebook {
         self.update_from_doc(path, &org_syntax::parse(text), cx)
     }
 
+    pub fn record_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) -> bool {
+        let changed = self.index.add_folder(dir);
+        if changed {
+            self.publish(cx);
+        }
+        changed
+    }
+
+    pub fn record_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) -> bool {
+        let changed = self.index.moved(from, to);
+        if changed {
+            self.publish(cx);
+        }
+        changed
+    }
+
+    pub fn record_removed(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        let changed = self.index.remove_under(path);
+        if changed {
+            self.publish(cx);
+        }
+        changed
+    }
+
     /// Route one coalesced watcher event to both the index and the document store.
     pub fn dispatch_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
         match event {
@@ -265,8 +185,12 @@ impl Notebook {
     }
 
     fn start_scan(&mut self, cx: &mut Context<Self>) {
-        let (scope, batch_size, scan_gen) =
-            (self.scope.clone(), self.batch_size, self.index.next_gen());
+        let scan_gen = self.index.next_gen();
+        self.start_scan_at(scan_gen, cx);
+    }
+
+    fn start_scan_at(&mut self, scan_gen: u64, cx: &mut Context<Self>) {
+        let (scope, batch_size) = (self.scope.clone(), self.batch_size);
         self.scan_task = Some(cx.spawn(async move |this, cx| {
             let cancel = Arc::new(AtomicBool::new(false));
             let (_guard, bg, wc) = (
@@ -280,7 +204,7 @@ impl Notebook {
                 || this
                     .update(cx, |nb, cx| {
                         nb.filter = Arc::new(filter);
-                        if nb.index.set_folders(folders) {
+                        if nb.index.set_folders(scan_gen, folders) {
                             nb.publish(cx);
                         }
                     })
