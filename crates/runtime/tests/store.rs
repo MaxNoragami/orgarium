@@ -449,3 +449,46 @@ async fn rebind_under_preserves_dirty_edits_and_avoids_missing_conflict(cx: &mut
     assert_eq!(fs::read_to_string(next.as_path()).unwrap(), "v1");
     assert!(!old.as_path().exists());
 }
+
+#[gpui::test]
+async fn invalid_utf8_enters_same_error_phase_on_reload_and_save(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let a = CanonicalPath::resolve(&dir.path().join("reload.org")).unwrap();
+    let b = CanonicalPath::resolve(&dir.path().join("save.org")).unwrap();
+    fs::write(a.as_path(), "v0").unwrap();
+    fs::write(b.as_path(), "v0").unwrap();
+    let (da, db) = (read_note(&a).unwrap(), read_note(&b).unwrap());
+    let ba = Arc::new(Mutex::new((0u64, "v0".to_owned())));
+    let bb = Arc::new(Mutex::new((1u64, "mine".to_owned())));
+    let store = cx.new(|_| {
+        let mut s = DocumentStore::new();
+        s.register(a.clone(), da, 0, buf_reader(&ba));
+        s.register(b.clone(), db, 0, buf_reader(&bb));
+        s
+    });
+
+    let bad = [0xff, 0xfe];
+    fs::write(a.as_path(), bad).unwrap();
+    fs::write(b.as_path(), bad).unwrap();
+
+    store.update(cx, |s, cx| s.send(&a, Input::DiskChanged, cx));
+    let save = store.update(cx, |s, cx| s.flush_one(&b, false, false, cx));
+    cx.run_until_parked();
+
+    let Err(SaveError::Io(save_msg)) = save.await else {
+        panic!("expected SaveError::Io on invalid UTF-8");
+    };
+    let expected = Phase::Error(save_msg);
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.state(&a).map(|st| &st.phase), Some(&expected));
+        assert_eq!(s.state(&b).map(|st| &st.phase), Some(&expected));
+    });
+
+    store.update(cx, |s, cx| s.send(&a, Input::ReloadRequested, cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.state(&a).map(|st| &st.phase), Some(&expected));
+    });
+    assert_eq!(fs::read(a.as_path()).unwrap(), bad);
+    assert_eq!(fs::read(b.as_path()).unwrap(), bad);
+}

@@ -52,16 +52,9 @@ pub fn hash_bytes(bytes: &[u8]) -> ContentHash {
 
 /// Read the note at `path`, returning `DiskState::Missing` when the file does not exist yet.
 pub fn read_note(path: &CanonicalPath) -> io::Result<DiskState> {
-    match fs::read_to_string(path.as_path()) {
-        Ok(text) => {
-            let hash = hash_bytes(text.as_bytes());
-            Ok(DiskState::Present {
-                text: Arc::from(text),
-                hash,
-            })
-        }
+    match read_existing(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(DiskState::Missing),
-        Err(e) => Err(e),
+        other => other,
     }
 }
 
@@ -148,17 +141,17 @@ fn compare_and_write_inner(
 ) -> io::Result<Result<ContentHash, DiskState>> {
     let (p, bytes) = (path.as_path(), text.as_bytes());
     let Some(expected) = expected_base else {
-        return create_new_atomic(p, bytes, on_staged);
+        return create_new_atomic(path, bytes, on_staged);
     };
     let stamp = file_stamp(p);
-    let disk = read_disk_lossy(p)?;
+    let disk = read_note(path)?;
     if disk.hash() != Some(expected) {
         return Ok(Err(disk));
     }
     let tmp = stage_temp(p, bytes)?;
     on_staged();
     if stamp.is_none() || stamp != file_stamp(p) {
-        match read_disk_lossy(p) {
+        match read_note(path) {
             Ok(d) if d.hash() != Some(expected) => {
                 let _ = fs::remove_file(&tmp);
                 return Ok(Err(d));
@@ -175,57 +168,43 @@ fn compare_and_write_inner(
 }
 
 fn create_new_atomic(
-    path: &Path,
+    path: &CanonicalPath,
     bytes: &[u8],
     on_staged: impl FnOnce(),
 ) -> io::Result<Result<ContentHash, DiskState>> {
-    let disk = read_disk_lossy(path)?;
+    let p = path.as_path();
+    let disk = read_note(path)?;
     if disk != DiskState::Missing {
         return Ok(Err(disk));
     }
-    let tmp = stage_temp(path, bytes)?;
+    let tmp = stage_temp(p, bytes)?;
     on_staged();
-    let res = fs::hard_link(&tmp, path);
+    let res = fs::hard_link(&tmp, p);
     let _ = fs::remove_file(&tmp);
     match res {
         Ok(()) => {}
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(Err(read_disk_lossy(path)?)),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => return Ok(Err(read_note(path)?)),
         Err(e)
             if matches!(
                 e.kind(),
                 ErrorKind::Unsupported | ErrorKind::PermissionDenied | ErrorKind::CrossesDevices
             ) =>
         {
-            match OpenOptions::new().write(true).create_new(true).open(path) {
+            match OpenOptions::new().write(true).create_new(true).open(p) {
                 Ok(mut f) => {
                     f.write_all(bytes)?;
                     f.sync_all()?;
                 }
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                    return Ok(Err(read_disk_lossy(path)?));
+                    return Ok(Err(read_note(path)?));
                 }
                 Err(e) => return Err(e),
             }
         }
         Err(e) => return Err(e),
     }
-    sync_parent_dir(path);
+    sync_parent_dir(p);
     Ok(Ok(hash_bytes(bytes)))
-}
-
-fn read_disk_lossy(path: &Path) -> io::Result<DiskState> {
-    match fs::read(path) {
-        Ok(bytes) => {
-            let hash = hash_bytes(&bytes);
-            let text: Arc<str> = match String::from_utf8(bytes) {
-                Ok(s) => Arc::from(s),
-                Err(e) => Arc::from(String::from_utf8_lossy(e.as_bytes()).into_owned()),
-            };
-            Ok(DiskState::Present { text, hash })
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(DiskState::Missing),
-        Err(e) => Err(e),
-    }
 }
 
 fn stage_temp(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
