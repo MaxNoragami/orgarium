@@ -149,7 +149,7 @@ pub struct ListState {
     /// Each row's folder; top-level rows have none.
     parents: HashMap<SharedString, SharedString>,
     folders: HashSet<SharedString>,
-    expanded: HashSet<SharedString>,
+    pub(crate) expanded: Rc<RefCell<HashSet<SharedString>>>,
     sort: Option<(usize, bool)>,
     pub(crate) editing: Rc<RefCell<Option<Editing>>>,
     /// Where the selected row's ⋯ is, for Shift+F10 to show the menu there.
@@ -169,8 +169,8 @@ impl ListState {
     pub fn new(columns: Vec<Column>, cx: &mut Context<Self>) -> Self {
         let tree = cx.new(|cx| TreeState::new(cx));
         let _expansion = cx.subscribe(&tree, |list, _, event: &TreeEvent, _| match event {
-            TreeEvent::Expanded(id) => _ = list.expanded.insert(id.clone()),
-            TreeEvent::Collapsed(id) => _ = list.expanded.remove(id),
+            TreeEvent::Expanded(id) => _ = list.expanded.borrow_mut().insert(id.clone()),
+            TreeEvent::Collapsed(id) => _ = list.expanded.borrow_mut().remove(id),
         });
         ListState {
             tree,
@@ -178,7 +178,7 @@ impl ListState {
             drawn: Rc::default(),
             parents: HashMap::new(),
             folders: HashSet::new(),
-            expanded: HashSet::new(),
+            expanded: Rc::default(),
             sort: None,
             editing: Rc::default(),
             anchor: Rc::default(),
@@ -237,7 +237,7 @@ impl ListState {
             .map(|c| self.item(c, Some(&row.id), drawn))
             .collect();
         TreeItem::new(row.id.clone(), label)
-            .expanded(self.expanded.contains(&row.id))
+            .expanded(self.expanded.borrow().contains(&row.id))
             .children(children)
     }
 
@@ -248,6 +248,11 @@ impl ListState {
 
     /// Select the row `id`, opening the folders around it and scrolling it into view.
     pub fn select(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        let mut up = self.parents.get(id).cloned();
+        while let Some(folder) = up {
+            self.expanded.borrow_mut().insert(folder.clone());
+            up = self.parents.get(&folder).cloned();
+        }
         self.tree.update(cx, |tree, cx| {
             tree.set_selected_item(Some(&TreeItem::new(id.clone(), "")), cx);
             tree.reveal_item(id, ScrollStrategy::Nearest, cx);
@@ -373,32 +378,75 @@ impl ListState {
         }
     }
 
-    /// `id` dropped on the row `onto`, or on no row: it moves into that folder, the folder that holds that row, or
-    /// to the top. Nothing happens if it is already there, or if the folder is `id` or inside it.
-    pub(crate) fn drop_onto(
-        &mut self,
-        id: &SharedString,
-        onto: Option<&SharedString>,
-        cx: &mut Context<Self>,
-    ) {
-        let into = match onto {
-            Some(row) if self.folders.contains(row) => Some(row.clone()),
-            Some(row) => self.parents.get(row).cloned(),
-            None => None,
+    /// Whether the folder `id` is expanded (including an empty folder).
+    pub fn is_expanded(&self, id: &str) -> bool {
+        self.expanded.borrow().contains(id)
+    }
+
+    /// Toggle an empty folder's expanded state.
+    pub(crate) fn toggle_empty_folder(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        if !self.folders.contains(id) {
+            return;
+        }
+        let mut expanded = self.expanded.borrow_mut();
+        if !expanded.remove(id) {
+            expanded.insert(id.clone());
+        }
+        drop(expanded);
+        cx.notify();
+    }
+
+    /// Expand or collapse a selected empty folder on Right/Left arrow keys.
+    pub(crate) fn arrow_empty_folder(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.editing.borrow().is_some() {
+            return;
+        }
+        let Some(entry) = self.tree.read(cx).selected_entry() else {
+            return;
         };
-        let mut up = into.clone();
-        while let Some(folder) = up {
-            if &folder == id {
-                return;
+        let id = entry.item().id.clone();
+        if entry.is_folder() || !self.folders.contains(&id) {
+            return;
+        }
+        let changed = {
+            let mut expanded = self.expanded.borrow_mut();
+            if open {
+                expanded.insert(id)
+            } else {
+                expanded.remove(&id)
             }
-            up = self.parents.get(&folder).cloned();
+        };
+        if changed {
+            cx.stop_propagation();
+            cx.notify();
         }
-        if self.parents.get(id) != into.as_ref() {
-            cx.emit(ListEvent::Moved {
-                id: id.clone(),
-                into,
-            });
-        }
+    }
+
+    /// Keep expanded folders open after a folder row's id changes (e.g. rename or move).
+    pub fn remap_expanded(&mut self, from: &str, to: &str) {
+        let prefix = format!("{from}/");
+        let mut expanded = self.expanded.borrow_mut();
+        let next: HashSet<SharedString> = expanded
+            .drain()
+            .map(|id| {
+                if id.as_ref() == from {
+                    SharedString::from(to.to_owned())
+                } else if let Some(rest) = id.as_ref().strip_prefix(&prefix) {
+                    SharedString::from(format!("{to}/{rest}"))
+                } else {
+                    id
+                }
+            })
+            .collect();
+        *expanded = next;
+    }
+
+    pub(crate) fn parents(&self) -> &HashMap<SharedString, SharedString> {
+        &self.parents
+    }
+
+    pub(crate) fn folders(&self) -> &HashSet<SharedString> {
+        &self.folders
     }
 
     /// Enter: a folder opens or closes, and any other row is opened.
@@ -409,10 +457,13 @@ impl ListState {
         if self.editing.borrow().is_some() {
             return;
         }
+        let id = entry.item().id.clone();
         if entry.is_folder() {
             window.dispatch_action(Box::new(Confirm { secondary: false }), cx);
+        } else if self.folders.contains(&id) {
+            self.toggle_empty_folder(&id, cx);
         } else {
-            cx.emit(ListEvent::Open(entry.item().id.clone()));
+            cx.emit(ListEvent::Open(id));
         }
     }
 }

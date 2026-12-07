@@ -288,3 +288,58 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
         "and the list still knows which"
     );
 }
+
+#[gpui::test]
+fn an_empty_folder_expands_on_click_enter_and_arrows_without_emitting_open(
+    cx: &mut TestAppContext,
+) {
+    let empty = Row {
+        id: "folder:empty".into(),
+        cells: vec!["empty".into()],
+        icon: Some(ui_kit::Icon::Folder),
+        folder: true,
+        ..Row::default()
+    };
+    let (h, cx) = open(cx, vec![empty, leaf("a")]);
+    let expanded = |cx: &mut VisualTestContext| {
+        h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("folder:empty"))
+    };
+    assert!(!expanded(cx));
+    let pos = cx
+        .update(|_, cx| Controls::get(cx, "row-folder:empty"))
+        .unwrap();
+    cx.simulate_click(pos.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(selected(&h, cx).as_deref(), Some("folder:empty"));
+    assert!(expanded(cx), "clicking an empty folder expands it");
+    assert_eq!(events(&h, cx), [], "and does not emit Open");
+    cx.simulate_keystrokes("left");
+    assert!(!expanded(cx), "Left collapses an empty folder");
+    cx.simulate_keystrokes("right");
+    assert!(expanded(cx), "Right expands an empty folder");
+    cx.simulate_keystrokes("enter");
+    assert!(!expanded(cx), "Enter toggles an empty folder");
+    assert_eq!(events(&h, cx), []);
+    h.update(cx, |h, cx| {
+        h.list.update(cx, |l, cx| {
+            l.set_rows(
+                &[Row {
+                    id: "folder:empty".into(),
+                    cells: vec!["empty".into()],
+                    folder: true,
+                    ..Row::default()
+                }],
+                cx,
+            );
+        });
+    });
+    cx.simulate_keystrokes("right");
+    assert!(expanded(cx));
+    h.update(cx, |h, cx| {
+        h.list.update(cx, |l, _| {
+            l.remap_expanded("folder:empty", "folder:renamed")
+        });
+    });
+    assert!(h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("folder:renamed")));
+    assert!(!expanded(cx));
+}
