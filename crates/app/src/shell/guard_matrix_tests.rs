@@ -18,7 +18,6 @@ enum Overlay {
     Picker,
     StateMenu,
     EditMenu,
-    LinkField,
 }
 
 /// Which overlay the page has open, and which element has the focus.
@@ -78,10 +77,6 @@ fn open_overlay(shell: &Entity<Shell>, cx: &mut VisualTestContext, overlay: Over
             cx.simulate_mouse_down(p, MouseButton::Right, Modifiers::none());
             cx.simulate_mouse_up(p, MouseButton::Right, Modifiers::none());
         }
-        Overlay::LinkField => {
-            cx.simulate_keystrokes(&cmd("k"));
-            cx.simulate_input("draft");
-        }
     }
     cx.run_until_parked();
     let head = page.read_with(cx, |p, _| p.editor.sel.head);
@@ -132,7 +127,6 @@ fn opened<'a>(
         Overlay::Picker => "picker",
         Overlay::StateMenu => "menu",
         Overlay::EditMenu => "edit menu",
-        Overlay::LinkField => "link field",
     };
     assert_eq!(page_state(&shell, cx).0, Some(name), "{overlay:?} is open");
     (shell, cx, history, link)
@@ -144,12 +138,7 @@ type Try = Box<dyn Fn(&mut VisualTestContext)>;
 
 #[test]
 fn no_overlay_is_left_by_back_forward_or_following_a_link() {
-    for overlay in [
-        Overlay::Picker,
-        Overlay::StateMenu,
-        Overlay::EditMenu,
-        Overlay::LinkField,
-    ] {
+    for overlay in [Overlay::Picker, Overlay::StateMenu, Overlay::EditMenu] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app();
         let (shell, cx, history, link) = opened(&mut app, &real(&dir), overlay);
@@ -190,7 +179,7 @@ fn no_overlay_is_left_by_back_forward_or_following_a_link() {
             c.drawn
                 .iter()
                 .any(|(n, r)| c.over.contains(n) && r.contains(&link))
-                || ["menu", "picker", "link-field"]
+                || ["menu", "picker"]
                     .iter()
                     .any(|n| c.drawn.get(*n).is_some_and(|r| r.contains(&link)))
         });

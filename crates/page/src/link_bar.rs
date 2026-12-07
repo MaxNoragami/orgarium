@@ -63,10 +63,10 @@ fn copied(link: &Link, text: &str) -> String {
 }
 
 impl TextPage {
-    /// The link at the caret, while nothing is selected or dragged.
+    /// The link at the caret, while nothing is selected, dragged, or completing.
     fn caret_bar_link(&self) -> Option<Link> {
         let dragging = (self.mouse_selection.as_ref()).is_some_and(|m| m.last.is_some());
-        if !self.editor.sel.is_empty() || dragging {
+        if !self.editor.sel.is_empty() || dragging || self.links.completion.is_some() {
             return None;
         }
         self.editor.link_at(self.editor.sel.head)
@@ -74,7 +74,7 @@ impl TextPage {
 
     /// The closed link currently held open by hover, if still valid in the current revision.
     fn hover_bar_link(&self) -> Option<Link> {
-        if self.has_overlay() {
+        if self.has_overlay() || self.links.completion.is_some() {
             return None;
         }
         let (range, rev) = self.links.hover.shown.as_ref()?;
@@ -164,8 +164,7 @@ impl TextPage {
             return;
         }
         if let Some(link) = self.bar_link() {
-            let draft = self.editor.link_draft_for(link);
-            self.edit_link_draft(draft, window, cx);
+            self.select_link_target(&link, window, cx);
         }
     }
 
@@ -210,7 +209,7 @@ impl TextPage {
         dragging: bool,
         cx: &mut Context<Self>,
     ) {
-        if dragging || self.has_overlay() {
+        if dragging || self.has_overlay() || self.links.completion.is_some() {
             if self.links.hover.shown.is_some() || self.links.hover.pending.is_some() {
                 self.clear_hover_bar();
                 self.sync_bar_name();
@@ -286,7 +285,10 @@ impl TextPage {
     }
 
     fn open_hovered_link(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        if self.links.hover.pending.as_ref() != Some(&range) || self.has_overlay() {
+        if self.links.hover.pending.as_ref() != Some(&range)
+            || self.has_overlay()
+            || self.links.completion.is_some()
+        {
             return;
         }
         let still_on = self

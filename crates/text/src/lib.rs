@@ -23,7 +23,7 @@ pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget, reveal_scans};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 pub use indent::Indent;
 pub use keep::link_scans;
-pub use links::{Link, LinkDraft, LinkEdit, valid_target};
+pub use links::{Link, LinkEdit, LinkQuery, LinkQueryKind, valid_target};
 pub use look::Look;
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};

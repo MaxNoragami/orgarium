@@ -16,7 +16,6 @@ mod layout;
 mod line;
 mod link_bar;
 mod link_bar_place;
-mod link_field;
 mod links;
 mod marker_press;
 mod markers;
@@ -50,7 +49,7 @@ pub enum PageEvent {
     Changed(u64),
     /// Follow a link target.
     Open(String),
-    /// An overlay (menu, picker, context menu, or link field) opened or closed.
+    /// An overlay (menu, picker, or context menu) opened or closed.
     OverlayChanged(bool),
 }
 
@@ -220,7 +219,6 @@ pub fn bind_keys_for(cx: &mut App, mac: bool) {
         KeyBinding::new(&format!("{m}-x"), Cut, ctx),
         KeyBinding::new(&format!("{m}-v"), Paste, ctx),
         KeyBinding::new("escape", Cancel, ctx),
-        KeyBinding::new("escape", Cancel, Some("LinkEdit")),
         KeyBinding::new(&format!("{m}-k"), EditLink, ctx),
         KeyBinding::new(&format!("{m}-shift-k"), RemoveLink, ctx),
         KeyBinding::new(&format!("{m}-enter"), OpenLink, ctx),

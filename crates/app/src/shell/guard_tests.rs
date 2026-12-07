@@ -1,8 +1,8 @@
-//! Back, Forward, and F6 leave no open picker, menu, or link field behind.
+//! Back, Forward, and F6 leave no open picker or menu behind.
 use super::Shell;
 use super::history::Step;
-use super::nav_tests::{B, chain, focused, path};
-use super::tests::{app, cmd, follow, open, real, step_key};
+use super::nav_tests::{chain, focused, path};
+use super::tests::{app, follow, open, real, step_key};
 use gpui::{Entity, Focusable, Modifiers, MouseButton, NavigationDirection, VisualTestContext};
 
 /// The platform's key for inserting a date: Alt on Linux, Ctrl on macOS.
@@ -54,22 +54,6 @@ fn stays_while_open(shell: &Entity<Shell>, cx: &mut VisualTestContext, b: &std::
     assert_eq!(page_focused(shell, cx), focus_on_page, "the focus stays");
     cx.simulate_keystrokes("escape");
     assert!(!open_overlay(shell, cx), "Escape closes it");
-}
-
-#[test]
-fn back_waits_while_the_link_field_holds_a_draft() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, a, b) = at_b(&real(&dir));
-    let (shell, cx) = open(&mut app, a.clone());
-    follow(&shell, cx, "to b");
-    let page = shell.read_with(cx, |s, _| s.page.clone());
-    page.update(cx, |p, cx| p.set_caret(B.find("to c").unwrap() + 1, cx));
-    cx.simulate_keystrokes(&cmd("k"));
-    cx.run_until_parked();
-    cx.simulate_input("draft");
-    stays_while_open(&shell, cx, &b);
-    cx.simulate_keystrokes(step_key(Step::Back));
-    assert_eq!(path(&shell, cx), a);
 }
 
 #[test]

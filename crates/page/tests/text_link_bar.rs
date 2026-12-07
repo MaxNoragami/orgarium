@@ -1,4 +1,4 @@
-//! The link bar under a link with the caret in it, and the link field that changes a link's target: what they show, where they sit, and their keys and buttons.
+//! The link bar over a link with the caret in it or under the pointer, and in-place link target editing with inline note suggestions.
 mod common;
 use common::{app, events, open};
 use gpui::{
@@ -80,9 +80,21 @@ fn the_link_bar_names_the_note_and_its_buttons_work_by_mouse_and_by_key() {
 
     view.update(cx, |v, cx| v.set_caret(plan, cx));
     press(cx, "link-edit");
-    assert!(control(cx, "link-field").is_some());
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text()[v.editor.sel.range()].to_owned()),
+        "id:abc",
+        "pencil selects the target in place"
+    );
     cx.simulate_input("pack");
-    assert!(control(cx, "target-0").is_some(), "the note is offered");
+    assert!(
+        control(cx, "completion").is_some(),
+        "inline suggestions open"
+    );
+    assert!(control(cx, "note-1").is_some(), "the note is offered");
+    assert!(
+        control(cx, "link-bar").is_none(),
+        "the link bar does not overlap completion"
+    );
     cx.simulate_keystrokes("enter");
     let text = view.read_with(cx, |v, _| v.text().to_owned());
     assert!(text.starts_with("Read [[id:pack][the plan]] now"), "{text}");
@@ -95,61 +107,25 @@ fn the_link_bar_names_the_note_and_its_buttons_work_by_mouse_and_by_key() {
     assert!(control(cx, "link-bar").is_none(), "no link, no bar");
 }
 
-/// A page on `org` with the notes `notes` and the link field open on the link at `needle`.
-fn field_on<'a>(
-    cx: &'a mut gpui::TestAppContext,
-    org: &str,
-    needle: &str,
-    notes: Vec<NoteRef>,
-) -> (Entity<TextPage>, &'a mut VisualTestContext) {
-    let (view, cx) = open(cx, org);
-    view.update(cx, |v, cx| v.set_notes(notes, cx));
-    view.update(cx, |v, cx| v.set_caret(org.find(needle).unwrap(), cx));
-    cx.simulate_keystrokes("ctrl-k");
-    cx.run_until_parked();
-    (view, cx)
-}
-
 #[test]
-fn the_field_finds_notes_in_the_list_as_it_is_when_notes_change_under_it() {
+fn in_place_suggestions_refresh_when_notes_change_and_accept_by_click() {
     let org = "Read [[id:abc][the plan]] now.\n";
     let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
     let notes = vec![note("Trip plans", "id:abc"), note("Packing", "id:pack")];
-    let (view, cx) = field_on(&mut cx, org, "plan", notes);
+    view.update(cx, |v, cx| {
+        v.set_notes(notes, cx);
+        v.set_caret(org.find("plan").unwrap(), cx);
+    });
+    cx.simulate_keystrokes("ctrl-k");
     cx.simulate_input("pack");
+    assert!(control(cx, "note-1").is_some());
     view.update(cx, |v, cx| {
         v.set_notes(vec![note("Packing list", "id:pack2")], cx)
     });
-    cx.simulate_keystrokes("enter");
+    press(cx, "note-0");
     let text = view.read_with(cx, |v, _| v.text().to_owned());
     assert_eq!(text, "Read [[id:pack2][the plan]] now.\n");
-}
-
-#[test]
-fn page_keys_leave_the_text_alone_while_the_field_is_open_and_the_field_writes_only_where_it_opened()
- {
-    let org = "Read [[id:abc][the plan]] now.\n";
-    let mut cx = app();
-    let (view, cx) = field_on(&mut cx, org, "plan", vec![]);
-    cx.simulate_input("id:new");
-    cx.simulate_keystrokes("ctrl-shift-k ctrl-b");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.text().to_owned()),
-        org,
-        "no edit behind the field"
-    );
-    view.update(cx, |v, _| {
-        v.editor.set_selection(org_text::Selection::caret(0));
-        v.editor.type_text("Do ");
-    });
-    cx.simulate_keystrokes("enter");
-    let text = view.read_with(cx, |v, _| v.text().to_owned());
-    assert_eq!(
-        text,
-        format!("Do {org}"),
-        "the text under the field changed, so Enter writes nothing"
-    );
-    assert!(control(cx, "link-field").is_none(), "and closes the field");
 }
 
 /// The link bar's box, with the caret at `at`, after a single settle pass.
@@ -273,23 +249,6 @@ fn the_link_bar_places_from_the_current_frame_and_avoids_covering_the_next_row()
 }
 
 #[test]
-fn ctrl_enter_in_the_link_field_follows_nothing() {
-    let org = "Read [[id:abc][the plan]] now.\n";
-    let mut cx = app();
-    let (view, cx) = field_on(&mut cx, org, "plan", vec![]);
-    let opened = events(&view, cx);
-    cx.simulate_input("id:new");
-    cx.simulate_keystrokes("ctrl-enter");
-    assert!(opened.borrow().is_empty(), "no link followed");
-    assert!(control(cx, "link-field").is_some(), "the field stays open");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.text().to_owned()),
-        org,
-        "the note is unchanged"
-    );
-}
-
-#[test]
 fn the_link_bar_is_laid_out_by_its_own_spacing_alone() {
     let org = "Read [[id:abc][the plan]] now.\n";
     let mut cx = app();
@@ -330,17 +289,6 @@ fn the_link_bar_is_laid_out_by_its_own_spacing_alone() {
         assert_eq!(b.top() - bar.top(), px(4.), "padding above");
     }
     assert_eq!(bar.size.height, px(32.), "nothing else takes room");
-}
-
-#[test]
-fn ctrl_k_in_the_link_field_keeps_the_draft() {
-    let org = "Read [[id:abc][the plan]] now.\n";
-    let mut cx = app();
-    let (view, cx) = field_on(&mut cx, org, "plan", vec![]);
-    cx.simulate_input("id:new");
-    cx.simulate_keystrokes("ctrl-k enter");
-    let text = view.read_with(cx, |v, _| v.text().to_owned());
-    assert_eq!(text, "Read [[id:new][the plan]] now.\n");
 }
 
 fn wait(cx: &mut VisualTestContext, ms: u64) {
@@ -459,12 +407,32 @@ fn hovering_a_closed_link_lets_change_target_and_remove_act_on_it() {
     let org = "Lead.\n\nRead [[id:abc][the plan]] and [[id:pack][packing]] now.\n";
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
+    view.update(cx, |v, cx| {
+        v.set_notes(
+            vec![note("New plan", "id:new"), note("Packing", "id:pack")],
+            cx,
+        );
+    });
+    cx.update(|window, cx| window.blur(cx));
+    cx.run_until_parked();
     hover_word(&view, cx, "packing", 300);
     let edit_btn = control(cx, "link-edit").expect("Change target button");
     cx.simulate_mouse_move(edit_btn, None, Modifiers::none());
     cx.simulate_click(edit_btn, Modifiers::none());
-    assert!(control(cx, "link-field").is_some());
-    cx.simulate_input("id:new");
+    cx.run_until_parked();
+    assert!(
+        cx.update(|window, cx| view.focus_handle(cx).is_focused(window)),
+        "pencil takes focus to edit in place"
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text()[v.editor.sel.range()].to_owned()),
+        "id:pack",
+        "selects the target in place"
+    );
+    assert!(control(cx, "link-bar").is_none(), "hover bar clears");
+    cx.simulate_input("New");
+    assert!(control(cx, "completion").is_some(), "note suggestions open");
+    assert!(control(cx, "link-bar").is_none(), "bar stays hidden");
     cx.simulate_keystrokes("enter");
     let text = view.read_with(cx, |v, _| v.text().to_owned());
     assert!(text.contains("[[id:new][packing]]"), "{text}");
@@ -479,4 +447,22 @@ fn hovering_a_closed_link_lets_change_target_and_remove_act_on_it() {
     assert!(text.contains("Read the plan and"), "{text}");
     assert_eq!(view.read_with(cx, |v, _| v.editor.sel.head), 0);
     assert!(control(cx, "link-bar").is_none(), "closed after removal");
+}
+
+#[test]
+fn pencil_on_a_plain_url_selects_the_url_in_place() {
+    let org = "Visit https://example.org/old now.\n";
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, org);
+    view.update(cx, |v, cx| v.set_caret(org.find("example").unwrap(), cx));
+    press(cx, "link-edit");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text()[v.editor.sel.range()].to_owned()),
+        "https://example.org/old"
+    );
+    cx.simulate_input("https://example.org/new");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        "Visit https://example.org/new now.\n"
+    );
 }

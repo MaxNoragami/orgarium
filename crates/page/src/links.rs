@@ -1,5 +1,4 @@
-//! Complete and follow links in the source page, and the overlays over a link: the completion list, the link bar, and the link field.
-use super::link_field::Field;
+//! Complete and follow links in the source page, edit link targets in place, and draw the overlays over a link: the completion list and the link bar.
 use super::notes::matches;
 use super::view::TextPage;
 use crate::style::card;
@@ -8,14 +7,14 @@ use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Styled,
     Window, anchored, deferred, div, point, prelude::FluentBuilder, px,
 };
+use org_text::{Link, LinkEdit, LinkQueryKind, Selection};
 use ui_kit::{Button, Probed};
 
 #[derive(Default)]
 pub(crate) struct Links {
     pub(crate) notes: Vec<NoteRef>,
-    completion: Option<Completion>,
-    dismissed: Option<usize>,
-    pub(crate) field: Option<Field>,
+    pub(crate) completion: Option<Completion>,
+    pub(crate) dismissed: Option<usize>,
     /// The title of the note a target leads to, as following it finds it.
     pub(crate) names: Option<Names>,
     /// Cached `(target, destination)` for the active link bar so draw frames do not re-query `names`.
@@ -26,19 +25,18 @@ pub(crate) struct Links {
 /// What names the note a link target leads to.
 pub type Names = std::rc::Rc<dyn Fn(&str) -> Option<String>>;
 
-struct Completion {
+pub(crate) struct Completion {
     start: usize,
     choices: Vec<usize>,
     selected: usize,
 }
 
 impl TextPage {
-    /// The notes `[[` completion offers, leaving out those whose target a link cannot hold.
+    /// The notes `[[` and in-link completion offers, leaving out those whose target a link cannot hold.
     pub fn set_notes(&mut self, mut notes: Vec<NoteRef>, cx: &mut Context<Self>) {
         notes.retain(|n| org_text::valid_target(&n.target));
         self.links.notes = notes;
         self.update_links();
-        self.field_notes_changed(cx);
         cx.notify();
     }
 
@@ -54,12 +52,9 @@ impl TextPage {
         cx.notify();
     }
 
-    /// Whether a menu, the date picker, the edit menu, or the link field is open: something that holds a choice or a draft outside the text.
+    /// Whether a menu, the date picker, or the edit menu is open: something that holds a choice outside the text.
     pub fn has_overlay(&self) -> bool {
-        self.menu.is_some()
-            || self.picker.is_some()
-            || self.context.is_some()
-            || self.links.field.is_some()
+        self.menu.is_some() || self.picker.is_some() || self.context.is_some()
     }
 
     /// Close every overlay as Escape would, dropping anything half-typed in one.
@@ -73,43 +68,90 @@ impl TextPage {
         if self.context.is_some() {
             self.close_context(window, cx);
         }
-        self.dismiss_link_field(window, cx);
     }
 
-    /// Whether `[[` completion is offered (for tests and tools).
+    /// Whether link completion is offered (for tests and tools).
     pub fn is_completing(&self) -> bool {
         self.links.completion.is_some()
     }
 
-    /// Offer completion for the `[[` query at the caret, but not while a composition is open.
+    /// Offer completion for the `[[` or in-link target query at the caret, but not while a composition is open.
     pub(crate) fn update_links(&mut self) {
         let query = self.editor.link_query().filter(|_| self.marked.is_none());
-        if query.as_ref().map(|r| r.start) != self.links.dismissed {
+        if query.as_ref().map(|q| q.start) != self.links.dismissed {
             self.links.dismissed = None;
         }
         self.links.completion = query
-            .filter(|r| Some(r.start) != self.links.dismissed)
-            .map(|r| {
-                let choices = matches(&self.links.notes, &self.text()[r.start + 2..r.end]);
+            .filter(|q| Some(q.start) != self.links.dismissed)
+            .and_then(|q| {
+                let choices = matches(&self.links.notes, &self.text()[q.query.clone()]);
+                if choices.is_empty() && matches!(q.kind, LinkQueryKind::Target { .. }) {
+                    return None;
+                }
                 let selected = self
                     .links
                     .completion
                     .as_ref()
-                    .filter(|c| c.start == r.start)
+                    .filter(|c| c.start == q.start)
                     .map_or(0, |c| c.selected.min(choices.len().saturating_sub(1)));
-                Completion {
-                    start: r.start,
+                Some(Completion {
+                    start: q.start,
                     choices,
                     selected,
-                }
+                })
             });
         self.sync_bar_name();
+    }
+
+    /// Focus the page, reveal `link`, and select its target range in place.
+    pub(crate) fn select_link_target(
+        &mut self,
+        link: &Link,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.clear_hover_bar();
+        self.links.dismissed = None;
+        window.focus(&self.focus, cx);
+        let target = link.target_range();
+        self.select(
+            Selection {
+                anchor: target.start,
+                head: target.end,
+            },
+            cx,
+        );
+    }
+
+    /// Ctrl+K: select an existing link's target in place, or wrap the selection as `[[][label]]` (or `[[]]`) with the caret inside the target brackets.
+    pub(crate) fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_overlay() {
+            return;
+        }
+        if self.editor.in_empty_link() {
+            self.links.dismissed = None;
+            window.focus(&self.focus, cx);
+            self.update_links();
+            cx.notify();
+            return;
+        }
+        let Some(edit) = self.editor.link_edit() else {
+            return;
+        };
+        match edit {
+            LinkEdit::Retarget(link) => self.select_link_target(&link, window, cx),
+            LinkEdit::Wrap(_) => {
+                self.links.dismissed = None;
+                window.focus(&self.focus, cx);
+                self.edit_at_caret(cx, |e| _ = e.edit_link_in_place());
+            }
+        }
     }
 
     /// The completion list and where it shows, if it shows: keys go to it only then.
     fn shown_completion(&self) -> Option<(&Completion, Point<Pixels>)> {
         let c = self.links.completion.as_ref()?;
-        if self.picker.is_some() || self.menu.is_some() || self.links.field.is_some() {
+        if self.has_overlay() {
             return None;
         }
         Some((c, self.link_anchor(c.start)?))
@@ -133,7 +175,7 @@ impl TextPage {
         true
     }
 
-    /// Replace the `[[` query at the caret, as it is now, with a link to the chosen note.
+    /// Complete the `[[` or in-link target query at the caret with the chosen note.
     pub(crate) fn completion_accept(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((c, _)) = self.shown_completion() else {
             return false;
@@ -141,11 +183,11 @@ impl TextPage {
         let Some(&i) = c.choices.get(c.selected) else {
             return false;
         };
-        let Some(range) = self.editor.link_query().filter(|r| r.start == c.start) else {
+        let Some(query) = self.editor.link_query().filter(|q| q.start == c.start) else {
             return false;
         };
         let note = self.links.notes[i].clone();
-        self.edit_at_caret(cx, |e| e.insert_link(range, &note.target, &note.title));
+        self.edit_at_caret(cx, |e| e.complete_link(&query, &note.target, &note.title));
         true
     }
 
@@ -173,16 +215,17 @@ impl TextPage {
         }
     }
 
-    /// Escape on `[[` completion: the query stays as typed.
+    /// Escape on link completion: the text stays as typed.
     pub(crate) fn dismiss_completion(&mut self, cx: &mut Context<Self>) {
         if let Some(c) = self.links.completion.take() {
             self.links.dismissed = Some(c.start);
+            self.sync_bar_name();
             cx.notify();
         }
     }
 
     pub(crate) fn link_actions(el: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
-        el.on_action(cx.listener(|v, _: &Cancel, w, cx| v.cancel_link(w, cx)))
+        el.on_action(cx.listener(|v, _: &Cancel, _, cx| v.dismiss_completion(cx)))
             .on_action(cx.listener(|v, _: &OpenLink, _, cx| v.open_link(cx)))
             .on_action(cx.listener(|v, _: &EditLink, w, cx| v.edit_link(w, cx)))
             .on_action(cx.listener(|v, _: &CopyLink, _, cx| v.copy_link(cx)))
@@ -197,15 +240,7 @@ impl TextPage {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let focused = self.focus.is_focused(window);
-        if let Some(field) = &self.links.field {
-            self.links.hover.bar_bounds.set(None);
-            return Some(overlay(
-                self.field_anchor(),
-                self.field_view(field, cx),
-                "link-field",
-            ));
-        }
-        if self.picker.is_some() || self.menu.is_some() || self.context.is_some() {
+        if self.has_overlay() {
             self.links.hover.bar_bounds.set(None);
             return None;
         }
