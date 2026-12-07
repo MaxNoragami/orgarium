@@ -293,10 +293,9 @@ fn initial_entry(path: &Path, cx: &gpui::App) -> Entry {
 
 /// A note before its file is read: its file name and nothing else.
 fn unread(path: &Path) -> Entry {
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     Entry {
         path: path.to_path_buf(),
-        title: stem.unwrap_or_default(),
+        title: notebook::stem(path),
         notebook: String::new(),
         tags: Vec::new(),
         modified: None,

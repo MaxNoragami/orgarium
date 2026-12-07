@@ -30,11 +30,14 @@ pub fn explicit_title_in(src: &str) -> Option<String> {
 
 /// Note title: its explicit `#+title:`, else the file's stem.
 pub fn title(doc: &Document, path: &Path) -> String {
-    explicit_title(doc).unwrap_or_else(|| {
-        path.file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    })
+    explicit_title(doc).unwrap_or_else(|| stem(path))
+}
+
+/// The file name of `path` without its extension, or empty if it has none.
+pub fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 pub(crate) fn plain(r: &org_model::Rich) -> String {

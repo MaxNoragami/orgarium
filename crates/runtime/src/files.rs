@@ -7,6 +7,12 @@ use std::path::{Path, PathBuf};
 
 /// Fails if `to` exists, unless only the case differs.
 pub fn rename_no_overwrite(from: &Path, to: &Path) -> io::Result<()> {
+    check_free(from, to)?;
+    rename_with_retry(from, to)
+}
+
+/// Fails if `to` exists, unless it is `from` with only the case changed.
+pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
     let same = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
     if to.exists() && !same {
         return Err(io::Error::new(
@@ -14,7 +20,7 @@ pub fn rename_no_overwrite(from: &Path, to: &Path) -> io::Result<()> {
             format!("{} is there already", name(to)),
         ));
     }
-    rename_with_retry(from, to)
+    Ok(())
 }
 
 /// Creates `Untitled.org` (or `Untitled N.org`) in `dir` with a matching `#+title:` line.

@@ -110,10 +110,7 @@ impl LiveIndex {
                 for n in &mut notes {
                     n.path = next.clone();
                     if !n.heading && !n.titled {
-                        n.title = next
-                            .file_stem()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_default();
+                        n.title = notebook::stem(&next);
                     }
                 }
                 Some((p.clone(), next, notes))

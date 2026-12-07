@@ -25,13 +25,7 @@ pub(super) fn create_note(
     });
     cx.spawn(async move |cx| {
         let (canon, content) = made.await?;
-        cx.update(|cx| {
-            for nb in live_notebooks(cx) {
-                if nb.read(cx).root() == root || canon.as_path().starts_with(nb.read(cx).root()) {
-                    nb.update(cx, |n, cx| _ = n.update_from_text(&canon, &content, cx));
-                }
-            }
-        });
+        cx.update(|cx| index_text(Some(&root), &canon, &content, cx));
         Ok(canon.into_path_buf())
     })
 }
@@ -111,19 +105,16 @@ async fn rename_note_async(
         move_path_async(root, path, next.clone(), cx).await?;
         return Ok(next);
     };
-    let old_stem = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let synced_target = if notebook::stem_matches_title(&old_stem, &old_title) {
+    let synced_target = if notebook::stem_matches_title(&notebook::stem(&path), &old_title) {
         planned_synced_path(&path, &new_title)?
     } else {
         None
     };
     if let Some(ref target) = synced_target {
         let (f, t) = (path.clone(), target.clone());
-        cx.update(|cx| runtime::spawn_io(cx, move || check_no_collision(&f, &t)))
-            .await?;
+        cx.update(|cx| runtime::spawn_io(cx, move || runtime::check_free(&f, &t)))
+            .await
+            .map_err(|e| e.to_string())?;
     }
     apply_title_update(&root, &path, shell, &new_title, cx).await?;
     if let Some(next) = synced_target {
@@ -141,18 +132,6 @@ fn planned_synced_path(path: &Path, new_title: &str) -> Result<Option<PathBuf>, 
     };
     let next = notebook::renamed_path(path, &stem, true)?;
     Ok((next != path).then_some(next))
-}
-
-fn check_no_collision(from: &Path, to: &Path) -> Result<(), String> {
-    let same = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
-    if to.exists() && !same {
-        let name = to
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        return Err(format!("{name} is there already"));
-    }
-    Ok(())
 }
 
 async fn apply_title_update(
@@ -186,14 +165,7 @@ async fn apply_title_update(
         .map_err(|e| e.to_string())?;
     if let Some(text) = updated {
         let canon = CanonicalPath::from_resolved(path.to_path_buf());
-        let root = root.to_path_buf();
-        cx.update(|cx| {
-            for nb in live_notebooks(cx) {
-                if nb.read(cx).root() == root || path.starts_with(nb.read(cx).root()) {
-                    nb.update(cx, |n, cx| _ = n.update_from_text(&canon, &text, cx));
-                }
-            }
-        });
+        cx.update(|cx| index_text(Some(root), &canon, &text, cx));
     }
     Ok(())
 }
@@ -276,17 +248,23 @@ async fn move_path_async(
         if !rewritten.is_empty() {
             cx.update(|cx| {
                 for (path, text) in rewritten {
-                    let canon = CanonicalPath::from_resolved(path);
-                    for nb in live_notebooks(cx) {
-                        if canon.as_path().starts_with(nb.read(cx).root()) {
-                            nb.update(cx, |n, cx| _ = n.update_from_text(&canon, &text, cx));
-                        }
-                    }
+                    index_text(None, &CanonicalPath::from_resolved(path), &text, cx);
                 }
             });
         }
     }
     Ok(())
+}
+
+/// Reindex `canon` from `text` in every live notebook that holds it, or whose root is `root`.
+fn index_text(root: Option<&Path>, canon: &CanonicalPath, text: &str, cx: &mut App) {
+    for nb in live_notebooks(cx) {
+        let nb_root = nb.read(cx).root();
+        let holds = root == Some(nb_root) || canon.as_path().starts_with(nb_root);
+        if holds {
+            nb.update(cx, |n, cx| _ = n.update_from_text(canon, text, cx));
+        }
+    }
 }
 
 struct RewriteSnapshot {

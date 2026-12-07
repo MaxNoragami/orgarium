@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 pub use title::{
     apply_edits, check_name, explicit_title, explicit_title_in, new_note_content, renamed_path,
-    sanitize_filename, set_title_edits, stem_matches_title, title,
+    sanitize_filename, set_title_edits, stem, stem_matches_title, title,
 };
 
 /// A link destination: a whole note or a heading with an ID.
