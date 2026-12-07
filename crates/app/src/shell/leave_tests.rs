@@ -3,6 +3,7 @@ use super::Shell;
 use super::registry::{
     quit_count_for_test, quit_on_signal, set_recent_file_for_test, watch_exit_status,
 };
+use super::report_tests::save_failed;
 use super::tests::{app, cmd, notes, open, real, watch_changed};
 use runtime::test_support::IoPause;
 use runtime::{AUTOSAVE_DELAY, CanonicalPath, QuitSignal, load_recent};
@@ -374,7 +375,7 @@ fn disk_change_during_navigation_blocks_leaving_the_current_note() {
                 pause.disarm();
                 fs::write(&a, [0xff, 0xfe]).unwrap();
                 watch_changed(&shell, cx, &a);
-                assert!(shell.read_with(cx, |s, _| s.error.is_some()));
+                assert!(shell.read_with(cx, save_failed));
             }
             "in_flight_read" => {
                 fs::write(&a, "external update\n").unwrap();

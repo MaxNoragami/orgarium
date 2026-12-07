@@ -5,7 +5,7 @@ use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_page::NotebookPage;
 use gpui::{
-    App, Context, FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding,
+    App, Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyBinding,
     ParentElement, SharedString, Styled, Window, actions, div, prelude::FluentBuilder, px,
 };
 use note_page::style;
@@ -264,18 +264,18 @@ impl Frame {
             .child(sidebar)
     }
 
-    /// The note's title (plus its file name when `show_file` is true and it differs) and the last error, on the header's drag area.
+    /// The note's title (plus its file name when `show_file` is true and it differs), on the header's drag area.
     pub(super) fn title(&self, named: bool, show_file: bool, cx: &App) -> impl IntoElement + use<> {
-        let (title, file, error) = match &self.shown {
+        let (title, file) = match &self.shown {
             Shown::Note(shell) => {
                 let s = shell.read(cx);
                 let title = s.title(cx);
                 let stem = s.name();
                 let file =
                     (show_file && !notebook::stem_matches_title(&stem, &title)).then_some(stem);
-                (Some(title), file, s.error.clone())
+                (Some(title), file)
             }
-            _ => (None, None, self.error.clone()),
+            _ => (None, None),
         };
         let title = title.filter(|_| named);
         let file = file.filter(|_| named);
@@ -300,17 +300,6 @@ impl Frame {
                     .whitespace_nowrap()
                     .text_color(style::muted())
                     .child(format!("· {f}.org"))
-            }))
-            .children(error.map(|e| {
-                div()
-                    .id("error")
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .text_color(style::error())
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(e)
             }))
     }
 

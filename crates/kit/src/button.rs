@@ -357,8 +357,9 @@ impl RenderOnce for Button {
             .bg(bg)
             .when(strong, |b| b.font_weight(FontWeight::MEDIUM))
             .when(primary, |b| {
+                // A filled button needs room under the text for descenders.
                 let hover = p.accent.opacity(0.85);
-                b.hover(move |s| s.bg(hover))
+                b.min_h(px(28.)).px(px(12.)).hover(move |s| s.bg(hover))
             })
             .when(!self.disabled, |b| b.active(|s| s.opacity(0.8)))
             .when(self.grow, |b| {

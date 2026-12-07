@@ -1,5 +1,6 @@
 use super::header::{Control, about, shortcut, step_keys};
 use super::history::{Screen, Step};
+use super::report_tests::alerted;
 use super::tests::{app, caret, follow, open, real, step_key};
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, NavigationDirection, Pixels, VisualTestContext,
@@ -130,14 +131,11 @@ fn a_note_gone_from_the_history_shows_why_and_is_skipped() {
     fs::remove_file(&b).unwrap();
     cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (c.clone(), in_c));
-    assert!(
-        shell.read_with(cx, |s, _| s.error.is_some()),
-        "the failure shows"
-    );
+    assert!(alerted(cx).is_some(), "the failure shows");
     assert_eq!(stacks(&shell, cx), (vec![a.clone()], vec![]));
     cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (a.clone(), in_a));
-    assert_eq!(shell.read_with(cx, |s, _| s.error.clone()), None);
+    assert_eq!(alerted(cx), None);
     assert_eq!(stacks(&shell, cx), (vec![], vec![c.clone()]));
     cx.simulate_keystrokes(step_key(Step::Forward));
     assert_eq!(path(&shell, cx), c);
@@ -153,7 +151,7 @@ fn a_note_that_cannot_be_read_stays_in_the_history() {
     fs::write(&a, [0xff, 0xfe]).unwrap();
     cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(path(&shell, cx), b);
-    assert!(shell.read_with(cx, |s, _| s.error.is_some()));
+    assert!(alerted(cx).is_some());
     assert_eq!(stacks(&shell, cx), (vec![a.clone()], vec![]));
     fs::write(&a, A).unwrap();
     cx.simulate_keystrokes(step_key(Step::Back));
@@ -426,10 +424,7 @@ fn a_note_behind_a_closed_folder_stays_in_the_history() {
     cx.simulate_keystrokes(step_key(Step::Back));
     mode(0o755);
     assert_eq!(path(&shell, cx), b);
-    assert!(
-        shell.read_with(cx, |s, _| s.error.is_some()),
-        "the failure shows"
-    );
+    assert!(alerted(cx).is_some(), "the failure shows");
     assert_eq!(
         stacks(&shell, cx),
         (vec![a.clone()], vec![]),

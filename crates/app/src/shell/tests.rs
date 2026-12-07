@@ -235,10 +235,11 @@ fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
     let (shell, cx) = open(&mut app, a.clone());
     gone(&b);
     let at = follow(&shell, cx, "target");
-    shell.read_with(cx, |s, _| {
-        assert_eq!(s.path.as_path(), a);
-        assert!(s.error.is_some(), "the failure shows");
-    });
+    assert!(
+        super::report_tests::alerted(cx).is_some(),
+        "the failure shows"
+    );
+    shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
     frame(cx).read_with(cx, |f, _| {
         assert!(!f.history.can(Step::Back) && !f.history.can(Step::Forward));
     });
@@ -272,10 +273,8 @@ fn back_reads_the_note_again_and_its_new_ids_lead_somewhere() {
     cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(text(&shell, cx), grown);
     follow(&shell, cx, "the new part");
-    shell.read_with(cx, |s, _| {
-        assert_eq!(s.path.as_path(), a);
-        assert_eq!(s.error, None);
-    });
+    assert_eq!(super::report_tests::alerted(cx), None);
+    shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
     assert_eq!(caret(&shell, cx), grown.find("* New").unwrap());
 }
 
@@ -347,14 +346,9 @@ fn external_conflict_blocks_overwrite_and_stays_on_note() {
     fs::write(&a, "external edit\n").unwrap();
     follow(&shell, cx, "target");
     assert_eq!(fs::read_to_string(&a).unwrap(), "external edit\n");
-    shell.read_with(cx, |s, _| {
-        assert_eq!(s.path.as_path(), a);
-        assert!(
-            s.error
-                .as_deref()
-                .is_some_and(|e| e.contains("changed on disk"))
-        );
-    });
+    let failure = super::report_tests::alerted(cx);
+    assert!(failure.is_some_and(|e| e.contains("changed on disk")));
+    shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
 }
 
 #[test]
@@ -439,7 +433,7 @@ fn conflict_actions_reload_from_disk_or_keep_local_text() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "base\nmine");
     shell.read_with(cx, |s, cx| {
         assert!(!s.is_conflict(cx));
-        assert_eq!(s.error, None);
+        assert!(!super::report_tests::save_failed(s, cx));
     });
 
     cx.simulate_input("!");
@@ -452,7 +446,7 @@ fn conflict_actions_reload_from_disk_or_keep_local_text() {
     assert_eq!(text(&shell, cx), "from disk 2\n");
     shell.read_with(cx, |s, cx| {
         assert!(!s.is_conflict(cx));
-        assert_eq!(s.error, None);
+        assert!(!super::report_tests::save_failed(s, cx));
     });
 }
 

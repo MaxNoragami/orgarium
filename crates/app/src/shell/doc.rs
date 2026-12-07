@@ -97,7 +97,6 @@ impl Shell {
             page: page.clone(),
             store,
             notebook,
-            error: None,
             last_title: String::new(),
             pending_nav: None,
             pending_close: None,
@@ -146,7 +145,7 @@ impl Shell {
             self.store.update(cx, |s, cx| s.unregister(&old, cx));
         }
         self._events = Some(cx.subscribe_in(&page, window, Self::on_page));
-        (self.page, self.path, self.error) = (page, path, None);
+        (self.page, self.path) = (page, path);
         self.last_title = self.title(cx);
         let (path, caret) = (self.path.clone(), self.caret(cx));
         if is_new {
@@ -233,7 +232,6 @@ impl Shell {
     ) {
         match event {
             StoreEvent::Saved { path, .. } if *path == self.path => {
-                self.error = None;
                 left(&self.path.clone(), self.caret(cx), cx);
                 cx.notify();
             }
@@ -253,17 +251,7 @@ impl Shell {
                     }
                 }
             }
-            StoreEvent::PhaseChanged { path, phase } if *path == self.path => {
-                self.error = match phase {
-                    Phase::Synced | Phase::Dirty => None,
-                    Phase::Conflict(DiskState::Present { .. }) => {
-                        Some(SaveError::Conflict.to_string())
-                    }
-                    Phase::Conflict(DiskState::Missing) => Some("File was deleted on disk".into()),
-                    Phase::Error(msg) => Some(msg.clone()),
-                };
-                cx.notify();
-            }
+            StoreEvent::PhaseChanged { path, .. } if *path == self.path => cx.notify(),
             _ => {}
         }
     }
@@ -366,9 +354,9 @@ impl Shell {
         self.page.read(cx).editor.sel.head
     }
 
+    /// Report a failure; the window shows it in a dialog.
     pub(super) fn fail(&mut self, error: String, cx: &mut Context<Self>) {
-        self.error = Some(error);
-        cx.notify();
+        cx.emit(super::history::Failed(error));
     }
 
     /// Trigger an immediate off-thread save (Ctrl+S / Cmd+S).

@@ -63,15 +63,15 @@ impl About {
             .items_center()
             .gap(px(6.))
             .pt(px(8.))
-            .child(self.banner.draw(300.))
+            .child(self.banner.draw(220.))
             .child(line(version_line(), 13., style::muted()))
             .child(div().pt(px(8.)).child(line(
-                "Org notes on a clean page, saved as plain Org text.".into(),
+                "A native Org-mode notes app".into(),
                 13.,
                 style::ink(),
             )))
             .child(line(
-                "Free software under the GNU General Public License, version 3 or later.".into(),
+                "Licensed under GPL-3.0-or-later.".into(),
                 12.,
                 style::muted(),
             ))

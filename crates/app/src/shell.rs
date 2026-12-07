@@ -57,6 +57,8 @@ mod reload;
 #[cfg(test)]
 mod reload_tests;
 #[cfg(test)]
+mod report_tests;
+#[cfg(test)]
 mod review_tests;
 mod shown;
 #[cfg(test)]
@@ -105,7 +107,6 @@ pub struct Shell {
     pub(super) path: CanonicalPath,
     pub(super) page: Entity<TextPage>,
     pub(super) store: Entity<DocumentStore>,
-    pub(super) error: Option<String>,
     pub(super) last_title: String,
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,

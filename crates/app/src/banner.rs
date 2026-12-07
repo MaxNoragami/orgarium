@@ -56,12 +56,13 @@ impl Banner {
         })
     }
 
-    /// Full parent width up to `max_width` px, keeping the aspect ratio.
+    /// `max_width` px wide, narrower if the parent is, keeping the aspect ratio.
     pub fn draw(&self, max_width: f32) -> impl IntoElement {
+        // A definite width, so the height follows the width actually drawn rather than the parent's.
         div()
             .relative()
-            .w_full()
-            .max_w(px(max_width))
+            .w(px(max_width))
+            .max_w_full()
             .aspect_ratio(self.ratio)
             .children(
                 self.layers

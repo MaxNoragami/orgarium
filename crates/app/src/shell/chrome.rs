@@ -145,3 +145,9 @@ fn cursor(edge: ResizeEdge) -> CursorStyle {
         ResizeEdge::TopRight | ResizeEdge::BottomLeft => CursorStyle::ResizeUpRightDownLeft,
     }
 }
+
+/// Show `message` in a dialog with one OK button.
+pub(super) fn alert(message: &str, window: &mut Window, cx: &mut App) {
+    // The answer needs no handling: OK only dismisses.
+    drop(window.prompt(gpui::PromptLevel::Warning, message, None, &["OK"], cx));
+}
