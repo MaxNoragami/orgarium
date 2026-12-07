@@ -40,11 +40,7 @@ fn indexes_titles_ids_and_resolves_links() {
         .collect();
     assert_eq!(
         titles,
-        [
-            ("Beta heading", None),
-            ("Alpha", Some("AAA")),
-            ("Part", Some("PPP"))
-        ]
+        [("b", None), ("Alpha", Some("AAA")), ("Part", Some("PPP"))]
     );
     assert_eq!(parse_link("id:PPP", &b), Some(LinkTarget::Id("PPP".into())));
     assert_eq!(index.lookup_id("PPP"), Some(a.as_path()));
@@ -66,7 +62,7 @@ fn indexes_titles_ids_and_resolves_links() {
         ("id:AAA", &a, Some("Alpha")),
         ("id:ppp", &b, Some("Part")),
         ("file:a.org", &a, Some("Alpha")),
-        ("file:../b.org", &a, Some("Beta heading")),
+        ("file:../b.org", &a, Some("b")),
         ("id:none", &a, None),
         ("https://x.org", &a, None),
     ] {

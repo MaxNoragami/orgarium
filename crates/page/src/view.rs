@@ -170,6 +170,19 @@ impl TextPage {
         self.select(Selection::caret(at), cx);
     }
 
+    /// Apply sorted, non-overlapping byte-range edits as one undoable command, keeping the caret in place.
+    pub fn apply_edits(
+        &mut self,
+        edits: &[(std::ops::Range<usize>, String)],
+        cx: &mut Context<Self>,
+    ) {
+        if edits.is_empty() {
+            return;
+        }
+        self.editor.apply_edits(edits);
+        self.changed(false, cx);
+    }
+
     /// Select `sel` as a key would, revealing at it rather than where the mouse last pressed.
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
         self.editor.set_selection(sel);

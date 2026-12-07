@@ -1,15 +1,24 @@
 //! Notes in a folder tree: titles, Org IDs, in-memory link resolution, and incremental index state.
+mod rewrite;
 mod scope;
+mod title;
 use org_model::{BlockKind, Document, DrawerBody};
+pub use rewrite::{remap_path, rewrite_links_edits};
 pub use scope::{Filter, Scan, Scope};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+pub use title::{
+    apply_edits, check_name, explicit_title, explicit_title_in, new_note_content, renamed_path,
+    sanitize_filename, set_title_edits, stem_matches_title, title,
+};
 
 /// A link destination: a whole note or a heading with an ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     pub path: PathBuf,
     pub title: String,
+    /// True when `title` comes from an explicit `#+title:` line rather than the file stem.
+    pub titled: bool,
     pub id: Option<String>,
     /// Whether the destination is a heading rather than the whole note.
     pub heading: bool,
@@ -51,7 +60,8 @@ pub fn parse_link(target: &str, from: &Path) -> Option<LinkTarget> {
         return Some(LinkTarget::Id(id.to_owned()));
     }
     let file = target.strip_prefix("file:").or_else(|| {
-        let looks_local = target.ends_with(".org") && !target.contains("://");
+        let head = target.split("::").next().unwrap_or(target);
+        let looks_local = head.ends_with(".org") && !head.contains(':');
         looks_local.then_some(target)
     });
     if let Some(file) = file {
@@ -78,49 +88,21 @@ fn id_of(drawer: &BlockKind) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Note title: the values of its `#+title:` lines joined with a space, else the first heading, else the file name.
-pub fn title(doc: &Document, path: &Path) -> String {
-    let titles: Vec<String> = doc
-        .blocks
-        .iter()
-        .filter_map(|b| match &b.kind {
-            BlockKind::Title(t) => Some(plain(&t.text)),
-            _ => None,
-        })
-        .filter(|t| !t.is_empty())
-        .collect();
-    let heading = || {
-        doc.blocks.iter().find_map(|b| match &b.kind {
-            BlockKind::Heading(h) => Some(plain(&h.title)),
-            _ => None,
-        })
-    };
-    Some(titles.join(" "))
-        .filter(|t| !t.is_empty())
-        .or_else(heading)
-        .unwrap_or_else(|| {
-            path.file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        })
-}
-
-fn plain(r: &org_model::Rich) -> String {
-    r.text.replace(org_model::ATOM, "").trim().to_owned()
-}
-
 /// A note's title and file tags, as [`title`] and [`file_tags`] find them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
     pub title: String,
+    pub titled: bool,
     pub tags: Vec<String>,
 }
 
 /// The title and file tags of the note in the file at `path`, read from disk.
 pub fn read_summary(path: &Path) -> std::io::Result<Summary> {
     let doc = org_syntax::parse(&std::fs::read_to_string(path)?);
+    let explicit = explicit_title(&doc);
     Ok(Summary {
-        title: title(&doc, path),
+        titled: explicit.is_some(),
+        title: explicit.unwrap_or_else(|| title(&doc, path)),
         tags: file_tags(&doc),
     })
 }
@@ -146,9 +128,11 @@ pub fn file_tags(doc: &Document) -> Vec<String> {
 
 /// Destinations defined in one document.
 pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
+    let explicit = explicit_title(doc);
     let mut out = vec![Note {
         path: path.to_path_buf(),
-        title: title(doc, path),
+        titled: explicit.is_some(),
+        title: explicit.unwrap_or_else(|| title(doc, path)),
         id: None,
         heading: false,
         tags: file_tags(doc),
@@ -159,6 +143,7 @@ pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
             Place::Heading(i) => out.push(Note {
                 path: path.to_path_buf(),
                 title: heading_title(doc, i),
+                titled: false,
                 id: Some(id),
                 heading: true,
                 tags: Vec::new(),
@@ -190,7 +175,7 @@ fn ids(doc: &Document) -> Vec<(Place, String)> {
 
 fn heading_title(doc: &Document, i: usize) -> String {
     match &doc.blocks[i].kind {
-        BlockKind::Heading(h) => plain(&h.title),
+        BlockKind::Heading(h) => title::plain(&h.title),
         _ => String::new(),
     }
 }
@@ -294,7 +279,7 @@ fn expand(file: &str) -> PathBuf {
     }
 }
 
-fn normalize(p: &Path) -> PathBuf {
+pub(crate) fn normalize(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
@@ -306,7 +291,7 @@ fn normalize(p: &Path) -> PathBuf {
     out
 }
 
-fn relative(path: &Path, base: &Path) -> PathBuf {
+pub(crate) fn relative(path: &Path, base: &Path) -> PathBuf {
     let (p, b): (Vec<_>, Vec<_>) = (path.components().collect(), base.components().collect());
     let common = p.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let mut out = PathBuf::new();

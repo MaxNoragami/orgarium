@@ -5,6 +5,36 @@ use org_model::{Block, BlockKind, PlanningKind, Timestamp};
 use std::ops::Range;
 
 impl TextEditor {
+    /// Apply sorted, non-overlapping byte-range edits as one undoable command, keeping the caret in place.
+    pub fn apply_edits(&mut self, edits: &[(Range<usize>, String)]) {
+        if edits.is_empty() {
+            return;
+        }
+        let remap = |pos: usize| -> usize {
+            let mut shift: isize = 0;
+            for (r, rep) in edits {
+                if pos <= r.start {
+                    break;
+                } else if pos <= r.end {
+                    return ((r.start as isize) + shift + (rep.len() as isize)).max(0) as usize;
+                }
+                shift += rep.len() as isize - (r.end - r.start) as isize;
+            }
+            ((pos as isize) + shift).max(0) as usize
+        };
+        let (anchor, head) = (remap(self.sel.anchor), remap(self.sel.head));
+        self.one_step(|ed| {
+            for (r, rep) in edits.iter().rev() {
+                ed.replace_text(r.clone(), rep, Group::Other);
+            }
+        });
+        let len = self.note.text().len();
+        self.sel = Selection {
+            anchor: self.note.text().floor_char_boundary(anchor.min(len)),
+            head: self.note.text().floor_char_boundary(head.min(len)),
+        };
+    }
+
     /// The heading block over block `i`: itself, or the nearest above.
     pub fn heading_of(&self, i: usize) -> Option<usize> {
         (0..=i).rev().find(|&j| {
