@@ -51,20 +51,23 @@ impl TextEditor {
             return;
         };
         let words = TodoKeywords::of(self.note.doc());
-        let current = l.parts.keyword.clone().map(|r| &self.text()[l.range(r)]);
-        let was_done = current.is_some_and(|k| words.is_done(k));
+        let current = l
+            .parts
+            .keyword
+            .clone()
+            .map(|r| self.text()[l.range(r)].to_owned());
+        let was_done = current.as_deref().is_some_and(|k| words.is_done(k));
         let now_done = keyword.is_some_and(|k| words.is_done(k));
-        let open = |k: Option<&str>| k.is_some_and(|k| words.open.iter().any(|o| o == k));
-        let reopened = keyword.is_none() || (open(keyword) && !open(current));
-        match (l.parts.keyword.clone(), keyword) {
-            (Some(r), Some(k)) => self.edit(l.range(r), k),
-            (Some(r), None) => self.edit(l.at + r.start..l.at + l.after_keyword(), ""),
-            (None, Some(k)) => {
-                let at = l.at + l.after_keyword();
-                self.edit(at..at, &format!("{k} "));
-            }
-            (None, None) => {}
+        if now_done
+            && !was_done
+            && let Some(done) = keyword
+            && self.repeat_heading(h, current.as_deref(), done, now)
+        {
+            return;
         }
+        let open = |k: Option<&str>| k.is_some_and(|k| words.open.iter().any(|o| o == k));
+        let reopened = keyword.is_none() || (open(keyword) && !open(current.as_deref()));
+        self.write_keyword(h, keyword);
         if now_done && !was_done {
             let stamp = Timestamp {
                 active: false,
@@ -75,6 +78,25 @@ impl TextEditor {
             self.set_planning(h, PlanningKind::Closed, Some(stamp));
         } else if reopened {
             self.set_planning(h, PlanningKind::Closed, None);
+        }
+    }
+
+    /// Replace, add, or remove heading `h`'s TODO keyword without touching its planning line.
+    pub(crate) fn write_keyword(&mut self, h: usize, keyword: Option<&str>) {
+        let Some(l) = self.heading_line(h) else {
+            return;
+        };
+        if l.parts.keyword.clone().map(|r| &self.text()[l.range(r)]) == keyword {
+            return;
+        }
+        match (l.parts.keyword.clone(), keyword) {
+            (Some(r), Some(k)) => self.edit(l.range(r), k),
+            (Some(r), None) => self.edit(l.at + r.start..l.at + l.after_keyword(), ""),
+            (None, Some(k)) => {
+                let at = l.at + l.after_keyword();
+                self.edit(at..at, &format!("{k} "));
+            }
+            (None, None) => {}
         }
     }
 
