@@ -136,12 +136,7 @@ pub(super) fn shape(
         (left, first_indent, width, heading),
         &style,
     );
-    let text = if lines.is_empty() {
-        style.line_height
-    } else {
-        top
-    };
-    let height = text + style.line_height * tag_rows as f32;
+    let height = top + style.line_height * tag_rows as f32;
     let gutter = super::gutter::gutter(&shown, &style, gutter_mid, window);
     let glyph = glyph(&style, style.line_height, window);
     let pills = super::runs::pills(&shown, ctx);
@@ -246,11 +241,6 @@ impl Block {
     }
 }
 
-/// Whether a block of `look` keeps a row with nothing to show, where the arrow keys stop and a click lands: a setting or the title, whose key and value can all be hidden, and a quote's fence, its card's padding.
-fn keeps_row(look: Look) -> bool {
-    in_settings(look) || matches!(look, Look::QuoteOpen | Look::QuoteClose)
-}
-
 /// Whether a block of `look` is in the settings block: a setting or the title.
 fn in_settings(look: Look) -> bool {
     matches!(look, Look::Setting | Look::Title)
@@ -265,9 +255,6 @@ fn shape_lines(
     (wrap, first_indent, caches, look, chip): (Pixels, Pixels, &Caches, Look, Option<ChipFace>),
     window: &Window,
 ) -> (Vec<Line>, Pixels) {
-    if shown.text.is_empty() && !keeps_row(look) {
-        return (Vec::new(), px(0.));
-    }
     let space = space_width(style, window);
     let code = super::runs::code_ranges(shown);
     let mut hangs = shown.hangs.clone();
@@ -282,6 +269,7 @@ fn shape_lines(
     let wrap = Wrap {
         width: wrap,
         first_indent,
+        indent_wrap: look == Look::Code,
         size: style.size,
         line_height: style.line_height,
         code: &code,

@@ -110,7 +110,7 @@ pub(super) fn row(
         chips.for_each(|s| s.drop = px(0.));
     }
     let line_levels = split.then_some(levels);
-    let clusters = clusters(drawn, &segments, ink..stop, line_levels);
+    let clusters = clusters(drawn, &segments, ink..stop, line_levels, start_x);
     RowText {
         range,
         ink,
@@ -216,6 +216,7 @@ fn clusters(
     segments: &[Segment],
     rest: Range<usize>,
     levels: Option<&[Level]>,
+    start_x: Pixels,
 ) -> Vec<Cluster> {
     let mut out = Vec::new();
     for seg in segments {
@@ -258,7 +259,7 @@ fn clusters(
         w: px(0.),
         rtl: false,
     }));
-    let mut pen = segments.first().map_or(px(0.), |s| s.x);
+    let mut pen = segments.first().map_or(start_x, |s| s.x);
     for c in &mut out {
         if c.x == px(f32::MAX) {
             (c.x, c.w) = (pen, px(0.));
