@@ -1,29 +1,12 @@
 //! The harness the list's tests draw a list in, and what they read from it.
 #![allow(dead_code, unused_imports)]
+pub use super::support::{drawn, palette};
 pub use gpui::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, Modifiers, MouseButton,
     ParentElement, Pixels, Point, Render, SharedString, Styled, TestAppContext, VisualTestContext,
     Window, div, hsla, point, px, size,
 };
 pub use ui_kit::{Cell, Column, Controls, ListEvent, ListState, Palette, Row, list};
-
-pub fn palette() -> Palette {
-    let grey = hsla(0., 0., 0.5, 1.);
-    Palette {
-        ink: hsla(0., 0., 0.1, 1.),
-        muted: grey,
-        faint: grey,
-        accent: hsla(0.05, 0.6, 0.4, 1.),
-        paper: hsla(0., 0., 1., 1.),
-        edge: hsla(0., 0., 0.85, 1.),
-        ring: hsla(0.05, 0.6, 0.4, 1.),
-        on_accent: hsla(0., 0., 1., 1.),
-        hover: hsla(0., 0., 0.94, 1.),
-        range: grey,
-        chosen: (hsla(0.05, 0.55, 0.32, 1.), hsla(0.05, 0.6, 0.93, 1.)),
-        font: "Noto Sans",
-    }
-}
 
 gpui::actions!(harness, [Outer]);
 
@@ -119,12 +102,6 @@ pub fn events(h: &Entity<Harness>, cx: &mut VisualTestContext) -> Vec<ListEvent>
 }
 
 /// Whether the row or title `name` is drawn, after the whole window draws again.
-pub fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    cx.update(|_, cx| Controls::get(cx, name)).is_some()
-}
-
 pub fn set_rows(h: &Entity<Harness>, rows: Vec<Row>, cx: &mut VisualTestContext) {
     h.update(cx, |h, cx| h.list.update(cx, |l, cx| l.set_rows(&rows, cx)));
     cx.run_until_parked();

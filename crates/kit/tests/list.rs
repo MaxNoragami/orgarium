@@ -1,5 +1,6 @@
 //! The list: selection and opening by keys and by mouse, folders, rows that change, sorting, and long lists.
 mod list_support;
+mod support;
 use list_support::*;
 
 #[gpui::test]

@@ -1,28 +1,11 @@
 //! A menu of commands: the keys point past those that cannot be picked, Enter picks, and Escape closes.
+mod support;
 use gpui::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,
-    Window, div, hsla, point, px, size,
+    Window, div, point, px, size,
 };
-use ui_kit::Palette;
+use support::palette;
 use ui_kit::menu::{Commands, MenuEvent};
-
-fn palette() -> Palette {
-    let grey = hsla(0., 0., 0.5, 1.);
-    Palette {
-        ink: hsla(0., 0., 0.1, 1.),
-        muted: grey,
-        faint: grey,
-        accent: hsla(0.05, 0.6, 0.4, 1.),
-        paper: hsla(0., 0., 1., 1.),
-        edge: hsla(0., 0., 0.85, 1.),
-        ring: hsla(0.05, 0.6, 0.4, 1.),
-        on_accent: hsla(0., 0., 1., 1.),
-        hover: hsla(0., 0., 0.94, 1.),
-        range: grey,
-        chosen: (hsla(0.05, 0.55, 0.32, 1.), hsla(0.05, 0.6, 0.93, 1.)),
-        font: "Noto Sans",
-    }
-}
 
 struct Harness {
     menu: Entity<Commands>,

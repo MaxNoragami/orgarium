@@ -30,6 +30,10 @@ pub fn bounds(cx: &mut VisualTestContext, name: &str) -> Option<Bounds<Pixels>> 
     cx.update(|_, cx| Controls::get(cx, name))
 }
 
+pub fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
+    bounds(cx, name).is_some()
+}
+
 pub fn click(cx: &mut VisualTestContext, name: &str) {
     let at = bounds(cx, name).unwrap_or_else(|| panic!("{name} is not drawn"));
     cx.simulate_click(at.center(), Modifiers::none());

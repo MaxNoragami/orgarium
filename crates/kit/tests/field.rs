@@ -1,27 +1,11 @@
 //! The text field: typing changes its value and says so.
+mod support;
 use gpui::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,
-    Window, div, hsla, px, size,
+    Window, div, px, size,
 };
-use ui_kit::{InputEvent, InputState, Palette, field};
-
-fn palette() -> Palette {
-    let grey = hsla(0., 0., 0.5, 1.);
-    Palette {
-        ink: hsla(0., 0., 0.1, 1.),
-        muted: grey,
-        faint: grey,
-        accent: hsla(0.05, 0.6, 0.4, 1.),
-        paper: hsla(0., 0., 1., 1.),
-        edge: hsla(0., 0., 0.85, 1.),
-        ring: hsla(0.05, 0.6, 0.4, 1.),
-        on_accent: hsla(0., 0., 1., 1.),
-        hover: hsla(0., 0., 0.94, 1.),
-        range: grey,
-        chosen: (hsla(0.05, 0.55, 0.32, 1.), hsla(0.05, 0.6, 0.93, 1.)),
-        font: "Noto Sans",
-    }
-}
+use support::palette;
+use ui_kit::{InputEvent, InputState, field};
 
 struct Harness {
     input: Entity<InputState>,

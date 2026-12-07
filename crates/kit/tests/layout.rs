@@ -1,28 +1,12 @@
 //! What the kit adds takes no room: records made for tests leave every element where it would be, and a dropdown in a row taller than its button closes on a press anywhere off its button and list.
+mod support;
 use gpui::{
     Context, IntoElement, Modifiers, MouseButton, ParentElement, Render, Styled, TestAppContext,
     VisualTestContext, Window, div, hsla, point, px, size,
 };
+use support::palette;
 use ui_kit::probe::{Labels, Mark, Why};
-use ui_kit::{Controls, Dropdown, Item, Palette, Probed};
-
-fn palette() -> Palette {
-    let grey = hsla(0., 0., 0.5, 1.);
-    Palette {
-        ink: hsla(0., 0., 0.1, 1.),
-        muted: grey,
-        faint: grey,
-        accent: hsla(0.05, 0.6, 0.4, 1.),
-        paper: hsla(0., 0., 1., 1.),
-        edge: hsla(0., 0., 0.9, 1.),
-        ring: hsla(0.05, 0.6, 0.4, 1.),
-        on_accent: hsla(0., 0., 1., 1.),
-        hover: hsla(0., 0., 0.94, 1.),
-        range: grey,
-        chosen: (hsla(0.05, 0.55, 0.32, 1.), hsla(0.05, 0.6, 0.93, 1.)),
-        font: "Noto Sans",
-    }
-}
+use ui_kit::{Controls, Dropdown, Item, Probed};
 
 /// A row 8 px in from the window, its children 4 px apart, with every kind of record on it before its one child, 20 px square.
 struct Recorded;
