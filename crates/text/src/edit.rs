@@ -48,6 +48,8 @@ pub struct TextEditor {
     history: History,
     /// The empty pair of delimiters a mark key just put at the caret: where it starts, its delimiter, and the text's revision after it.
     pub(crate) pair: Option<(usize, char, u64)>,
+    /// Where a literal delimiter was just typed, with the revision after it, so typing right after a manual closer (e.g. `/usr/bin`) is not pulled back in.
+    pub(crate) typed_delim: Option<(usize, u64)>,
 }
 
 impl TextEditor {
@@ -57,6 +59,7 @@ impl TextEditor {
             sel: Selection::default(),
             history: History::default(),
             pair: None,
+            typed_delim: None,
         }
     }
 
@@ -146,8 +149,13 @@ impl TextEditor {
         });
     }
 
-    pub fn set_selection(&mut self, sel: Selection) {
+    fn clear_mark_state(&mut self) {
         self.pair = None;
+        self.typed_delim = None;
+    }
+
+    pub fn set_selection(&mut self, sel: Selection) {
+        self.clear_mark_state();
         let len = self.text().len();
         let fit = |o: usize| {
             let o = self.text().floor_char_boundary(o.min(len));
@@ -182,6 +190,7 @@ impl TextEditor {
 
     /// Replace `range` with `with`; the caret ends after it.
     pub(crate) fn replace_text(&mut self, range: Range<usize>, with: &str, group: Group) {
+        self.clear_mark_state();
         let text = self.note.text();
         if text[range.clone()] == *with {
             self.sel = Selection::caret(range.start + with.len());
@@ -202,19 +211,25 @@ impl TextEditor {
         } else {
             Group::Typing
         };
-        self.replace_text(self.sel.range(), s, group);
+        let range = self.typing_range(s);
+        let redirected = range != self.sel.range();
+        self.replace_text(range, s, group);
+        self.note_typed_delim(s, redirected);
     }
 
     /// Backspace or Delete: the selection, or one unit (a widget whole).
     pub fn delete(&mut self, dir: Dir, unit: Unit) {
         if !self.sel.is_empty() {
-            return self.replace_text(self.sel.range(), "", Group::Other);
+            let cut = self.sel.range();
+            let cut = self.expand_empty_mark(cut.clone()).unwrap_or(cut);
+            return self.replace_text(cut, "", Group::Other);
         }
         let at = self.sel.head;
-        if dir == Dir::Back
-            && unit == Unit::Grapheme
-            && (self.delete_marker(at) || self.unwrap_fence(at))
-        {
+        let special = self.delete_empty_pair(unit)
+            || (dir == Dir::Back
+                && unit == Unit::Grapheme
+                && (self.delete_marker(at) || self.unwrap_fence(at)));
+        if special {
             return;
         }
         let Some(cut) = self.cut_for(at, dir, unit) else {
@@ -222,13 +237,14 @@ impl TextEditor {
             self.set_selection(Selection::caret(to));
             return;
         };
-        let group = match dir {
-            Dir::Back => Group::Backspace,
-            Dir::Forward => Group::Forward,
-        };
         if cut.range.is_empty() && cut.with.is_empty() {
             return;
         }
+        let group = match (cut.whole_mark, dir) {
+            (true, _) => Group::Other,
+            (false, Dir::Back) => Group::Backspace,
+            (false, Dir::Forward) => Group::Forward,
+        };
         self.replace_text(cut.range, &cut.with, group);
         self.sel = Selection::caret(cut.caret.unwrap_or(self.sel.head));
     }
@@ -319,6 +335,7 @@ impl TextEditor {
             self.note.replace(e.after(), &e.old);
         }
         self.sel = step.before;
+        self.clear_mark_state();
         self.history.seen(self.note.revision());
         true
     }
@@ -335,6 +352,7 @@ impl TextEditor {
             self.note.replace(e.before(), &e.new);
         }
         self.sel = step.after;
+        self.clear_mark_state();
         self.history.seen(self.note.revision());
         true
     }

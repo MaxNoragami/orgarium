@@ -119,6 +119,14 @@ fn backspace_command(note: &Note, at: usize) -> bool {
         }
 }
 
+/// Whether a single-unit delete at `at` cut on both sides of the caret (such as
+/// removing an empty emphasis pair or a mark's delimiters with its last char).
+fn mark_delete_command(at: usize, before: &str, after: &str, caret: usize) -> bool {
+    let tail_after = after.len().checked_sub(before.len() - at);
+    let intact_tail = tail_after.is_some_and(|i| after.get(i..) == before.get(at..));
+    !intact_tail && caret < at
+}
+
 /// Follow one action in the reference, with the text and selection `before` it and the note as it was; panics where the editor differs.
 fn follow(s: &mut Snapshots, act: &Act, before: (String, Selection), was: &Note, e: &TextEditor) {
     let changed = e.text() != before.0;
@@ -155,18 +163,25 @@ fn follow(s: &mut Snapshots, act: &Act, before: (String, Selection), was: &Note,
         Act::Type(t) if t.contains('\n') => s.edit(&before, false, None),
         Act::Type(t) => {
             let r = sel.range();
+            let at_insert = if r.is_empty() {
+                e.sel.head - t.len()
+            } else {
+                r.start
+            };
             let new_word = t.starts_with(char::is_alphanumeric);
             let continues = matches!(s.run, Some(Run::Typing { at, after_space })
-                if r.is_empty() && r.start == at && !(after_space && new_word));
+                if r.is_empty() && at_insert == at && !(after_space && new_word));
             let next = Run::Typing {
-                at: r.start + t.len(),
+                at: e.sel.head,
                 after_space: t.ends_with(char::is_whitespace),
             };
             s.edit(&before, continues, Some(next));
         }
         Act::Delete(..) if !sel.is_empty() => s.edit(&before, false, None),
         Act::Delete(Dir::Back, unit) => {
-            if *unit == Unit::Grapheme && backspace_command(was, sel.head) {
+            if (*unit == Unit::Grapheme && backspace_command(was, sel.head))
+                || mark_delete_command(sel.head, &before.0, e.text(), e.sel.head)
+            {
                 return s.edit(&before, false, None);
             }
             let start = sel.head - (before.0.len() - e.text().len());
@@ -174,6 +189,9 @@ fn follow(s: &mut Snapshots, act: &Act, before: (String, Selection), was: &Note,
             s.edit(&before, continues, Some(Run::Backspace { at: start }));
         }
         Act::Delete(Dir::Forward, _) => {
+            if mark_delete_command(sel.head, &before.0, e.text(), e.sel.head) {
+                return s.edit(&before, false, None);
+            }
             let continues = s.run == Some(Run::Delete { at: sel.head });
             s.edit(&before, continues, Some(Run::Delete { at: sel.head }));
         }

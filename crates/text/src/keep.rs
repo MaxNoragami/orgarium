@@ -17,6 +17,7 @@ pub(crate) struct Cut {
     pub range: Range<usize>,
     pub with: String,
     pub caret: Option<usize>,
+    pub whole_mark: bool,
 }
 
 impl Cut {
@@ -25,6 +26,7 @@ impl Cut {
             range,
             with: String::new(),
             caret: None,
+            whole_mark: false,
         }
     }
 }
@@ -132,6 +134,7 @@ impl Around {
             caret: Some(label.start + caret),
             range: label,
             with,
+            whole_mark: false,
         })
     }
 
@@ -252,10 +255,23 @@ impl TextEditor {
             .then(|| self.edge_delete(at, dir, unit, around.as_ref()))
             .flatten();
         let cut = edge.unwrap_or(plain);
+        let (cut, whole_mark) = match self.expand_empty_mark(cut.clone()) {
+            Some(expanded) => (expanded, true),
+            None => (cut, false),
+        };
+        let cut = match &around {
+            Some(a) if whole_mark => a
+                .links
+                .iter()
+                .find(|l| l.label.as_ref() == Some(&cut))
+                .map_or(cut, |l| l.range.clone()),
+            _ => cut,
+        };
         let mut cut = match &around {
             Some(a) => a.nearest(cut, dir)?,
             None => Cut::of(cut),
         };
+        cut.whole_mark = whole_mark;
         let r = &cut.range;
         let caret = match at {
             at if at < r.start => at,

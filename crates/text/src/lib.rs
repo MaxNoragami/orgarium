@@ -9,6 +9,7 @@ mod keep;
 mod links;
 mod lists;
 mod look;
+mod marks;
 mod objects;
 mod outline;
 mod reparse;
