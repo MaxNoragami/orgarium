@@ -15,6 +15,26 @@ pub fn remap_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Format `path` as an Org `file:` link target, using `~/` when under `home` and always `/` separators.
+pub fn file_target(path: &Path, home: Option<&Path>) -> String {
+    let clean = strip_verbatim(path);
+    let home = home.map(strip_verbatim);
+    let body = match home.as_deref().and_then(|h| clean.strip_prefix(h).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Some(rest) => format!("~/{}", slash_path(rest)),
+        None => slash_path(&clean),
+    };
+    format!("file:{body}")
+}
+
+fn strip_verbatim(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => path.to_path_buf(),
+    }
+}
+
 /// Byte-range edits to rewrite `file:` (and bare `.org`) links in `src` (living at `old_note`)
 /// when `from` moves to `to`. Leaves `id:`, external URLs, code/literal blocks, and unaffected
 /// links completely untouched.
@@ -25,13 +45,17 @@ pub fn rewrite_links_edits(
     to: &Path,
     home: Option<&Path>,
 ) -> Vec<(Range<usize>, String)> {
-    let new_note = remap_path(old_note, from, to).unwrap_or_else(|| old_note.to_path_buf());
+    let old_note = strip_verbatim(old_note);
+    let from = strip_verbatim(from);
+    let to = strip_verbatim(to);
+    let home = home.map(strip_verbatim);
+    let new_note = remap_path(&old_note, &from, &to).unwrap_or_else(|| old_note.clone());
     let ctx = Ctx {
-        old_note,
+        old_note: &old_note,
         new_note: &new_note,
-        from,
-        to,
-        home,
+        from: &from,
+        to: &to,
+        home: home.as_deref(),
     };
     let doc = org_syntax::parse(src);
     let mut edits = Vec::new();
@@ -256,7 +280,7 @@ fn format_file(style: Style, target: &Path, new_note: &Path, home: Option<&Path>
     }
 }
 
-fn slash_path(path: &Path) -> String {
+pub(crate) fn slash_path(path: &Path) -> String {
     let mut parts = Vec::new();
     let mut has_prefix = false;
     let mut rooted = false;
@@ -264,7 +288,8 @@ fn slash_path(path: &Path) -> String {
         match c {
             Component::Prefix(p) => {
                 has_prefix = true;
-                parts.push(p.as_os_str().to_string_lossy().into_owned());
+                let s = p.as_os_str().to_string_lossy();
+                parts.push(s.strip_prefix(r"\\?\").unwrap_or(&s).to_owned());
             }
             Component::RootDir => rooted = true,
             Component::CurDir => {}
@@ -275,6 +300,8 @@ fn slash_path(path: &Path) -> String {
     let joined = parts.join("/");
     if rooted && !has_prefix {
         format!("/{joined}")
+    } else if rooted && has_prefix && parts.len() == 1 {
+        format!("{joined}/")
     } else {
         joined
     }

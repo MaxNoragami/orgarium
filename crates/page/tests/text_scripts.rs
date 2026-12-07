@@ -109,7 +109,7 @@ fn rows_keep_graphemes(text: &str) {
 
 #[test]
 fn cjk_combining_marks_and_emoji_sequences_break_between_graphemes() {
-    rows_keep_graphemes(&"漢字かな交じり文の長い段落です。".repeat(12));
+    rows_keep_graphemes(&"漢字かな交じり文の長い段落です。".repeat(24));
     rows_keep_graphemes(&"e\u{301}a\u{308}o\u{302}".repeat(90));
     rows_keep_graphemes(&"👩\u{200d}👩\u{200d}👧🏳\u{fe0f}\u{200d}🌈".repeat(80));
 }

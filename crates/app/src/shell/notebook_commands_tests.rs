@@ -334,7 +334,9 @@ fn copy_link_links_by_id_when_a_note_has_one_and_else_by_its_file() {
     );
     let plan = copy(&work.join("meetings/plan.org"), cx).unwrap();
     assert!(
-        plan.starts_with("[[file:") && plan.ends_with("meetings/plan.org][Quarterly planning]]"),
+        plan.starts_with("[[file:")
+            && plan.ends_with("meetings/plan.org][Quarterly planning]]")
+            && !plan.contains('\\'),
         "{plan}"
     );
 }

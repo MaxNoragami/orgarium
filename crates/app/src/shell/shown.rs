@@ -12,12 +12,19 @@ pub(super) fn home() -> Option<PathBuf> {
 
 /// `dir` under the home folder as `~`, and without the `\\?\` a resolved Windows path starts with.
 pub(super) fn folder(dir: &Path, home: Option<&Path>) -> String {
-    let full = dir.to_string_lossy();
-    let full = full.strip_prefix(r"\\?\").unwrap_or(&full);
-    match home.map(|h| Path::new(full).strip_prefix(h)) {
+    let strip = |p: &Path| {
+        let s = p.to_string_lossy();
+        s.strip_prefix(r"\\?\").unwrap_or(&s).to_owned()
+    };
+    let full = strip(dir);
+    let home = home.map(strip);
+    match home.as_deref().map(|h| Path::new(&full).strip_prefix(h)) {
         Some(Ok(rest)) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Some(Ok(rest)) => format!("~{MAIN_SEPARATOR}{}", rest.display()),
-        _ => full.to_owned(),
+        Some(Ok(rest)) => {
+            let norm: PathBuf = rest.components().collect();
+            format!("~{MAIN_SEPARATOR}{}", norm.display())
+        }
+        _ => full,
     }
 }
 

@@ -3,7 +3,7 @@ mod rewrite;
 mod scope;
 mod title;
 use org_model::{BlockKind, Document, DrawerBody};
-pub use rewrite::{remap_path, rewrite_links_edits};
+pub use rewrite::{file_target, remap_path, rewrite_links_edits};
 pub use scope::{Filter, Scan, Scope};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -266,15 +266,16 @@ impl Index {
             Some(id) => format!("id:{id}"),
             None => {
                 let base = from.parent().unwrap_or(Path::new("."));
-                format!("file:{}", relative(&note.path, base).display())
+                format!("file:{}", rewrite::slash_path(&relative(&note.path, base)))
             }
         }
     }
 }
 
 fn expand(file: &str) -> PathBuf {
-    match (file.strip_prefix("~/"), std::env::var_os("HOME")) {
-        (Some(rest), Some(home)) => Path::new(&home).join(rest),
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    match (file.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) if !home.is_empty() => Path::new(&home).join(rest),
         _ => PathBuf::from(file),
     }
 }

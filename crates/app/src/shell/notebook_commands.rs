@@ -60,7 +60,11 @@ pub(super) const NEW_NOTE_ID: &str = "new-note:";
 impl NotebookTree {
     fn row(&self, id: &str) -> Option<Row> {
         match id.strip_prefix(FOLDER_ID) {
-            Some(rel) => Some(Row::Folder(self.root.join(rel))),
+            Some(rel) => Some(Row::Folder(
+                rel.split('/')
+                    .filter(|s| !s.is_empty())
+                    .fold(self.root.clone(), |p, part| p.join(part)),
+            )),
             None => runtime::decode_path(id).map(Row::Note),
         }
     }
@@ -369,10 +373,7 @@ impl NotebookTree {
         };
         let target = match &note.id {
             Some(id) => format!("id:{id}"),
-            None => format!(
-                "file:{}",
-                super::shown::folder(path, super::shown::home().as_deref())
-            ),
+            None => notebook::file_target(&note.path, super::shown::home().as_deref()),
         };
         let link = format!("[[{target}][{}]]", note.title);
         cx.write_to_clipboard(ClipboardItem::new_string(link));

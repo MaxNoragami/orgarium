@@ -29,12 +29,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install GPUI build libraries
+      - name: Install GPUI build libraries and fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config \
             libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev \
-            libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev
+            libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev \
+            fonts-noto-cjk fonts-noto-color-emoji
       - id: rust
         run: |
           rustup update stable --no-self-update
