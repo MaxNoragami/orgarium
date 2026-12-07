@@ -58,11 +58,6 @@ pub fn home_key(mac: bool) -> &'static str {
     if mac { "cmd-shift-h" } else { "alt-home" }
 }
 
-/// Display text of the dashboard key, for tooltips.
-pub fn home_shortcut(mac: bool) -> &'static str {
-    if mac { "Cmd+Shift+H" } else { "Alt+Home" }
-}
-
 /// The key that opens or closes the drawer: Ctrl+B is bold in the note.
 pub fn drawer_key(mac: bool) -> &'static str {
     if mac { "cmd-\\" } else { "ctrl-\\" }

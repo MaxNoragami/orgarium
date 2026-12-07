@@ -68,21 +68,14 @@ impl Dialog {
         order
     }
 
-    /// Move focus `by` one button, wrapping. With no button focused, go to the first or last.
+    /// Move focus `by` one button in display order, wrapping. Focus stays inside the dialog.
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let order = self.order();
-        let at = order
-            .iter()
-            .position(|&i| self.buttons[i].is_focused(window));
-        let n = order.len() as isize;
-        let next = match at {
-            Some(k) => (k as isize + by).rem_euclid(n),
-            None if by > 0 => 0,
-            None => n - 1,
-        };
-        if let Some(&i) = order.get(next as usize) {
-            window.focus(&self.buttons[i], cx);
-        }
+        let stops: Vec<FocusHandle> = self
+            .order()
+            .into_iter()
+            .map(|i| self.buttons[i].clone())
+            .collect();
+        crate::modal::step_focus(&stops, by, window, cx);
     }
 }
 
@@ -127,7 +120,7 @@ impl Render for Dialog {
                     .gap(px(8.))
                     .children(buttons),
             );
-        div()
+        crate::modal::scrim(&p)
             .key_context(PROMPT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|d, _: &Confirm, _, cx| d.answer(0, cx)))
@@ -138,12 +131,6 @@ impl Render for Dialog {
             }))
             .on_action(cx.listener(|d, _: &Next, w, cx| d.step(1, w, cx)))
             .on_action(cx.listener(|d, _: &Prev, w, cx| d.step(-1, w, cx)))
-            .occlude()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(p.ink.opacity(0.22))
             .child(question)
     }
 }

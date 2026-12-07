@@ -1,4 +1,5 @@
 //! A window: the frame and header around what it shows, a note's view, and the dashboard.
+mod about;
 #[cfg(test)]
 mod alias_tests;
 mod chrome;

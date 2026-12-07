@@ -48,6 +48,8 @@ pub struct Frame {
     pub(super) work: Option<Task<()>>,
     /// The sidebar button does something, as of the last frame drawn.
     pub(super) sidebar_works: bool,
+    /// The About card, while open.
+    pub(super) about: Option<super::about::Open>,
 }
 
 impl Frame {
@@ -83,6 +85,7 @@ impl Frame {
             tab_menu: None,
             work: None,
             sidebar_works: true,
+            about: None,
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -371,7 +374,11 @@ impl Render for Frame {
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
         };
-        let below = self.columns(body, window, cx);
+        let below = div()
+            .relative()
+            .size_full()
+            .child(self.columns(body, window, cx))
+            .children(self.about_card());
         let page = chrome::framed(below.into_any_element(), window);
         let root = div()
             .key_context("App")

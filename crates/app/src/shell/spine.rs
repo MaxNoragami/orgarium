@@ -1,10 +1,10 @@
 //! The spine: the binder down the window's left, full height, on every screen. Its header holds the mark button
-//! (opens the dashboard); the rest of the header drags the window. Below, the binder's tabs: Home as its cover, then each listed notebook in its colour, then a tab that
+//! (opens About); the rest of the header drags the window. Below, the binder's tabs: Home as its cover, then each listed notebook in its colour, then a tab that
 //! adds a notebook. The open tab, or the one under the pointer, stands out in front; the tab of an open drawer runs
 //! into it.
 use super::chrome;
 use super::drawer::Book;
-use super::frame::{Frame, Shown};
+use super::frame::Frame;
 use super::registry::{listed, names, notebook_color};
 use super::shown;
 use gpui::{
@@ -164,7 +164,7 @@ impl Frame {
             .into_any_element()
     }
 
-    /// The mark button: muted at rest, accent and ink on hover. Opens the dashboard; disabled while it is shown.
+    /// The mark button: muted at rest, accent and ink on hover. Opens the About card.
     fn mark(&self, cx: &mut Context<Self>) -> ui_kit::Button {
         let pal = ui_kit::Palette {
             ink: style::muted(),
@@ -172,15 +172,12 @@ impl Frame {
         };
         let quiet = crate::banner::mark(18., style::muted(), style::muted());
         let lit = crate::banner::mark(18., style::accent(), style::ink());
-        let here = matches!(self.shown, Shown::Dashboard(_));
-        let key = super::header::home_shortcut(cfg!(target_os = "macos"));
         ui_kit::Button::new(MARK, "", pal)
-            .label("Dashboard")
-            .about(format!("Dashboard ({key})"))
+            .label("About Orgarium")
+            .about("About Orgarium")
             .body(quiet)
             .lit(lit)
-            .disabled(here)
             .size(px(28.))
-            .on_click(cx.listener(|f, _, window, cx| f.go_home(window, cx)))
+            .on_click(cx.listener(|f, _, window, cx| f.open_about(window, cx)))
     }
 }
