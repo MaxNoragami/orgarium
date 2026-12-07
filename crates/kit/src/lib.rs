@@ -1,7 +1,7 @@
 //! Controls: a calendar derived from GPUI Kit 0.6.6 (Longbridge,
 //! Apache-2.0, see NOTICE), a clock-face time picker, and buttons,
-//! segmented controls, dropdowns, menus, tooltips, a text field and a
-//! list on GPUI Kit's headless parts. Page code builds its controls from these.
+//! segmented controls, dropdowns, menus, tooltips, a text field, a
+//! list and a dialog on GPUI Kit's headless parts. Page code builds its controls from these.
 pub mod binder;
 pub mod button;
 pub mod calendar;
@@ -15,6 +15,7 @@ pub mod look;
 pub mod menu;
 pub mod motion;
 pub mod probe;
+pub mod prompt;
 pub mod segmented;
 pub mod shape;
 pub mod sideways;
@@ -183,5 +184,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f2", list::Rename, Some(list::LIST)),
         KeyBinding::new("delete", list::Remove, Some(list::LIST)),
         KeyBinding::new("shift-f10", list::Menu, Some(list::LIST)),
+        KeyBinding::new("enter", prompt::Confirm, Some(prompt::PROMPT)),
+        KeyBinding::new("escape", prompt::Dismiss, Some(prompt::PROMPT)),
+        KeyBinding::new("tab", prompt::Next, Some(prompt::PROMPT)),
+        KeyBinding::new("right", prompt::Next, Some(prompt::PROMPT)),
+        KeyBinding::new("shift-tab", prompt::Prev, Some(prompt::PROMPT)),
+        KeyBinding::new("left", prompt::Prev, Some(prompt::PROMPT)),
     ]);
 }

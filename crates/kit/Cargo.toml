@@ -3,7 +3,7 @@ name = "ui-kit"
 version.workspace = true
 edition.workspace = true
 license = "Apache-2.0"
-description = "Controls: pickers, buttons, segmented controls, dropdowns, menus, tooltips, a field, a list"
+description = "Controls: pickers, buttons, segmented controls, dropdowns, menus, tooltips, a field, a list, a dialog"
 
 [dependencies]
 chrono.workspace = true
@@ -16,5 +16,6 @@ ttf-parser.workspace = true
 probes = []
 
 [dev-dependencies]
+futures = "0.3"
 gpui = { workspace = true, features = ["test-support"] }
 ui-kit = { path = ".", features = ["probes"] }
