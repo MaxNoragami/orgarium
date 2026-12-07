@@ -31,7 +31,7 @@ pub enum MarkKind {
     Verbatim,
     /// Bracket link with a description; the mark covers the description.
     Link(String),
-    /// Plain URL; the target is the covered text.
+    /// Plain or angle link; the target is the covered text.
     Url,
     /// Inline footnote `[fn:label:definition]`; the mark covers the definition.
     Footnote(String),

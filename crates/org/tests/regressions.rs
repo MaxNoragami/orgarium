@@ -238,3 +238,90 @@ fn an_inline_footnote_can_span_lines() {
         assert!(s[spans[0].range.clone()].ends_with(']'), "{s:?}");
     }
 }
+
+/// Angle links match `org-link-angle-re` and keep their brackets in table alignment width.
+#[test]
+fn angle_links_parse_and_align_as_org_reads_them() {
+    for s in [
+        "<https://x>",
+        "<http:>",
+        "<HTTP://x>",
+        "<file:a b>",
+        "<http:a\n  b>",
+        "<http:\n  b>",
+    ] {
+        let spans = org_syntax::spans::spans(s);
+        assert_eq!(spans.len(), 1, "{s:?}");
+        assert_eq!(&s[spans[0].range.clone()], s, "{s:?}");
+        assert!(matches!(
+            spans[0].kind,
+            org_syntax::spans::SpanKind::Mark {
+                kind: org_model::MarkKind::Url,
+                ..
+            }
+        ));
+    }
+    for s in ["<http:a\n>", "<http:a\n  >", "<http:a\n\nb>", "<unknown:x>"] {
+        assert!(org_syntax::spans::spans(s).is_empty(), "{s:?}");
+    }
+    let doc = org_syntax::parse("| <https://x> |\n| a |\n");
+    let BlockKind::Table(t) = &doc.blocks[0].kind else {
+        panic!("a table")
+    };
+    assert_eq!(
+        org_syntax::align_table(t),
+        "| <https://x> |\n| a           |\n"
+    );
+}
+
+/// Emphasis inside a link label resets object restrictions, so plain and angle links parse inside it.
+#[test]
+fn links_inside_emphasis_in_a_link_label_are_read() {
+    for (src, inner_link) in [
+        ("[[k][*https://x.org*]]", "https://x.org"),
+        ("[[k][/https://x.org/]]", "https://x.org"),
+        ("[[k][*<https://x.org>*]]", "<https://x.org>"),
+    ] {
+        let spans = org_syntax::spans::spans(src);
+        let org_syntax::spans::SpanKind::Mark { children, .. } = &spans[0].kind else {
+            panic!("link in {src:?}")
+        };
+        let org_syntax::spans::SpanKind::Mark { children, .. } = &children[0].kind else {
+            panic!("emphasis in {src:?}")
+        };
+        assert_eq!(children.len(), 1, "{src:?}");
+        assert_eq!(&src[children[0].range.clone()], inner_link, "{src:?}");
+    }
+    for src in ["[[k][https://x.org]]", "[[k][<https://x.org>]]"] {
+        let spans = org_syntax::spans::spans(src);
+        let org_syntax::spans::SpanKind::Mark { children, .. } = &spans[0].kind else {
+            panic!("link in {src:?}")
+        };
+        assert!(children.is_empty(), "{src:?}");
+    }
+}
+
+/// A stray `#+end_` line with no open block stays part of the surrounding paragraph, list item or footnote.
+#[test]
+fn a_stray_end_line_stays_in_its_paragraph() {
+    for src in [
+        "a\n#+end_quote\nb\n",
+        "a\n#+END_SRC\nb\n",
+        "a\n#+end_foo bar\nb\n",
+        "a\n#+end\nb\n",
+    ] {
+        let doc = org_syntax::parse(src);
+        assert_eq!(doc.blocks.len(), 1, "{src:?}");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Paragraph(_)));
+        assert_eq!(org_syntax::write(&doc), src);
+    }
+    let item = org_syntax::parse("- item\n  #+end_quote\n  more\n");
+    assert_eq!(item.blocks.len(), 1);
+    assert!(matches!(item.blocks[0].kind, BlockKind::ListItem(_)));
+    let footnote = org_syntax::parse("[fn:1] note\n#+end_quote\nmore\n");
+    assert_eq!(footnote.blocks.len(), 1);
+    assert!(matches!(footnote.blocks[0].kind, BlockKind::Footnote(_)));
+    let end_kw = org_syntax::parse("a\n#+end:\nb\n");
+    assert_eq!(end_kw.blocks.len(), 3);
+    assert!(matches!(end_kw.blocks[1].kind, BlockKind::Keyword(_)));
+}

@@ -1,4 +1,4 @@
-//! Links: bracket links and plain URLs, as `org-element-link-parser` reads them.
+//! Links: bracket links, angle links and plain URLs, as `org-element-link-parser` reads them.
 use crate::closers::{Source, work};
 use crate::inline::{Found, ZWSP, prev_char};
 use org_model::{AtomKind, MarkKind};
@@ -186,17 +186,34 @@ const LINK_TYPES: [&str; 24] = [
     "w3m",
 ];
 
+fn link_type(rest: &str) -> Option<&'static str> {
+    let b = rest.as_bytes();
+    LINK_TYPES.into_iter().find(|t| {
+        b.len() > t.len() && b[..t.len()].eq_ignore_ascii_case(t.as_bytes()) && b[t.len()] == b':'
+    })
+}
+
+/// An angle link such as `<https://x.org>` or `<http:>`, as `org-link-angle-re` reads it.
+pub(crate) fn angle(src: &mut Source, i: usize) -> Option<Found> {
+    let rest = src.s[i..].strip_prefix('<')?;
+    let kind = link_type(rest)?;
+    work::add(kind.len() + 2);
+    let close = src.angle_close(i + 1 + kind.len() + 1)?;
+    let len = close + 1 - i;
+    Some(Found::Span {
+        kind: MarkKind::Url,
+        inner: 0..len,
+        len,
+    })
+}
+
 /// A plain link such as `https://x.org` or `file:a.org`, as `org-link-plain-re` reads it.
 pub(crate) fn url(src: &mut Source, i: usize) -> Option<Found> {
     let s = src.s;
     if prev_char(s, i).is_some_and(joins_latin_word) {
         return None;
     }
-    let rest = &s[i..];
-    let kind = LINK_TYPES.into_iter().find(|t| {
-        let b = rest.as_bytes();
-        b.len() > t.len() && b[..t.len()].eq_ignore_ascii_case(t.as_bytes()) && b[t.len()] == b':'
-    })?;
+    let kind = link_type(&s[i..])?;
     work::add(kind.len() + 1);
     let len = plain_path_end(src, i + kind.len() + 1)? - i;
     Some(Found::Span {
