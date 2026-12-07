@@ -50,6 +50,7 @@ pub fn caret_of(path: &CanonicalPath, cx: &App) -> Option<usize> {
 /// Moves `path` to the front, at `caret`.
 pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
     edit_recent(cx, |list| list.opened(path.as_path(), caret));
+    cx.defer(super::files::refresh_dashboards);
 }
 
 /// Updates `path`'s caret without reordering.

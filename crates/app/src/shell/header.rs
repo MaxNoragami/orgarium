@@ -264,22 +264,31 @@ impl Frame {
             .child(sidebar)
     }
 
-    /// The note's file name and the last thing that went wrong, on the part of the header that drags the window.
+    /// The note's title (plus its file name if different) and the last thing that went wrong, on the part of the header that drags the window.
     pub(super) fn title(&self, named: bool, cx: &App) -> impl IntoElement + use<> {
-        let (name, error) = match &self.shown {
+        let (title, file, error) = match &self.shown {
             Shown::Note(shell) => {
                 let s = shell.read(cx);
-                (Some(s.name()), s.error.clone())
+                let title = s.title(cx);
+                let stem = s.name();
+                let file = (!notebook::stem_matches_title(&stem, &title)).then_some(stem);
+                (Some(title), file, s.error.clone())
             }
-            _ => (None, self.error.clone()),
+            _ => (None, None, self.error.clone()),
         };
-        let name = name.filter(|_| named);
+        let title = title.filter(|_| named);
+        let file = file.filter(|_| named);
         chrome::drag_area()
             .flex()
             .gap_2()
             .items_center()
             .text_color(style::muted())
-            .children(name)
+            .children(title)
+            .children(file.map(|f| {
+                div()
+                    .text_color(style::muted().opacity(0.65))
+                    .child(format!("· {f}.org"))
+            }))
             .children(error.map(|e| {
                 div()
                     .id("error")
@@ -335,7 +344,9 @@ impl Frame {
     /// On a notebook's page, the button that contracts it to the notebook's note opened last, which it names.
     fn contract_button(&self, cx: &mut Context<Self>) -> Option<ui_kit::Button> {
         let note = self.contract_to(cx)?;
-        let name = note.file_stem()?.to_string_lossy().into_owned();
+        let name = super::registry::indexed_note(&note, cx)
+            .map(|n| n.title)
+            .or_else(|| note.file_stem().map(|s| s.to_string_lossy().into_owned()))?;
         let pal = ui_kit::Palette {
             ink: style::muted(),
             ..style::palette()

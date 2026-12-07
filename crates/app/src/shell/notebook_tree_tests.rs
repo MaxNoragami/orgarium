@@ -101,7 +101,7 @@ fn a_note_dropped_on_a_folder_moves_there_and_the_recent_notes_follow() {
 }
 
 #[test]
-fn a_folder_moves_with_its_notes_but_not_over_another_or_while_a_note_is_open() {
+fn a_folder_moves_with_its_notes_even_while_a_note_is_open_but_not_over_another() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
@@ -126,6 +126,56 @@ fn a_folder_moves_with_its_notes_but_not_over_another_or_while_a_note_is_open() 
         p.move_row("folder:meetings", Some("folder:archive"), cx)
     });
     cx.run_until_parked();
-    assert!(error(&frame, cx).is_some_and(|e| e.contains("Close the note")));
-    assert!(work.join("meetings/plan.org").exists());
+    let moved_plan = work.join("archive/meetings/plan.org");
+    assert!(moved_plan.exists() && !work.join("meetings").exists());
+    assert!(
+        cx.update(|_, cx| super::registry::live_shell_at(&moved_plan, cx).is_some()),
+        "open note inside moved folder stays open at its new path"
+    );
+}
+
+#[test]
+fn target_dir_follows_selected_folder_and_expanded_folders_stay_open_across_rename() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    // Select `meetings` folder and verify target_dir points inside it.
+    with_page(&frame, cx, |p, cx| {
+        p.list
+            .update(cx, |l, cx| l.select(&"folder:meetings".into(), cx));
+    });
+    let dir_target = with_page(&frame, cx, |p, cx| p.target_dir(cx));
+    assert_eq!(dir_target, work.join("meetings"));
+
+    // `meetings` was already revealed by selecting `plan.org`, so renaming it keeps it open;
+    // also expand collapsed `hiring`, rename it to `recruiting`, and verify it stays open.
+    assert!(with_page(&frame, cx, |p, cx| {
+        p.list.read(cx).is_expanded("folder:meetings")
+    }));
+    with_page(&frame, cx, |p, cx| p.rename("folder:meetings", "calls", cx));
+    cx.run_until_parked();
+    assert!(with_page(&frame, cx, |p, cx| {
+        p.list.read(cx).is_expanded("folder:calls")
+    }));
+
+    assert!(!with_page(&frame, cx, |p, cx| {
+        p.list.read(cx).is_expanded("folder:hiring")
+    }));
+    let hiring_pos = cx
+        .update(|_, cx| ui_kit::Controls::get(cx, "row-folder:hiring"))
+        .unwrap();
+    cx.simulate_click(hiring_pos.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(with_page(&frame, cx, |p, cx| {
+        p.list.read(cx).is_expanded("folder:hiring")
+    }));
+    with_page(&frame, cx, |p, cx| {
+        p.rename("folder:hiring", "recruiting", cx)
+    });
+    cx.run_until_parked();
+    assert!(with_page(&frame, cx, |p, cx| {
+        p.list.read(cx).is_expanded("folder:recruiting")
+    }));
+    assert!(drawn(cx, "row-folder:recruiting/2025"));
 }

@@ -126,6 +126,7 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
     let note = |title: &str, tags: &[&str]| Note {
         path: PathBuf::from(format!("/n/{title}.org")),
         title: title.into(),
+        titled: false,
         folder: String::new(),
         tags: tags.iter().map(|t| t.to_string()).collect(),
         id: None,

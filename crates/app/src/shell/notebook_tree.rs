@@ -41,6 +41,7 @@ pub enum Key {
 pub struct Note {
     pub path: PathBuf,
     pub title: String,
+    pub titled: bool,
     /// Its folder inside the notebook, with `/` between names, and empty at the top.
     pub folder: String,
     pub tags: Vec<String>,
@@ -70,6 +71,8 @@ pub struct NotebookTree {
     pub(super) reveal: Option<SharedString>,
     /// Edit the revealed row's name once it is selected, as for a new folder.
     pub(super) edit_revealed: bool,
+    /// True when the active inline edit renames the file on disk without changing `#+title:`.
+    pub(super) rename_file_only: bool,
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
     _notebook: Entity<Notebook>,
@@ -123,6 +126,7 @@ impl NotebookTree {
             error: None,
             reveal: None,
             edit_revealed: false,
+            rename_file_only: false,
             window: window.window_handle(),
             _work: None,
             _notebook: notebook.clone(),
@@ -183,6 +187,44 @@ impl NotebookTree {
     /// Whether the notes show under their folders.
     pub(super) fn tree(&self) -> bool {
         self.view.tree
+    }
+
+    /// Directory where `New note` / `New folder` creates items: selected folder, selected note's
+    /// folder in tree view, else the notebook root.
+    pub(super) fn target_dir(&self, cx: &App) -> PathBuf {
+        let Some(selected) = self.list.read(cx).selected(cx) else {
+            return self.root.clone();
+        };
+        if let Some(rel) = selected.strip_prefix(super::notebook_commands::FOLDER_ID) {
+            return self.root.join(rel);
+        }
+        if self.view.tree
+            && let Some(path) = runtime::decode_path(&selected)
+            && let Some(parent) = path.parent()
+            && parent.starts_with(&self.root)
+        {
+            return parent.to_path_buf();
+        }
+        self.root.clone()
+    }
+
+    /// Keep current-note highlight and expanded folder state intact when `from` moves to `to`.
+    pub(super) fn on_path_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        if let Some(cur) = &self.current
+            && let Some(next) = notebook::remap_path(cur, from, to)
+        {
+            let id = SharedString::from(runtime::encode_path(&next));
+            self.current = Some(next);
+            self.list.update(cx, |l, cx| l.set_current(Some(id), cx));
+        }
+        let rel_from = relative(&self.root, from);
+        let rel_to = relative(&self.root, to);
+        if !rel_from.is_empty() && !rel_to.is_empty() {
+            let from_id = format!("{}{rel_from}", super::notebook_commands::FOLDER_ID);
+            let to_id = format!("{}{rel_to}", super::notebook_commands::FOLDER_ID);
+            self.list
+                .update(cx, |l, _| l.remap_expanded(&from_id, &to_id));
+        }
     }
 
     /// Select the note at `path` once the tree shows it, as the note the window shows.
@@ -278,6 +320,7 @@ impl NotebookTree {
         let note = |n: &notebook::Note| Note {
             path: n.path.clone(),
             title: n.title.clone(),
+            titled: n.titled,
             folder: inside(&root, &n.path),
             tags: n.tags.clone(),
             id: n.id.clone(),

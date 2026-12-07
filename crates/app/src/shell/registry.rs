@@ -84,10 +84,37 @@ pub(super) fn set_bin_for_test(dir: PathBuf, cx: &mut App) {
     }
 }
 
-pub(super) fn open_under(path: &std::path::Path, cx: &App) -> bool {
+pub(super) fn live_notebooks(cx: &App) -> Vec<Entity<Notebook>> {
+    cx.try_global::<Notebooks>()
+        .map(|n| {
+            n.by_scope
+                .values()
+                .filter_map(WeakEntity::upgrade)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn all_live_shells(cx: &App) -> Vec<(AnyWindowHandle, Entity<Shell>)> {
     live_shells(None, cx)
-        .iter()
-        .any(|(_, s)| s.read(cx).path.as_path().starts_with(path))
+}
+
+pub(super) fn live_shell_at(path: &std::path::Path, cx: &App) -> Option<Entity<Shell>> {
+    live_shells(None, cx)
+        .into_iter()
+        .find(|(_, s)| s.read(cx).path.as_path() == path)
+        .map(|(_, s)| s)
+}
+
+/// Look up `path` in already-open live notebook indexes without touching disk.
+pub(super) fn indexed_note(path: &std::path::Path, cx: &App) -> Option<notebook::Note> {
+    for nb in live_notebooks(cx) {
+        let snap = nb.read(cx).snapshot();
+        if let Some(n) = snap.notes().iter().find(|n| !n.heading && n.path == path) {
+            return Some(n.clone());
+        }
+    }
+    None
 }
 
 #[cfg(test)]

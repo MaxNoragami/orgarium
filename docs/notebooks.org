@@ -56,21 +56,21 @@ The page lists a notebook's notes, newest first, with a filter that matches titl
 
 * A notebook's page changes its files
 
-| Row    | Commands                                                                                   |
-|--------+--------------------------------------------------------------------------------------------|
-| Note   | Open, Open in new window, Rename, Move to trash, Show in file manager, Copy link            |
-| Folder | New note here, New folder here, Rename, Move to trash, Show in file manager                |
+| Row    | Commands                                                                                                  |
+|--------+-----------------------------------------------------------------------------------------------------------|
+| Note   | Open, Open in new window, Rename, Rename file (when titled), Move to trash, Show in file manager, Copy link |
+| Folder | New note here, New folder here, Rename, Move to trash, Show in file manager                               |
 
-The bar has New note and New folder, for the notebook's top. F2 renames in place, Delete moves to the trash, and Shift+F10 shows the menu.
+The bar has New note and New folder, which create inside the selected folder (or at the notebook's top when none is selected). F2 renames in place, Delete moves to the trash, and Shift+F10 shows the menu.
 
-- A new note is =Untitled.org=, or =Untitled 2.org= and on, and opens at once. A new folder is =Untitled folder=, or =Untitled folder 2= and on. It shows in the tree with its name ready to type, and a filter that would hide it is cleared.
-- Rename changes the file's name, keeping =.org= when it is left out. The title is the note's ~#+title~. A name must work on Windows, macOS, and Linux, and never replaces another file.
-- In the tree, a note or folder dragged onto a folder moves into it. Dropped on a note, it moves into that note's folder. Dropped below the rows, it moves to the notebook's top.
+- A note's title is its ~#+title:~, else its file's name (never its first heading).
+- A new note is =Untitled.org=, or =Untitled 2.org= and on, starting with a matching ~#+title:~ line, and opens at once. A new folder is =Untitled folder=, or =Untitled folder 2= and on. It shows in the tree with its name ready to type, and a filter that would hide it is cleared.
+- Rename (F2) edits what the row shows: on a titled note it updates ~#+title:~, and when the file's name matched the old title it renames the file to match as well; on an untitled note or a folder it renames the file or folder, keeping =.org= for notes. Rename file changes a titled note's file name without changing its ~#+title:~. A file or folder name must work on Windows, macOS, and Linux, and never replaces another file.
+- In the tree, a note or folder dragged onto a folder moves into it. Dropped on a note, it moves into that note's folder. Dropped below the rows, it moves to the notebook's top. Empty folders open and close as any folder does.
 - Move to trash uses the OS's trash, so it can be undone.
-- The recent notes follow a renamed or moved note, and the notes under a renamed or moved folder. Notes sent to the trash leave them.
-- A note open in a window is not renamed, moved, or sent to the trash. The page says to close its window first.
+- Renaming, moving, and moving to trash all work while a note is open in a window: open windows rebind to the new path (or leave a trashed note cleanly), history and recent notes follow, and expanded folders stay open.
 - Copy link copies =[[id:…][Title]]= when the note has an ID, else =[[file:~/…][Title]]=.
-- Nothing rewrites links yet. An ~id:~ link survives a rename or a move, as the index finds the ID wherever it is. A ~file:~ link to a renamed or moved note breaks.
+- Moving or renaming a note or folder rewrites affected ~file:~ links across the notebook — both incoming links and outgoing relative links, in open and closed notes alike. An ~id:~ link survives on its own via the index.
 
 * The spine and the drawer
 

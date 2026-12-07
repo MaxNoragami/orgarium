@@ -107,17 +107,18 @@ impl Frame {
                 .on(is_tree == to)
                 .on_click(move |_, _, cx| tree.update(cx, |t, cx| t.set_tree(to, cx)))
         };
-        let root = tree.read(cx).root.clone();
         let new = |id: &'static str, icon, label: &'static str, folder: bool| {
-            let (tree, root) = (tree.clone(), root.clone());
+            let tree = tree.clone();
             Button::new(id, "", p)
                 .icon(icon)
                 .label(label)
                 .on_click(move |_, _, cx| {
-                    let root = root.clone();
-                    tree.update(cx, |t, cx| match folder {
-                        true => t.new_folder(root, cx),
-                        false => t.new_note(root, cx),
+                    tree.update(cx, |t, cx| {
+                        let dir = t.target_dir(cx);
+                        match folder {
+                            true => t.new_folder(dir, cx),
+                            false => t.new_note(dir, cx),
+                        }
                     })
                 })
         };
