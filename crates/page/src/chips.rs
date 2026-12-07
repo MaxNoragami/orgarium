@@ -205,9 +205,9 @@ pub fn selected_bg(bg: Hsla) -> Hsla {
     .into()
 }
 
-/// A chip's colours in `hue`: deep text on a pale fill.
+/// A chip's colours in `hue`, in the theme's tone: deep text on a pale fill in a light theme.
 pub fn tint(hue: f32) -> (Hsla, Hsla) {
-    (hsla(hue, 0.55, 0.3, 1.), hsla(hue, 0.6, 0.93, 1.))
+    crate::theme::current().tone.of(hue)
 }
 
 /// The 12 colours a notebook can take, by name, each a hue drawn as a chip is.
@@ -263,31 +263,33 @@ pub fn neutral() -> (Hsla, Hsla) {
     (style::muted(), style::chip())
 }
 
-/// Open states are warm, done states green or grey.
+/// Open states are warm, done states green or grey, in the theme's own shades of them.
 pub fn todo(keyword: &str, done: bool) -> (Hsla, Hsla) {
+    let t = crate::theme::current();
     match (done, keyword) {
-        (true, "DONE") => tint(0.36),
+        (true, "DONE") => tint(t.done),
         (true, _) => neutral(),
-        (false, "TODO") => tint(0.02),
-        (false, _) => tint(0.11),
+        (false, "TODO") => tint(t.todo),
+        (false, _) => tint(t.open),
     }
 }
 
 pub fn priority(p: org_model::Priority) -> (Hsla, Hsla) {
+    let [a, b, c] = crate::theme::current().priority;
     match p.0 {
-        b'A' | 1 => tint(0.0),
-        b'B' | 2 => tint(0.08),
-        b'C' | 3 => tint(0.14),
+        b'A' | 1 => tint(a),
+        b'B' | 2 => tint(b),
+        b'C' | 3 => tint(c),
         _ => neutral(),
     }
 }
 
 pub fn overdue() -> (Hsla, Hsla) {
-    tint(0.0)
+    tint(crate::theme::current().overdue)
 }
 
 pub fn due_today() -> (Hsla, Hsla) {
-    tint(0.09)
+    tint(crate::theme::current().today)
 }
 
 /// A chosen option in a control: the theme's hue, as a pastel.

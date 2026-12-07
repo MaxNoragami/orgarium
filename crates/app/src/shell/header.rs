@@ -283,7 +283,7 @@ impl Frame {
             .children(error.map(|e| {
                 div()
                     .id("error")
-                    .text_color(gpui::rgb(0xb3261e))
+                    .text_color(style::error())
                     .font_weight(FontWeight::MEDIUM)
                     .child(e)
             }))

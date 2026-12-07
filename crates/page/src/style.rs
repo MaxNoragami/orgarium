@@ -1,6 +1,6 @@
 //! Typography and colors, and text runs for a block's display text.
 use crate::theme;
-use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, px, rgb};
+use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, px};
 use org_text::Look;
 
 /// Prose face, bundled; the user's Emacs variable-pitch choice.
@@ -37,7 +37,11 @@ pub fn accent() -> Hsla {
 }
 /// Quiet warnings: a dark amber that still reads on the paper.
 pub fn warn() -> Hsla {
-    rgb(0x8a590f).into()
+    theme::current().warn
+}
+/// Errors: a red that reads on the paper.
+pub fn error() -> Hsla {
+    theme::current().error
 }
 /// Behind a setting's row under the pointer: the kit's hover fill, the lighter of the marks.
 pub fn hover() -> Hsla {

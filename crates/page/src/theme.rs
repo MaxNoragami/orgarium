@@ -7,6 +7,43 @@ use std::cell::Cell;
 
 /// The least contrast text keeps on the paper and on a chip.
 const READS: f32 = 4.5;
+/// How far the meanings' hues turn toward a notebook's: all by one turn, the one that takes red half the way toward
+/// the notebook's hue but never more than 15°, as Material harmonizes its colours with a source. Turned together,
+/// they keep the warm theme's spacing, so no two meanings meet, red still means open, and green done.
+const PULL: f32 = 0.5;
+const MOST: f32 = 15. / 360.;
+
+/// The warm theme's hues for what chips and text mean.
+const TODO: f32 = 0.02;
+const OPEN: f32 = 0.11;
+const DONE: f32 = 0.36;
+const PRIORITY: [f32; 3] = [0.0, 0.08, 0.14];
+const OVERDUE: f32 = 0.0;
+const TODAY: f32 = 0.09;
+
+/// How a hue becomes a chip: the saturation and lightness of its text, and of its fill. A light theme draws deep
+/// text on a pale fill; a dark one would draw the opposite.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tone {
+    pub text: (f32, f32),
+    pub fill: (f32, f32),
+}
+
+impl Tone {
+    /// The chip of `hue`: text and fill, the text deepened where a hue needs it to read on the fill.
+    pub fn of(self, hue: f32) -> (Hsla, Hsla) {
+        let (ts, tl) = self.text;
+        let (fs, fl) = self.fill;
+        let fill = hsla(hue, fs, fl, 1.);
+        (text_in(hue, ts, tl, fill), fill)
+    }
+}
+
+/// The light themes' chips.
+const LIGHT: Tone = Tone {
+    text: (0.55, 0.3),
+    fill: (0.6, 0.93),
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
@@ -27,6 +64,19 @@ pub struct Theme {
     pub selection: Hsla,
     /// A chosen option in a control: text and fill.
     pub chosen: (Hsla, Hsla),
+    /// How a hue becomes a chip, for what chips mean and for notebooks' tabs.
+    pub tone: Tone,
+    /// The hues of what chips mean, as a terminal theme gives its own red and green: a TODO, another open state, a
+    /// done one; priorities A, B, and C; a date overdue and a date today.
+    pub todo: f32,
+    pub open: f32,
+    pub done: f32,
+    pub priority: [f32; 3],
+    pub overdue: f32,
+    pub today: f32,
+    /// Quiet warnings, and errors: text that reads on the paper.
+    pub warn: Hsla,
+    pub error: Hsla,
 }
 
 impl Theme {
@@ -43,7 +93,16 @@ impl Theme {
             code_bg: rgb(0xf3f0ea).into(),
             quote_bg: hsla(0.09, 0.5, 0.45, 0.075),
             selection: hsla(0.08, 0.7, 0.55, 0.22),
-            chosen: crate::chips::tint(0.045),
+            chosen: LIGHT.of(0.045),
+            tone: LIGHT,
+            todo: TODO,
+            open: OPEN,
+            done: DONE,
+            priority: PRIORITY,
+            overdue: OVERDUE,
+            today: TODAY,
+            warn: rgb(0x8a590f).into(),
+            error: rgb(0xb3261e).into(),
         }
     }
 
@@ -52,6 +111,8 @@ impl Theme {
     /// light but saturated, as a whiteboard's canvas colours are, so the notebook shows without weighing on the text.
     pub fn of_hue(hue: f32) -> Self {
         let tone = |s: f32, l: f32| hsla(hue, s, l, 1.);
+        let by = turn(TODO, hue);
+        let turned = |meaning: f32| (meaning + by).rem_euclid(1.);
         let (paper, chip) = (tone(0.8, 0.978), tone(0.4, 0.925));
         let reads = |s: f32, from: f32| {
             let steps = (0..40).map(|n| from - n as f32 * 0.01);
@@ -73,7 +134,16 @@ impl Theme {
             code_bg: tone(0.35, 0.945),
             quote_bg: hsla(hue, 0.5, 0.45, 0.075),
             selection: hsla(hue, 0.7, 0.55, 0.22),
-            chosen: crate::chips::tint(hue),
+            chosen: LIGHT.of(hue),
+            tone: LIGHT,
+            todo: turned(TODO),
+            open: turned(OPEN),
+            done: turned(DONE),
+            priority: PRIORITY.map(turned),
+            overdue: turned(OVERDUE),
+            today: turned(TODAY),
+            warn: text_in(turned(OPEN), 0.8, 0.32, paper),
+            error: text_in(turned(OVERDUE), 0.7, 0.42, paper),
         }
     }
 }
@@ -90,6 +160,27 @@ pub fn set(theme: Theme) {
 /// The theme being drawn in.
 pub fn current() -> Theme {
     CURRENT.with(Cell::get)
+}
+
+/// The turn that takes `hue` toward `to`, the shorter way round the wheel: half the way, and 15° at most.
+pub fn turn(hue: f32, to: f32) -> f32 {
+    let mut d = to - hue;
+    if d > 0.5 {
+        d -= 1.;
+    } else if d < -0.5 {
+        d += 1.;
+    }
+    (d * PULL).clamp(-MOST, MOST)
+}
+
+/// Text in `hue` at saturation `s`, from lightness `from` down until it reads on `ground`.
+fn text_in(hue: f32, s: f32, from: f32, ground: Hsla) -> Hsla {
+    let steps = (0..40).map(|n| from - n as f32 * 0.01);
+    let l = steps
+        .clone()
+        .find(|l| contrast(hsla(hue, s, *l, 1.), ground) >= READS)
+        .unwrap_or(0.2);
+    hsla(hue, s, l, 1.)
 }
 
 /// The WCAG contrast of `a` on `b`.

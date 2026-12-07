@@ -8,7 +8,7 @@ use crate::{Icon, Probed};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Hsla, InteractiveElement, IntoElement, ParentElement,
     Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window, canvas,
-    div, ease_out_quint, hsla, point, px,
+    div, ease_out_quint, point, px,
 };
 use gpui_base::motion::{Transition, transition};
 use std::rc::Rc;
@@ -132,7 +132,7 @@ pub struct Binder {
     width: f32,
     top: f32,
     font: &'static [u8],
-    page: (Hsla, Hsla),
+    page: (Hsla, Hsla, Hsla),
 }
 
 pub fn binder(
@@ -140,7 +140,7 @@ pub fn binder(
     width: f32,
     top: f32,
     font: &'static [u8],
-    page: (Hsla, Hsla),
+    page: (Hsla, Hsla, Hsla),
 ) -> Binder {
     Binder {
         tabs,
@@ -178,8 +178,9 @@ impl RenderOnce for Binder {
                 window,
                 cx,
             );
-            let page = t.merged.then_some(self.page);
-            drawn.push(tab(t, p, f32::from(w), self.font, page));
+            let (fill, edge, ink) = self.page;
+            let page = t.merged.then_some((fill, edge));
+            drawn.push(tab(t, p, f32::from(w), self.font, page, ink));
         }
         div().relative().w(px(self.width)).h_full().children(drawn)
     }
@@ -210,7 +211,14 @@ fn crisp(corners: &[Corner]) -> Vec<Corner> {
 
 /// One tab, laid at `p` and `w` px out: its shade and outline, its name, and its click and hover. The page's tab, in
 /// `page`'s fill and outline, runs into the page on soft feet, outlined round the tab alone.
-fn tab(t: &Tab, p: Place, w: f32, font: &[u8], page: Option<(Hsla, Hsla)>) -> AnyElement {
+fn tab(
+    t: &Tab,
+    p: Place,
+    w: f32,
+    font: &[u8],
+    page: Option<(Hsla, Hsla)>,
+    ink: Hsla,
+) -> AnyElement {
     let (deep, pastel) = t.tint;
     let front = t.front;
     let paint = canvas(
@@ -237,7 +245,7 @@ fn tab(t: &Tab, p: Place, w: f32, font: &[u8], page: Option<(Hsla, Hsla)>) -> An
                     .map(|c| corner(point(c.at.x + px(dx), c.at.y + px(dy)), c.radius))
                     .collect();
                 if let Some(path) = smooth(&moved, None) {
-                    window.paint_path(path, hsla(0., 0., 0., a));
+                    window.paint_path(path, ink.opacity(a));
                 }
             }
             let fill = page.map_or(pastel, |(fill, _)| fill);
@@ -310,6 +318,8 @@ pub struct Sheet {
     floating: bool,
     fill: Hsla,
     edge: Hsla,
+    /// Its shadow is the ink, laid thinly, as every shadow in the kit is.
+    ink: Hsla,
     font: &'static [u8],
     content: Option<AnyElement>,
 }
@@ -321,7 +331,7 @@ pub fn sheet(
     tab: Option<(Tab, Place)>,
     card: Card,
     floating: bool,
-    (fill, edge): (Hsla, Hsla),
+    (fill, edge, ink): (Hsla, Hsla, Hsla),
     font: &'static [u8],
 ) -> Sheet {
     Sheet {
@@ -330,6 +340,7 @@ pub fn sheet(
         floating,
         fill,
         edge,
+        ink,
         font,
         content: None,
     }
@@ -344,7 +355,8 @@ impl Sheet {
 
 impl RenderOnce for Sheet {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let (card, floating, fill, edge) = (self.card, self.floating, self.fill, self.edge);
+        let (card, floating, fill, edge, ink) =
+            (self.card, self.floating, self.fill, self.edge, self.ink);
         let round = if floating { CARD_ROUND } else { 0. };
         let tab = self.tab.clone();
         let paint = canvas(
@@ -373,7 +385,7 @@ impl RenderOnce for Sheet {
         );
         let shadow = floating.then(|| {
             let fall = gpui::BoxShadow {
-                color: hsla(0., 0., 0., 0.12),
+                color: ink.opacity(0.12),
                 offset: point(px(3.), px(6.)),
                 blur_radius: px(20.),
                 spread_radius: px(0.),

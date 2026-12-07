@@ -258,7 +258,7 @@ impl Frame {
             .flex_col()
             .child(self.header(!docks && !card, card, cx))
             .child(div().flex_1().min_h_0().child(body));
-        let colors = (style::paper(), style::edge());
+        let colors = (style::paper(), style::edge(), style::ink());
         let width = self.drawn_width(window);
         if self.drawer_shown(window) {
             self.fit_drawer(width, cx);
