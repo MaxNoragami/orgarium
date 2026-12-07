@@ -22,6 +22,8 @@ pub enum Tone {
     #[default]
     Quiet,
     Primary,
+    /// A filled button in the palette's soft grey: a card's main action when it is not a confirmation.
+    Secondary,
 }
 
 #[derive(IntoElement)]
@@ -115,6 +117,11 @@ impl Button {
 
     pub fn primary(mut self) -> Self {
         self.tone = Tone::Primary;
+        self
+    }
+
+    pub fn secondary(mut self) -> Self {
+        self.tone = Tone::Secondary;
         self
     }
 
@@ -317,14 +324,15 @@ impl RenderOnce for Button {
         let (state, fills) = (self.state(keyboard, focused), self.fills());
         let fg = look::shown(state, fills, ground, &p).map_or(fills.text, |(_, t, _)| t);
         let primary = self.tone == Tone::Primary && !self.disabled;
-        let bg = if primary {
-            p.accent
-        } else {
-            transparent_black()
+        let secondary = self.tone == Tone::Secondary && !self.disabled;
+        let bg = match (primary, secondary) {
+            (true, _) => p.accent,
+            (_, true) => p.hover,
+            _ => transparent_black(),
         };
         // A plain button has no chosen state, so keyboard focus is its ring.
         let ring = focused && !self.choice;
-        let strong = self.on || self.tone == Tone::Primary;
+        let strong = self.on || self.tone != Tone::Quiet;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
         if !self.text.is_empty() {
             crate::probe::record(cx, |c| {
@@ -356,10 +364,15 @@ impl RenderOnce for Button {
             .text_color(fg)
             .bg(bg)
             .when(strong, |b| b.font_weight(FontWeight::MEDIUM))
+            // A filled button needs room under the text for descenders.
+            .when(primary || secondary, |b| b.min_h(px(28.)).px(px(12.)))
             .when(primary, |b| {
-                // A filled button needs room under the text for descenders.
                 let hover = p.accent.opacity(0.85);
-                b.min_h(px(28.)).px(px(12.)).hover(move |s| s.bg(hover))
+                b.hover(move |s| s.bg(hover))
+            })
+            .when(secondary, |b| {
+                let hover = crate::solid(p.ink.opacity(0.1), p.paper);
+                b.hover(move |s| s.bg(hover))
             })
             .when(!self.disabled, |b| b.active(|s| s.opacity(0.8)))
             .when(self.grow, |b| {

@@ -27,6 +27,7 @@ struct Harness {
     open: bool,
     pressed: usize,
     stops: [FocusHandle; 2],
+    close: FocusHandle,
 }
 
 impl Render for Harness {
@@ -45,6 +46,7 @@ impl Render for Harness {
             ui_kit::modal("card", "Card", p)
                 .width(px(200.))
                 .stops(self.stops.to_vec())
+                .close_button(self.close.clone())
                 .on_close({
                     let weak = cx.weak_entity();
                     move |_, cx| {
@@ -67,6 +69,7 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<Harness>, &mut VisualTestConte
         open: true,
         pressed: 0,
         stops: [cx.focus_handle(), cx.focus_handle()],
+        close: cx.focus_handle(),
     });
     vcx.simulate_resize(size(px(500.), px(400.)));
     vcx.update(|window, cx| {
@@ -123,4 +126,18 @@ fn tab_cycles_among_the_stops(cx: &mut TestAppContext) {
     assert_eq!(focused(cx), Some(0), "wraps");
     cx.simulate_keystrokes("shift-tab");
     assert_eq!(focused(cx), Some(1));
+}
+
+#[gpui::test]
+fn the_corner_button_closes_it(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx);
+    let card = cx.update(|_, cx| Controls::get(cx, "card")).unwrap();
+    let close = cx.update(|_, cx| Controls::get(cx, "card-close")).unwrap();
+    assert!(
+        close.right() <= card.right() && close.top() >= card.top(),
+        "inside the card"
+    );
+    assert!(close.left() > card.center().x, "on its right");
+    click_at(cx, close.center());
+    assert!(!is_open(&h, cx));
 }

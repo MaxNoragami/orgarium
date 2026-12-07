@@ -13,6 +13,8 @@ use ui_kit::{Button, Dropdown, Item, Probed};
 /// Element ids, for tests.
 pub(super) const ABOUT: &str = "about";
 pub(super) const TOGGLE: &str = "about-licenses";
+/// The × the kit modal draws in the card's corner.
+#[cfg(test)]
 pub(super) const CLOSE: &str = "about-close";
 pub(super) const PICK: &str = "about-license";
 pub(super) const TEXT: &str = "about-license-text";
@@ -32,6 +34,23 @@ impl EventEmitter<Closed> for About {}
 /// The version line, as the card shows it.
 pub(super) fn version_line() -> String {
     format!("Version {}", env!("CARGO_PKG_VERSION"))
+}
+
+/// The build line: the UTC date of the build at `built` (Unix seconds), and the short `commit` when known.
+pub(super) fn build_line(built: i64, commit: &str) -> String {
+    let date = chrono::DateTime::from_timestamp(built, 0)
+        .map(|t| t.format("%-d %B %Y").to_string())
+        .unwrap_or_default();
+    match commit {
+        "" => format!("Built on {date}"),
+        commit => format!("Built on {date} · {commit}"),
+    }
+}
+
+/// This build's line.
+fn this_build() -> String {
+    let built = env!("ORGARIUM_BUILT").parse().unwrap_or(0);
+    build_line(built, env!("ORGARIUM_COMMIT"))
 }
 
 impl About {
@@ -64,7 +83,8 @@ impl About {
             .gap(px(6.))
             .pt(px(8.))
             .child(self.banner.draw(220.))
-            .child(line(version_line(), 13., style::muted()))
+            .child(line(version_line(), 12., style::muted()))
+            .child(line(this_build(), 12., style::muted()))
             .child(div().pt(px(8.)).child(line(
                 "A native Org-mode notes app".into(),
                 13.,
@@ -115,30 +135,21 @@ impl Render for About {
         let p = style::palette();
         let showing = self.license.is_some();
         let toggle = Button::new(TOGGLE, if showing { "Back" } else { "Licenses" }, p)
+            .secondary()
             .track_focus(&self.toggle)
             .on_click(cx.listener(move |a, _, _, cx| a.show_licenses(!showing, cx)));
-        let close = Button::new(CLOSE, "Close", p)
-            .primary()
-            .track_focus(&self.close)
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(Closed)));
         let body = match self.license {
             None => self.summary().into_any_element(),
             Some(n) => self.licenses(n, cx).into_any_element(),
         };
         let weak = cx.weak_entity();
         ui_kit::modal(ABOUT, "About Orgarium", p)
-            .width(px(if showing { 560. } else { 440. }))
+            .width(px(if showing { 560. } else { 340. }))
             .stops(vec![self.toggle.clone(), self.close.clone()])
+            .close_button(self.close.clone())
             .on_close(move |_, cx| _ = weak.update(cx, |_, cx| cx.emit(Closed)))
             .child(body)
-            .child(
-                div()
-                    .pt(px(12.))
-                    .flex()
-                    .justify_between()
-                    .child(toggle)
-                    .child(close),
-            )
+            .child(div().pt(px(8.)).flex().justify_center().child(toggle))
     }
 }
 

@@ -26,7 +26,8 @@ How ~note-page~ lays out and draws an Org document.
 - Fonts are bundled in ~crates/page/fonts~ as static weights with no system-font fallback: ETbb (prose), Noto Sans (UI labels), and IBM Plex Mono (code).
 - Icons are bundled SVGs (Lucide); ~faint~ is reserved for decoration and disabled states, never text.
 - Failures (a link with no note, a note that cannot be read, a notebook that cannot be listed) are reported in a dialog with an OK button. The header shows no error text.
-- Modal cards (the About card) use ~ui_kit::modal~: a card over the dimmed window that closes on Escape or a press outside, with Tab cycling among its buttons.
+- Modal cards (the About card) use ~ui_kit::modal~: a card over the dimmed window that closes on Escape, a press outside, or the × in its corner, with Tab cycling among its buttons.
+- Filled buttons (~primary~ in the accent, ~secondary~ in a soft grey) are 28 px tall; quiet ones are 24 px.
 - Every ~window.prompt~ (save and remove confirmations) is drawn by ~ui_kit::prompt~ in the window's theme rather than the platform's or GPUI's dialog. The primary answer is the accent button on the right; Enter picks it, Escape picks Cancel, and Tab and the arrows move only among the dialog's buttons.
 - Interactive controls and raised surfaces come from ~ui-kit~ (~crates/kit~). Only the text surface (~crates/page/src/element.rs~) and window frame (~crates/app/src/shell/chrome.rs~) handle mouse events directly.
 - A tooltip only where a control has no words: an icon alone gets its name, and its key if it has one. Nothing a control already shows, and no paths, which run long. A screen reader still reads a control's name and description. The window follows this; the editor's date picker and link bar still explain some buttons with words (#102).

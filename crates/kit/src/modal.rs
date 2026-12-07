@@ -1,6 +1,7 @@
 //! A modal card over a dimmed window. Escape or a press outside the card calls `on_close`; Tab and the arrows
-//! cycle focus among the card's `stops`. The caller focuses one of the stops when it opens the modal.
-use crate::{Palette, card};
+//! cycle focus among the card's `stops`. The caller focuses one of the stops when it opens the modal. With
+//! `close_button`, a × in the top-right corner closes it too.
+use crate::{Button, Icon, Palette, card};
 use gpui::{
     App, Div, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
     RenderOnce, SharedString, Styled, Window, actions, div, px, relative,
@@ -22,6 +23,7 @@ pub struct Modal {
     width: Pixels,
     stops: Vec<FocusHandle>,
     on_close: Option<OnClose>,
+    close: Option<FocusHandle>,
     children: Vec<gpui::AnyElement>,
 }
 
@@ -34,6 +36,7 @@ pub fn modal(id: &'static str, label: impl Into<SharedString>, palette: Palette)
         width: px(440.),
         stops: Vec::new(),
         on_close: None,
+        close: None,
         children: Vec::new(),
     }
 }
@@ -47,6 +50,12 @@ impl Modal {
     /// The focusable controls in the card, in Tab order.
     pub fn stops(mut self, stops: Vec<FocusHandle>) -> Self {
         self.stops = stops;
+        self
+    }
+
+    /// Show a × in the top-right corner, focused through `focus`, that closes the modal. Include `focus` in `stops`.
+    pub fn close_button(mut self, focus: FocusHandle) -> Self {
+        self.close = Some(focus);
         self
     }
 
@@ -65,7 +74,23 @@ impl ParentElement for Modal {
 impl RenderOnce for Modal {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let p = self.palette;
+        let corner = self.close.map(|focus| {
+            let close = self.on_close.clone();
+            let ghost = Palette { ink: p.muted, ..p };
+            div().absolute().top(px(8.)).right(px(8.)).child(
+                Button::new(format!("{}-close", self.id), "", ghost)
+                    .icon(Icon::X)
+                    .label("Close")
+                    .track_focus(&focus)
+                    .on_click(move |_, window, cx| {
+                        if let Some(f) = &close {
+                            f(window, cx)
+                        }
+                    }),
+            )
+        });
         let body = card(crate::dialog(self.id, self.label), &p)
+            .relative()
             .w(self.width)
             .max_w(relative(0.9))
             .max_h(relative(0.9))
@@ -76,7 +101,8 @@ impl RenderOnce for Modal {
             .font_family(p.font)
             // Presses inside the card do not reach the scrim behind it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .children(self.children);
+            .children(self.children)
+            .children(corner);
         let (close, by_key) = (self.on_close.clone(), self.on_close);
         let next = Rc::new(self.stops);
         let back = Rc::clone(&next);

@@ -1,5 +1,5 @@
 //! The spine's mark, which opens the About card, and the dashboard banner.
-use super::about::{ABOUT, CLOSE, PICK, TEXT, TOGGLE, version_line};
+use super::about::{ABOUT, CLOSE, PICK, TEXT, TOGGLE, build_line, version_line};
 use super::dashboard::BANNER;
 use super::drawer_tests::{click, drawer, on_spine, plan, rest, shown};
 use super::frame::Frame;
@@ -69,6 +69,17 @@ fn the_version_line_names_the_crate_version() {
         version_line(),
         format!("Version {}", env!("CARGO_PKG_VERSION"))
     );
+}
+
+#[test]
+fn the_build_line_gives_the_utc_date_and_the_commit_when_known() {
+    // 2026-12-07 23:59:59 UTC.
+    let at = 1_796_687_999;
+    assert_eq!(
+        build_line(at, "54441e6"),
+        "Built on 7 December 2026 · 54441e6"
+    );
+    assert_eq!(build_line(at, ""), "Built on 7 December 2026");
 }
 
 #[test]
