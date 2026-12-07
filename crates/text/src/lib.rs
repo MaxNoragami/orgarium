@@ -12,6 +12,7 @@ mod look;
 mod objects;
 mod outline;
 mod reparse;
+mod repeat;
 mod select;
 mod settings;
 mod shown;
