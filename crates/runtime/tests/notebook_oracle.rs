@@ -2,9 +2,10 @@
 use gpui::{AppContext, TestAppContext};
 use notebook::{Index, Scope};
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
+use runtime::test_support::IoPause;
 use runtime::{
-    CanonicalPath, DiskState, DocumentStore, NoteReader, Notebook, StoreEvent, WATCH_DEBOUNCE,
-    WatchEvent, WatchSource, hash_bytes,
+    CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Notebook, StoreEvent,
+    WATCH_DEBOUNCE, WatchEvent, WatchSource, hash_bytes,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -344,4 +345,95 @@ async fn live_update_before_initial_scan_finishes_is_not_dropped(cx: &mut TestAp
     assert!(snap.is_ready());
     assert!(snap.notes().iter().any(|n| n.path == unsaved.as_path()));
     assert!(snap.folders().contains(&sub));
+}
+
+#[gpui::test]
+async fn stale_save_event_cannot_overwrite_newer_watcher_refresh(cx: &mut TestAppContext) {
+    for deleted in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("a.org");
+        fs::write(&file, "#+title: Base\n").unwrap();
+        let path = CanonicalPath::resolve(&file).unwrap();
+
+        let live = Arc::new(Mutex::new((0u64, "#+title: Base\n".to_owned())));
+        let (r_live, s_live) = (Arc::clone(&live), Arc::clone(&live));
+        let store = cx.new(|_| {
+            let mut s = DocumentStore::new();
+            let reader = NoteReader::new(
+                move |_| Some(r_live.lock().unwrap().0),
+                move |_| Some(s_live.lock().unwrap().clone()),
+            );
+            let base = DiskState::Present {
+                text: Arc::from("#+title: Base\n"),
+                hash: hash_bytes(b"#+title: Base\n"),
+            };
+            s.register(path.clone(), base, 0, reader);
+            s
+        });
+        let (_tx, rx) = async_channel::unbounded();
+        let nb = cx.update(|cx| {
+            Notebook::open(
+                Scope::Folder(root),
+                store.clone(),
+                WatchSource::Channel(rx),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+
+        // Pause the save right after committing "Stale Save" to disk, before StoreEvent::Saved delivers.
+        *live.lock().unwrap() = (1, "#+title: Stale Save\n".to_owned());
+        store.update(cx, |s, cx| s.send(&path, Input::Edited { rev: 1 }, cx));
+        let pause = IoPause::after_commit();
+        let flush = store.update(cx, |s, cx| s.flush_one(&path, false, false, cx));
+        cx.run_until_parked();
+        assert!(pause.try_take_started(), "save paused after disk commit");
+        pause.disarm();
+
+        // External change arrives and watcher refreshes the index before the late save event delivers.
+        if deleted {
+            fs::remove_file(&file).unwrap();
+        } else {
+            fs::write(&file, "#+title: Watcher New\n").unwrap();
+        }
+        nb.update(cx, |n, cx| {
+            n.dispatch_watch_event(&WatchEvent::Changed(vec![file.clone()]), cx)
+        });
+        cx.run_until_parked();
+        let expected = (!deleted).then_some("Watcher New".to_owned());
+        assert_eq!(
+            nb.read_with(cx, |n, _| n.snapshot().title_of("file:a.org", &file)),
+            expected
+        );
+
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        let probe = file.clone();
+        let _sub = cx.update(|cx| {
+            cx.subscribe(&nb, move |_, snap: &Arc<Index>, _| {
+                log.lock()
+                    .unwrap()
+                    .push(snap.title_of("file:a.org", &probe));
+            })
+        });
+
+        // Release the late save; StoreEvent::Saved must never revert the index to "Stale Save".
+        pause.release();
+        cx.run_until_parked();
+        assert_eq!(flush.await.is_ok(), !deleted);
+        assert!(
+            !seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|t| t.as_deref() == Some("Stale Save")),
+            "deleted={deleted}: late save must never publish stale title after watcher refresh"
+        );
+        assert_eq!(
+            nb.read_with(cx, |n, _| n.snapshot().title_of("file:a.org", &file)),
+            expected,
+            "deleted={deleted}: newer watcher state must remain in index"
+        );
+    }
 }

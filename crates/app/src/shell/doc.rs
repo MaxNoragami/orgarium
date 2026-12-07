@@ -232,9 +232,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match event {
-            StoreEvent::Saved { path, text, .. } if *path == self.path => {
-                self.notebook
-                    .update(cx, |nb, cx| nb.update_from_text(path, text, cx));
+            StoreEvent::Saved { path, .. } if *path == self.path => {
                 self.error = None;
                 left(&self.path.clone(), self.caret(cx), cx);
                 cx.notify();
@@ -311,11 +309,17 @@ impl Shell {
         self.page.read(cx).editor.note.revision()
     }
 
-    pub(super) fn still_at(&self, path: &CanonicalPath, rev: u64, cx: &App) -> bool {
-        self.path == *path && self.page_rev(cx) == rev && !self.store.read(cx).is_leased(&self.path)
+    /// Whether this window may cleanly leave its current note (unleased and clean in the store).
+    pub(super) fn can_leave(&self, cx: &App) -> bool {
+        let store = self.store.read(cx);
+        !store.is_leased(&self.path) && store.is_clean(&self.path, cx)
     }
 
-    /// Single gate for swapping the active page; enforces leases, single ownership, and index updates.
+    pub(super) fn still_at(&self, path: &CanonicalPath, rev: u64, cx: &App) -> bool {
+        self.path == *path && self.page_rev(cx) == rev && self.can_leave(cx)
+    }
+
+    /// Single gate for swapping the active page; enforces clean-leave, single ownership, and index updates.
     pub(super) fn commit_open(
         &mut self,
         note: LoadedNote,
@@ -324,8 +328,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Result<(), Miss> {
         let LoadedNote { path, scope, base } = note;
-        if self.store.read(cx).is_leased(&self.path) {
-            return Err(Miss::Leased);
+        if !self.can_leave(cx) {
+            return Err(Miss::CannotLeave);
         }
         if is_open_elsewhere(&path, Some(cx.entity_id()), cx) {
             return Err(Miss::AlreadyOpen);
@@ -393,7 +397,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Task<Option<Visit>> {
         let path = self.path.clone();
-        if self.store.read(cx).is_leased(&path) {
+        if self.is_leased(cx) {
             return Task::ready(None);
         }
         let flush = self

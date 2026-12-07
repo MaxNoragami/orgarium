@@ -1,8 +1,8 @@
 //! Back and forward through the screens a window showed, as in a browser.
-use super::doc::load_note;
+use super::doc::{LoadedNote, load_note};
 use super::registry::focus_open_note;
-use super::{Arrival, Shell};
-use gpui::{App, Context, EventEmitter, Window};
+use super::{Arrival, Miss, Shell};
+use gpui::{App, AsyncWindowContext, Context, EventEmitter, WeakEntity, Window};
 use gpui_base::History;
 use notebook::{LinkTarget, parse_link};
 use runtime::{CanonicalPath, SaveError};
@@ -224,7 +224,7 @@ impl Shell {
     }
 
     fn navigate(&mut self, kind: NavKind, window: &mut Window, cx: &mut Context<Self>) {
-        if self.store.read(cx).is_leased(&self.path) {
+        if self.is_leased(cx) {
             return;
         }
         let (self_id, here, from_path) = (cx.entity_id(), self.here(cx), self.path.clone());
@@ -242,36 +242,8 @@ impl Shell {
                     return;
                 }
             };
-            let (path, arrival, step_dir) = match kind {
-                NavKind::Follow(_) | NavKind::Open(_) => {
-                    let resolved = match kind {
-                        NavKind::Follow(target) => this
-                            .update(cx, |s, cx| s.resolve_target(&target, cx))
-                            .ok()
-                            .flatten(),
-                        NavKind::Open(path) => Some((path, None)),
-                        NavKind::Step(..) => None,
-                    };
-                    let Some((raw, id)) = resolved else {
-                        return;
-                    };
-                    let raw_c = raw.clone();
-                    match cx
-                        .update(|_, cx| {
-                            runtime::spawn_io(cx, move || CanonicalPath::resolve(&raw_c))
-                        })
-                        .unwrap()
-                        .await
-                    {
-                        Ok(p) => (p, Arrival::Id(id), None),
-                        Err(e) => {
-                            let _ = this
-                                .update(cx, |s, cx| s.fail(super::shown::open_error(&raw, &e), cx));
-                            return;
-                        }
-                    }
-                }
-                NavKind::Step(step, to) => (to.path, Arrival::Caret(to.caret), Some(step)),
+            let Some((path, arrival, step_dir)) = resolve_nav(&this, kind, cx).await else {
+                return;
             };
             if cx
                 .update(|_, cx| focus_open_note(&path, Some(self_id), arrival.clone(), cx))
@@ -284,27 +256,102 @@ impl Shell {
                 .unwrap()
                 .await;
             let _ = this.update_in(cx, |s, window, cx| {
-                if !s.still_at(&from_path, flushed_rev, cx) {
-                    return;
-                }
-                let (mut moved, mut gone) = (false, false);
-                match read {
-                    Ok(loaded) => moved = s.commit_open(loaded, arrival, window, cx).is_ok(),
-                    Err(e) => {
-                        s.fail(super::shown::open_error(path.as_path(), &e), cx);
-                        gone = e.kind() == std::io::ErrorKind::NotFound;
-                    }
-                }
-                let from = moved.then_some(here.clone());
-                match step_dir {
-                    Some(step) => cx.emit(Moved::Stepped { step, from, gone }),
-                    None if moved && s.here(cx) != here => {
-                        let to = s.here(cx);
-                        cx.emit(Moved::Followed { from: here, to });
-                    }
-                    None => {}
-                }
+                s.finish_nav(
+                    &from_path,
+                    flushed_rev,
+                    here,
+                    &path,
+                    arrival,
+                    step_dir,
+                    read,
+                    window,
+                    cx,
+                );
             });
         }));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_nav(
+        &mut self,
+        from_path: &CanonicalPath,
+        flushed_rev: u64,
+        here: Visit,
+        path: &CanonicalPath,
+        arrival: Arrival,
+        step_dir: Option<Step>,
+        read: std::io::Result<LoadedNote>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.still_at(from_path, flushed_rev, cx) {
+            return;
+        }
+        let (mut moved, mut gone) = (false, false);
+        match read {
+            Ok(loaded) => match self.commit_open(loaded, arrival.clone(), window, cx) {
+                Ok(()) => moved = true,
+                Err(Miss::AlreadyOpen) => {
+                    focus_open_note(path, Some(cx.entity_id()), arrival, cx);
+                    return;
+                }
+                Err(_) => {}
+            },
+            Err(e) => {
+                self.fail(super::shown::open_error(path.as_path(), &e), cx);
+                gone = e.kind() == std::io::ErrorKind::NotFound;
+            }
+        }
+        let from = moved.then_some(here.clone());
+        match step_dir {
+            Some(step) => cx.emit(Moved::Stepped { step, from, gone }),
+            None if moved && self.here(cx) != here => {
+                let to = self.here(cx);
+                cx.emit(Moved::Followed { from: here, to });
+            }
+            None => {}
+        }
+    }
+}
+
+async fn resolve_nav(
+    this: &WeakEntity<Shell>,
+    kind: NavKind,
+    cx: &mut AsyncWindowContext,
+) -> Option<(CanonicalPath, Arrival, Option<Step>)> {
+    match kind {
+        NavKind::Step(step, to) => Some((to.path, Arrival::Caret(to.caret), Some(step))),
+        NavKind::Follow(target) => {
+            if let Ok(wait) = this.update(cx, |s, cx| {
+                s.notebook.update(cx, |nb, cx| nb.when_refreshed(cx))
+            }) {
+                wait.await;
+            }
+            let (raw, id) = this
+                .update(cx, |s, cx| s.resolve_target(&target, cx))
+                .ok()??;
+            resolve_canon(this, raw, id, cx).await
+        }
+        NavKind::Open(raw) => resolve_canon(this, raw, None, cx).await,
+    }
+}
+
+async fn resolve_canon(
+    this: &WeakEntity<Shell>,
+    raw: PathBuf,
+    id: Option<String>,
+    cx: &mut AsyncWindowContext,
+) -> Option<(CanonicalPath, Arrival, Option<Step>)> {
+    let raw_c = raw.clone();
+    match cx
+        .update(|_, cx| runtime::spawn_io(cx, move || CanonicalPath::resolve(&raw_c)))
+        .ok()?
+        .await
+    {
+        Ok(p) => Some((p, Arrival::Id(id), None)),
+        Err(e) => {
+            let _ = this.update(cx, |s, cx| s.fail(super::shown::open_error(&raw, &e), cx));
+            None
+        }
     }
 }

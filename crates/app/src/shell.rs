@@ -115,8 +115,8 @@ pub struct Shell {
 /// Why a note did not open.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Miss {
-    /// An overlay or lease holds a draft on the current note.
-    Leased,
+    /// The current note cannot be left cleanly (leased, dirty, conflicted, error, or I/O in flight).
+    CannotLeave,
     /// Another window already owns this canonical path.
     AlreadyOpen,
     /// It does not hold the ID the link names.

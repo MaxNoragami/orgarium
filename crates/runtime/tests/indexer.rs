@@ -1,7 +1,10 @@
 use gpui::{AppContext, TestAppContext};
 use notebook::{Index, Scope, notes_in};
 use runtime::test_support::IoPause;
-use runtime::{CanonicalPath, DocumentStore, LiveIndex, Notebook, WatchEvent, WatchSource};
+use runtime::{
+    CanonicalPath, DiskState, DocumentStore, Input, LiveIndex, NoteReader, Notebook, WatchEvent,
+    WatchSource, hash_bytes,
+};
 use std::collections::HashSet;
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -326,4 +329,84 @@ async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContex
     let reference = Index::scan(&root);
     assert_eq!(snap.notes(), reference.notes());
     assert_eq!(snap.lookup_id("bad-utf8"), None);
+}
+
+#[gpui::test]
+async fn older_save_and_queued_refresh_do_not_overwrite_newer_live_edit(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (a, b) = (root.join("a.org"), root.join("b.org"));
+    fs::write(&a, "#+title: Disk A\n").unwrap();
+    fs::write(&b, "#+title: Disk B\n").unwrap();
+    let path_a = CanonicalPath::resolve(&a).unwrap();
+
+    let live = Arc::new(Mutex::new((0u64, "#+title: Disk A\n".to_owned())));
+    let (r_live, s_live) = (Arc::clone(&live), Arc::clone(&live));
+    let store = cx.new(|_| {
+        let mut s = DocumentStore::new();
+        let reader = NoteReader::new(
+            move |_| Some(r_live.lock().unwrap().0),
+            move |_| Some(s_live.lock().unwrap().clone()),
+        );
+        let base = DiskState::Present {
+            text: Arc::from("#+title: Disk A\n"),
+            hash: hash_bytes(b"#+title: Disk A\n"),
+        };
+        s.register(path_a.clone(), base, 0, reader);
+        s
+    });
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root),
+            store.clone(),
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+
+    // Pause write #1 (rev 1) while rev 2 is typed and live-indexed.
+    *live.lock().unwrap() = (1, "#+title: Saved Rev 1\n".to_owned());
+    store.update(cx, |s, cx| s.send(&path_a, Input::Edited { rev: 1 }, cx));
+    let pause = IoPause::after_commit();
+    let flush1 = store.update(cx, |s, cx| s.flush_one(&path_a, false, false, cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started());
+    pause.disarm();
+
+    *live.lock().unwrap() = (2, "#+title: Live Rev 2\n".to_owned());
+    store.update(cx, |s, cx| s.send(&path_a, Input::Edited { rev: 2 }, cx));
+    nb.update(cx, |n, cx| {
+        n.update_from_doc(&path_a, &org_syntax::parse("#+title: Live Rev 2\n"), cx)
+    });
+
+    pause.release();
+    cx.run_until_parked();
+    assert_eq!(flush1.await, Ok(2));
+    assert_eq!(
+        nb.read_with(cx, |n, _| n.snapshot().title_of("file:a.org", &a))
+            .as_deref(),
+        Some("Live Rev 2")
+    );
+
+    // A queued pending_refresh for `a` behind an in-flight refresh of `b` must not overwrite a newer live edit.
+    let pause2 = IoPause::before();
+    nb.update(cx, |n, cx| {
+        n.dispatch_watch_event(&WatchEvent::Changed(vec![b.clone()]), cx);
+    });
+    cx.run_until_parked();
+    assert!(pause2.try_take_started());
+    nb.update(cx, |n, cx| {
+        n.dispatch_watch_event(&WatchEvent::Changed(vec![a.clone()]), cx);
+        n.update_from_doc(&path_a, &org_syntax::parse("#+title: Live Queue\n"), cx);
+    });
+    pause2.disarm();
+    pause2.release();
+    cx.run_until_parked();
+    assert_eq!(
+        nb.read_with(cx, |n, _| n.snapshot().title_of("file:a.org", &a))
+            .as_deref(),
+        Some("Live Queue")
+    );
 }
