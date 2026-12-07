@@ -1,15 +1,15 @@
-//! The spine: the binder down the window's left, full height, on every screen. Its header is free space that moves
-//! the window. Below, the binder's tabs: Home as its cover, then each listed notebook in its colour, then a tab that
+//! The spine: the binder down the window's left, full height, on every screen. Its header holds the mark button
+//! (opens the dashboard); the rest of the header drags the window. Below, the binder's tabs: Home as its cover, then each listed notebook in its colour, then a tab that
 //! adds a notebook. The open tab, or the one under the pointer, stands out in front; the tab of an open drawer runs
 //! into it.
 use super::chrome;
 use super::drawer::Book;
-use super::frame::Frame;
+use super::frame::{Frame, Shown};
 use super::registry::{listed, names, notebook_color};
 use super::shown;
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, Styled, Window, div, prelude::FluentBuilder,
-    px,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Styled, Window, div,
+    prelude::FluentBuilder, px,
 };
 use note_page::style;
 use ui_kit::{Icon, Tab};
@@ -19,6 +19,8 @@ pub(super) const WIDTH: f32 = 40.;
 pub(super) const TOP: f32 = 44.;
 /// The face the tabs' names are drawn in.
 pub(super) const FONT: &[u8] = note_page::SANS_MEDIUM;
+/// Element id of the mark button.
+pub(super) const MARK: &str = "mark";
 
 impl Frame {
     /// The binder's tabs, top to bottom: the cover, Home, then the notebooks, then one that adds a notebook.
@@ -111,38 +113,74 @@ impl Frame {
             .into_any_element()
     }
 
-    /// The spine: its tabs under a strip that drags the window. The pointer resting on it opens the drawer.
+    /// The spine: a header strip with the mark, and the tabs below. Hovering the tabs area opens the drawer;
+    /// the header strip is outside that hover zone.
     pub(super) fn spine(&self, tabs: Vec<Tab>, cx: &mut Context<Self>) -> AnyElement {
-        let top = chrome::drag_area()
+        let header = chrome::HEADER_HEIGHT;
+        let top = div()
             .flex_none()
+            .relative()
             .w_full()
-            .h(chrome::HEADER_HEIGHT);
+            .h(header)
+            .flex()
+            .child(chrome::drag_area())
+            .child(
+                // Occluded so a press on the mark does not start a window move.
+                div()
+                    .absolute()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().occlude().child(self.mark(cx))),
+            );
         let area = self.drawer.spine.clone();
-        let mark = gpui::canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});
+        let bounds = gpui::canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});
         let weak = cx.weak_entity();
-        ui_kit::hover_zone("spine", move |over, window, cx| {
+        let opener = ui_kit::hover_zone("spine", move |over, window, cx| {
             _ = weak.update(cx, |f, cx| f.hover_area(true, over, window, cx));
         })
-        .flex_none()
-        .child(mark.absolute().size_full())
         .relative()
-        .w(px(WIDTH))
-        .h_full()
-        .child(top)
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .child(ui_kit::binder(
-                    tabs,
-                    WIDTH,
-                    TOP,
-                    FONT,
-                    (style::paper(), style::edge(), style::ink()),
-                )),
-        )
-        .into_any_element()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .child(bounds.absolute().size_full())
+        .child(ui_kit::binder(
+            tabs,
+            WIDTH,
+            // Offset so tabs start at `TOP` in window coordinates, matching the drawer's sheet.
+            TOP - f32::from(header),
+            FONT,
+            (style::paper(), style::edge(), style::ink()),
+        ));
+        div()
+            .flex_none()
+            .w(px(WIDTH))
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(top)
+            .child(opener)
+            .into_any_element()
+    }
+
+    /// The mark button: muted at rest, accent and ink on hover. Opens the dashboard; disabled while it is shown.
+    fn mark(&self, cx: &mut Context<Self>) -> ui_kit::Button {
+        let pal = ui_kit::Palette {
+            ink: style::muted(),
+            ..style::palette()
+        };
+        let quiet = crate::banner::mark(18., style::muted(), style::muted());
+        let lit = crate::banner::mark(18., style::accent(), style::ink());
+        let here = matches!(self.shown, Shown::Dashboard(_));
+        let key = super::header::home_shortcut(cfg!(target_os = "macos"));
+        ui_kit::Button::new(MARK, "", pal)
+            .label("Dashboard")
+            .about(format!("Dashboard ({key})"))
+            .body(quiet)
+            .lit(lit)
+            .disabled(here)
+            .size(px(28.))
+            .on_click(cx.listener(|f, _, window, cx| f.go_home(window, cx)))
     }
 }

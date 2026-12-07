@@ -4,6 +4,7 @@
     all(windows, feature = "windows-gui", not(test)),
     windows_subsystem = "windows"
 )]
+mod banner;
 mod cli;
 #[cfg(test)]
 mod cli_tests;
@@ -99,6 +100,8 @@ fn main() {
     let (watched, failed) = (status.clone(), status.clone());
     app.run(move |cx: &mut App| {
         init(cx);
+        // Render window.prompt with ui_kit::prompt. App tests keep GPUI's test prompts.
+        ui_kit::prompt::install(|_| note_page::style::palette(), cx);
         shell::set_listed(listed, cx);
         shell::set_recent(recent, cx);
         shell::ui_state::load(cx);

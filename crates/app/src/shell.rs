@@ -63,6 +63,8 @@ mod shown_tests;
 mod spine;
 mod spine_menu;
 #[cfg(test)]
+mod spine_tests;
+#[cfg(test)]
 mod tests;
 pub mod ui_state;
 #[cfg(test)]
