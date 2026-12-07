@@ -1,43 +1,73 @@
-#+title: Orgarium
+#+html: <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo/banner-orange-dark.svg"><img src="assets/logo/banner-orange.svg" alt="Orgarium" width="420"></picture></p>
+#+html: <p align="center">A native Org-mode notes app for Linux and Windows.</p>
 
-#+html: <p align="center"><img src="assets/logo/tile-orange.svg" alt="Orgarium logo" width="160"/></p>
+Orgarium is a desktop app for reading and editing Org-mode files. It renders headings, lists, checkboxes, timestamps and links as interactive elements and saves your changes back to the ~.org~ file as plain Org text.
 
-Orgarium is a native Org-mode notes app built with Rust and GPUI. It renders plain ~.org~ files as a clean page with chips, date pickers, and toggles, while saving the exact Org text you would get from Emacs.
+#+html: <p align="center"><img src="assets/screenshots/dashboard.png" alt="The dashboard, listing recent notes from three notebooks" width="49%"/> <img src="assets/screenshots/picker-range.png" alt="A note with the date picker open on a date range" width="49%"/></p>
 
-#+html: <p align="center"><img src="assets/screenshots/note.png" alt="A note with a TODO heading, a deadline, a date range, checkboxes, and a quote" width="49%"/> <img src="assets/screenshots/picker-range.png" alt="The date picker open on a date range" width="49%"/></p>
+- Notes are ordinary ~.org~ files. The text Orgarium writes matches what Emacs writes, so both can edit the same files.
+- A native app written in Rust on [[https://www.gpui.rs][GPUI]], the GPU-rendered UI framework behind the Zed editor.
+- Graphics come first, not text. Emacs shows Org as a text buffer with faces and overlays; Orgarium draws TODO states, tags, checkboxes and dates as UI controls, with a date picker for timestamps and ranges, while the file underneath stays plain text. The look is inspired by [[https://github.com/minad/org-modern][org-modern]].
+- Not single-threaded like Emacs. Saving, file watching and indexing run on background threads, so the window stays responsive.
+- Folders can be added as notebooks. Each gets a tab and a colour, and the dashboard lists recently opened notes.
 
-It is in early development. See [[file:./docs/vision.org][vision]] for what is planned.
+Orgarium is in early development, and some Org features are not supported yet.
+
+* Org compatibility
+
+- Files are written back byte for byte, including syntax Orgarium does not understand.
+- When an edit changes the file, the result is what Org would write. Tests check this against a pinned Org release in Emacs.
+- IDs and ~id:~ links are written the way org-roam writes them.
+- Out of scope: Elisp, running code blocks, and Org's export.
+
+Known differences are tracked under the [[https://github.com/andyp1xe1/orgarium/labels/org-parity][org-parity]] label, and [[file:./docs/org-parity.org][Org parity]] explains the rules.
 
 * Install
 
-Releases are on the [[https://github.com/andyp1xe1/orgarium/releases][releases page]].
+Get the [[https://github.com/andyp1xe1/orgarium/releases/latest][latest release]].
 
-- Linux: run
-
-  #+begin_src sh
-  curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh
-  #+end_src
-
-  It downloads the latest release, checks it, and runs its ~install.sh~, which puts ~orgarium~ in =~/.local/bin= and adds Orgarium to the app menu. Run it again to update. To remove Orgarium, run ~sh -s -- --uninstall~ in place of ~sh~.
-
-  Or unpack ~orgarium-VERSION-ARCH-linux.tar.gz~ yourself and run ~./install.sh~.
-- Windows: run ~orgarium-VERSION-x86_64-windows-setup.exe~. It installs for your user, with no administrator rights, and puts ~orgarium~ on your ~PATH~.
-
-* Build and run
-
-You need Rust and the system libraries GPUI expects (see ~shell.nix~ for the full list on Linux).
+** Linux
 
 #+begin_src sh
-cargo run --bin orgarium -- path/to/note.org
+curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh
 #+end_src
+
+This checks and installs the latest release for x86_64 or aarch64: ~orgarium~ in =~/.local/bin=, and Orgarium in the app menu. Run it again to update. To uninstall:
+
+#+begin_src sh
+curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh -s -- --uninstall
+#+end_src
+
+** Windows
+
+Download and run the ~windows-setup.exe~ installer from the [[https://github.com/andyp1xe1/orgarium/releases/latest][latest release]]. It installs for your user, without administrator rights, and puts ~orgarium~ on your ~PATH~.
+
+** From source
+
+You need Rust and the libraries GPUI uses; ~shell.nix~ lists them for Linux.
+
+#+begin_src sh
+git clone https://github.com/andyp1xe1/orgarium
+cd orgarium
+cargo run --release --bin orgarium -- path/to/note.org
+#+end_src
+
+* Usage
+
+#+begin_src sh
+orgarium notes.org   # open a note
+orgarium             # open the app
+orgarium --help
+#+end_src
+
+Notebooks are listed in =~/.config/orgarium/config.toml= (=%APPDATA%\orgarium\config.toml= on Windows), or added with the "+" tab. See [[file:./docs/notebooks.org][Notebooks]].
 
 * Documentation
 
-- [[file:./docs/README.org][Docs]]
+- [[file:./docs/README.org][Docs]]: editing, rendering, Org parity, architecture.
 - [[file:./CONTRIBUTING.org][Contributing]]
+- [[https://github.com/andyp1xe1/orgarium/issues][Issues]]: bugs and planned work.
 
 * License
 
-Orgarium is licensed under the GNU General Public License v3 or later. See [[file:./LICENSE][LICENSE]].
-
-~ui-kit~ (~crates/kit~) is licensed under Apache-2.0. Bundled fonts and icons carry their own licenses alongside the assets and are printed by ~orgarium --licenses~.
+GPL-3.0-or-later; see [[file:./LICENSE][LICENSE]]. ~ui-kit~ (~crates/kit~) is Apache-2.0. Bundled fonts and icons carry their own licenses; ~orgarium --licenses~ prints them all.

@@ -238,6 +238,8 @@ BANNERS = {
     "banner-letters": weave_rules() + LETTER_LAYER("#000"),
     # Both at once in fixed colours, to look at and for the README.
     "banner-orange": weave_rules() + WIRE_LAYER(ORANGE) + LETTER_LAYER(INK),
+    # The same with cream letters, for dark grounds such as GitHub's dark theme.
+    "banner-orange-dark": weave_rules() + WIRE_LAYER(ORANGE) + LETTER_LAYER(CREAM),
 }
 
 LOGOS = {
