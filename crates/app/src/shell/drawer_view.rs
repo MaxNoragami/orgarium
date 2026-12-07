@@ -309,7 +309,7 @@ impl Frame {
             .size_full()
             .relative()
             .flex()
-            .child(Self::spine_ground())
+            .child(Self::spine_ground(window))
             .children(under)
             .child(self.spine(tabs, cx))
             .child(div().flex_1().min_w_0().h_full().flex().child(main))
