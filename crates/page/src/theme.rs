@@ -47,6 +47,8 @@ const LIGHT: Tone = Tone {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
+    /// Its hue: the notebook's tab is a chip of it.
+    pub hue: f32,
     pub ink: Hsla,
     pub muted: Hsla,
     pub faint: Hsla,
@@ -83,6 +85,7 @@ impl Theme {
     /// Warm sienna on warm paper: it sits with the paper and the serif rather than against them.
     pub fn warm() -> Self {
         Theme {
+            hue: 0.045,
             ink: rgb(0x1d1c1a).into(),
             muted: rgb(0x696662).into(),
             faint: rgb(0xc9c5bd).into(),
@@ -124,6 +127,7 @@ impl Theme {
             tone(s, steps.clone().find(ok).unwrap_or(0.2))
         };
         Theme {
+            hue,
             ink: tone(0.1, 0.11),
             muted: reads(0.06, 0.42),
             faint: tone(0.12, 0.76),
@@ -146,6 +150,57 @@ impl Theme {
             error: text_in(turned(OVERDUE), 0.7, 0.42, paper),
         }
     }
+}
+
+impl Theme {
+    /// A notebook's tab: a chip of the theme's hue.
+    pub fn tab(&self) -> (Hsla, Hsla) {
+        self.tone.of(self.hue)
+    }
+}
+
+/// The built-in themes besides the warm one: one for each of 12 hues, by name.
+pub const HUES: [(&str, f32); 12] = [
+    ("red", 0.0),
+    ("orange", 0.07),
+    ("amber", 0.11),
+    ("yellow", 0.15),
+    ("lime", 0.22),
+    ("green", 0.36),
+    ("teal", 0.47),
+    ("cyan", 0.53),
+    ("blue", 0.6),
+    ("indigo", 0.67),
+    ("violet", 0.76),
+    ("pink", 0.9),
+];
+
+/// The names `theme = "…"` takes in `config.toml`: the warm theme, then the 12 hues.
+pub fn names() -> Vec<&'static str> {
+    std::iter::once("warm")
+        .chain(HUES.iter().map(|(name, _)| *name))
+        .collect()
+}
+
+/// The built-in theme `name` names, in any case; None if it names none.
+pub fn named(name: &str) -> Option<Theme> {
+    if name.eq_ignore_ascii_case("warm") {
+        return Some(Theme::warm());
+    }
+    let (_, hue) = HUES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name))?;
+    Some(Theme::of_hue(*hue))
+}
+
+/// The theme of a notebook that names none: one of the 12 hues, picked by its folder's name with FNV-1a, a fixed
+/// hash, so a repository takes the same theme wherever it is cloned.
+pub fn for_folder(folder: &str) -> Theme {
+    Theme::of_hue(HUES[(fnv1a(folder) % 12) as usize].1)
+}
+
+/// The 32-bit FNV-1a hash of `text`.
+pub fn fnv1a(text: &str) -> u32 {
+    text.bytes()
+        .fold(0x811c_9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
 }
 
 thread_local! {

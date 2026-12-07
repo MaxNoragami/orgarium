@@ -29,7 +29,7 @@ The app writes nothing into a notebook: no marker, no settings folder, no cache.
 [[notebook]]
 path = "~/notes"
 name = "Notes"     # optional: else the folder's name
-color = "orange"   # optional: one of the theme's 12 names, else from the folder's name
+theme = "orange"   # optional: a built-in theme, "warm" or one of 12 hues; else one from the folder's name
 
 [[notebook]]
 path = "~/src/orgarium/docs"
@@ -132,9 +132,9 @@ Features that only show something span every listed notebook:
 
 - The agenda and the calendar, with a colour for each notebook and a toggle to hide one, as calendars work in Google Calendar.
 
-  The theme defines 12 named colours, each a hue drawn the way chips are: dark text on a pale fill at the theme's own saturation and lightness, as ~tint~ in ~crates/page/src/chips.rs~ draws a TODO or a priority. So every notebook colour belongs to the theme, and a dark theme gives the same names its own shades. ~color~ takes only those names. Any other value is reported, and the notebook keeps its default.
+  A notebook's ~theme~ names one of the built-in themes in ~note_page::theme~: ~warm~, the sienna Home draws in, or one of 12 hues: red, orange, amber, yellow, lime, green, teal, cyan, blue, indigo, violet, pink. A hue's theme derives every colour from it, and the notebook's tab is a chip of the hue, drawn in the theme's chip tone. Any other name is reported, and the notebook keeps its default. Themes defined in the config can later be named the same way.
 
-  A notebook with no ~color~ gets one of the 12, picked by a hash of its folder's name, so a repository has the same colour on every machine and wherever it is cloned. The hash is a fixed one, such as FNV-1a, since Rust's own hasher may change between versions. Two notebooks can land on the same colour, as two with the same name always do, until one sets ~color~.
+  A notebook with no ~theme~ gets one of the 12 hues, picked by a hash of its folder's name, so a repository has the same theme on every machine and wherever it is cloned. The hash is a fixed one, FNV-1a, since Rust's own hasher may change between versions. Two notebooks can land on the same hue, as two with the same name always do, until one sets ~theme~.
 - Search and the note switcher, with the current notebook first and each result's notebook named.
 
 A git notebook that is not listed, or a loose note, stays out of the agenda.

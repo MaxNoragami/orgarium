@@ -73,7 +73,7 @@ pub(super) fn folder(path: PathBuf) -> runtime::ListedNotebook {
     runtime::ListedNotebook {
         path,
         name: None,
-        color: None,
+        theme: None,
     }
 }
 

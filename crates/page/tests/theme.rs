@@ -1,6 +1,5 @@
 //! Each notebook's theme reads as well as the warm one: text at 4.5:1 on the paper and on a chip, the ring at 3:1.
-use note_page::chips::NOTEBOOK_COLORS;
-use note_page::theme::Theme;
+use note_page::theme::{HUES, Theme};
 use ui_kit::look::contrast;
 
 fn reads(theme: &Theme, name: &str) {
@@ -24,14 +23,14 @@ fn reads(theme: &Theme, name: &str) {
 #[test]
 fn every_notebook_s_theme_reads_as_the_warm_one_does() {
     reads(&Theme::warm(), "warm");
-    for (name, hue) in NOTEBOOK_COLORS {
+    for (name, hue) in HUES {
         reads(&Theme::of_hue(hue), name);
     }
 }
 
 #[test]
 fn a_notebook_s_paper_and_accent_take_its_hue() {
-    for (name, hue) in NOTEBOOK_COLORS {
+    for (name, hue) in HUES {
         let t = Theme::of_hue(hue);
         assert_eq!(t.paper.h, hue, "{name}");
         assert_eq!(t.accent.h, hue, "{name}");
@@ -53,7 +52,7 @@ fn each_theme_gives_what_chips_mean_its_own_shades_which_stay_apart_and_read() {
         (0.02, 0.11, 0.36),
         "the warm theme keeps its red, amber, and green"
     );
-    for (name, hue) in NOTEBOOK_COLORS {
+    for (name, hue) in HUES {
         let t = Theme::of_hue(hue);
         assert!(
             apart(t.todo, t.done) >= 0.2,
