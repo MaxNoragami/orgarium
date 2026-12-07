@@ -82,7 +82,7 @@ impl Frame {
                     .ml(px(6.))
                     .overflow_hidden()
                     .flex()
-                    .child(self.title(true, cx)),
+                    .child(self.title(true, false, cx)),
             )
             .child(page)
     }

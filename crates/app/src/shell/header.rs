@@ -264,14 +264,15 @@ impl Frame {
             .child(sidebar)
     }
 
-    /// The note's title (plus its file name if different) and the last thing that went wrong, on the part of the header that drags the window.
-    pub(super) fn title(&self, named: bool, cx: &App) -> impl IntoElement + use<> {
+    /// The note's title (plus its file name when `show_file` is true and it differs) and the last error, on the header's drag area.
+    pub(super) fn title(&self, named: bool, show_file: bool, cx: &App) -> impl IntoElement + use<> {
         let (title, file, error) = match &self.shown {
             Shown::Note(shell) => {
                 let s = shell.read(cx);
                 let title = s.title(cx);
                 let stem = s.name();
-                let file = (!notebook::stem_matches_title(&stem, &title)).then_some(stem);
+                let file =
+                    (show_file && !notebook::stem_matches_title(&stem, &title)).then_some(stem);
                 (Some(title), file, s.error.clone())
             }
             _ => (None, None, self.error.clone()),
@@ -279,19 +280,34 @@ impl Frame {
         let title = title.filter(|_| named);
         let file = file.filter(|_| named);
         chrome::drag_area()
+            .min_w_0()
+            .overflow_hidden()
             .flex()
             .gap_2()
             .items_center()
             .text_color(style::muted())
-            .children(title)
+            .children(title.map(|t| {
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(t)
+            }))
             .children(file.map(|f| {
                 div()
-                    .text_color(style::muted().opacity(0.65))
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_color(style::muted())
                     .child(format!("· {f}.org"))
             }))
             .children(error.map(|e| {
                 div()
                     .id("error")
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
                     .text_color(style::error())
                     .font_weight(FontWeight::MEDIUM)
                     .child(e)
@@ -335,7 +351,7 @@ impl Frame {
             .when(steps, |d| d.child(self.steps(cx)))
             // Under the floating drawer, their place is kept, so the note's name does not move.
             .when(spaced, |d| d.child(div().flex_none().w(px(STEPS))))
-            .child(self.title(named, cx))
+            .child(self.title(named, true, cx))
             .children(conflict)
             .children(self.contract_button(cx))
             .child(self.window_controls(cx))
