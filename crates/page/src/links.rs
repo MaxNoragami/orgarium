@@ -18,6 +18,9 @@ pub(crate) struct Links {
     pub(crate) field: Option<Field>,
     /// The title of the note a target leads to, as following it finds it.
     pub(crate) names: Option<Names>,
+    /// Cached `(target, destination)` for the active link bar so draw frames do not re-query `names`.
+    pub(crate) bar_name: Option<(String, String)>,
+    pub(crate) hover: super::link_bar::HoverBar,
 }
 
 /// What names the note a link target leads to.
@@ -46,6 +49,8 @@ impl TextPage {
         cx: &mut Context<Self>,
     ) {
         self.links.names = Some(std::rc::Rc::new(names));
+        self.links.bar_name = None;
+        self.sync_bar_name();
         cx.notify();
     }
 
@@ -98,6 +103,7 @@ impl TextPage {
                     selected,
                 }
             });
+        self.sync_bar_name();
     }
 
     /// The completion list and where it shows, if it shows: keys go to it only then.
@@ -186,31 +192,33 @@ impl TextPage {
     }
 
     pub(crate) fn link_overlay(
-        &self,
+        &mut self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let focused = self.focus.is_focused(window);
         if let Some(field) = &self.links.field {
+            self.links.hover.bar_bounds.set(None);
             return Some(overlay(
                 self.field_anchor(),
                 self.field_view(field, cx),
                 "link-field",
             ));
         }
-        if !self.focus.is_focused(window) || self.picker.is_some() || self.menu.is_some() {
+        if self.picker.is_some() || self.menu.is_some() || self.context.is_some() {
+            self.links.hover.bar_bounds.set(None);
             return None;
         }
-        if self.links.completion.is_some() {
+        if focused && self.links.completion.is_some() {
+            self.links.hover.bar_bounds.set(None);
             let (c, at) = self.shown_completion()?;
             return Some(overlay(at, self.completion_list(c, cx), "completion"));
         }
-        let (bar, at, above) = self.link_bar(cx)?;
-        let corner = if above {
-            gpui::Anchor::BottomLeft
-        } else {
-            gpui::Anchor::TopLeft
-        };
-        Some(overlay_at(at, corner, bar, "link-bar"))
+        if let Some(bar) = self.link_bar(focused, cx) {
+            return Some(bar);
+        }
+        self.links.hover.bar_bounds.set(None);
+        None
     }
 
     /// Under offset `at`, while that is in view.
@@ -245,6 +253,7 @@ impl TextPage {
             .p_1()
             .flex()
             .flex_col()
+            .surfaced()
             .children(rows)
             .when(c.choices.is_empty(), |d| {
                 d.child(div().px_3().py_1p5().text_color(style::muted()).child("—"))

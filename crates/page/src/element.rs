@@ -375,6 +375,7 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
                 v.mouse_drag(e.position, cx);
             }
             v.hover(at, cx);
+            v.hover_link(at, e.position, e.dragging(), cx);
         });
     });
     let v = view.clone();
@@ -387,6 +388,7 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
         v.update(cx, |v, cx| {
             v.mouse_up();
             v.hover(at, cx);
+            v.hover_link(at, e.position, false, cx);
             cx.notify();
         });
     });
@@ -399,6 +401,7 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
             let d = e.delta.pixel_delta(px(24.));
             let max = (v.layout.height - v.bounds.size.height).max(px(0.));
             v.scroll = (v.scroll - d.y).clamp(px(0.), max);
+            v.hover_link(v.pointer, e.position, false, cx);
             cx.notify();
         });
     });

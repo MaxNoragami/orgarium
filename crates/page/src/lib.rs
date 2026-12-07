@@ -15,6 +15,7 @@ mod keys;
 mod layout;
 mod line;
 mod link_bar;
+mod link_bar_place;
 mod link_field;
 mod links;
 mod marker_press;

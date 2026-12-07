@@ -105,6 +105,7 @@ impl TextPage {
             fill_bg: true,
             overlay_open: false,
         };
+        page.update_links();
         Blink::pause(&mut page, cx);
         page
     }
@@ -199,6 +200,7 @@ impl TextPage {
         }
         self.affinity = false;
         self.unit = None;
+        self.clear_hover_bar();
         self.update_links();
         let revision = self.editor.note.revision();
         if revision != self.revision {

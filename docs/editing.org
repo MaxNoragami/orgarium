@@ -50,7 +50,7 @@ Each command is one undo step. On macOS, Ctrl replaces Alt.
 - Ctrl+K edits a link's target, or makes the selection the label of a new link.
 - The link field writes nothing when the note changed while it was open. Ctrl+K in the field keeps it.
 - Ctrl+Shift+C copies a link. Ctrl+Shift+K removes a link and keeps its label.
-- With the caret in a link, a bar names where the link leads and offers Open, Copy, Change target, and Remove. The bar never opens on hover and never takes the focus.
+- With the caret in a link, or after resting the pointer on a closed link, a bar names where the link leads and offers Open, Copy, Change target, and Remove. Moving onto the bar keeps it open, and it never takes the focus.
 
 * Back and forward
 
