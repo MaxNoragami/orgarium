@@ -4433,6 +4433,7 @@ dependencies = [
  "chrono",
  "org-model",
  "org-syntax",
+ "org-text",
  "testkit",
  "unicode-segmentation",
 ]

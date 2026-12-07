@@ -1,16 +1,17 @@
 //! Backspace and Delete that never change where a link starts or ends.
 use crate::links::{Link, collect};
 use crate::{Dir, TextEditor, Unit};
-use std::cell::Cell;
 use std::ops::Range;
 
+#[cfg(feature = "probes")]
 thread_local! {
-    static SCANS: Cell<usize> = const { Cell::new(0) };
+    static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How many times this thread has read the links of the text around a cut (for tests and tools).
+#[cfg(feature = "probes")]
 pub fn link_scans() -> usize {
-    SCANS.with(Cell::get)
+    SCANS.with(std::cell::Cell::get)
 }
 
 pub(crate) struct Cut {
@@ -41,6 +42,7 @@ pub(crate) struct Around {
 }
 
 fn links_in(text: &str, base: usize) -> Vec<Link> {
+    #[cfg(feature = "probes")]
     SCANS.with(|s| s.set(s.get() + 1));
     let mut out = Vec::new();
     let mut from = 0;

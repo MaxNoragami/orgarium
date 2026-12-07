@@ -38,6 +38,7 @@ impl TextPage {
     }
 
     /// How many rows the page has looked at so far, to find one or to paint (for tests and tools).
+    #[cfg(feature = "probes")]
     pub fn rows_looked_at(&self) -> usize {
         self.layout.looked.get()
     }

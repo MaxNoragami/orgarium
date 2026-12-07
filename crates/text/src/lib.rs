@@ -19,14 +19,18 @@ mod select;
 mod settings;
 mod shown;
 mod undo;
-pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget, reveal_scans};
+#[cfg(feature = "probes")]
+pub use deco::reveal_scans;
+pub use deco::{Bullet, Deco, DecoKind, Face, Reveal, Widget};
 pub use edit::{Dir, Selection, TextEditor, Unit};
 pub use indent::Indent;
+#[cfg(feature = "probes")]
 pub use keep::link_scans;
 pub use links::{Link, LinkEdit, LinkQuery, LinkQueryKind, valid_target};
 pub use look::Look;
 use org_model::{Block, Document};
 pub use select::{Granularity, spanning};
+#[cfg(feature = "probes")]
 pub use settings::settings_visits;
 pub use shown::{Piece, Shown};
 use std::ops::Range;

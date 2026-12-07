@@ -17,8 +17,8 @@ unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true
 
 [features]
-# Record what is painted, for tests; off in the app.
-probes = ["ui-kit/probes"]
+# Record what is painted and work counters, for tests; off in the app.
+probes = ["ui-kit/probes", "org-text/probes"]
 
 [dev-dependencies]
 note-page = { path = ".", features = ["probes"] }

@@ -3,18 +3,19 @@ use super::breaker::Wrap;
 use super::line::{Cluster, Inks, RowText, Segment, Stroke};
 use super::measure::glyphs;
 use gpui::{Pixels, ShapedLine, TextRun, px};
-use std::cell::Cell;
 use std::ops::Range;
 use unicode_bidi::{BidiInfo, Level};
 use unicode_segmentation::UnicodeSegmentation;
 
+#[cfg(feature = "probes")]
 thread_local! {
-    static WORK: Cell<usize> = const { Cell::new(0) };
+    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How many rows and size changes this thread has looked at to shape rows so far (for tests and tools).
+#[cfg(feature = "probes")]
 pub fn row_work() -> usize {
-    WORK.with(Cell::get)
+    WORK.with(std::cell::Cell::get)
 }
 
 /// Where the size changes in a line, at the start of each run set at another size than the one before.
@@ -90,6 +91,7 @@ pub(super) fn row(
     let text_from = if from == 0 { body } else { from };
     let cuts =
         &sizes[sizes.partition_point(|&c| c <= text_from)..sizes.partition_point(|&c| c < ink)];
+    #[cfg(feature = "probes")]
     WORK.with(|w| w.set(w.get() + 1 + cuts.len()));
     let split = !cuts.is_empty();
     let pieces = match ink > text_from {

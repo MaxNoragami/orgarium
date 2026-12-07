@@ -7,6 +7,7 @@ use std::ops::Range;
 impl TextLayout {
     /// Where `row` is down the page, and how tall.
     pub fn place_of(&self, row: Row) -> (Pixels, Pixels) {
+        #[cfg(feature = "probes")]
         self.looked.set(self.looked.get() + 1);
         match row {
             Row::Gap(k) => (self.gaps[k].top, self.gaps[k].height),
@@ -172,6 +173,7 @@ impl TextLayout {
         let (mut lo, mut hi) = (0, n);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
+            #[cfg(feature = "probes")]
             self.looked.set(self.looked.get() + 1);
             if past(mid) {
                 hi = mid;
