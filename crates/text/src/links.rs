@@ -6,7 +6,7 @@ use org_syntax::spans::{Span, SpanKind, spans};
 use std::ops::Range;
 
 /// A link in the note's source: all of it, its target, its label, and whether it is a bare URL.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {
     pub range: Range<usize>,
     pub target: String,
@@ -110,6 +110,17 @@ impl TextEditor {
         }
     }
 
+    /// A draft that retargets `link`, checked against the current revision.
+    pub fn link_draft_for(&self, link: Link) -> LinkDraft {
+        let was = self.text()[link.range.clone()].to_owned();
+        let revision = self.note.revision();
+        LinkDraft {
+            edit: LinkEdit::Retarget(link),
+            was,
+            revision,
+        }
+    }
+
     /// What Ctrl+K changes, held with the text it covers now, so a later edit can check that nothing changed under it.
     pub fn link_draft(&self) -> Option<LinkDraft> {
         let edit = self.link_edit()?;
@@ -183,6 +194,18 @@ impl TextEditor {
                 .map_or(link.target, |r| self.text()[r].to_owned());
             self.replace_text(link.range, &text, Group::Other);
         }
+    }
+
+    /// Drop `link`'s syntax without moving the caret to it, leaving its description or target as text.
+    pub fn remove_link_at(&mut self, link: &Link) {
+        if link.plain {
+            return;
+        }
+        let text = link
+            .label
+            .clone()
+            .map_or_else(|| link.target.clone(), |r| self.text()[r].to_owned());
+        self.apply_edits(&[(link.range.clone(), text)]);
     }
 }
 

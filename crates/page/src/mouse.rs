@@ -96,6 +96,7 @@ impl TextPage {
         self.goal_x = None;
         self.follow = false;
         self.affinity = spot.end && head == spot.at;
+        self.clear_hover_bar();
         self.update_links();
         Blink::pause(self, cx);
         cx.notify();
@@ -210,6 +211,7 @@ impl TextPage {
             mouse.last = None;
         }
         self.auto_scroll.stop();
+        self.sync_bar_name();
     }
 
     /// How far the page is scrolled (for tests and tools).

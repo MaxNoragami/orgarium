@@ -10,7 +10,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputEvent, InputState};
 use org_text::{LinkDraft, LinkEdit};
-use ui_kit::Button;
+use ui_kit::{Button, Probed};
 
 pub(crate) struct Field {
     input: Entity<InputState>,
@@ -36,6 +36,20 @@ impl TextPage {
         let Some(draft) = self.editor.link_draft() else {
             return;
         };
+        self.edit_link_draft(draft, window, cx);
+    }
+
+    /// Open the link field for `draft`.
+    pub(crate) fn edit_link_draft(
+        &mut self,
+        draft: LinkDraft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.has_overlay() {
+            return;
+        }
+        self.clear_hover_bar();
         let target = match &draft.edit {
             LinkEdit::Retarget(link) => link.target.clone(),
             LinkEdit::Wrap(_) => String::new(),
@@ -182,13 +196,20 @@ impl TextPage {
             .flex()
             .flex_col()
             .gap_1()
+            .surfaced()
             .child(Input::new(&field.input))
             .children(rows)
     }
 
-    /// Under the selection's start, kept inside the page so the field shows while it has the keys.
+    /// Under the draft's start (or the selection's), kept inside the page so the field shows while it has the keys.
     pub(crate) fn field_anchor(&self) -> Point<Pixels> {
-        let at = self.editor.sel.range().start;
+        let at = self.links.field.as_ref().map_or_else(
+            || self.editor.sel.range().start,
+            |f| match &f.draft.edit {
+                LinkEdit::Retarget(link) => link.range.start,
+                LinkEdit::Wrap(sel) => sel.start,
+            },
+        );
         let (p, h) = self.layout.caret(at).unwrap_or_default();
         let anchor = self.to_window(p + point(px(0.), h));
         let y = anchor.y.clamp(

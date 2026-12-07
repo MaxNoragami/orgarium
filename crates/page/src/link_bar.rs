@@ -1,20 +1,33 @@
-//! The link bar: while the caret is in a link, a bar under it says where the link leads and opens, copies, changes, or removes it.
+//! The link bar: while the caret is in a link, or after resting the pointer on a closed link, a bar names where it leads and opens, copies, changes, or removes it.
+use super::link_bar_place::Placed;
 use super::links::Names;
 use super::view::TextPage;
-use crate::style;
-use crate::style::card;
+use crate::{PageEvent, style, style::card};
 use gpui::{
-    ClipboardItem, Context, ParentElement, Pixels, Point, Styled, div, point,
-    prelude::FluentBuilder, px,
+    AnyElement, Bounds, ClipboardItem, Context, InteractiveElement, IntoElement, ParentElement,
+    Pixels, Point, Styled, Task, Window, deferred, div, prelude::FluentBuilder, px,
 };
 use org_text::Link;
-use ui_kit::Probed;
-use ui_kit::{Button, Icon};
+use std::cell::Cell;
+use std::ops::Range;
+use std::rc::Rc;
+use std::time::Duration;
+use ui_kit::{Button, Icon, Probed};
 
-/// The room the bar takes above a row, with a margin to the page's top.
-const BAR_ROOM: f32 = 44.;
-/// The space between the bar and the text.
-const GAP: f32 = 4.;
+/// How long the pointer rests on a closed link before the bar opens, and how long it may be away before it closes.
+const HOVER_OPEN: Duration = Duration::from_millis(250);
+const HOVER_CLOSE: Duration = Duration::from_millis(200);
+
+/// Hover state for opening the link bar on a closed link without taking focus.
+#[derive(Default)]
+pub(crate) struct HoverBar {
+    shown: Option<(Range<usize>, u64)>,
+    pending: Option<Range<usize>>,
+    over_bar: bool,
+    closing: bool,
+    timer: Option<Task<()>>,
+    pub(crate) bar_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
 
 /// Where `target` leads, as a person reads it: the title `names` gives the note it leads to, a file's name, a web address without its scheme, or the target as written.
 pub fn destination(target: &str, names: Option<&Names>) -> String {
@@ -50,8 +63,8 @@ fn copied(link: &Link, text: &str) -> String {
 }
 
 impl TextPage {
-    /// The link the bar is for: the one the caret is in, while nothing is selected or dragged.
-    fn bar_link(&self) -> Option<Link> {
+    /// The link at the caret, while nothing is selected or dragged.
+    fn caret_bar_link(&self) -> Option<Link> {
         let dragging = (self.mouse_selection.as_ref()).is_some_and(|m| m.last.is_some());
         if !self.editor.sel.is_empty() || dragging {
             return None;
@@ -59,9 +72,69 @@ impl TextPage {
         self.editor.link_at(self.editor.sel.head)
     }
 
-    /// What the link bar says the link at the caret leads to, if it shows (for tests and tools).
+    /// The closed link currently held open by hover, if still valid in the current revision.
+    fn hover_bar_link(&self) -> Option<Link> {
+        if self.has_overlay() {
+            return None;
+        }
+        let (range, rev) = self.links.hover.shown.as_ref()?;
+        if *rev != self.editor.note.revision() {
+            return None;
+        }
+        self.editor
+            .link_at(range.start)
+            .filter(|l| l.range == *range)
+    }
+
+    /// The link the bar is for: the hovered link while hover holds it open, else the caret's link.
+    fn bar_link(&self) -> Option<Link> {
+        self.hover_bar_link().or_else(|| self.caret_bar_link())
+    }
+
+    /// The active link for drawing the bar, and whether it comes from the caret (as opposed to hover).
+    fn active_bar_link(&self, focused: bool) -> Option<(Link, bool)> {
+        if self.has_overlay() {
+            return None;
+        }
+        if let Some(link) = self.hover_bar_link() {
+            return Some((link, false));
+        }
+        focused
+            .then(|| self.caret_bar_link())
+            .flatten()
+            .map(|l| (l, true))
+    }
+
+    /// Keep the cached destination in sync with the active bar link's target so render and blink frames do not re-query `names`.
+    pub(crate) fn sync_bar_name(&mut self) {
+        match self.bar_link() {
+            Some(link) => {
+                let _ = self.bar_destination(&link);
+            }
+            None => self.links.bar_name = None,
+        }
+    }
+
+    /// The resolved destination for `link`, reusing the cached lookup while its target and `names` stay unchanged.
+    fn bar_destination(&mut self, link: &Link) -> String {
+        if let Some((target, shown)) = &self.links.bar_name
+            && target == &link.target
+        {
+            return shown.clone();
+        }
+        let shown = destination(&link.target, self.links.names.as_ref());
+        self.links.bar_name = Some((link.target.clone(), shown.clone()));
+        shown
+    }
+
+    /// What the link bar says its link leads to, if it shows (for tests and tools).
     pub fn link_destination(&self) -> Option<String> {
         let link = self.bar_link()?;
+        if let Some((target, shown)) = &self.links.bar_name
+            && target == &link.target
+        {
+            return Some(shown.clone());
+        }
         Some(destination(&link.target, self.links.names.as_ref()))
     }
 
@@ -71,26 +144,207 @@ impl TextPage {
         }
     }
 
-    /// Where the bar goes, from the link's start: above the row the link starts on when there is room for it in the page, so it covers neither the link nor the caret; else under the row where the link or the caret ends. Whether it is above.
-    fn bar_anchor(&self, link: &Link) -> Option<(Point<Pixels>, bool)> {
-        let (start, _) = self.layout.caret(link.range.start)?;
-        let top = self.to_window(start);
-        if top.y - px(BAR_ROOM) >= self.bounds.top() && top.y <= self.bounds.bottom() {
-            return Some((top - point(px(0.), px(GAP)), true));
+    fn open_bar_link(&self, cx: &mut Context<Self>) {
+        if self.has_overlay() {
+            return;
         }
-        let (end, h) = self.layout.caret(link.range.end)?;
-        let (caret, ch) = self.layout.caret_at(self.head())?;
-        let below = (end.y + h).max(caret.y + ch) + px(GAP);
-        Some((self.in_view(point(start.x, below))?, false))
+        if let Some(link) = self.bar_link() {
+            cx.emit(PageEvent::Open(link.target));
+        }
     }
 
-    /// The bar and where it goes. Its buttons take no focus, so a press leaves the caret, and the bar, where they are.
-    pub(crate) fn link_bar(
-        &self,
+    fn copy_bar_link(&mut self, cx: &mut Context<Self>) {
+        if let Some(link) = self.bar_link() {
+            cx.write_to_clipboard(ClipboardItem::new_string(copied(&link, self.text())));
+        }
+    }
+
+    fn edit_bar_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_overlay() {
+            return;
+        }
+        if let Some(link) = self.bar_link() {
+            let draft = self.editor.link_draft_for(link);
+            self.edit_link_draft(draft, window, cx);
+        }
+    }
+
+    fn remove_bar_link(&mut self, cx: &mut Context<Self>) {
+        if let Some(link) = self.hover_bar_link() {
+            self.clear_hover_bar();
+            self.edit(cx, |e| e.remove_link_at(&link));
+        } else {
+            self.edit(cx, |e| e.remove_link());
+        }
+    }
+
+    /// Drop any hover-opened link bar and pending hover timers.
+    pub(crate) fn clear_hover_bar(&mut self) {
+        self.links.hover.shown = None;
+        self.links.hover.pending = None;
+        self.links.hover.over_bar = false;
+        self.links.hover.closing = false;
+        self.links.hover.timer = None;
+    }
+
+    /// The closed link directly under window point `p`, if any: neither revealed nor already the caret's link.
+    fn closed_link_under(&self, p: Point<Pixels>) -> Option<Link> {
+        let hit = self.layout.text_char_at(self.to_page(p), false)?;
+        let link = self
+            .editor
+            .link_at(hit.start)
+            .filter(|l| l.range.contains(&hit.start))?;
+        let revealed = self
+            .layout
+            .revealed
+            .contains(&(link.range.start, link.range.end));
+        let at_caret = self.caret_bar_link().is_some_and(|c| c.range == link.range);
+        (!revealed && !at_caret).then_some(link)
+    }
+
+    /// Track pointer movement over closed links and the hover bar.
+    pub(crate) fn hover_link(
+        &mut self,
+        page_point: Option<Point<Pixels>>,
+        window_pos: Point<Pixels>,
+        dragging: bool,
         cx: &mut Context<Self>,
-    ) -> Option<(gpui::Div, Point<Pixels>, bool)> {
-        let link = self.bar_link()?;
-        let (at, above) = self.bar_anchor(&link)?;
+    ) {
+        if dragging || self.has_overlay() {
+            if self.links.hover.shown.is_some() || self.links.hover.pending.is_some() {
+                self.clear_hover_bar();
+                self.sync_bar_name();
+                cx.notify();
+            }
+            return;
+        }
+        let on_bar = self
+            .links
+            .hover
+            .bar_bounds
+            .get()
+            .map_or(self.links.hover.over_bar, |b| b.contains(&window_pos));
+        if !on_bar {
+            self.links.hover.over_bar = false;
+        }
+        if on_bar && self.hover_bar_link().is_some() {
+            self.links.hover.pending = None;
+            self.links.hover.closing = false;
+            self.links.hover.timer = None;
+            return;
+        }
+        if let Some(link) = page_point.and_then(|p| self.closed_link_under(p)) {
+            if self
+                .hover_bar_link()
+                .is_some_and(|shown| shown.range == link.range)
+            {
+                self.links.hover.pending = None;
+                self.links.hover.closing = false;
+                self.links.hover.timer = None;
+                return;
+            }
+            if self.links.hover.pending.as_ref() != Some(&link.range) {
+                self.schedule_hover_open(link.range, cx);
+            }
+            return;
+        }
+        self.links.hover.pending = None;
+        if self.hover_bar_link().is_some() {
+            self.schedule_hover_close(cx);
+        } else {
+            self.links.hover.closing = false;
+            self.links.hover.timer = None;
+        }
+    }
+
+    /// Called by the bar's `HoverZone` when the pointer enters or leaves the bar.
+    fn bar_hover(&mut self, over: bool, cx: &mut Context<Self>) {
+        self.links.hover.over_bar = over;
+        if over {
+            self.links.hover.pending = None;
+            self.links.hover.closing = false;
+            self.links.hover.timer = None;
+            return;
+        }
+        let on_link = self.hover_bar_link().is_some_and(|shown| {
+            self.pointer
+                .and_then(|p| self.closed_link_under(p))
+                .is_some_and(|l| l.range == shown.range)
+        });
+        if !on_link && self.hover_bar_link().is_some() {
+            self.schedule_hover_close(cx);
+        }
+    }
+
+    fn schedule_hover_open(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.links.hover.pending = Some(range.clone());
+        self.links.hover.closing = false;
+        self.links.hover.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOVER_OPEN).await;
+            let _ = this.update(cx, |v, cx| v.open_hovered_link(range, cx));
+        }));
+    }
+
+    fn open_hovered_link(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        if self.links.hover.pending.as_ref() != Some(&range) || self.has_overlay() {
+            return;
+        }
+        let still_on = self
+            .pointer
+            .and_then(|p| self.closed_link_under(p))
+            .is_some_and(|l| l.range == range);
+        self.links.hover.pending = None;
+        self.links.hover.timer = None;
+        if !still_on {
+            if self.hover_bar_link().is_some() {
+                self.schedule_hover_close(cx);
+            }
+            return;
+        }
+        let rev = self.editor.note.revision();
+        self.links.hover.shown = Some((range, rev));
+        self.links.hover.closing = false;
+        self.sync_bar_name();
+        cx.notify();
+    }
+
+    fn schedule_hover_close(&mut self, cx: &mut Context<Self>) {
+        if self.links.hover.closing {
+            return;
+        }
+        self.links.hover.closing = true;
+        self.links.hover.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOVER_CLOSE).await;
+            let _ = this.update(cx, |v, cx| v.close_hovered_link(cx));
+        }));
+    }
+
+    fn close_hovered_link(&mut self, cx: &mut Context<Self>) {
+        if !self.links.hover.closing {
+            return;
+        }
+        self.links.hover.closing = false;
+        self.links.hover.timer = None;
+        if self.links.hover.over_bar {
+            return;
+        }
+        let still_on = self.hover_bar_link().is_some_and(|shown| {
+            self.pointer
+                .and_then(|p| self.closed_link_under(p))
+                .is_some_and(|l| l.range == shown.range)
+        });
+        if still_on {
+            return;
+        }
+        if self.links.hover.shown.take().is_some() {
+            self.sync_bar_name();
+            cx.notify();
+        }
+    }
+
+    /// The bar, placed in deferred `prepaint` from the current frame's layout. Its buttons take no focus, so a press leaves the caret and focus where they are.
+    pub(crate) fn link_bar(&mut self, focused: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (link, from_caret) = self.active_bar_link(focused)?;
         let m = if cfg!(target_os = "macos") {
             "Cmd"
         } else {
@@ -103,7 +357,7 @@ impl TextPage {
                 .about(format!("{label} ({m}+{key})"))
                 .focusable(false)
         };
-        let shown = destination(&link.target, self.links.names.as_ref());
+        let shown = self.bar_destination(&link);
         let bar = card()
             .flex()
             .items_center()
@@ -111,6 +365,8 @@ impl TextPage {
             .p_1()
             .pl_2()
             .max_w(px(460.))
+            .surfaced()
+            .probe("link-bar")
             .note(|| format!("link-bar: {shown}").into())
             .child(
                 div()
@@ -124,23 +380,36 @@ impl TextPage {
             )
             .child(
                 button("link-open", Icon::ExternalLink, "Open link", "Enter")
-                    .on_click(cx.listener(|v, _, _, cx| v.open_link(cx))),
+                    .on_click(cx.listener(|v, _, _, cx| v.open_bar_link(cx))),
             )
             .child(
                 button("link-copy", Icon::Copy, "Copy link", "Shift+C")
-                    .on_click(cx.listener(|v, _, _, cx| v.copy_link(cx))),
+                    .on_click(cx.listener(|v, _, _, cx| v.copy_bar_link(cx))),
             )
             .child(
                 button("link-edit", Icon::Pencil, "Change target", "K")
-                    .on_click(cx.listener(|v, _, w, cx| v.edit_link(w, cx))),
+                    .on_click(cx.listener(|v, _, w, cx| v.edit_bar_link(w, cx))),
             )
             .when(!link.plain, |d| {
                 d.child(
                     button("link-remove", Icon::Unlink, "Remove link", "Shift+K")
-                        .on_click(cx.listener(|v, _, _, cx| v.edit(cx, |e| e.remove_link()))),
+                        .on_click(cx.listener(|v, _, _, cx| v.remove_bar_link(cx))),
                 )
-            });
-        Some((bar, at, above))
+            })
+            .block_mouse_except_scroll();
+        let page = cx.entity();
+        let zone = ui_kit::hover_zone("link-bar-zone", move |over, _, cx| {
+            page.update(cx, |v, cx| v.bar_hover(over, cx));
+        })
+        .child(bar);
+        let placed = Placed::new(
+            cx.entity(),
+            link,
+            from_caret,
+            self.links.hover.bar_bounds.clone(),
+            zone.into_any_element(),
+        );
+        Some(deferred(placed).into_any_element())
     }
 }
 
