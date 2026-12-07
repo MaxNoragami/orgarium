@@ -23,6 +23,26 @@ pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Creates a note named `raw` (adding `.org` if missing) in `dir` with a matching `#+title:` line.
+/// Fails without overwriting if a file of that name already exists.
+pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), String> {
+    let path = notebook::renamed_path(&dir.join("_"), raw, true)?;
+    let title = notebook::stem(&path);
+    let content = notebook::new_note_content(&title);
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => format!("{} is there already", name(&path)),
+            _ => e.to_string(),
+        })?;
+    file.write_all(content.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|e| e.to_string())?;
+    Ok((path, content))
+}
+
 /// Creates `Untitled.org` (or `Untitled N.org`) in `dir` with a matching `#+title:` line.
 pub fn create_untitled_note(dir: &Path) -> io::Result<(PathBuf, String)> {
     let mut created_content = String::new();

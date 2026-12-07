@@ -255,7 +255,11 @@ fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAp
     edit(&h, cx);
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert_eq!(events(&h, cx), [], "Escape renames nothing");
+    assert_eq!(
+        events(&h, cx),
+        [ListEvent::EditCancelled],
+        "Escape cancels without renaming"
+    );
     assert_eq!(h.read_with(cx, |h, cx| h.list.read(cx).editing()), None);
 }
 

@@ -2,7 +2,9 @@
 //! rows. The notebook's page and a note's drawer each draw one.
 use super::history::Listing;
 pub(super) use super::notebook_rows::matches;
-use super::notebook_rows::{View, columns, compare, folders, inside, modified, note_row, relative};
+use super::notebook_rows::{
+    View, columns, compare, folders, inside, modified, note_row, relative, row_shown,
+};
 use super::registry::acquire_notebook;
 use gpui::{
     AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement,
@@ -73,6 +75,8 @@ pub struct NotebookTree {
     pub(super) edit_revealed: bool,
     /// True when the active inline edit renames the file on disk without changing `#+title:`.
     pub(super) rename_file_only: bool,
+    /// Target folder for an in-place new note currently being named.
+    pub(super) pending_new_note: Option<PathBuf>,
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
     _notebook: Entity<Notebook>,
@@ -127,6 +131,7 @@ impl NotebookTree {
             reveal: None,
             edit_revealed: false,
             rename_file_only: false,
+            pending_new_note: None,
             window: window.window_handle(),
             _work: None,
             _notebook: notebook.clone(),
@@ -300,6 +305,7 @@ impl NotebookTree {
             ListEvent::Remove(id) => self.trash(id, cx),
             ListEvent::Rename(id) => self.start_rename(id, window, cx),
             ListEvent::Renamed { id, to } => self.rename(id, to, cx),
+            ListEvent::EditCancelled => self.cancel_pending_new_note(cx),
             ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), cx),
         }
     }
@@ -365,8 +371,9 @@ impl NotebookTree {
         let filter = self.filter.read(cx).value().to_string();
         let mut kept: Vec<&Note> = self.notes.iter().filter(|n| matches(n, &filter)).collect();
         let (key, last_first) = self.sort;
+        let is_tree = self.tree();
         kept.sort_by(|a, b| {
-            let order = compare(key, a, b, &self.modified);
+            let order = compare(key, is_tree, a, b, &self.modified);
             if last_first { order.reverse() } else { order }
         });
         let now = chrono::Local::now();
@@ -376,12 +383,22 @@ impl NotebookTree {
             true => &self.folders[..],
             false => &[],
         };
-        let rows = match self.tree() {
-            true => folders(&kept, dirs, &row),
-            false => kept.iter().map(|n| row(n)).collect(),
+        let draft = self.draft_row(view);
+        let rows = match is_tree {
+            true => folders(
+                &kept,
+                dirs,
+                draft.as_ref().map(|(f, r)| (f.as_str(), r.clone())),
+                &row,
+            ),
+            false => draft
+                .into_iter()
+                .map(|(_, r)| r)
+                .chain(kept.iter().map(|n| row(n)))
+                .collect(),
         };
         let at = view.keys().iter().position(|k| *k == key);
-        let shows = (self.reveal.as_ref()).is_some_and(|id| self.shows(id, &kept, dirs));
+        let shows = (self.reveal.as_ref()).is_some_and(|id| row_shown(is_tree, id, &kept, dirs));
         let reveal = if shows { self.reveal.take() } else { None };
         self.list.update(cx, |l, cx| {
             l.set_rows(&rows, cx);
@@ -425,20 +442,11 @@ impl NotebookTree {
         }
     }
 
-    /// Whether `id` is among the rows built from `kept` and `dirs`.
-    fn shows(&self, id: &str, kept: &[&Note], dirs: &[String]) -> bool {
-        match id.strip_prefix(super::notebook_commands::FOLDER_ID) {
-            Some(rel) => {
-                let under = |f: &str| f == rel || f.starts_with(&format!("{rel}/"));
-                self.tree()
-                    && (dirs.iter().any(|d| d == rel) || kept.iter().any(|n| under(&n.folder)))
-            }
-            None => kept.iter().any(|n| runtime::encode_path(&n.path) == id),
-        }
-    }
-
     /// What the list says when it shows no note.
     pub(super) fn empty(&self, cx: &App) -> &'static str {
+        if self.pending_new_note.is_some() {
+            return "";
+        }
         match (
             self.ready,
             self.notes.is_empty(),

@@ -112,12 +112,12 @@ impl Frame {
             Button::new(id, "", p)
                 .icon(icon)
                 .label(label)
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     tree.update(cx, |t, cx| {
                         let dir = t.target_dir(cx);
                         match folder {
                             true => t.new_folder(dir, cx),
-                            false => t.new_note(dir, cx),
+                            false => t.new_note(dir, window, cx),
                         }
                     })
                 })

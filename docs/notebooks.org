@@ -49,23 +49,23 @@ A folder deep in a repository, such as =~/src/orgarium/docs=, shows as =docs=, a
 
 The page lists a notebook's notes, newest first, with a filter that matches titles and, after a =#=, tags.
 
-- The columns are Title, Folder, Tags, and Modified. Folder is the note's folder inside the notebook, and empty at its top. Tags are the note's ~#+FILETAGS~, as Org reads them.
-- A switch of two icons shows the notes as a list or as a tree. The tree shows the folders as rows that open, and drops the Folder column, which the rows already say. Icons, not a word, keep it from reading as a filter.
+- The columns are Title, Folder, Tags, and Modified in the list; the tree shows filenames (=plan.org=) under their folders (with Name, Tags, and Modified) and drops the Folder column, which the rows already say. Folder is the note's folder inside the notebook, and empty at its top. Tags are the note's ~#+FILETAGS~, as Org reads them.
+- A switch of two icons shows the notes as a list (by title) or as a tree (by filename and folder). Icons, not a word, keep it from reading as a filter.
 - There is no column for when a note was last opened. The recent notes keep at most 100, so most rows would have none. The dashboard lists the recent notes instead.
 - The tree shows every folder the notebook covers, with notes or without, while the filter is empty. A filter shows only the folders that hold a note it keeps.
 
 * A notebook's page changes its files
 
-| Row    | Commands                                                                                                  |
-|--------+-----------------------------------------------------------------------------------------------------------|
-| Note   | Open, Open in new window, Rename, Rename file (when titled), Move to trash, Show in file manager, Copy link |
-| Folder | New note here, New folder here, Rename, Move to trash, Show in file manager                               |
+| Row    | Commands                                                                                            |
+|--------+-----------------------------------------------------------------------------------------------------|
+| Note   | Open, Open in new window, Rename title, Rename file, Move to trash, Show in file manager, Copy link |
+| Folder | New note here, New folder here, Rename, Move to trash, Show in file manager                         |
 
-The bar has New note and New folder, which create inside the selected folder (or at the notebook's top when none is selected). F2 renames in place, Delete moves to the trash, and Shift+F10 shows the menu.
+The bar has New note and New folder, which create inside the selected folder (or at the notebook's top when none is selected). F2 renames in place (the filename in the tree, the title in the list, or the folder's name), Delete moves to the trash, and Shift+F10 shows the menu.
 
 - A note's title is its ~#+title:~, else its file's name (never its first heading).
-- A new note is =Untitled.org=, or =Untitled 2.org= and on, starting with a matching ~#+title:~ line, and opens at once. A new folder is =Untitled folder=, or =Untitled folder 2= and on. It shows in the tree with its name ready to type, and a filter that would hide it is cleared.
-- Rename (F2) edits what the row shows: on a titled note it updates ~#+title:~, and when the file's name matched the old title it renames the file to match as well; on an untitled note or a folder it renames the file or folder, keeping =.org= for notes. Rename file changes a titled note's file name without changing its ~#+title:~. A file or folder name must work on Windows, macOS, and Linux, and never replaces another file.
+- New note names the note in place inside the selected folder, creating =<name>.org= with a matching ~#+title:~ line and opening it on Enter (Escape cancels without leaving a file on disk). New folder makes =Untitled folder= (or =Untitled folder 2= and on) in the tree with its name ready to type, clearing any filter that would hide it.
+- Rename title sets or inserts ~#+title:~ without touching the file name on disk. Rename file renames the file on disk (keeping =.org= for notes) without touching ~#+title:~. A file or folder name must work on Windows, macOS, and Linux, and never replaces another file.
 - In the tree, a note or folder dragged onto a folder moves into it. Dropped on a note, it moves into that note's folder. Dropped below the rows, it moves to the notebook's top. Empty folders open and close as any folder does.
 - Move to trash uses the OS's trash, so it can be undone.
 - Renaming, moving, and moving to trash all work while a note is open in a window: open windows rebind to the new path (or leave a trashed note cleanly), history and recent notes follow, and expanded folders stay open.

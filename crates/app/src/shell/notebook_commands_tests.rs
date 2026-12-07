@@ -73,54 +73,60 @@ pub(super) fn selected(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Opt
 }
 
 #[test]
-fn f2_renames_synced_title_and_file_while_unsynced_edits_title_only_and_rename_file_moves_disk() {
+fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    // `plan.org` has `#+title: Quarterly planning` (stem != title): F2 edits `#+title:` only.
+    // Tree view is active by default and displays filenames: F2 renames the file without changing `#+title:`.
     cx.simulate_keystrokes("f2");
-    cx.simulate_input("Q2 roadmap");
+    cx.simulate_input("Q1 plan");
     cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert!(
-        work.join("meetings/plan.org").exists(),
-        "unsynced filename stays"
-    );
-    assert!(
-        fs::read_to_string(work.join("meetings/plan.org"))
-            .unwrap()
-            .starts_with("#+title: Q2 roadmap\n")
-    );
-    assert_eq!(error(&frame, cx), None);
-
-    // Explicit "Rename file" renames `plan.org` -> `Q1 plan.org` without changing `#+title:`.
-    let plan_id = runtime::encode_path(&work.join("meetings/plan.org"));
-    with_page(&frame, cx, |p, cx| {
-        p.rename_file_only = true;
-        p.rename(&plan_id, "Q1 plan", cx);
-    });
     cx.run_until_parked();
     let renamed = work.join("meetings/Q1 plan.org");
     assert!(renamed.exists() && !work.join("meetings/plan.org").exists());
     assert!(
         fs::read_to_string(&renamed)
             .unwrap()
-            .starts_with("#+title: Q2 roadmap\n")
+            .starts_with("#+title: Quarterly planning\n"),
+        "renaming the file leaves #+title: intact"
     );
+    assert_eq!(error(&frame, cx), None);
     let kept = cx.update(|_, cx| recent(cx).caret_of(&renamed));
     assert_eq!(kept, Some(7), "the recent notes follow, with the caret");
     assert_eq!(selected(&frame, cx), Some(runtime::encode_path(&renamed)));
 
-    // `standup.org` has `#+title: Standup` (stem matches title): F2 syncs BOTH title and file.
+    // Switch to List view (displays titles): F2 edits `#+title:` without renaming the file on disk.
+    with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
+    cx.run_until_parked();
+    let id = runtime::encode_path(&renamed);
+    with_page(&frame, cx, |p, cx| {
+        p.list.update(cx, |l, cx| l.select(&id.into(), cx));
+    });
+    cx.simulate_keystrokes("f2");
+    cx.simulate_input("Q2 roadmap");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(renamed.exists(), "editing title never renames the file");
+    assert!(
+        fs::read_to_string(&renamed)
+            .unwrap()
+            .starts_with("#+title: Q2 roadmap\n")
+    );
+    assert_eq!(error(&frame, cx), None);
+
+    // Even when stem matches title (`standup.org` / `#+title: Standup`), Rename title changes only `#+title:`.
     let standup_id = runtime::encode_path(&work.join("meetings/standup.org"));
     with_page(&frame, cx, |p, cx| {
-        p.rename(&standup_id, "Daily standup", cx)
+        p.rename_file_only = false;
+        p.rename(&standup_id, "Daily standup", cx);
     });
     cx.run_until_parked();
-    let synced = work.join("meetings/Daily standup.org");
-    assert!(synced.exists() && !work.join("meetings/standup.org").exists());
+    assert!(
+        work.join("meetings/standup.org").exists(),
+        "no silent filename sync"
+    );
     assert_eq!(
-        fs::read_to_string(&synced).unwrap(),
+        fs::read_to_string(work.join("meetings/standup.org")).unwrap(),
         "#+title: Daily standup\n"
     );
 }
@@ -186,9 +192,12 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     cx.update(|_, cx| crate::open_or_focus(standup, cx));
     cx.run_until_parked();
 
-    // Synced F2 rename of the open note updates #+title:, renames the file, rebinds the open window, and rewrites links!
+    // Rename file on the open note moves it on disk, rebinds the open window, and rewrites incoming links!
     let standup_id = runtime::encode_path(&work.join("meetings/standup.org"));
-    with_page(&frame, cx, |p, cx| p.rename(&standup_id, "Daily sync", cx));
+    with_page(&frame, cx, |p, cx| {
+        p.rename_file_only = true;
+        p.rename(&standup_id, "Daily sync", cx);
+    });
     cx.run_until_parked();
     let daily = work.join("meetings/Daily sync.org");
     assert!(daily.exists() && !work.join("meetings/standup.org").exists());
@@ -261,19 +270,43 @@ fn a_folder_renamed_takes_its_notes_and_the_recent_notes_follow() {
 }
 
 #[test]
-fn new_note_starts_an_untitled_note_with_title_and_opens_it() {
+fn new_note_names_in_place_cancels_on_escape_and_creates_with_title_on_enter() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    with_page(&frame, cx, |p, cx| p.new_note(work.clone(), cx));
+    let tree = frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Notebook(p) => p.read(cx).tree.clone(),
+        _ => unreachable!(),
+    });
+    // Starting New note and pressing Escape cancels cleanly without creating any file.
+    cx.update(|window, cx| tree.update(cx, |p, cx| p.new_note(work.clone(), window, cx)));
     cx.run_until_parked();
+    assert_eq!(
+        with_page(&frame, cx, |p, cx| p.list.read(cx).editing()).as_deref(),
+        Some(super::notebook_commands::NEW_NOTE_ID)
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!work.join("Untitled.org").exists());
+    assert_eq!(
+        with_page(&frame, cx, |p, _| p.pending_new_note.clone()),
+        None
+    );
+
+    // Typing a name and pressing Enter creates `<name>.org` with a matching `#+title:` and opens it.
+    cx.update(|window, cx| tree.update(cx, |p, cx| p.new_note(work.clone(), window, cx)));
+    cx.run_until_parked();
+    cx.simulate_input("Sprint plan");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let created = work.join("Sprint plan.org");
     let shown = frame.read_with(cx, |f, cx| {
         f.shell().map(|s| s.read(cx).path.as_path().to_path_buf())
     });
-    assert_eq!(shown, Some(work.join("Untitled.org")));
+    assert_eq!(shown, Some(created.clone()));
     assert_eq!(
-        fs::read_to_string(work.join("Untitled.org")).unwrap(),
-        "#+title: Untitled\n\n"
+        fs::read_to_string(&created).unwrap(),
+        "#+title: Sprint plan\n\n"
     );
 }
 

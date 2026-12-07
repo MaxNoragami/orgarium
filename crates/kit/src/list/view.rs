@@ -145,6 +145,10 @@ impl RenderOnce for List {
         let within = s.within.clone();
         let current = s.current.clone();
         let focused = s.held || within.contains_focused(window, cx);
+        let edit_field = look.editing.borrow().as_ref().map(|e| e.field.clone());
+        if let Some(f) = edit_field {
+            crate::field::apply_style(&f, &p, cx);
+        }
         let rows = Tree::new(&tree)
             .size_full()
             .list_style(StyleRefinement::default().size_full())
@@ -228,7 +232,7 @@ impl RenderOnce for List {
             }))
             .on_action(
                 window.listener_for(&self.state, |s, _: &crate::field::Escape, w, cx| {
-                    s.stop_editing(w, cx)
+                    s.cancel_editing(w, cx)
                 }),
             )
             .when(!self.headless, |d| d.child(header))

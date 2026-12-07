@@ -142,6 +142,14 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
     );
     assert!(!matches(&plan, "#release"));
     assert!(!matches(&plan, "standup"));
+    let renamed_file = Note {
+        path: PathBuf::from("/n/q1-notes.org"),
+        ..plan
+    };
+    assert!(
+        matches(&renamed_file, "q1-notes"),
+        "filter matches filenames too"
+    );
 }
 
 #[test]

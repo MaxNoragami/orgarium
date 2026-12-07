@@ -12,14 +12,15 @@ use runtime::CanonicalPath;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// Create a new untitled note in `dir` (with a matching `#+title:` line) and record it in the live index.
-pub(super) fn create_note(
+/// Create a new note named `name` in `dir` (with a matching `#+title:` line) and record it in the live index.
+pub(super) fn create_named_note(
     root: PathBuf,
     dir: PathBuf,
+    name: String,
     cx: &mut App,
 ) -> Task<Result<PathBuf, String>> {
     let made = runtime::spawn_io(cx, move || {
-        let (path, content) = runtime::create_untitled_note(&dir).map_err(|e| e.to_string())?;
+        let (path, content) = runtime::create_named_note(&dir, &name)?;
         let canon = CanonicalPath::resolve(&path).map_err(|e| e.to_string())?;
         Ok::<_, String>((canon, content))
     });
@@ -52,9 +53,8 @@ pub(super) fn create_folder(
     })
 }
 
-/// Rename a note by its displayed title: updates `#+title:` if titled (and syncs the file name when
-/// the file stem matched the old title), or renames the file if untitled. Works on open notes too.
-pub(super) fn rename_note(
+/// Set or insert `#+title:` for a note without renaming its file on disk. Works on open and closed notes.
+pub(super) fn rename_title(
     root: PathBuf,
     path: PathBuf,
     new_title: String,
@@ -62,76 +62,31 @@ pub(super) fn rename_note(
 ) -> Task<Result<PathBuf, String>> {
     let new_title = new_title.trim().to_owned();
     if new_title.is_empty() {
-        return Task::ready(Err("A name cannot be empty.".into()));
+        return Task::ready(Err("A title cannot be empty.".into()));
     }
     if new_title.contains(['\n', '\r']) {
-        return Task::ready(Err("A name must be one line.".into()));
+        return Task::ready(Err("A title must be one line.".into()));
     }
-    cx.spawn(async move |cx| rename_note_async(root, path, new_title, cx).await)
+    cx.spawn(async move |cx| rename_title_async(root, path, new_title, cx).await)
 }
 
-async fn rename_note_async(
+async fn rename_title_async(
     root: PathBuf,
     path: PathBuf,
     new_title: String,
     cx: &mut AsyncApp,
 ) -> Result<PathBuf, String> {
-    let open = cx.update(|cx| {
+    let (shell, leased) = cx.update(|cx| {
         let shell = live_shell_at(&path, cx);
         let leased = shell.as_ref().is_some_and(|s| s.read(cx).is_leased(cx));
-        let text = shell
-            .as_ref()
-            .map(|s| s.read(cx).page.read(cx).text().to_owned());
-        (shell, leased, text)
+        (shell, leased)
     });
-    let (shell, leased, live_text) = open;
     if leased {
         return Err("Close the open popup in the note first.".into());
     }
-    let text = match live_text {
-        Some(t) => t,
-        None => {
-            let p = path.clone();
-            cx.update(|cx| runtime::spawn_io(cx, move || std::fs::read_to_string(&p)))
-                .await
-                .map_err(|e| e.to_string())?
-        }
-    };
-    let Some(old_title) = notebook::explicit_title_in(&text) else {
-        let next = notebook::renamed_path(&path, &new_title, true)?;
-        if next == path {
-            return Ok(path);
-        }
-        move_path_async(root, path, next.clone(), cx).await?;
-        return Ok(next);
-    };
-    let synced_target = if notebook::stem_matches_title(&notebook::stem(&path), &old_title) {
-        planned_synced_path(&path, &new_title)?
-    } else {
-        None
-    };
-    if let Some(ref target) = synced_target {
-        let (f, t) = (path.clone(), target.clone());
-        cx.update(|cx| runtime::spawn_io(cx, move || runtime::check_free(&f, &t)))
-            .await
-            .map_err(|e| e.to_string())?;
-    }
     apply_title_update(&root, &path, shell, &new_title, cx).await?;
-    if let Some(next) = synced_target {
-        move_path_async(root, path, next.clone(), cx).await?;
-        Ok(next)
-    } else {
-        cx.update(refresh_dashboards);
-        Ok(path)
-    }
-}
-
-fn planned_synced_path(path: &Path, new_title: &str) -> Result<Option<PathBuf>, String> {
-    let Some(stem) = notebook::sanitize_filename(new_title) else {
-        return Ok(None);
-    };
-    let next = notebook::renamed_path(path, &stem, true)?;
-    Ok((next != path).then_some(next))
+    cx.update(refresh_dashboards);
+    Ok(path)
 }
 
 async fn apply_title_update(

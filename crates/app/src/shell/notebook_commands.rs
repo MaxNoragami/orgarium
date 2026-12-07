@@ -44,8 +44,9 @@ enum Action {
     OpenNewWindow,
     NewNoteHere,
     NewFolderHere,
-    Rename,
+    RenameTitle,
     RenameFile,
+    RenameFolder,
     Trash,
     Reveal,
     CopyLink,
@@ -53,6 +54,8 @@ enum Action {
 
 /// Folder row ids are this prefix plus the folder's path in the notebook.
 pub(super) const FOLDER_ID: &str = "folder:";
+/// Sentinel row id for an in-place new note currently being named.
+pub(super) const NEW_NOTE_ID: &str = "new-note:";
 
 impl NotebookTree {
     fn row(&self, id: &str) -> Option<Row> {
@@ -73,31 +76,19 @@ impl NotebookTree {
             return;
         };
         let entries: Vec<(&'static str, Action)> = match &row {
-            Row::Note(p) => {
-                let titled = self
-                    .notes
-                    .iter()
-                    .find(|n| &n.path == p)
-                    .is_some_and(|n| n.titled);
-                let mut v = vec![
-                    ("Open", Action::Open),
-                    ("Open in new window", Action::OpenNewWindow),
-                    ("Rename", Action::Rename),
-                ];
-                if titled {
-                    v.push(("Rename file", Action::RenameFile));
-                }
-                v.extend([
-                    ("Move to trash", Action::Trash),
-                    ("Show in file manager", Action::Reveal),
-                    ("Copy link", Action::CopyLink),
-                ]);
-                v
-            }
+            Row::Note(_) => vec![
+                ("Open", Action::Open),
+                ("Open in new window", Action::OpenNewWindow),
+                ("Rename title", Action::RenameTitle),
+                ("Rename file", Action::RenameFile),
+                ("Move to trash", Action::Trash),
+                ("Show in file manager", Action::Reveal),
+                ("Copy link", Action::CopyLink),
+            ],
             Row::Folder(_) => vec![
                 ("New note here", Action::NewNoteHere),
                 ("New folder here", Action::NewFolderHere),
-                ("Rename", Action::Rename),
+                ("Rename", Action::RenameFolder),
                 ("Move to trash", Action::Trash),
                 ("Show in file manager", Action::Reveal),
             ],
@@ -145,10 +136,11 @@ impl NotebookTree {
             (Row::Note(p), Action::OpenNewWindow) => {
                 super::dashboard_commands::open_new_window(p, cx)
             }
-            (Row::Folder(p), Action::NewNoteHere) => self.new_note(p, cx),
+            (Row::Folder(p), Action::NewNoteHere) => self.new_note(p, window, cx),
             (Row::Folder(p), Action::NewFolderHere) => self.new_folder(p, cx),
-            (_, Action::Rename) => self.start_rename(&id, window, cx),
+            (_, Action::RenameTitle) => self.start_rename_title(&id, window, cx),
             (_, Action::RenameFile) => self.start_rename_file(&id, window, cx),
+            (_, Action::RenameFolder) => self.start_rename(&id, window, cx),
             (_, Action::Trash) => self.trash(&id, cx),
             (Row::Note(p) | Row::Folder(p), Action::Reveal) => cx.reveal_path(&p),
             (Row::Note(p), Action::CopyLink) => self.copy_link(&p, cx),
@@ -167,30 +159,43 @@ impl NotebookTree {
         }
     }
 
-    /// F2 / Rename: edit what the row shows (the note's title, or the folder's name) in place.
+    /// F2: edits what the active view shows — filename in tree view, title in list view, or folder name.
     pub(super) fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.row(id) else {
+        match self.row(id) {
+            Some(Row::Note(_)) if self.tree() => self.start_rename_file(id, window, cx),
+            Some(Row::Note(_)) => self.start_rename_title(id, window, cx),
+            Some(Row::Folder(p)) => {
+                self.rename_file_only = true;
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.list
+                    .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+            }
+            None => {}
+        }
+    }
+
+    /// Rename title: edit `#+title:` in place without renaming the file on disk.
+    pub(super) fn start_rename_title(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Row::Note(p)) = self.row(id) else {
             return;
         };
         self.rename_file_only = false;
-        let name = match &row {
-            Row::Note(p) => self
-                .notes
-                .iter()
-                .find(|n| &n.path == p)
-                .map(|n| n.title.clone())
-                .unwrap_or_else(|| {
-                    p.file_stem()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                }),
-            Row::Folder(p) => p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-        };
-        let id = SharedString::from(id.to_owned());
-        self.list.update(cx, |l, cx| l.edit(id, &name, window, cx));
+        let name = self
+            .notes
+            .iter()
+            .find(|n| n.path == p)
+            .map(|n| n.title.clone())
+            .unwrap_or_else(|| notebook::stem(&p));
+        self.list
+            .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
     }
 
     /// Rename file: edit the file's stem on disk without modifying `#+title:`.
@@ -204,15 +209,15 @@ impl NotebookTree {
             return;
         };
         self.rename_file_only = true;
-        let name = p
-            .file_stem()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let id = SharedString::from(id.to_owned());
-        self.list.update(cx, |l, cx| l.edit(id, &name, window, cx));
+        let name = notebook::stem(&p);
+        self.list
+            .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
     }
 
     pub(super) fn rename(&mut self, id: &str, to: &str, cx: &mut Context<Self>) {
+        if id == NEW_NOTE_ID {
+            return self.commit_new_note(to, cx);
+        }
         let file_only = std::mem::take(&mut self.rename_file_only);
         let Some(row) = self.row(id) else {
             return;
@@ -220,7 +225,7 @@ impl NotebookTree {
         let from = row.path().clone();
         let root = self.root.clone();
         let task = match &row {
-            Row::Note(_) if !file_only => files::rename_note(root, from, to.to_owned(), cx),
+            Row::Note(_) if !file_only => files::rename_title(root, from, to.to_owned(), cx),
             Row::Note(_) => files::rename_file(root, from, to.to_owned(), true, cx),
             Row::Folder(_) => files::rename_file(root, from, to.to_owned(), false, cx),
         };
@@ -272,9 +277,62 @@ impl NotebookTree {
         self.after(task, |_, _| {}, cx);
     }
 
-    pub(super) fn new_note(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
-        let task = files::create_note(self.root.clone(), dir, cx);
-        self.after_path(task, |_, path, cx| cx.emit(NotebookEvent::Open(path)), cx);
+    /// Starts naming a new note in place inside `dir`. Creating and opening happen on Enter; Escape cancels cleanly.
+    pub(super) fn new_note(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        if !self.filter.read(cx).value().is_empty() {
+            self.filter
+                .update(cx, |f, cx| f.set_value(String::new(), window, cx));
+        }
+        self.pending_new_note = Some(dir);
+        self.show(cx);
+        let id: SharedString = NEW_NOTE_ID.into();
+        self.list.update(cx, |l, cx| {
+            l.select(&id, cx);
+            l.edit(id, "", window, cx);
+        });
+    }
+
+    pub(super) fn cancel_pending_new_note(&mut self, cx: &mut Context<Self>) {
+        if self.pending_new_note.take().is_some() {
+            self.show(cx);
+        }
+    }
+
+    pub(super) fn draft_row(
+        &self,
+        view: super::notebook_rows::View,
+    ) -> Option<(String, ui_kit::Row)> {
+        let dir = self.pending_new_note.as_ref()?;
+        let folder = super::notebook_rows::relative(&self.root, dir);
+        let row = ui_kit::Row {
+            id: NEW_NOTE_ID.into(),
+            cells: vec!["".into()],
+            icon: view.tree.then_some(ui_kit::Icon::FileText),
+            ..ui_kit::Row::default()
+        };
+        Some((folder, row))
+    }
+
+    fn commit_new_note(&mut self, raw: &str, cx: &mut Context<Self>) {
+        let Some(dir) = self.pending_new_note.take() else {
+            return;
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return self.show(cx);
+        }
+        let task = files::create_named_note(self.root.clone(), dir, trimmed.to_owned(), cx);
+        self.show(cx);
+        self.after_path(
+            task,
+            |p, path, cx| {
+                p.reveal = Some(p.id(&Row::Note(path.clone())));
+                p.show(cx);
+                cx.emit(NotebookEvent::Open(path));
+            },
+            cx,
+        );
     }
 
     /// Creates a folder in `dir`, shows it in the tree, and edits its name.

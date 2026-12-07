@@ -73,12 +73,12 @@ impl NotebookPage {
     ) -> Button {
         Button::new(id, text, style::palette())
             .icon(icon)
-            .on_click(cx.listener(move |p, _, _, cx| {
+            .on_click(cx.listener(move |p, _, window, cx| {
                 p.tree.update(cx, |t, cx| {
                     let dir = t.target_dir(cx);
                     match folder {
                         true => t.new_folder(dir, cx),
-                        false => t.new_note(dir, cx),
+                        false => t.new_note(dir, window, cx),
                     }
                 })
             }))

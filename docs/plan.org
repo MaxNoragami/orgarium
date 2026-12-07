@@ -22,7 +22,7 @@ The work under way and what comes after it, kept here so it survives a change of
 * Now: file modeling and link-safe moves (branch ~file-model~)
 
 - [done] Link-safe moves and renames (step 4d): moving, renaming, or trashing a note or folder works while notes are open, rebinds open windows and history, and rewrites affected ~file:~ links (incoming and outgoing, in open and closed notes).
-- [done] Titles and filenames: a note's title is its ~#+title:~, else its file stem (no first-heading fallback); new notes start with a matching ~#+title:~ line; Rename (F2) edits ~#+title:~ and syncs the filename when it matched the old title, and Rename file changes only the file name.
+- [done] Titles and filenames: a note's title is its ~#+title:~, else its file stem (no first-heading fallback); tree view shows filenames (=plan.org=) while list view shows titles; Rename title and Rename file are separate explicit commands (F2 matches the active view); New note names the note in place with a matching ~#+title:~ line.
 - [done] Tree and folder fixes: empty folders expand and collapse cleanly, folder expansion survives renames/moves, drag highlights only valid drop targets, New note / New folder respect the selected folder, Home's drawer stays live, and the initial-scan race on live updates is fixed.
 
 * Next steps
@@ -31,7 +31,6 @@ The work under way and what comes after it, kept here so it survives a change of
    - the banner: the logo's woven O and r beginning "Orgarium", drawn by ~assets/logo/draw.py~ as two layers (wires in the accent, letters in the ink); maybe in the spine's header cell;
    - the header mark: the logo at icon weight, grey at rest, fading to its colours on hover;
    - the app's own dialog (~ui_kit::prompt~) for every ~window.prompt~, in place of GPUI's stock one on Linux;
-   - naming a new note in place, rather than ~Untitled.org~ then a rename; decide.
 2. The dashboard as sections, so the agenda can join it; the agenda and calendar across notebooks (~docs/notebooks.org~).
 3. One model for commands and keys: a palette naming every command, keys as ways to run them, leader keys on top (~docs/vision.org~).
 4. Review the tooltips of the editor's date picker and link bar against the rule.
