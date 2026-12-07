@@ -6,7 +6,7 @@ use gpui::{App, Context, EventEmitter, Window};
 use gpui_base::History;
 use notebook::{LinkTarget, parse_link};
 use runtime::{CanonicalPath, SaveError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A note left, and the caret to put back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +77,11 @@ impl Trail {
         }
     }
 
+    /// Replace the current screen in place (e.g. after trashing the open note).
+    pub fn replace_current(&mut self, screen: Screen) {
+        self.0.replace_current(screen);
+    }
+
     /// Left `from`, as it was then, for `to`: what was ahead is dropped.
     pub fn followed(&mut self, from: Screen, to: Screen) {
         self.0.replace_current(from);
@@ -106,6 +111,46 @@ impl Trail {
             n += 1;
             n - 1 != gone
         });
+    }
+
+    /// Rewrite any note/notebook paths in the history when `from` moves to `to`.
+    pub fn moved(&mut self, from: &Path, to: &Path) {
+        let remap_screen = |s: &Screen| match s {
+            Screen::Note(v) => match notebook::remap_path(v.path.as_path(), from, to) {
+                Some(next) => Screen::Note(Visit {
+                    path: CanonicalPath::from_resolved(next),
+                    caret: v.caret,
+                }),
+                None => s.clone(),
+            },
+            Screen::Notebook(l) => match notebook::remap_path(&l.root, from, to) {
+                Some(next) => Screen::Notebook(Listing {
+                    root: next,
+                    ..l.clone()
+                }),
+                None => s.clone(),
+            },
+            Screen::Dashboard => Screen::Dashboard,
+        };
+        let back: Vec<Screen> = self.0.entries().map(remap_screen).collect();
+        let fwd: Vec<Screen> = self.0.forward_entries().map(remap_screen).collect();
+        let mut next = History::new();
+        for s in back {
+            next.push(s);
+        }
+        for s in &fwd {
+            next.push(s.clone());
+        }
+        for _ in 0..fwd.len() {
+            let _ = next.back();
+        }
+        self.0 = next;
+    }
+
+    /// Drop every note entry at or under `path` (e.g. after moving it to the trash).
+    pub fn forget_under(&mut self, path: &Path) {
+        self.0
+            .retain(|s| !matches!(s, Screen::Note(v) if v.path.as_path().starts_with(path)));
     }
 
     /// The screens behind and ahead, the nearest last in each.

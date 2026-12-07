@@ -11,6 +11,7 @@ use gpui::{
 };
 use gpui_base::{Scrollbar, Tree};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 /// The list `state` draws, in the colours of `p`.
@@ -107,6 +108,7 @@ pub(super) struct Look {
     /// Whether any row has an icon, so the first title leaves room for it.
     pub(super) icons: bool,
     pub(super) editing: Rc<RefCell<Option<Editing>>>,
+    pub(super) expanded: Rc<RefCell<HashSet<SharedString>>>,
     pub(super) anchor: Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
 }
 
@@ -133,6 +135,7 @@ impl RenderOnce for List {
             open_on_click: self.open_on_click,
             icons,
             editing: s.editing.clone(),
+            expanded: s.expanded.clone(),
             anchor: s.anchor.clone(),
         };
         let has_rows = tree.read(cx).entry(0).is_some();
@@ -142,6 +145,10 @@ impl RenderOnce for List {
         let within = s.within.clone();
         let current = s.current.clone();
         let focused = s.held || within.contains_focused(window, cx);
+        let edit_field = look.editing.borrow().as_ref().map(|e| e.field.clone());
+        if let Some(f) = edit_field {
+            crate::field::apply_style(&f, &p, cx);
+        }
         let rows = Tree::new(&tree)
             .size_full()
             .list_style(StyleRefinement::default().size_full())
@@ -183,7 +190,12 @@ impl RenderOnce for List {
             .when(self.movable, |d| drag::top(d, &self.state));
         let (menu, removable) = (self.menu, self.removable || self.by_key);
         // With no row selected, Down starts at the first row and Up at the last, rather than one past them.
-        let (down, up) = (self.state.clone(), self.state.clone());
+        let (down, up, right, left) = (
+            self.state.clone(),
+            self.state.clone(),
+            self.state.clone(),
+            self.state.clone(),
+        );
         div()
             .track_focus(&within)
             .capture_action(move |_: &gpui_base::actions::SelectDown, _, cx| {
@@ -191,6 +203,12 @@ impl RenderOnce for List {
             })
             .capture_action(move |_: &gpui_base::actions::SelectUp, _, cx| {
                 up.update(cx, |s, cx| s.select_end(true, cx));
+            })
+            .capture_action(move |_: &gpui_base::actions::SelectRight, _, cx| {
+                right.update(cx, |s, cx| s.arrow_empty_folder(true, cx));
+            })
+            .capture_action(move |_: &gpui_base::actions::SelectLeft, _, cx| {
+                left.update(cx, |s, cx| s.arrow_empty_folder(false, cx));
             })
             .size_full()
             .flex()
@@ -214,7 +232,7 @@ impl RenderOnce for List {
             }))
             .on_action(
                 window.listener_for(&self.state, |s, _: &crate::field::Escape, w, cx| {
-                    s.stop_editing(w, cx)
+                    s.cancel_editing(w, cx)
                 }),
             )
             .when(!self.headless, |d| d.child(header))

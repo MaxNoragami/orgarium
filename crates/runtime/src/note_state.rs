@@ -166,6 +166,16 @@ impl NoteState {
             (Phase::Synced, IoSlot::Idle, None, false);
     }
 
+    /// Clear any in-flight read after this note's file moved to a new path, bumping `op_seq`
+    /// so stale completions for the old path are ignored.
+    pub fn rebound(&mut self) {
+        self.op_seq += 1;
+        if matches!(self.io, IoSlot::Reading { .. }) {
+            self.io = IoSlot::Idle;
+        }
+        self.disk_recheck = false;
+    }
+
     pub fn is_saving(&self) -> bool {
         matches!(self.io, IoSlot::Writing { .. }) || self.pending_save.is_some()
     }

@@ -3,16 +3,31 @@ use crate::Palette;
 use gpui::{App, Entity, Focusable, IntoElement, ParentElement, Styled, Window, div, px};
 /// The field's Escape, which it passes on when it has nothing of its own to undo, such as a selection.
 pub use gpui_base::input::Escape;
-use gpui_base::input::Input;
+use gpui_base::input::{Input, InputEditorStyle};
 pub use gpui_base::input::{InputEvent, InputState};
+
+/// Apply `p` to an [`InputState`] so its text, caret, placeholder, and selection highlight match the palette.
+pub(crate) fn apply_style(state: &Entity<InputState>, p: &Palette, cx: &mut App) {
+    let style = InputEditorStyle {
+        foreground: p.ink,
+        muted_foreground: p.muted,
+        background: p.paper,
+        border: p.edge,
+        selection: p.ring.opacity(0.28),
+        caret: p.ink,
+        ..InputEditorStyle::default()
+    };
+    state.update(cx, |s, _| s.set_editor_style(style));
+}
 
 /// The field for `state`, in the colours and face of `p`.
 pub fn field(
     state: &Entity<InputState>,
     p: &Palette,
     window: &Window,
-    cx: &App,
+    cx: &mut App,
 ) -> impl IntoElement {
+    apply_style(state, p, cx);
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
     div()
         .w_full()

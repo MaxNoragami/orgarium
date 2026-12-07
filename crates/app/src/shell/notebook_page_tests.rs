@@ -126,6 +126,7 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
     let note = |title: &str, tags: &[&str]| Note {
         path: PathBuf::from(format!("/n/{title}.org")),
         title: title.into(),
+        titled: false,
         folder: String::new(),
         tags: tags.iter().map(|t| t.to_string()).collect(),
         id: None,
@@ -141,6 +142,14 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
     );
     assert!(!matches(&plan, "#release"));
     assert!(!matches(&plan, "standup"));
+    let renamed_file = Note {
+        path: PathBuf::from("/n/q1-notes.org"),
+        ..plan
+    };
+    assert!(
+        matches(&renamed_file, "q1-notes"),
+        "filter matches filenames too"
+    );
 }
 
 #[test]

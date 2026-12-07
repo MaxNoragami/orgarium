@@ -103,6 +103,7 @@ pub struct Shell {
     pub(super) page: Entity<TextPage>,
     pub(super) store: Entity<DocumentStore>,
     pub(super) error: Option<String>,
+    pub(super) last_title: String,
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,
     pub(super) notebook: Entity<Notebook>,
@@ -132,7 +133,12 @@ pub(super) enum Arrival {
 }
 
 impl Shell {
-    /// The file's name: the header shows where the note lives; its title is on the page.
+    /// The note's displayed title (`#+title:` if present, else the file's stem).
+    pub(super) fn title(&self, cx: &gpui::App) -> String {
+        notebook::title(self.page.read(cx).editor.note.doc(), self.path.as_path())
+    }
+
+    /// The file's stem on disk.
     pub(super) fn name(&self) -> String {
         self.path.file_stem()
     }

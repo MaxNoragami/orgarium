@@ -113,6 +113,20 @@ impl Frame {
         self.focus_page(window, cx);
     }
 
+    /// Replace what the window shows (e.g. after trashing the open note) without leaving it in history.
+    pub(super) fn replace_shown(
+        &mut self,
+        shown: Shown,
+        screen: Screen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.history.replace_current(screen);
+        self.show(shown, window, cx);
+        self.settle_focus(window, cx);
+        cx.notify();
+    }
+
     fn on_moved(
         &mut self,
         _: &Entity<Shell>,

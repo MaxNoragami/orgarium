@@ -1,5 +1,5 @@
 //! The dashboard: the notes opened lately, newest first, and a way to open others. Notebooks are the spine's tabs.
-use super::registry::{listed, names, recent};
+use super::registry::{indexed_note, listed, names, recent};
 use super::shown;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, FontWeight, IntoElement, ParentElement,
@@ -30,6 +30,11 @@ pub(super) struct Entry {
     pub notebook: String,
     pub tags: Vec<String>,
     pub modified: Option<SystemTime>,
+}
+
+struct CachedSummary {
+    title: String,
+    tags: Vec<String>,
 }
 
 const TITLE: usize = 0;
@@ -96,7 +101,7 @@ impl Dashboard {
         let columns = keys.iter().map(|k| column(*k)).collect();
         let list = cx.new(|cx| ListState::new(columns, cx));
         let paths: Vec<PathBuf> = recent(cx).0.into_iter().map(|n| n.path).collect();
-        let entries: Vec<Entry> = paths.iter().map(|p| unread(p)).collect();
+        let entries: Vec<Entry> = paths.iter().map(|p| initial_entry(p, cx)).collect();
         list.update(cx, |l, cx| l.set_rows(&rows(&entries, &keys), cx));
         let _events = cx.subscribe_in(&list, window, |d, _, e: &ListEvent, w, cx| {
             d.on_recent(e, w, cx)
@@ -116,14 +121,34 @@ impl Dashboard {
         dashboard
     }
 
-    /// Read each recent note's file, and what notebook it is in, off the main thread, then list the notes so.
+    /// Reload the recent list from the registry so Home's drawer and the dashboard stay live.
+    pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
+        let paths: Vec<PathBuf> = recent(cx).0.into_iter().map(|n| n.path).collect();
+        self.entries = paths.iter().map(|p| initial_entry(p, cx)).collect();
+        self.show(cx);
+        self.read_entries(cx);
+    }
+
+    /// Read each recent note's metadata (and parse unindexed notes) off the main thread, then list them.
     pub(super) fn read_entries(&mut self, cx: &mut Context<Self>) {
-        let paths: Vec<PathBuf> = self.entries.iter().map(|e| e.path.clone()).collect();
+        let items: Vec<(PathBuf, Option<CachedSummary>)> = self
+            .entries
+            .iter()
+            .map(|e| {
+                let cached = indexed_note(&e.path, cx).map(|n| CachedSummary {
+                    title: n.title,
+                    tags: n.tags,
+                });
+                (e.path.clone(), cached)
+            })
+            .collect();
         let (folders, names) = (listed(cx), names(cx));
         let read = runtime::spawn_io(cx, move || {
             let home = shown::home();
-            let read = |p: &PathBuf| entry(p, &folders, &names, home.as_deref());
-            paths.iter().map(read).collect::<Vec<_>>()
+            items
+                .into_iter()
+                .map(|(p, cached)| entry(&p, cached, &folders, &names, home.as_deref()))
+                .collect::<Vec<_>>()
         });
         self._read = Some(cx.spawn(async move |this, cx| {
             let entries = read.await;
@@ -257,28 +282,42 @@ fn bar(title: &'static str, button: ui_kit::Button) -> impl IntoElement {
         .child(button)
 }
 
+/// A note seeded from the live index when available, else its file name until read.
+fn initial_entry(path: &Path, cx: &gpui::App) -> Entry {
+    let mut e = unread(path);
+    if let Some(note) = indexed_note(path, cx) {
+        (e.title, e.tags) = (note.title, note.tags);
+    }
+    e
+}
+
 /// A note before its file is read: its file name and nothing else.
 fn unread(path: &Path) -> Entry {
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
     Entry {
         path: path.to_path_buf(),
-        title: stem.unwrap_or_default(),
+        title: notebook::stem(path),
         notebook: String::new(),
         tags: Vec::new(),
         modified: None,
     }
 }
 
-/// A note with its file read: its title and tags, its notebook's name, and when it changed.
+/// A note with its file metadata read: reuses indexed title/tags when available, else parses disk.
 fn entry(
     path: &Path,
+    cached: Option<CachedSummary>,
     listed: &[PathBuf],
     names: &std::collections::HashMap<PathBuf, String>,
     home: Option<&Path>,
 ) -> Entry {
     let mut e = unread(path);
-    if let Ok(summary) = notebook::read_summary(path) {
-        (e.title, e.tags) = (summary.title, summary.tags);
+    match cached {
+        Some(CachedSummary { title, tags }) => (e.title, e.tags) = (title, tags),
+        None => {
+            if let Ok(summary) = notebook::read_summary(path) {
+                (e.title, e.tags) = (summary.title, summary.tags);
+            }
+        }
     }
     e.modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
     if let Scope::Folder(root) = Scope::for_note(path, listed) {

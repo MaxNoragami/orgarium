@@ -407,3 +407,45 @@ async fn reload_is_not_overwritten_by_pending_flush_waiter(cx: &mut TestAppConte
         assert_eq!(s.state(&path).map(|st| &st.phase), Some(&Phase::Synced));
     });
 }
+
+#[gpui::test]
+async fn rebind_under_preserves_dirty_edits_and_avoids_missing_conflict(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let old = CanonicalPath::resolve(&root.join("a.org")).unwrap();
+    let next = CanonicalPath::from_resolved(root.join("b.org"));
+    fs::write(old.as_path(), "v0").unwrap();
+    let base = read_note(&old).unwrap();
+    let buf = Arc::new(Mutex::new((0u64, "v0".to_owned())));
+    let store = cx.new(|_| {
+        let mut s = DocumentStore::new();
+        s.register(old.clone(), base, 0, buf_reader(&buf));
+        s
+    });
+
+    // Rename on disk and rebind open doc; watcher firing on old path must not cause Missing conflict.
+    fs::rename(old.as_path(), next.as_path()).unwrap();
+    let moved = store.update(cx, |s, cx| {
+        s.rebind_under(old.as_path(), next.as_path(), cx)
+    });
+    assert_eq!(moved, vec![(old.clone(), next.clone())]);
+    store.update(cx, |s, cx| {
+        s.notify_watch_event(
+            &runtime::WatchEvent::Changed(vec![old.as_path().to_path_buf()]),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert!(s.state(&old).is_none());
+        assert_eq!(s.state(&next).map(|st| &st.phase), Some(&Phase::Synced));
+    });
+
+    // Subsequent edits save to the new path.
+    *buf.lock().unwrap() = (1, "v1".to_owned());
+    store.update(cx, |s, cx| s.send(&next, Input::Edited { rev: 1 }, cx));
+    cx.executor().advance_clock(AUTOSAVE_DELAY);
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(next.as_path()).unwrap(), "v1");
+    assert!(!old.as_path().exists());
+}

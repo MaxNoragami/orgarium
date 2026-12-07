@@ -1,6 +1,7 @@
 //! File operations.
-use super::files::{
-    check_name, create_folder, create_untitled, rename_no_overwrite, renamed_path, to_trash,
+use notebook::{check_name, renamed_path};
+use runtime::{
+    create_folder, create_named_note, create_untitled_note, rename_no_overwrite, to_trash,
 };
 use std::fs;
 use std::path::Path;
@@ -58,13 +59,22 @@ fn a_rename_never_goes_over_a_file_but_may_change_only_the_case() {
 }
 
 #[test]
-fn a_new_note_takes_the_first_free_name() {
+fn a_new_note_takes_the_first_free_name_with_a_matching_title() {
     let dir = tempfile::tempdir().unwrap();
-    let first = create_untitled(dir.path()).unwrap();
-    let second = create_untitled(dir.path()).unwrap();
+    let (first, first_text) = create_untitled_note(dir.path()).unwrap();
+    let (second, second_text) = create_untitled_note(dir.path()).unwrap();
     assert_eq!(first, dir.path().join("Untitled.org"));
     assert_eq!(second, dir.path().join("Untitled 2.org"));
-    assert_eq!(fs::read_to_string(&first).unwrap(), "");
+    assert_eq!(first_text, "#+title: Untitled\n\n");
+    assert_eq!(second_text, "#+title: Untitled 2\n\n");
+    assert_eq!(fs::read_to_string(&first).unwrap(), "#+title: Untitled\n\n");
+    let (named, text) = create_named_note(dir.path(), "Sprint plan").unwrap();
+    assert_eq!(named, dir.path().join("Sprint plan.org"));
+    assert_eq!(text, "#+title: Sprint plan\n\n");
+    assert!(
+        create_named_note(dir.path(), "Sprint plan").is_err(),
+        "never overwrites an existing note"
+    );
 }
 
 #[test]

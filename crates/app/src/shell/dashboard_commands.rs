@@ -50,7 +50,10 @@ impl Dashboard {
                     self.run(Row::Recent(p), 3, cx);
                 }
             }
-            ListEvent::Rename(_) | ListEvent::Renamed { .. } | ListEvent::Moved { .. } => {}
+            ListEvent::Rename(_)
+            | ListEvent::Renamed { .. }
+            | ListEvent::EditCancelled
+            | ListEvent::Moved { .. } => {}
         }
     }
 
