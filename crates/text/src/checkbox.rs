@@ -1,13 +1,12 @@
 //! A checkbox toggled as `org-toggle-checkbox` toggles it: the boxes of parent items follow their children, `:ORDERED:` holds a box until the ones before it are ticked, and the statistics cookies of the section count again. The lists are read once, and only the marks and cookies that end up different are written, in one undo step.
 use crate::edit::TextEditor;
-use crate::lists::{List, Lists};
-use org_model::{AtomKind, BlockKind, DrawerBody, ListItem};
-use org_syntax::spans::{SpanKind, spans};
+use crate::lists::List;
+use org_model::{BlockKind, DrawerBody, ListItem};
 use std::collections::HashMap;
 use std::ops::Range;
 
 /// A range to replace, its new text, and the heading whose tags keep their column.
-type Edit = (Range<usize>, String, Option<usize>);
+pub(crate) type Edit = (Range<usize>, String, Option<usize>);
 
 impl TextEditor {
     /// Tick or untick the checkbox of the list item the caret is in; false when it has none or `:ORDERED:` holds it.
@@ -35,8 +34,7 @@ impl TextEditor {
             return false;
         }
         let mut edits = self.box_edits(&boxes);
-        let blocks = heading.into_iter().chain(body);
-        edits.extend(self.cookie_edits(blocks, &lists, &boxes));
+        edits.extend(self.checkbox_cookie_edits(heading, body, &boxes));
         if edits.is_empty() {
             return true;
         }
@@ -110,72 +108,6 @@ impl TextEditor {
             }
         }
         out
-    }
-
-    /// The edits that give every statistics cookie in `blocks`, a section, its new count, where it differs, as `org-update-checkbox-count` counts.
-    fn cookie_edits(
-        &self,
-        blocks: impl Iterator<Item = usize>,
-        lists: &Lists,
-        boxes: &HashMap<usize, char>,
-    ) -> Vec<Edit> {
-        let mark = |b: usize| boxes.get(&b).copied().or_else(|| self.item(b)?.checkbox());
-        let count = |list: &List, parent: Option<usize>| {
-            let marks: Vec<char> = list.children(parent).filter_map(mark).collect();
-            (marks.iter().filter(|c| **c == 'X').count(), marks.len())
-        };
-        let mut whole = None;
-        let mut out = Vec::new();
-        for j in blocks {
-            let on_heading = matches!(self.note.doc().blocks[j].kind, BlockKind::Heading(_));
-            for (r, percent) in self.cookies(j) {
-                let (on, all) = match lists.of(j) {
-                    Some((list, _, k)) => count(list, Some(k)),
-                    None => *whole.get_or_insert_with(|| {
-                        let counts = lists.lists.iter().map(|l| count(l, None));
-                        counts.fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
-                    }),
-                };
-                let text = match percent {
-                    true => format!("[{}%]", 100 * on / all.max(1)),
-                    false => format!("[{on}/{all}]"),
-                };
-                if self.text()[r.clone()] != text {
-                    out.push((r, text, on_heading.then_some(j)));
-                }
-            }
-        }
-        out
-    }
-
-    /// Where block `j`'s statistics cookies are, and whether each is a percentage: in a heading's title, a paragraph, or a list item's text.
-    fn cookies(&self, j: usize) -> Vec<(Range<usize>, bool)> {
-        let Some((block, lines)) = self.note.block(j) else {
-            return Vec::new();
-        };
-        let within = match &block.kind {
-            BlockKind::Heading(_) => match self.heading_line(j) {
-                Some(l) => l.at + l.parts.title.start..l.at + l.parts.title.end,
-                None => return Vec::new(),
-            },
-            BlockKind::ListItem(it) => lines.start + it.indent.len() + it.marker.len()..lines.end,
-            BlockKind::Paragraph(_) => lines,
-            _ => return Vec::new(),
-        };
-        let text = &self.text()[within.clone()];
-        if !text.contains(['%', '/']) {
-            return Vec::new();
-        }
-        spans(text)
-            .into_iter()
-            .filter_map(|s| match s.kind {
-                SpanKind::Atom(AtomKind::Cookie(c)) => Some((
-                    within.start + s.range.start..within.start + s.range.end,
-                    c.ends_with('%'),
-                )),
-                _ => None,
-            })
-            .collect()
     }
 }
 

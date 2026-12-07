@@ -33,6 +33,21 @@ impl List {
             .map(|&k| self.items[k].0)
     }
 
+    /// Every descendant item block under item `parent`, excluding `parent` itself.
+    pub fn descendants(&self, parent: usize) -> Vec<usize> {
+        let mut out = Vec::new();
+        let mut stack = vec![parent];
+        while let Some(p) = stack.pop() {
+            if let Some(kids) = self.kids.get(p) {
+                for &k in kids {
+                    out.push(self.items[k].0);
+                    stack.push(k);
+                }
+            }
+        }
+        out
+    }
+
     fn push(&mut self, block: usize, ind: usize, parent: Option<usize>) {
         self.items.push((block, ind, parent));
         self.kids.push(Vec::new());
@@ -67,7 +82,44 @@ impl Lists {
     }
 }
 
+/// Direct lists of one container (excluding nested quotes) and the innermost list item holding each direct block.
+pub(crate) struct DirectLists {
+    pub lists: Vec<List>,
+    /// For each block `j` in the container (`j - start`), its holding `(list_idx, item_idx)`.
+    pub holder: Vec<Option<(usize, usize)>>,
+}
+
 impl Note {
+    /// Direct lists among `blocks` (without recursing into quotes) and the innermost `(list_idx, item_idx)` holding each block.
+    pub(crate) fn direct_lists(&self, blocks: Range<usize>) -> DirectLists {
+        let mut lists = Vec::new();
+        let mut holder = vec![None; blocks.len()];
+        let rows = self.rows(blocks.clone());
+        let (mut r, mut done) = (0, None);
+        while r < rows.len() {
+            if !matches!(rows[r], Row::Item { .. }) {
+                r += 1;
+                continue;
+            }
+            let (list, last) = list_at(&rows, r);
+            let first = list.items.first().map(|i| i.0);
+            let starts =
+                |q: &usize| matches!(rows[*q], Row::Item { block, .. } if Some(block) == first);
+            let top = (0..=r).rev().find(starts).unwrap_or(r);
+            let list_idx = lists.len();
+            let (held_items, end) = held(&rows, top, &list);
+            for (b, _, owner) in held_items {
+                if done.is_none_or(|d| b > d) {
+                    holder[b - blocks.start] = owner.map(|k| (list_idx, k));
+                    done = Some(b);
+                }
+            }
+            lists.push(list);
+            r = end.max(last + 1).max(r + 1);
+        }
+        DirectLists { lists, holder }
+    }
+
     /// The lists among `blocks`, a section's blocks below its heading.
     pub(crate) fn lists(&self, blocks: Range<usize>) -> Lists {
         let mut all = Lists {
@@ -128,7 +180,7 @@ impl Note {
                 |q: &usize| matches!(rows[*q], Row::Item { block, .. } if Some(block) == first);
             let top = (0..=r).rev().find(starts).unwrap_or(r);
             let (held, end) = held(&rows, top, &list);
-            for (b, n) in held {
+            for (b, n, _) in held {
                 if done.is_none_or(|d| b > d) {
                     out[b - base] = outer + n;
                     done = Some(b);
@@ -146,7 +198,7 @@ impl Note {
     }
 
     /// The blocks each outermost quote, center, or special block among `blocks` holds.
-    fn quotes(&self, blocks: Range<usize>) -> Vec<Range<usize>> {
+    pub(crate) fn quotes(&self, blocks: Range<usize>) -> Vec<Range<usize>> {
         let mut out = Vec::new();
         let (mut depth, mut start) = (0usize, 0);
         for j in blocks {
@@ -260,8 +312,8 @@ pub(crate) fn ends_lists(gap: &str) -> bool {
     gap.matches('\n').count() >= 3
 }
 
-/// For the rows from `top`, the first item of `list`, how many of its items hold each block, until the list ends; and the row where it ends. An item counts itself and its parents. Other text counts the items it is indented under, each item ending at the first line no deeper than it.
-fn held(rows: &[Row], top: usize, list: &List) -> (Vec<(usize, usize)>, usize) {
+/// For the rows from `top`, the first item of `list`, how many of its items hold each block and its innermost holding item, until the list ends; and the row where it ends. An item counts itself and its parents. Other text counts the items it is indented under, each item ending at the first line no deeper than it.
+fn held(rows: &[Row], top: usize, list: &List) -> (Vec<(usize, usize, Option<usize>)>, usize) {
     let top_ind = list.items.first().map_or(0, |i| i.1);
     let chain = |k: usize| {
         let mut out = vec![k];
@@ -270,7 +322,7 @@ fn held(rows: &[Row], top: usize, list: &List) -> (Vec<(usize, usize)>, usize) {
         }
         out
     };
-    let (mut out, mut open, mut next) = (Vec::<(usize, usize)>::new(), Vec::new(), 0);
+    let (mut out, mut open, mut next) = (Vec::new(), Vec::new(), 0);
     let mut r = top;
     while r < rows.len() {
         match rows[r] {
@@ -282,15 +334,15 @@ fn held(rows: &[Row], top: usize, list: &List) -> (Vec<(usize, usize)>, usize) {
                 }
                 open = chain(next);
                 open.reverse();
-                out.push((block, open.len()));
+                out.push((block, open.len(), Some(next)));
                 next += 1;
             }
             Row::Text { block, ind } => {
                 while open.last().is_some_and(|&p| list.items[p].1 >= ind) {
                     open.pop();
                 }
-                if out.last().is_none_or(|(b, _)| *b != block) {
-                    out.push((block, open.len()));
+                if out.last().is_none_or(|(b, _, _)| *b != block) {
+                    out.push((block, open.len(), open.last().copied()));
                 }
             }
         }
