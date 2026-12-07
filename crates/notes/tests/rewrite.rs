@@ -1,6 +1,6 @@
 use notebook::{
-    LinkTarget, apply_edits, explicit_title, parse_link, remap_path, rewrite_links_edits,
-    sanitize_filename, set_title_edits, stem_matches_title, title,
+    LinkTarget, apply_edits, explicit_title, file_target, parse_link, remap_path,
+    rewrite_links_edits, sanitize_filename, set_title_edits, stem_matches_title, title,
 };
 use std::path::{Path, PathBuf};
 use testkit::{Rng, cases};
@@ -112,6 +112,28 @@ fn home_relative_links_stay_home_relative() {
     assert_eq!(
         apply_edits(src, &edits),
         "See [[file:~/notes/sub/c.org][B]].\n"
+    );
+}
+
+#[test]
+fn file_target_uses_forward_slashes_tilde_home_and_strips_verbatim_prefix() {
+    let home = Path::new("/home/ada");
+    assert_eq!(
+        file_target(&home.join("notes").join("plan.org"), Some(home)),
+        "file:~/notes/plan.org"
+    );
+    assert_eq!(
+        file_target(Path::new(r"\\?\/home/ada/notes/plan.org"), Some(home)),
+        "file:~/notes/plan.org"
+    );
+    assert_eq!(file_target(home, Some(home)), "file:~");
+    assert_eq!(
+        file_target(Path::new("/srv/notes/plan.org"), Some(home)),
+        "file:/srv/notes/plan.org"
+    );
+    assert_eq!(
+        file_target(Path::new("/srv/notes/plan.org"), None),
+        "file:/srv/notes/plan.org"
     );
 }
 

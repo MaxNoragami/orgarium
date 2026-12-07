@@ -31,8 +31,16 @@ fn a_time_is_as_short_as_it_can_be_next_to_now() {
 fn a_folder_under_home_starts_with_a_tilde() {
     let home = Path::new("/home/me");
     assert_eq!(
+        folder(&home.join("notes").join("work"), Some(home)),
+        format!("~{SEP}notes{SEP}work")
+    );
+    assert_eq!(
         folder(&home.join("notes/work"), Some(home)),
         format!("~{SEP}notes{SEP}work")
+    );
+    assert_eq!(
+        folder(Path::new(r"\\?\/home/me/notes"), Some(home)),
+        format!("~{SEP}notes")
     );
     assert_eq!(folder(home, Some(home)), "~");
     assert_eq!(folder(Path::new("/srv/notes"), Some(home)), "/srv/notes");

@@ -2,7 +2,7 @@
 use runtime::{Config, ConfigFile, ListedNotebook};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use testkit::{Rng, cases};
 
 /// A config at `<tmp>/config/orgarium/config.toml`, with `<tmp>/home` as `~`.
@@ -27,10 +27,7 @@ fn a_missing_file_lists_nothing_and_the_first_add_creates_it() {
     let notes = file.home.clone().unwrap().join("notes");
     assert!(file.add_notebook(&notes).unwrap());
     let text = fs::read_to_string(&file.path).unwrap();
-    assert_eq!(
-        text,
-        format!("[[notebook]]\npath = \"~{MAIN_SEPARATOR}notes\"\n")
-    );
+    assert_eq!(text, "[[notebook]]\npath = \"~/notes\"\n");
     assert_eq!(listed(&file), [notes]);
 }
 

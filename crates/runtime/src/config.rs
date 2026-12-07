@@ -187,7 +187,13 @@ impl ConfigFile {
         let rest = self.home.as_ref().and_then(|h| folder.strip_prefix(h).ok());
         let shown = match rest {
             Some(rest) if rest.as_os_str().is_empty() => Some("~".to_owned()),
-            Some(rest) => rest.to_str().map(|r| format!("~{MAIN_SEPARATOR}{r}")),
+            Some(rest) => rest.to_str().map(|_| {
+                let parts: Vec<_> = rest
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect();
+                format!("~/{}", parts.join("/"))
+            }),
             None => folder.to_str().map(str::to_owned),
         };
         shown.ok_or_else(|| {

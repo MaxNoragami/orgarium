@@ -2,9 +2,15 @@
 use super::history::{Screen, Step, Trail, Visit};
 use runtime::CanonicalPath;
 
+fn note_path(name: &str) -> CanonicalPath {
+    CanonicalPath::resolve(std::path::Path::new(&format!("/n/{name}.org"))).unwrap()
+}
+
 fn at(name: &str, caret: usize) -> Screen {
-    let path = CanonicalPath::resolve(std::path::Path::new(&format!("/n/{name}.org"))).unwrap();
-    Screen::Note(Visit { path, caret })
+    Screen::Note(Visit {
+        path: note_path(name),
+        caret,
+    })
 }
 
 fn names(trail: &Trail) -> (Vec<String>, Vec<String>) {
@@ -65,13 +71,13 @@ fn a_gone_screen_is_dropped_one_step_either_way_and_the_rest_stay() {
 #[test]
 fn moved_rewrites_history_paths_and_forget_under_drops_trashed_entries() {
     let mut t = walked();
-    let from = std::path::Path::new("/n/a.org");
-    let to = std::path::Path::new("/n/renamed.org");
-    t.moved(from, to);
+    let from = note_path("a");
+    let to = note_path("renamed");
+    t.moved(from.as_path(), to.as_path());
     assert_eq!(
         names(&t),
         (vec!["renamed".into()], vec!["d".into(), "c".into()])
     );
-    t.forget_under(std::path::Path::new("/n/c.org"));
+    t.forget_under(note_path("c").as_path());
     assert_eq!(names(&t), (vec!["renamed".into()], vec!["d".into()]));
 }
