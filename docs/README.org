@@ -9,4 +9,4 @@
 - [[file:./notebooks.org][Notebooks]] — what a notebook is, where settings live, and what spans notebooks.
 - [[file:./testing.org][Testing]] — reference checks, fuzzing, and private note corpora.
 - [[file:./vision.org][Vision]] — planned features for a complete product.
-- [[file:./plan.org][Plan]] — the work under way and the steps after it.
+- Planned work is tracked as GitHub issues.
