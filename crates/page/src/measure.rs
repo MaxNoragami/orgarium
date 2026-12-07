@@ -236,7 +236,8 @@ pub(super) fn cmp(a: Pixels, b: Pixels) -> std::cmp::Ordering {
     a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
 }
 
-/// Tabs in `line` advance to their next stop.
+/// Tabs in `line` advance to their next stop. A tab is shaped as a glyph on Linux and macOS, and as none on Windows
+/// (DirectWrite); either way, what follows it moves to the stop.
 pub(super) fn expand_tabs(line: &mut ShapedLine, tabs: Tabs) {
     let layout: &LineLayout = line;
     let text = line.text.clone();
@@ -244,17 +245,25 @@ pub(super) fn expand_tabs(line: &mut ShapedLine, tabs: Tabs) {
     let order: Vec<(usize, usize)> = (runs.iter().enumerate())
         .flat_map(|(r, run)| (0..run.glyphs.len()).map(move |g| (r, g)))
         .collect();
+    let mut pending = text.match_indices('\t').map(|(i, _)| i).peekable();
     let mut shift = px(0.);
     for (k, &(r, g)) in order.iter().enumerate() {
         let glyph = &layout.runs[r].glyphs[g];
+        // A tab with no glyph sits, zero wide, where the next glyph starts.
+        while pending.next_if(|&t| t < glyph.index).is_some() {
+            shift += tabs.advance(glyph.position.x + shift);
+        }
         let x = glyph.position.x + shift;
         runs[r].glyphs[g].position.x = x;
-        if text[glyph.index..].starts_with('\t') {
+        if pending.next_if_eq(&glyph.index).is_some() {
             let next = order
                 .get(k + 1)
                 .map_or(layout.width, |&(r, g)| layout.runs[r].glyphs[g].position.x);
             shift = x + tabs.advance(x) - next;
         }
+    }
+    for _ in pending {
+        shift += tabs.advance(layout.width + shift);
     }
     let expanded = LineLayout {
         font_size: layout.font_size,

@@ -7,7 +7,8 @@ use gpui::{
 };
 
 pub fn app() -> TestAppContext {
-    let text = gpui_platform::current_platform(true).text_system();
+    // On Windows the headless platform shapes no text (GPUI's no-op text system), so take the real one's.
+    let text = gpui_platform::current_platform(cfg!(not(windows))).text_system();
     TestAppContext::build_with_text_system(TestDispatcher::new(7), None, text)
 }
 

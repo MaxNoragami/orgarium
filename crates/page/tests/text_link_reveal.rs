@@ -116,6 +116,10 @@ fn drawn_where_it_is(
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows draws right-to-left text in logical order (#122)"
+)]
 fn the_arrows_stop_everywhere_in_links_and_pills_on_wrapped_rows_and_in_right_to_left_text() {
     let wrapped = format!(
         "{}{LINK} {DATE} {}\n",

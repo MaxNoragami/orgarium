@@ -50,6 +50,10 @@ fn page_x(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize) -> Pix
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows draws right-to-left text in logical order (#122)"
+)]
 fn a_word_in_mixed_text_is_hit_and_selected_where_it_is_drawn() {
     let org = "the river שלום עולם runs ומה שלומך on\n";
     let mut cx = app();
@@ -158,6 +162,10 @@ fn the_caret_stands_on_the_glyph_boundaries_the_row_is_drawn_with() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows draws right-to-left text in logical order (#122)"
+)]
 fn a_date_in_right_to_left_text_draws_its_pill_and_opens_the_picker() {
     let org = "שלום <2026-11-28 Sat> עולם\n";
     let mut cx = app();
