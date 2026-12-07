@@ -41,15 +41,17 @@ impl TextPage {
                 head: r.end,
             });
         }
-        let start = self.editor.sel.range().start;
-        if text.is_empty() {
+        let start = if text.is_empty() {
+            let start = self.editor.sel.range().start;
             if !self.editor.sel.is_empty() {
                 self.editor
                     .delete(org_text::Dir::Back, org_text::Unit::Grapheme);
             }
+            start
         } else {
             self.editor.type_text(text);
-        }
+            self.editor.sel.head.saturating_sub(text.len())
+        };
         self.changed(false, cx);
         self.follow = true;
         start
