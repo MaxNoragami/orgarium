@@ -32,7 +32,7 @@ pub struct About {
 impl EventEmitter<Closed> for About {}
 
 /// The version line, as the card shows it.
-pub(super) fn version_line() -> String {
+fn version_line() -> String {
     format!("Version {}", env!("CARGO_PKG_VERSION"))
 }
 

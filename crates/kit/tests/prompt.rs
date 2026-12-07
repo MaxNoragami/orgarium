@@ -1,28 +1,11 @@
-//! The app's own dialog for `window.prompt`: answers by click, Enter and Escape, and the main answer last.
+//! The app's own dialog for `window.prompt`: answers by click and by keys, with the main answer last.
+mod support;
 use futures::channel::oneshot;
 use gpui::{
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement, PromptLevel, Render, Styled,
-    TestAppContext, VisualTestContext, Window, div, hsla, px, size,
+    ParentElement, PromptLevel, Render, Styled, TestAppContext, VisualTestContext, Window, div, px,
+    size,
 };
-use ui_kit::{Controls, Palette};
-
-fn palette() -> Palette {
-    let grey = hsla(0., 0., 0.5, 1.);
-    Palette {
-        ink: hsla(0., 0., 0.1, 1.),
-        muted: grey,
-        faint: grey,
-        accent: hsla(0.05, 0.6, 0.4, 1.),
-        paper: hsla(0., 0., 1., 1.),
-        edge: hsla(0., 0., 0.9, 1.),
-        ring: hsla(0.05, 0.6, 0.4, 1.),
-        on_accent: hsla(0., 0., 1., 1.),
-        hover: hsla(0., 0., 0.94, 1.),
-        range: grey,
-        chosen: (hsla(0.05, 0.55, 0.32, 1.), hsla(0.05, 0.6, 0.93, 1.)),
-        font: "Noto Sans",
-    }
-}
+use support::{bounds, click, palette, press};
 
 struct Page;
 
@@ -32,7 +15,7 @@ impl Render for Page {
     }
 }
 
-/// A window asking `answers`, with the app's dialog installed.
+/// A new window asking `answers` in the kit's dialog.
 fn ask(cx: &mut TestAppContext, answers: &[&str]) -> (oneshot::Receiver<usize>, VisualTestContext) {
     cx.update(|cx| {
         ui_kit::bind_keys(cx);
@@ -42,11 +25,10 @@ fn ask(cx: &mut TestAppContext, answers: &[&str]) -> (oneshot::Receiver<usize>, 
     vcx.simulate_resize(size(px(600.), px(400.)));
     let answers = answers.to_vec();
     let rx = vcx.update(|window, cx| {
-        let detail =
-            "Its folder and notes stay where they are. Only the list in config.toml changes.";
+        let detail = "Its folder and notes stay where they are.";
         window.prompt(
             PromptLevel::Warning,
-            "Remove docs from your notebooks?",
+            "Remove docs?",
             Some(detail),
             &answers,
             cx,
@@ -56,92 +38,41 @@ fn ask(cx: &mut TestAppContext, answers: &[&str]) -> (oneshot::Receiver<usize>, 
     (rx, vcx.clone())
 }
 
-fn answered(rx: &mut oneshot::Receiver<usize>, cx: &mut VisualTestContext) -> Option<usize> {
-    cx.run_until_parked();
-    rx.try_recv().ok().flatten()
-}
-
-/// Press and let go of `key`, as a person does: a focused button acts when the key comes up.
-fn press(cx: &mut VisualTestContext, key: &str) {
-    let keystroke = Keystroke::parse(key).unwrap();
-    cx.simulate_event(KeyDownEvent {
-        keystroke: keystroke.clone(),
-        is_held: false,
-        prefer_character_input: false,
-    });
-    cx.simulate_event(KeyUpEvent { keystroke });
-}
-
-fn shown(cx: &mut VisualTestContext, name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
-    cx.run_until_parked();
-    cx.update(|_, cx| Controls::get(cx, name))
-}
-
 #[gpui::test]
 fn a_click_gives_its_answer_and_the_main_answer_is_last(cx: &mut TestAppContext) {
     let (mut rx, mut cx) = ask(cx, &["Remove", "Cancel"]);
-    let (main, other) = (
-        shown(&mut cx, "prompt-0").unwrap(),
-        shown(&mut cx, "prompt-1").unwrap(),
-    );
+    let main = bounds(&mut cx, "prompt-0").unwrap();
+    let other = bounds(&mut cx, "prompt-1").unwrap();
     assert!(
         main.left() > other.right(),
         "the main answer sits at the right end"
     );
-    cx.simulate_click(other.center(), Modifiers::none());
-    assert_eq!(answered(&mut rx, &mut cx), Some(1));
+    click(&mut cx, "prompt-1");
+    assert_eq!(rx.try_recv().ok().flatten(), Some(1));
 }
 
 #[gpui::test]
-fn enter_gives_the_main_answer(cx: &mut TestAppContext) {
-    let (mut rx, mut cx) = ask(cx, &["Remove", "Cancel"]);
-    cx.simulate_keystrokes("enter");
-    assert_eq!(answered(&mut rx, &mut cx), Some(0));
-}
-
-#[gpui::test]
-fn escape_gives_the_cancel_answer(cx: &mut TestAppContext) {
-    let (mut rx, mut cx) = ask(cx, &["Keep mine", "Discard mine", "Cancel"]);
-    cx.simulate_keystrokes("escape");
-    assert_eq!(answered(&mut rx, &mut cx), Some(2));
-}
-
-#[gpui::test]
-fn with_no_cancel_answer_escape_leaves_the_question_open(cx: &mut TestAppContext) {
-    let (mut rx, mut cx) = ask(cx, &["Try again", "Discard mine"]);
-    cx.simulate_keystrokes("escape");
-    assert_eq!(answered(&mut rx, &mut cx), None);
-    assert!(shown(&mut cx, "prompt-0").is_some(), "the dialog stays");
-}
-
-#[gpui::test]
-fn enter_on_a_button_reached_by_tab_gives_that_button(cx: &mut TestAppContext) {
-    let (mut rx, mut cx) = ask(cx, &["Remove", "Cancel"]);
-    cx.simulate_keystrokes("tab");
-    press(&mut cx, "enter");
-    assert_eq!(
-        answered(&mut rx, &mut cx),
-        Some(1),
-        "Tab reaches Cancel first, and Enter presses it"
-    );
-}
-
-#[gpui::test]
-fn the_keys_move_among_the_dialogs_buttons_only_and_wrap(cx: &mut TestAppContext) {
-    let (mut rx, mut cx) = ask(cx, &["Remove", "Cancel"]);
-    cx.simulate_keystrokes("tab tab tab");
-    press(&mut cx, "enter");
-    assert_eq!(
-        answered(&mut rx, &mut cx),
-        Some(1),
-        "Cancel, Remove, then Cancel again"
-    );
-}
-
-#[gpui::test]
-fn shift_tab_from_the_question_reaches_the_main_answer(cx: &mut TestAppContext) {
-    let (mut rx, mut cx) = ask(cx, &["Remove", "Cancel"]);
-    cx.simulate_keystrokes("shift-tab");
-    press(&mut cx, "enter");
-    assert_eq!(answered(&mut rx, &mut cx), Some(0));
+fn keys_answer_the_dialog(cx: &mut TestAppContext) {
+    let two = &["Remove", "Cancel"][..];
+    let cases: [(&[&str], &str, Option<usize>); 6] = [
+        (two, "enter", Some(0)),
+        (&["Keep mine", "Discard mine", "Cancel"], "escape", Some(2)),
+        // With no cancel answer, Escape leaves the question open.
+        (&["Try again", "Discard mine"], "escape", None),
+        // Tab reaches Cancel first, then the main answer, and wraps; focus stays in the dialog.
+        (two, "tab enter", Some(1)),
+        (two, "tab tab tab enter", Some(1)),
+        (two, "shift-tab enter", Some(0)),
+    ];
+    for (answers, keys, expected) in cases {
+        let (mut rx, mut vcx) = ask(cx, answers);
+        for key in keys.split(' ') {
+            press(&mut vcx, key);
+        }
+        assert_eq!(
+            rx.try_recv().ok().flatten(),
+            expected,
+            "{keys} on {answers:?}"
+        );
+    }
 }

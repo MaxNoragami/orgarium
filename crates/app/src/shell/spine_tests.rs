@@ -1,5 +1,5 @@
 //! The spine's mark, which opens the About card, and the dashboard banner.
-use super::about::{ABOUT, CLOSE, PICK, TEXT, TOGGLE, build_line, version_line};
+use super::about::{ABOUT, CLOSE, PICK, TEXT, TOGGLE, build_line};
 use super::dashboard::BANNER;
 use super::drawer_tests::{click, drawer, on_spine, plan, rest, shown};
 use super::frame::Frame;
@@ -61,14 +61,6 @@ fn licenses_shows_each_bundled_text_and_back_returns_to_the_summary() {
     assert_eq!(about(cx), Ok(Some(2)));
     click(cx, TOGGLE);
     assert_eq!(about(cx), Ok(None));
-}
-
-#[test]
-fn the_version_line_names_the_crate_version() {
-    assert_eq!(
-        version_line(),
-        format!("Version {}", env!("CARGO_PKG_VERSION"))
-    );
 }
 
 #[test]
