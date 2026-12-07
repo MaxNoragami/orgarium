@@ -1,4 +1,5 @@
 //! A window: the frame and header around what it shows, a note's view, and the dashboard.
+mod about;
 #[cfg(test)]
 mod alias_tests;
 mod chrome;
@@ -56,12 +57,16 @@ mod reload;
 #[cfg(test)]
 mod reload_tests;
 #[cfg(test)]
+mod report_tests;
+#[cfg(test)]
 mod review_tests;
 mod shown;
 #[cfg(test)]
 mod shown_tests;
 mod spine;
 mod spine_menu;
+#[cfg(test)]
+mod spine_tests;
 #[cfg(test)]
 mod tests;
 pub mod ui_state;
@@ -102,7 +107,6 @@ pub struct Shell {
     pub(super) path: CanonicalPath,
     pub(super) page: Entity<TextPage>,
     pub(super) store: Entity<DocumentStore>,
-    pub(super) error: Option<String>,
     pub(super) last_title: String,
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,

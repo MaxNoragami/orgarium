@@ -1,27 +1,11 @@
 //! Buttons, segmented controls and dropdowns, by mouse and by keys.
+mod support;
 use gpui::{
-    Context, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window, div, hsla, px, size,
+    Context, InteractiveElement, IntoElement, Modifiers, ParentElement, Render, Styled,
+    TestAppContext, VisualTestContext, Window, div, px, size,
 };
-use ui_kit::{Button, Controls, Dropdown, Item, Palette, Segmented};
-
-fn palette() -> Palette {
-    let grey = hsla(0., 0., 0.5, 1.);
-    Palette {
-        ink: hsla(0., 0., 0.1, 1.),
-        muted: grey,
-        faint: grey,
-        accent: hsla(0.05, 0.6, 0.4, 1.),
-        paper: hsla(0., 0., 1., 1.),
-        edge: hsla(0., 0., 1., 1.),
-        ring: hsla(0.05, 0.6, 0.4, 1.),
-        on_accent: hsla(0., 0., 1., 1.),
-        hover: hsla(0., 0., 0.94, 1.),
-        range: grey,
-        chosen: (hsla(0.05, 0.55, 0.32, 1.), hsla(0.05, 0.6, 0.93, 1.)),
-        font: "Noto Sans",
-    }
-}
+use support::{click, drawn, palette, press};
+use ui_kit::{Button, Controls, Dropdown, Item, Segmented};
 
 gpui::actions!(harness, [Submit]);
 
@@ -90,20 +74,6 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<Harness>, &mut VisualTestConte
     vcx.simulate_resize(size(px(500.), px(400.)));
     vcx.run_until_parked();
     (h, vcx)
-}
-
-fn click(cx: &mut VisualTestContext, name: &str) {
-    cx.run_until_parked();
-    let b = cx
-        .update(|_, cx| Controls::get(cx, name))
-        .unwrap_or_else(|| panic!("{name} is not drawn"));
-    cx.simulate_click(b.center(), Modifiers::none());
-    cx.run_until_parked();
-}
-
-fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
-    cx.run_until_parked();
-    cx.update(|_, cx| Controls::get(cx, name)).is_some()
 }
 
 #[gpui::test]
@@ -180,15 +150,8 @@ fn segments_pick_by_click_and_arrows(cx: &mut TestAppContext) {
 fn buttons_take_enter_and_are_big_enough(cx: &mut TestAppContext) {
     let (h, cx) = open(cx);
     click(cx, "done");
-    for key in ["enter", "space"] {
-        let keystroke = Keystroke::parse(key).unwrap();
-        cx.simulate_event(KeyDownEvent {
-            keystroke: keystroke.clone(),
-            is_held: false,
-            prefer_character_input: false,
-        });
-        cx.simulate_event(KeyUpEvent { keystroke });
-    }
+    press(cx, "enter");
+    press(cx, "space");
     assert_eq!(h.read_with(cx, |h, _| h.pressed), 3);
     assert_eq!(
         h.read_with(cx, |h, _| h.submitted),

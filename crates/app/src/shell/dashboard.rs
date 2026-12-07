@@ -1,6 +1,7 @@
 //! The dashboard: the notes opened lately, newest first, and a way to open others. Notebooks are the spine's tabs.
 use super::registry::{indexed_note, listed, names, recent};
 use super::shown;
+use crate::banner::Banner;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, FontWeight, IntoElement, ParentElement,
     PathPromptOptions, Render, SharedString, Styled, Subscription, Task, Window, div, px,
@@ -9,7 +10,12 @@ use note_page::style;
 use notebook::Scope;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use ui_kit::Probed;
 use ui_kit::{Cell, Column, ListEvent, ListState, Row, list};
+
+/// Probe name and maximum width of the dashboard banner.
+pub(super) const BANNER: &str = "banner";
+const BANNER_WIDTH: f32 = 360.;
 
 /// What the person asks of the dashboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,6 +84,8 @@ pub struct Dashboard {
     pub(super) sort: Option<(usize, bool)>,
     /// The commands shown for a row, and the row they are for.
     pub(super) menu: Option<super::dashboard_commands::Open>,
+    /// Drawn on the full page only, not in Home's drawer.
+    banner: Banner,
     _events: Subscription,
     pub(super) _work: Option<Task<()>>,
     _read: Option<Task<()>>,
@@ -113,6 +121,7 @@ impl Dashboard {
             entries,
             sort: None,
             menu: None,
+            banner: Banner::orgarium(),
             _events,
             _work: None,
             _read: None,
@@ -259,6 +268,17 @@ impl Render for Dashboard {
             .flex_col()
             .px(px(8.))
             .pb(px(8.))
+            .child(
+                div()
+                    .probe(BANNER)
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .px(px(8.))
+                    .pt(px(28.))
+                    .pb(px(16.))
+                    .child(self.banner.draw(BANNER_WIDTH)),
+            )
             .child(bar("Recent notes", open_file))
             .child(div().flex_1().min_h_0().child(notes))
             .children(self.menu.as_ref().map(|m| m.menu.clone()))

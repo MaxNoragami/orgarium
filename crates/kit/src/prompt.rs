@@ -1,0 +1,136 @@
+//! Renderer for `window.prompt`: a modal card over a dimmed window with the message, wrapped detail, and kit
+//! buttons. Answer 0 is primary and placed rightmost. Enter picks answer 0, Escape picks the cancel answer if
+//! there is one, and Tab/arrows cycle focus among the dialog's buttons.
+use crate::{Button, Palette, card};
+use gpui::{
+    App, AppContext, Context, EventEmitter, FocusHandle, Focusable, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, PromptButton, PromptResponse, Render, SharedString, Styled, Window,
+    actions, div, px, relative,
+};
+use std::rc::Rc;
+
+actions!(kit_prompt, [Confirm, Dismiss, Next, Prev]);
+
+/// Key context of an open dialog.
+pub const PROMPT: &str = "KitPrompt";
+
+/// Install this dialog as the prompt renderer. `palette` is read on each render.
+pub fn install(palette: impl Fn(&App) -> Palette + 'static, cx: &mut App) {
+    let palette: Rc<dyn Fn(&App) -> Palette> = Rc::new(palette);
+    cx.set_prompt_builder(
+        move |_level, message, detail, answers, handle, window, cx| {
+            let palette = Rc::clone(&palette);
+            let dialog = cx.new(|cx| Dialog {
+                message: message.to_owned().into(),
+                detail: detail.map(|d| d.to_owned().into()),
+                answers: answers.to_vec(),
+                focus: cx.focus_handle(),
+                buttons: answers.iter().map(|_| cx.focus_handle()).collect(),
+                palette,
+            });
+            handle.with_view(dialog, window, cx)
+        },
+    );
+}
+
+struct Dialog {
+    message: SharedString,
+    detail: Option<SharedString>,
+    answers: Vec<PromptButton>,
+    focus: FocusHandle,
+    /// Focus handle per answer, by answer index.
+    buttons: Vec<FocusHandle>,
+    palette: Rc<dyn Fn(&App) -> Palette>,
+}
+
+impl EventEmitter<PromptResponse> for Dialog {}
+
+impl Focusable for Dialog {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Dialog {
+    fn answer(&mut self, index: usize, cx: &mut Context<Self>) {
+        cx.emit(PromptResponse(index));
+    }
+
+    /// Index of the cancel answer, if any.
+    fn cancel(&self) -> Option<usize> {
+        self.answers.iter().position(PromptButton::is_cancel)
+    }
+
+    /// Answer indices in display order, left to right, with the primary answer last.
+    fn order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (1..self.answers.len()).collect();
+        order.extend((!self.answers.is_empty()).then_some(0));
+        order
+    }
+
+    /// Move focus `by` one button in display order, wrapping. Focus stays inside the dialog.
+    fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let stops: Vec<FocusHandle> = self
+            .order()
+            .into_iter()
+            .map(|i| self.buttons[i].clone())
+            .collect();
+        crate::modal::step_focus(&stops, by, window, cx);
+    }
+}
+
+impl Render for Dialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = (self.palette)(cx);
+        let button = |index: usize, answer: &PromptButton| {
+            let b = Button::new(format!("prompt-{index}"), answer.label().clone(), p)
+                .track_focus(&self.buttons[index]);
+            let b = if index == 0 { b.primary() } else { b };
+            b.on_click(cx.listener(move |d, _, _, cx| d.answer(index, cx)))
+        };
+        let buttons = self
+            .order()
+            .into_iter()
+            .map(|i| button(i, &self.answers[i]));
+        let question = card(crate::dialog("prompt", self.message.clone()), &p)
+            .w(px(400.))
+            .max_w(relative(0.9))
+            .p(px(20.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .font_family(p.font)
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.ink)
+                    .child(self.message.clone()),
+            )
+            .children(
+                self.detail
+                    .clone()
+                    .map(|detail| div().text_size(px(13.)).text_color(p.muted).child(detail)),
+            )
+            .child(
+                div()
+                    .pt(px(12.))
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .children(buttons),
+            );
+        crate::modal::scrim(&p)
+            .key_context(PROMPT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|d, _: &Confirm, _, cx| d.answer(0, cx)))
+            .on_action(cx.listener(|d, _: &Dismiss, _, cx| {
+                if let Some(cancel) = d.cancel() {
+                    d.answer(cancel, cx);
+                }
+            }))
+            .on_action(cx.listener(|d, _: &Next, w, cx| d.step(1, w, cx)))
+            .on_action(cx.listener(|d, _: &Prev, w, cx| d.step(-1, w, cx)))
+            .child(question)
+    }
+}

@@ -170,6 +170,12 @@ enum NavKind {
 
 impl EventEmitter<Moved> for Shell {}
 
+/// A failure the note's view reports, such as a link with no note or a note that could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failed(pub String);
+
+impl EventEmitter<Failed> for Shell {}
+
 impl Shell {
     pub(super) fn here(&self, cx: &App) -> Visit {
         Visit {

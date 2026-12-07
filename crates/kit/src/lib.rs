@@ -1,7 +1,7 @@
 //! Controls: a calendar derived from GPUI Kit 0.6.6 (Longbridge,
 //! Apache-2.0, see NOTICE), a clock-face time picker, and buttons,
-//! segmented controls, dropdowns, menus, tooltips, a text field and a
-//! list on GPUI Kit's headless parts. Page code builds its controls from these.
+//! segmented controls, dropdowns, menus, tooltips, a text field, a
+//! list, a modal and a dialog on GPUI Kit's headless parts. Page code builds its controls from these.
 pub mod binder;
 pub mod button;
 pub mod calendar;
@@ -13,8 +13,10 @@ pub mod icon;
 pub mod list;
 pub mod look;
 pub mod menu;
+pub mod modal;
 pub mod motion;
 pub mod probe;
+pub mod prompt;
 pub mod segmented;
 pub mod shape;
 pub mod sideways;
@@ -27,6 +29,7 @@ pub use dropdown::{Dropdown, Item};
 pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
 pub use list::{Cell, Column, ListEvent, ListState, Row, list};
+pub use modal::{Modal, modal};
 pub use motion::{Grip, HoverZone, grip, hover_zone, slide_in};
 pub use segmented::Segmented;
 pub use sideways::sideways;
@@ -38,6 +41,11 @@ use gpui::{
     App, BoxShadow, Div, Hsla, InteractiveElement, KeyBinding, ParentElement, Role, SharedString,
     Stateful, StatefulInteractiveElement, Styled, actions, div, point, px,
 };
+
+/// A column named `id` that scrolls when its content is taller than it.
+pub fn scrolling(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    div().id(id).overflow_y_scroll()
+}
 
 /// A popover card, named `id` and read out as a dialog called `label`.
 pub fn dialog(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
@@ -183,5 +191,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f2", list::Rename, Some(list::LIST)),
         KeyBinding::new("delete", list::Remove, Some(list::LIST)),
         KeyBinding::new("shift-f10", list::Menu, Some(list::LIST)),
+        KeyBinding::new("enter", prompt::Confirm, Some(prompt::PROMPT)),
+        KeyBinding::new("escape", prompt::Dismiss, Some(prompt::PROMPT)),
+        KeyBinding::new("tab", prompt::Next, Some(prompt::PROMPT)),
+        KeyBinding::new("right", prompt::Next, Some(prompt::PROMPT)),
+        KeyBinding::new("shift-tab", prompt::Prev, Some(prompt::PROMPT)),
+        KeyBinding::new("left", prompt::Prev, Some(prompt::PROMPT)),
+        KeyBinding::new("escape", modal::Dismiss, Some(modal::MODAL)),
+        KeyBinding::new("tab", modal::Next, Some(modal::MODAL)),
+        KeyBinding::new("shift-tab", modal::Prev, Some(modal::MODAL)),
     ]);
 }

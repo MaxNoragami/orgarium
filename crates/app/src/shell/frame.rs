@@ -3,7 +3,7 @@ use super::dashboard::{Dashboard, DashboardEvent};
 use super::doc::{LoadedNote, load_note};
 use super::drawer::Drawer;
 use super::header::{Control, SwitchFocus};
-use super::history::{Moved, Screen, Step, Trail};
+use super::history::{Failed, Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
 use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleDrawer, chrome};
@@ -36,10 +36,8 @@ pub struct Frame {
     pub(super) history: Trail,
     /// Focus of each header button, in `Control::ALL` order.
     pub(super) controls: Vec<FocusHandle>,
-    /// Why the last note asked for from the dashboard did not open.
-    pub(super) error: Option<String>,
     pending: Option<Task<()>>,
-    _shown_events: Subscription,
+    _shown_events: Vec<Subscription>,
     /// The tree of the note's notebook, beside the note.
     pub(super) drawer: Drawer,
     /// A notebook's tab's menu, open.
@@ -48,6 +46,8 @@ pub struct Frame {
     pub(super) work: Option<Task<()>>,
     /// The sidebar button does something, as of the last frame drawn.
     pub(super) sidebar_works: bool,
+    /// The About card, while open.
+    pub(super) about: Option<super::about::Open>,
 }
 
 impl Frame {
@@ -77,12 +77,12 @@ impl Frame {
             shown,
             history: Trail::new(here),
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
-            error: None,
             pending: None,
             drawer: Drawer::new(cx),
             tab_menu: None,
             work: None,
             sidebar_works: true,
+            about: None,
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -90,11 +90,16 @@ impl Frame {
         frame
     }
 
-    fn listen(shown: &Shown, window: &mut Window, cx: &mut Context<Self>) -> Subscription {
+    fn listen(shown: &Shown, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
         match shown {
-            Shown::Note(shell) => cx.subscribe_in(shell, window, Self::on_moved),
-            Shown::Dashboard(d) => cx.subscribe_in(d, window, Self::on_dashboard),
-            Shown::Notebook(p) => cx.subscribe_in(p, window, Self::on_notebook),
+            Shown::Note(shell) => vec![
+                cx.subscribe_in(shell, window, Self::on_moved),
+                cx.subscribe_in(shell, window, |_, _, e: &Failed, w, cx| {
+                    chrome::alert(&e.0, w, cx)
+                }),
+            ],
+            Shown::Dashboard(d) => vec![cx.subscribe_in(d, window, Self::on_dashboard)],
+            Shown::Notebook(p) => vec![cx.subscribe_in(p, window, Self::on_notebook)],
         }
     }
 
@@ -108,7 +113,7 @@ impl Frame {
 
     fn show(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
         self._shown_events = Self::listen(&shown, window, cx);
-        (self.shown, self.error) = (shown, None);
+        self.shown = shown;
         self.sync_drawer(window, cx);
         self.focus_page(window, cx);
     }
@@ -321,7 +326,7 @@ impl Frame {
             }
             Ok(_) => {}
             Err((e, kind)) => {
-                self.error = Some(e);
+                chrome::alert(&e, window, cx);
                 if let Move::Step(step) = how
                     && kind == ErrorKind::NotFound
                 {
@@ -371,7 +376,11 @@ impl Render for Frame {
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
         };
-        let below = self.columns(body, window, cx);
+        let below = div()
+            .relative()
+            .size_full()
+            .child(self.columns(body, window, cx))
+            .children(self.about_card());
         let page = chrome::framed(below.into_any_element(), window);
         let root = div()
             .key_context("App")

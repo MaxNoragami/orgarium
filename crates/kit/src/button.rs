@@ -3,9 +3,10 @@
 //! Space, and the accessible role.
 use crate::{Icon, Palette, Probed, look, solid, tooltip::tip};
 use gpui::{
-    App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Refineable, RenderOnce, Role, SharedString, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window, accesskit::Toggled, div, prelude::FluentBuilder, px, transparent_black,
+    AnimationExt, AnyElement, App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Refineable, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit::Toggled, div,
+    prelude::FluentBuilder, px, transparent_black,
 };
 use std::rc::Rc;
 
@@ -21,6 +22,8 @@ pub enum Tone {
     #[default]
     Quiet,
     Primary,
+    /// A filled button in the palette's soft grey: a card's main action when it is not a confirmation.
+    Secondary,
 }
 
 #[derive(IntoElement)]
@@ -50,6 +53,10 @@ pub struct Button {
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
     pub(crate) drawn: Option<Drawn>,
+    /// Custom content replacing the text; set `label` for accessibility.
+    body: Option<AnyElement>,
+    /// Layer drawn over `body` while hovered.
+    lit: Option<AnyElement>,
     style: StyleRefinement,
 }
 
@@ -90,12 +97,31 @@ impl Button {
             focus: None,
             handler: None,
             drawn: None,
+            body: None,
+            lit: None,
             style: StyleRefinement::default(),
         }
     }
 
+    /// Render `body` instead of the text. Set `label` for accessibility.
+    pub fn body(mut self, body: impl IntoElement) -> Self {
+        self.body = Some(body.into_any_element());
+        self
+    }
+
+    /// Fade `lit` in over the body on hover and out on leave. It should match the body's size.
+    pub fn lit(mut self, lit: impl IntoElement) -> Self {
+        self.lit = Some(lit.into_any_element());
+        self
+    }
+
     pub fn primary(mut self) -> Self {
         self.tone = Tone::Primary;
+        self
+    }
+
+    pub fn secondary(mut self) -> Self {
+        self.tone = Tone::Secondary;
         self
     }
 
@@ -298,21 +324,22 @@ impl RenderOnce for Button {
         let (state, fills) = (self.state(keyboard, focused), self.fills());
         let fg = look::shown(state, fills, ground, &p).map_or(fills.text, |(_, t, _)| t);
         let primary = self.tone == Tone::Primary && !self.disabled;
-        let bg = if primary {
-            p.accent
-        } else {
-            transparent_black()
+        let secondary = self.tone == Tone::Secondary && !self.disabled;
+        let bg = match (primary, secondary) {
+            (true, _) => p.accent,
+            (_, true) => p.hover,
+            _ => transparent_black(),
         };
         // A plain button has no chosen state, so keyboard focus is its ring.
         let ring = focused && !self.choice;
-        let strong = self.on || self.tone == Tone::Primary;
+        let strong = self.on || self.tone != Tone::Quiet;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
         if !self.text.is_empty() {
             crate::probe::record(cx, |c| {
                 c.texts.insert(self.id.clone(), self.text.clone());
             });
         }
-        let icon_only = self.text.is_empty() && self.detail.is_none();
+        let icon_only = self.text.is_empty() && self.detail.is_none() && self.body.is_none();
         let tip_text = (self.about.clone()).or_else(|| icon_only.then(|| label.clone()));
         let size = if self.grow { 13. } else { 14. };
         let icons = (self.icon, self.end_icon);
@@ -337,8 +364,14 @@ impl RenderOnce for Button {
             .text_color(fg)
             .bg(bg)
             .when(strong, |b| b.font_weight(FontWeight::MEDIUM))
+            // A filled button needs room under the text for descenders.
+            .when(primary || secondary, |b| b.min_h(px(28.)).px(px(12.)))
             .when(primary, |b| {
                 let hover = p.accent.opacity(0.85);
+                b.hover(move |s| s.bg(hover))
+            })
+            .when(secondary, |b| {
+                let hover = crate::solid(p.ink.opacity(0.1), p.paper);
                 b.hover(move |s| s.bg(hover))
             })
             .when(!self.disabled, |b| b.active(|s| s.opacity(0.8)))
@@ -370,6 +403,18 @@ impl RenderOnce for Button {
         if ring {
             b = look::ringed(b.bg(solid(bg, ground)), || self.id.clone(), ground, &p);
         }
+        if let Some(body) = self.body {
+            let lit = self.lit.map(|lit| lit_over(lit, &self.id, window, cx));
+            let b = match &lit {
+                Some((_, hover)) => {
+                    let hover = hover.clone();
+                    b.on_hover(move |on, _, cx| hover.update(cx, |h, cx| h.set(*on, cx)))
+                }
+                None => b,
+            };
+            let over = lit.and_then(|(over, _)| over);
+            return b.child(div().relative().child(body).children(over));
+        }
         let shown = (self.text, self.detail);
         let (text, detail, end) = content(&self.id, shown, icons, (fg, p.muted), size);
         b.when(detail.is_some() || end.is_some(), |b| b.justify_between())
@@ -377,4 +422,52 @@ impl RenderOnce for Button {
             .children(detail)
             .children(end)
     }
+}
+
+/// Hover state for the lit layer. `ever` keeps the layer out until the first hover, so it does not fade out on
+/// the first frame.
+#[derive(Default)]
+struct Hover {
+    on: bool,
+    ever: bool,
+}
+
+impl Hover {
+    fn set(&mut self, on: bool, cx: &mut gpui::Context<Self>) {
+        if self.on != on {
+            (self.on, self.ever) = (on, self.ever || on);
+            cx.notify();
+        }
+    }
+}
+
+/// Fade duration of the lit layer.
+const FADE: std::time::Duration = std::time::Duration::from_millis(160);
+
+/// The lit layer positioned over the body with its fade animation, and its hover state.
+fn lit_over(
+    lit: AnyElement,
+    id: &SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Option<AnyElement>, gpui::Entity<Hover>) {
+    let hover = window.use_keyed_state(SharedString::from(format!("{id}-lit")), cx, |_, _| {
+        Hover::default()
+    });
+    let Hover { on, ever } = *hover.read(cx);
+    let over = ever.then(|| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(lit)
+            .with_animation(
+                gpui::ElementId::NamedInteger(format!("{id}-fade").into(), on as u64),
+                gpui::Animation::new(FADE),
+                move |d, t| d.opacity(if on { t } else { 1. - t }),
+            )
+            .into_any_element()
+    });
+    (over, hover)
 }

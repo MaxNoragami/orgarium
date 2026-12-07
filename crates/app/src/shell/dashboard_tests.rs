@@ -2,6 +2,7 @@
 use super::frame::{Frame, Shown};
 use super::header::Control;
 use super::registry::set_recent_file_for_test;
+use super::report_tests::alerted;
 use super::tests::{app, cmd, frame, real};
 use gpui::{Entity, SharedString, TestAppContext, VisualTestContext, px, size};
 use runtime::CanonicalPath;
@@ -161,15 +162,12 @@ fn a_recent_note_that_is_gone_says_so_and_the_dashboard_stays() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_notes(&real(&dir));
     let mut app = app();
-    let (frame, cx) = dashboard(&mut app, &real(&dir), &[(&a, 0), (&b, 0)]);
+    let (_, cx) = dashboard(&mut app, &real(&dir), &[(&a, 0), (&b, 0)]);
     fs::remove_file(&a).unwrap();
     cx.simulate_keystrokes("down enter");
     cx.run_until_parked();
     assert_eq!(shown(cx), None);
-    assert!(
-        frame.read_with(cx, |f, _| f.error.is_some()),
-        "the failure shows"
-    );
+    assert!(alerted(cx).is_some(), "the failure shows");
 }
 
 #[test]

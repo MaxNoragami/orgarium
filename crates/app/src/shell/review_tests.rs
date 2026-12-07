@@ -1,5 +1,6 @@
 //! Focused regression tests for PR #1 review findings (data loss, ownership, reload, the recent notes).
 use super::registry::set_recent_file_for_test;
+use super::report_tests::save_failed;
 use super::tests::{app, cmd, follow, notes, open, real, text};
 use runtime::test_support::IoPause;
 use runtime::{AUTOSAVE_DELAY, CanonicalPath, WatchEvent, load_recent};
@@ -302,7 +303,7 @@ fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "base-local");
     shell.read_with(cx, |s, cx| {
         assert!(!s.is_conflict(cx));
-        assert_eq!(s.error, None);
+        assert!(!save_failed(s, cx));
     });
 }
 
@@ -330,7 +331,7 @@ fn deleted_open_note_enters_conflict_and_keep_mine_recreates_it() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "base\n");
     shell.read_with(cx, |s, cx| {
         assert!(!s.is_conflict(cx));
-        assert_eq!(s.error, None);
+        assert!(!save_failed(s, cx));
     });
 }
 

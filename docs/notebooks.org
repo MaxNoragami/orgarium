@@ -78,6 +78,7 @@ The window is made of columns, each its full height with a header of its own: th
 
 Every tab stands for a book with a drawer and a page. Home is the book of no folder: its drawer lists the recent notes, which open in the window, and its page is the dashboard; later it gathers more, such as the calendar. Each listed notebook's drawer is its tree, and its page its notes at full width. A note shows under its notebook's tab, and a note in no notebook under Home's.
 
+- The spine's header holds the mark, the logo at icon weight: muted at rest, in the accent and ink on hover. It opens the About card: the banner, the version, the build date and commit, the repo's description, the license, and a Licenses button that shows each bundled license and notice in a scrolling view. The × in its corner, Escape, or a press outside the card closes it. The rest of the header drags the window, and resting the pointer there does not open the drawer.
 - The spine shows on every screen. Down it run the binder's tabs, stacked as the tabs of pages one over the other: Home first, a neutral tab with the house as the binder's cover, then a tab for each listed notebook in its pastel, with the notebook's name turned up it in the colour's deeper shade, then a "+" that adds a notebook. GPUI lays text out only across, so ~ui_kit::sideways~ draws the name from the bundled Noto Sans outlines as an SVG path, cut short at 110 px.
 - A tab is a trapezoid fixed to the page's side, narrowing toward the window's edge at one slope, its corners rounded along curves that ease in, as a squircle's do (~ui_kit::shape~). Each tab runs a little under the next, with a hairline outline.
 - The tab of what the page shows runs into the page, in the page's colour, on soft feet. The tab of the book the drawer shows runs into the drawer instead, as one shape with it and one outline. The tab under the pointer comes out a little further, in its pastel, over the others with a soft shadow. Each tab's width moves as a transition.
@@ -144,6 +145,8 @@ Each notebook keeps its own index, as now. The agenda and search merge the index
 * A new window opens the dashboard
 
 The app keeps no session of open windows. A new window, or a launch with no notes to open, shows the dashboard: the recent notes, and a way to open others. The notebooks are the spine's tabs. A note opened again, from the dashboard or from anywhere else, opens at its last caret.
+
+Above the recent notes, the dashboard shows the banner: the logo's woven O and r beginning "Orgarium", drawn from two SVG layers in ~assets/logo~, the wires in the accent and the letters in the ink.
 
 The dashboard draws the recent notes with the same list as a notebook's page, so they select, open, and scroll the same way. They show Title, Notebook, Tags, and Modified. Notebook names the note's notebook, and is empty for a loose note.
 

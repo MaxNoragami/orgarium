@@ -75,7 +75,7 @@ impl Frame {
                     }
                     cx.notify();
                 }
-                Err(e) => f.error = Some(e),
+                Err(e) => super::chrome::alert(&e, window, cx),
             });
         }));
     }
@@ -110,7 +110,7 @@ impl Frame {
             let listed = listed.await;
             let _ = this.update_in(cx, |f, window, cx| match listed {
                 Ok(root) => f.show_notebook_page(root, window, cx),
-                Err(e) => f.error = Some(e),
+                Err(e) => super::chrome::alert(&e, window, cx),
             });
         }));
     }
