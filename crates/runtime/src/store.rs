@@ -115,10 +115,6 @@ impl DocumentStore {
         self.docs.get(path).is_none_or(|d| d.is_clean(cx))
     }
 
-    pub fn send(&mut self, path: &CanonicalPath, input: Input, cx: &mut Context<Self>) {
-        self.apply(path, input, cx);
-    }
-
     pub fn register(&mut self, path: CanonicalPath, base: DiskState, rev: u64, reader: NoteReader) {
         if let Some(doc) = self.docs.get_mut(&path) {
             (doc.reader, doc.debounce, doc.io_task) = (Some(reader), None, None);
@@ -237,7 +233,7 @@ impl DocumentStore {
             let target = path.clone();
             d.debounce = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(AUTOSAVE_DELAY).await;
-                let _ = this.update(cx, |s, cx| s.apply(&target, Input::DebounceFired, cx));
+                let _ = this.update(cx, |s, cx| s.send(&target, Input::DebounceFired, cx));
             }));
         }
     }
@@ -251,7 +247,7 @@ impl DocumentStore {
                 .collect(),
         };
         for path in targets {
-            self.apply(&path, Input::DiskChanged, cx);
+            self.send(&path, Input::DiskChanged, cx);
         }
     }
 
@@ -263,10 +259,9 @@ impl DocumentStore {
         check_lease: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<u64, SaveError>> {
-        let task = self.flush(vec![path.clone()], force, check_lease, cx);
-        cx.spawn(async move |_, _| match task.await {
-            Ok(pairs) => Ok(pairs.into_iter().next().map_or(0, |(_, r)| r)),
-            Err((_, e)) => Err(e),
+        self.flush_map(std::slice::from_ref(path), force, check_lease, cx, |res| {
+            res.map(|pairs| pairs.into_iter().next().map_or(0, |(_, r)| r))
+                .map_err(|(_, e)| e)
         })
     }
 
@@ -278,15 +273,26 @@ impl DocumentStore {
         check_lease: bool,
         cx: &mut Context<Self>,
     ) -> Task<FlushResult> {
+        self.flush_map(&paths, force, check_lease, cx, std::convert::identity)
+    }
+
+    fn flush_map<R: 'static>(
+        &mut self,
+        paths: &[CanonicalPath],
+        force: bool,
+        check_lease: bool,
+        cx: &mut Context<Self>,
+        map: impl FnOnce(FlushResult) -> R + 'static,
+    ) -> Task<R> {
         if check_lease && let Some(p) = paths.iter().find(|p| self.is_leased(p)) {
-            return Task::ready(Err((p.clone(), SaveError::Leased)));
+            return Task::ready(map(Err((p.clone(), SaveError::Leased))));
         }
         if paths.is_empty() {
-            return Task::ready(Ok(Vec::new()));
+            return Task::ready(map(Ok(Vec::new())));
         }
         let count = paths.len();
         let (tx, rx) = async_channel::unbounded();
-        for path in &paths {
+        for path in paths {
             self.enqueue_waiter(path, force, tx.clone(), cx);
         }
         cx.spawn(async move |this, cx| {
@@ -318,7 +324,7 @@ impl DocumentStore {
                 }
                 remaining -= 1;
             }
-            err.map_or(Ok(out), Err)
+            map(err.map_or(Ok(out), Err))
         })
     }
 
@@ -332,13 +338,13 @@ impl DocumentStore {
         if let Some(doc) = self.docs.get_mut(path) {
             let rev = doc.current_rev(cx);
             doc.waiters.push((rev, force, tx));
-            self.apply(path, Input::Flush { rev, force }, cx);
+            self.send(path, Input::Flush { rev, force }, cx);
         } else {
             let _ = tx.try_send((path.clone(), Ok(0)));
         }
     }
 
-    fn apply(&mut self, path: &CanonicalPath, input: Input, cx: &mut Context<Self>) {
+    pub fn send(&mut self, path: &CanonicalPath, input: Input, cx: &mut Context<Self>) {
         let Some(doc) = self.docs.get_mut(path) else {
             return;
         };
@@ -360,14 +366,8 @@ impl DocumentStore {
                         .get(path)
                         .and_then(|d| (d.reader.as_ref()?.snapshot)(cx))
                     else {
-                        self.apply(
-                            path,
-                            Input::IoDone {
-                                op_id,
-                                outcome: IoOutcome::Aborted,
-                            },
-                            cx,
-                        );
+                        let outcome = IoOutcome::Aborted;
+                        self.send(path, Input::IoDone { op_id, outcome }, cx);
                         continue;
                     };
                     let p = path.clone();
@@ -452,7 +452,7 @@ impl DocumentStore {
         doc.io_task = Some(cx.spawn(async move |this, cx| {
             let outcome = unblock(&cx.background_executor().clone(), work).await;
             let _ = this.update(cx, |s, cx| {
-                s.apply(&done, Input::IoDone { op_id, outcome }, cx)
+                s.send(&done, Input::IoDone { op_id, outcome }, cx)
             });
         }));
     }
