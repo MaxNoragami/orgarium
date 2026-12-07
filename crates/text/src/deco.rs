@@ -4,11 +4,13 @@ use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+#[cfg(feature = "probes")]
 thread_local! {
     static REVEAL_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How many times this thread has read decorations to find what a selection reveals (for tests and tools).
+#[cfg(feature = "probes")]
 pub fn reveal_scans() -> usize {
     REVEAL_SCANS.with(std::cell::Cell::get)
 }
@@ -104,6 +106,7 @@ impl Note {
 
     /// Reveal every element touching the selection, including its endpoints.
     pub fn reveal_in(&self, range: Range<usize>) -> Reveal {
+        #[cfg(feature = "probes")]
         REVEAL_SCANS.with(|n| n.set(n.get() + 1));
         let first = self.block_at_or_before(range.start).unwrap_or(0);
         self.block_at_or_before(range.end)

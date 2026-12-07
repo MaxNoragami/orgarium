@@ -33,8 +33,11 @@ mod reuse;
 mod rows;
 mod runs;
 mod segments;
+#[cfg(feature = "probes")]
 pub use element::prepaints;
+#[cfg(feature = "probes")]
 pub use layout::block_work;
+#[cfg(feature = "probes")]
 pub use segments::row_work;
 pub mod style;
 pub mod theme;

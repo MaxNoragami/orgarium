@@ -11,7 +11,12 @@ org-model.workspace = true
 org-syntax.workspace = true
 unicode-segmentation.workspace = true
 
+[features]
+# Record work counters, for tests; off in the app.
+probes = []
+
 [dev-dependencies]
+org-text = { path = ".", features = ["probes"] }
 testkit.workspace = true
 
 [lints.clippy]

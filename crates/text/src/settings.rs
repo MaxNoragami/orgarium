@@ -18,18 +18,24 @@ const DUAL: [&str; 2] = ["caption", "results"];
 /// Keys whose values Org reads as Org text, `org-element-document-properties`: their links, emphasis, and dates are drawn.
 const PARSED: [&str; 3] = ["title", "author", "date"];
 
+#[cfg(feature = "probes")]
 thread_local! {
     static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How many blocks this thread has looked at to find a settings block so far (for tests and tools).
+#[cfg(feature = "probes")]
 pub fn settings_visits() -> usize {
     VISITS.with(std::cell::Cell::get)
 }
 
+#[cfg(feature = "probes")]
 fn visit() {
     VISITS.with(|v| v.set(v.get() + 1));
 }
+
+#[cfg(not(feature = "probes"))]
+fn visit() {}
 
 /// What a block is to the settings block, as `org-element` reads the top of a note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

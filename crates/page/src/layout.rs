@@ -69,6 +69,7 @@ pub struct TextLayout {
     pub(crate) today: chrono::NaiveDate,
     caches: Caches,
     /// How many rows the page has looked at, to find one or to paint, so far.
+    #[cfg(feature = "probes")]
     pub(crate) looked: std::cell::Cell<usize>,
 }
 
@@ -139,18 +140,24 @@ pub(crate) fn blank_lines(text: &str, from: usize, to: usize) -> impl Iterator<I
     })
 }
 
+#[cfg(feature = "probes")]
 thread_local! {
     static BLOCK_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How many blocks this thread's layouts have laid out, kept, or moved so far (for tests and tools).
+#[cfg(feature = "probes")]
 pub fn block_work() -> usize {
     BLOCK_WORK.with(std::cell::Cell::get)
 }
 
+#[cfg(feature = "probes")]
 fn worked(n: usize) {
     BLOCK_WORK.with(|w| w.set(w.get() + n));
 }
+
+#[cfg(not(feature = "probes"))]
+fn worked(_: usize) {}
 
 impl TextLayout {
     pub fn matches_source(&self, note: &Note) -> bool {

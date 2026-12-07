@@ -14,11 +14,13 @@ pub struct TextElement {
     view: Entity<TextPage>,
 }
 
+#[cfg(feature = "probes")]
 thread_local! {
     static PREPAINTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How many frames this thread's pages have laid out (for tests and tools).
+#[cfg(feature = "probes")]
 pub fn prepaints() -> usize {
     PREPAINTS.with(std::cell::Cell::get)
 }
@@ -84,6 +86,7 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepaint {
+        #[cfg(feature = "probes")]
         PREPAINTS.with(|n| n.set(n.get() + 1));
         let (width, left) = column(bounds.size.width);
         let moved = self.view.update(cx, |v, _| {
