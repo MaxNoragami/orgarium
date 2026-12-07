@@ -292,6 +292,12 @@ fn read_line_until(stream: &mut LocalSocketStream, deadline: Instant) -> io::Res
     let (mut out, mut byte) = (Vec::with_capacity(256), [0u8; 1]);
     loop {
         if poll_io(deadline, || stream.read(&mut byte))? == 0 {
+            // A non-blocking Windows pipe reads nothing until data arrives, and reports a closed peer as an error,
+            // so there zero bytes means "not yet".
+            if cfg!(windows) && Instant::now() < deadline {
+                std::thread::sleep(POLL_STEP);
+                continue;
+            }
             break;
         }
         out.push(byte[0]);
