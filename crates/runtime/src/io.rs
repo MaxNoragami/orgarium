@@ -262,7 +262,7 @@ fn stage_temp(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(tmp)
 }
 
-fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     for ms in [0u64, 15, 40, 80] {
         if ms > 0 {

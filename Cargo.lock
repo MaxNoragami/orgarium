@@ -188,7 +188,6 @@ dependencies = [
  "runtime",
  "tempfile",
  "testkit",
- "trash",
  "ui-kit",
 ]
 
@@ -5268,6 +5267,7 @@ dependencies = [
  "tempfile",
  "testkit",
  "toml_edit 0.25.21+spec-1.1.0",
+ "trash",
 ]
 
 [[package]]

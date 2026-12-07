@@ -21,6 +21,11 @@ impl CanonicalPath {
         }
     }
 
+    /// Construct from an already-canonicalized path (e.g., remapped from a canonical move).
+    pub fn from_resolved(path: PathBuf) -> Self {
+        Self(path)
+    }
+
     pub fn as_path(&self) -> &Path {
         &self.0
     }

@@ -317,3 +317,31 @@ async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAp
 
     assert_eq!(*reloads.lock().unwrap(), vec!["v2".to_string()]);
 }
+
+#[gpui::test]
+async fn live_update_before_initial_scan_finishes_is_not_dropped(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let store = cx.new(|_| DocumentStore::new());
+    let (_tx, rx) = async_channel::unbounded();
+    let nb = cx.update(|cx| {
+        Notebook::open(
+            Scope::Folder(root.clone()),
+            store.clone(),
+            WatchSource::Channel(rx),
+            cx,
+        )
+    });
+    // Record a live note and folder synchronously before the initial scan runs.
+    let unsaved = CanonicalPath::from_resolved(root.join("fresh.org"));
+    let sub = root.join("sub");
+    nb.update(cx, |n, cx| {
+        n.update_from_text(&unsaved, "#+title: Fresh\n", cx);
+        n.record_folder(sub.clone(), cx);
+    });
+    cx.run_until_parked();
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
+    assert!(snap.is_ready());
+    assert!(snap.notes().iter().any(|n| n.path == unsaved.as_path()));
+    assert!(snap.folders().contains(&sub));
+}

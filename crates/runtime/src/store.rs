@@ -54,6 +54,10 @@ pub enum StoreEvent {
         path: CanonicalPath,
         phase: Phase,
     },
+    Moved {
+        from: CanonicalPath,
+        to: CanonicalPath,
+    },
 }
 
 type Waiter = (
@@ -174,6 +178,70 @@ impl DocumentStore {
         self.docs.remove(path);
     }
 
+    /// All open note paths at or under `path`.
+    pub fn open_paths_under(&self, path: &std::path::Path) -> Vec<CanonicalPath> {
+        self.docs
+            .keys()
+            .filter(|k| k.as_path().starts_with(path))
+            .cloned()
+            .collect()
+    }
+
+    /// Forget every open note at or under `path` (e.g. after moving it to the trash).
+    pub fn discard_under(&mut self, path: &std::path::Path) -> Vec<CanonicalPath> {
+        let targets = self.open_paths_under(path);
+        for p in &targets {
+            self.docs.remove(p);
+        }
+        targets
+    }
+
+    /// Rebind every open note at or under `from` to its new canonical location under `to`,
+    /// preserving live edits, base hash, and reader without triggering a false disk conflict.
+    pub fn rebind_under(
+        &mut self,
+        from: &std::path::Path,
+        to: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) -> Vec<(CanonicalPath, CanonicalPath)> {
+        let pairs: Vec<(CanonicalPath, CanonicalPath)> = self
+            .docs
+            .keys()
+            .filter_map(|old| {
+                let next = notebook::remap_path(old.as_path(), from, to)?;
+                Some((old.clone(), CanonicalPath::from_resolved(next)))
+            })
+            .collect();
+        let mut moved = Vec::with_capacity(pairs.len());
+        for (old, new) in pairs {
+            if let Some(mut doc) = self.docs.remove(&old) {
+                (doc.io_task, doc.debounce) = (None, None);
+                doc.state.rebound();
+                let dirty = doc.state.phase == Phase::Dirty;
+                self.docs.insert(new.clone(), doc);
+                if dirty {
+                    self.arm_debounce(&new, cx);
+                }
+                cx.emit(StoreEvent::Moved {
+                    from: old.clone(),
+                    to: new.clone(),
+                });
+                moved.push((old, new));
+            }
+        }
+        moved
+    }
+
+    fn arm_debounce(&mut self, path: &CanonicalPath, cx: &mut Context<Self>) {
+        if let Some(d) = self.docs.get_mut(path) {
+            let target = path.clone();
+            d.debounce = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(AUTOSAVE_DELAY).await;
+                let _ = this.update(cx, |s, cx| s.apply(&target, Input::DebounceFired, cx));
+            }));
+        }
+    }
+
     pub fn notify_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
         let targets: Vec<_> = match event {
             WatchEvent::Rescan => self.docs.keys().cloned().collect(),
@@ -276,16 +344,7 @@ impl DocumentStore {
         };
         for effect in doc.state.apply(input) {
             match effect {
-                Effect::ArmDebounce => {
-                    if let Some(d) = self.docs.get_mut(path) {
-                        let target = path.clone();
-                        d.debounce = Some(cx.spawn(async move |this, cx| {
-                            cx.background_executor().timer(AUTOSAVE_DELAY).await;
-                            let _ =
-                                this.update(cx, |s, cx| s.apply(&target, Input::DebounceFired, cx));
-                        }));
-                    }
-                }
+                Effect::ArmDebounce => self.arm_debounce(path, cx),
                 Effect::CancelDebounce => {
                     if let Some(d) = self.docs.get_mut(path) {
                         d.debounce = None;

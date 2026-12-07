@@ -98,6 +98,7 @@ impl Shell {
             store,
             notebook,
             error: None,
+            last_title: String::new(),
             pending_nav: None,
             pending_close: None,
         };
@@ -146,6 +147,7 @@ impl Shell {
         }
         self._events = Some(cx.subscribe_in(&page, window, Self::on_page));
         (self.page, self.path, self.error) = (page, path, None);
+        self.last_title = self.title(cx);
         let (path, caret) = (self.path.clone(), self.caret(cx));
         if is_new {
             opened(&path, caret, cx);
@@ -173,12 +175,53 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         match event {
-            PageEvent::Changed(rev) => self.send_store(Input::Edited { rev: *rev }, cx),
+            PageEvent::Changed(rev) => {
+                self.send_store(Input::Edited { rev: *rev }, cx);
+                self.sync_live_title(cx);
+            }
             PageEvent::Open(target) => self.follow(target, window, cx),
             PageEvent::OverlayChanged(leased) => {
                 self.send_store(Input::LeaseChanged { leased: *leased }, cx)
             }
         }
+    }
+
+    /// Update the notebook index immediately when a `#+title:` near the top of the note changes.
+    fn sync_live_title(&mut self, cx: &mut Context<Self>) {
+        let p = self.page.read(cx);
+        let caret = p.editor.sel.head;
+        let near_top = p.editor.note.block_holding(caret).is_none_or(|i| i < 16);
+        if !near_top {
+            return;
+        }
+        let doc = p.editor.note.doc();
+        let now = notebook::title(doc, self.path.as_path());
+        if now != self.last_title {
+            self.last_title = now;
+            let doc = doc.clone();
+            let path = self.path.clone();
+            self.notebook
+                .update(cx, |nb, cx| _ = nb.update_from_doc(&path, &doc, cx));
+            cx.notify();
+        }
+    }
+
+    /// Rebind this open view when its file (or an ancestor folder) moves from `from` to `to`.
+    pub(super) fn on_path_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        let Some(next) = notebook::remap_path(self.path.as_path(), from, to) else {
+            return;
+        };
+        self.path = CanonicalPath::from_resolved(next);
+        let scope = Scope::for_note(self.path.as_path(), &listed(cx));
+        if *self.notebook.read(cx).scope() != scope {
+            self.notebook = acquire_notebook(scope, cx);
+            self._notebook_events = cx.subscribe(&self.notebook, Self::on_index);
+        }
+        self.last_title = self.title(cx);
+        let snap = self.notebook.read(cx).snapshot();
+        let path = self.path.as_path().to_path_buf();
+        self.page.update(cx, |p, cx| offer(p, &snap, &path, cx));
+        cx.notify();
     }
 
     fn on_store(

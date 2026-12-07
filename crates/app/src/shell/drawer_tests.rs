@@ -439,7 +439,7 @@ fn picking_rename_from_a_row_menu_keeps_the_drawer_locked_until_escape_cancels()
     let release = runtime::encode_path(&work.join("release.org"));
     rest(cx, 150., 233.);
     click(cx, &format!("drawer-row-{release}-menu"));
-    click(cx, "menu-Rename");
+    click(cx, "menu-Rename file");
     let tree = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.tree().unwrap());
     assert!(tree.read_with(cx, |t, cx| t.list.read(cx).editing().is_some()));
     away(cx);

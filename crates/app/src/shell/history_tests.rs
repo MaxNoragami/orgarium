@@ -61,3 +61,17 @@ fn a_gone_screen_is_dropped_one_step_either_way_and_the_rest_stay() {
         "nothing behind to drop"
     );
 }
+
+#[test]
+fn moved_rewrites_history_paths_and_forget_under_drops_trashed_entries() {
+    let mut t = walked();
+    let from = std::path::Path::new("/n/a.org");
+    let to = std::path::Path::new("/n/renamed.org");
+    t.moved(from, to);
+    assert_eq!(
+        names(&t),
+        (vec!["renamed".into()], vec!["d".into(), "c".into()])
+    );
+    t.forget_under(std::path::Path::new("/n/c.org"));
+    assert_eq!(names(&t), (vec!["renamed".into()], vec!["d".into()]));
+}

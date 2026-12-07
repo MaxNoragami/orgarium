@@ -21,13 +21,16 @@ pub(super) fn row(
     state: &Entity<ListState>,
     look: &Look,
 ) -> impl IntoElement + use<> {
-    let icon = match (drawn.icon, entry.is_expanded()) {
+    let id = entry.item().id.clone();
+    let is_folder = entry.is_folder() || drawn.folder;
+    let empty_folder = drawn.folder && !entry.is_folder();
+    let expanded = entry.is_expanded() || (empty_folder && look.expanded.borrow().contains(&id));
+    let icon = match (drawn.icon, expanded) {
         (Some(Icon::Folder), true) => Some(Icon::FolderOpen),
         (icon, _) => icon,
     };
     let (p, list) = (&look.p, look.name.as_ref());
-    let id = entry.item().id.clone();
-    let arrow = match (entry.is_folder(), entry.is_expanded()) {
+    let arrow = match (is_folder, expanded) {
         (false, _) => None,
         (true, true) => Some(Icon::ChevronDown),
         (true, false) => Some(Icon::ChevronRight),
@@ -66,6 +69,19 @@ pub(super) fn row(
                 .when(i > 0, |d| d.text_color(p.muted))
                 .children(lead)
                 .child(shown)
+                .when(
+                    i == 0 && empty_folder && expanded && editing.is_none(),
+                    |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .ml(px(8.))
+                                .text_size(px(11.))
+                                .text_color(p.muted)
+                                .child("Empty"),
+                        )
+                    },
+                )
         });
     // The selection takes the cursor's flat fill in the chosen colour: no shadow, as rows lie flat.
     let state_mark = look::State {
@@ -89,7 +105,7 @@ pub(super) fn row(
     let ask = asker(state, &id);
     let (opened, menu) = (ask.clone(), ask.clone());
     let wanted = look.menu;
-    let one_click = look.open_on_click && !entry.is_folder() && !drawn.folder;
+    let one_click = look.open_on_click && !is_folder;
     // The pointer lights the fill while it is anywhere on the row, gap included, so it passes from row to row with
     // no unlit gap between them.
     let lit = look::hover(p);
@@ -114,7 +130,9 @@ pub(super) fn row(
         })
         .on_click(move |e, _, cx| {
             cx.stop_propagation();
-            if e.click_count() == if one_click { 1 } else { 2 } {
+            if empty_folder {
+                opened(Ask::ToggleFolder, cx);
+            } else if !is_folder && e.click_count() == if one_click { 1 } else { 2 } {
                 opened(Ask::Open, cx);
             }
         })
@@ -132,6 +150,7 @@ type Asker = Rc<dyn Fn(Ask, &mut App)>;
 #[derive(Clone, Copy)]
 enum Ask {
     Open,
+    ToggleFolder,
     Menu(gpui::Point<gpui::Pixels>),
     Remove,
 }
@@ -143,11 +162,12 @@ fn asker(state: &Entity<ListState>, id: &SharedString) -> Asker {
         let id = id.clone();
         _ = weak.update(cx, |s, cx| {
             s.select(&id, cx);
-            cx.emit(match ask {
-                Ask::Open => ListEvent::Open(id),
-                Ask::Menu(at) => ListEvent::Menu { id, at },
-                Ask::Remove => ListEvent::Remove(id),
-            });
+            match ask {
+                Ask::ToggleFolder => s.toggle_empty_folder(&id, cx),
+                Ask::Open => cx.emit(ListEvent::Open(id)),
+                Ask::Menu(at) => cx.emit(ListEvent::Menu { id, at }),
+                Ask::Remove => cx.emit(ListEvent::Remove(id)),
+            }
         });
     })
 }

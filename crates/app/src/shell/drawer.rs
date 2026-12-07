@@ -128,6 +128,16 @@ impl Drawer {
             .flatten()
     }
 
+    /// Home's drawer entity if created, regardless of which book is currently chosen.
+    pub(super) fn home_entity(&self) -> Option<Entity<Dashboard>> {
+        self.home.clone()
+    }
+
+    /// Every created notebook tree in this drawer.
+    pub(super) fn all_trees(&self) -> Vec<Entity<NotebookTree>> {
+        self.trees.values().cloned().collect()
+    }
+
     /// Whether the drawer has something made to show.
     fn has_view(&self) -> bool {
         self.tree().is_some() || self.home().is_some()

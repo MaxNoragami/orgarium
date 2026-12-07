@@ -73,21 +73,62 @@ pub(super) fn selected(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Opt
 }
 
 #[test]
-fn f2_renames_a_note_s_file_and_the_recent_notes_and_the_selection_follow() {
+fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    // Tree view is active by default and displays filenames: F2 renames the file without changing `#+title:`.
     cx.simulate_keystrokes("f2");
     cx.simulate_input("Q1 plan");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     let renamed = work.join("meetings/Q1 plan.org");
     assert!(renamed.exists() && !work.join("meetings/plan.org").exists());
+    assert!(
+        fs::read_to_string(&renamed)
+            .unwrap()
+            .starts_with("#+title: Quarterly planning\n"),
+        "renaming the file leaves #+title: intact"
+    );
     assert_eq!(error(&frame, cx), None);
     let kept = cx.update(|_, cx| recent(cx).caret_of(&renamed));
     assert_eq!(kept, Some(7), "the recent notes follow, with the caret");
-    rescan(&frame, cx);
     assert_eq!(selected(&frame, cx), Some(runtime::encode_path(&renamed)));
+
+    // Switch to List view (displays titles): F2 edits `#+title:` without renaming the file on disk.
+    with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
+    cx.run_until_parked();
+    let id = runtime::encode_path(&renamed);
+    with_page(&frame, cx, |p, cx| {
+        p.list.update(cx, |l, cx| l.select(&id.into(), cx));
+    });
+    cx.simulate_keystrokes("f2");
+    cx.simulate_input("Q2 roadmap");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(renamed.exists(), "editing title never renames the file");
+    assert!(
+        fs::read_to_string(&renamed)
+            .unwrap()
+            .starts_with("#+title: Q2 roadmap\n")
+    );
+    assert_eq!(error(&frame, cx), None);
+
+    // Even when stem matches title (`standup.org` / `#+title: Standup`), Rename title changes only `#+title:`.
+    let standup_id = runtime::encode_path(&work.join("meetings/standup.org"));
+    with_page(&frame, cx, |p, cx| {
+        p.rename_file_only = false;
+        p.rename(&standup_id, "Daily standup", cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        work.join("meetings/standup.org").exists(),
+        "no silent filename sync"
+    );
+    assert_eq!(
+        fs::read_to_string(work.join("meetings/standup.org")).unwrap(),
+        "#+title: Daily standup\n"
+    );
 }
 
 #[test]
@@ -95,15 +136,18 @@ fn a_name_that_will_not_do_says_why_and_leaves_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    cx.simulate_keystrokes("f2");
-    cx.simulate_input("a/b");
-    cx.simulate_keystrokes("enter");
+    let plan_id = runtime::encode_path(&work.join("meetings/plan.org"));
+    with_page(&frame, cx, |p, cx| {
+        p.rename_file_only = true;
+        p.rename(&plan_id, "a/b", cx);
+    });
     cx.run_until_parked();
     assert!(error(&frame, cx).is_some_and(|e| e.contains("cannot hold")));
     assert!(work.join("meetings/plan.org").exists());
-    cx.simulate_keystrokes("f2");
-    cx.simulate_input("standup");
-    cx.simulate_keystrokes("enter");
+    with_page(&frame, cx, |p, cx| {
+        p.rename_file_only = true;
+        p.rename(&plan_id, "standup", cx);
+    });
     cx.run_until_parked();
     assert!(
         error(&frame, cx).is_some_and(|e| e.contains("there already")),
@@ -125,21 +169,92 @@ fn delete_sends_a_note_to_the_trash_and_off_the_recent_notes() {
 }
 
 #[test]
-fn a_note_open_in_a_window_is_not_renamed_or_trashed() {
+fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
     let mut app = app();
-    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    let plan = CanonicalPath::resolve(&work.join("meetings/plan.org")).unwrap();
-    cx.update(|_, cx| crate::open_or_focus(plan, cx));
+    let (frame, work, cx) = page_on_plan(&mut app, &root);
+    // Add an incoming file: link from release.org to meetings/standup.org, and an outgoing link inside standup.org.
+    fs::write(
+        work.join("release.org"),
+        "#+title: Release checklist\nSee [[file:meetings/standup.org][Standup]].\n",
+    )
+    .unwrap();
+    fs::write(
+        work.join("meetings/standup.org"),
+        "#+title: Standup\nBack to [[file:../release.org][Release]].\n",
+    )
+    .unwrap();
+    rescan(&frame, cx);
+
+    // Open standup.org in a second window AND keep it open while renaming & moving!
+    let standup = CanonicalPath::resolve(&work.join("meetings/standup.org")).unwrap();
+    cx.update(|_, cx| crate::open_or_focus(standup, cx));
     cx.run_until_parked();
+
+    // Rename file on the open note moves it on disk, rebinds the open window, and rewrites incoming links!
+    let standup_id = runtime::encode_path(&work.join("meetings/standup.org"));
     with_page(&frame, cx, |p, cx| {
-        let id = runtime::encode_path(&work.join("meetings/plan.org"));
-        p.rename(&id, "other", cx);
-        p.trash(&id, cx);
+        p.rename_file_only = true;
+        p.rename(&standup_id, "Daily sync", cx);
     });
     cx.run_until_parked();
-    assert!(work.join("meetings/plan.org").exists());
-    assert!(error(&frame, cx).is_some_and(|e| e.contains("Close the note")));
+    let daily = work.join("meetings/Daily sync.org");
+    assert!(daily.exists() && !work.join("meetings/standup.org").exists());
+    assert_eq!(error(&frame, cx), None);
+    assert!(
+        fs::read_to_string(work.join("release.org"))
+            .unwrap()
+            .contains("[[file:meetings/Daily sync.org][Standup]]"),
+        "closed incoming link rewritten"
+    );
+    let open_path = cx.update(|_, cx| {
+        super::registry::all_live_shells(cx)
+            .into_iter()
+            .map(|(_, s)| s.read(cx).path.as_path().to_path_buf())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        open_path,
+        vec![daily.clone()],
+        "open window rebound to new path"
+    );
+
+    // Moving the open note into hiring/2025 rewrites BOTH incoming AND outgoing relative links!
+    let daily_id = runtime::encode_path(&daily);
+    with_page(&frame, cx, |p, cx| {
+        p.move_row(&daily_id, Some("folder:hiring/2025"), cx)
+    });
+    cx.run_until_parked();
+    let moved = work.join("hiring/2025/Daily sync.org");
+    assert!(moved.exists() && !daily.exists());
+    assert!(
+        fs::read_to_string(work.join("release.org"))
+            .unwrap()
+            .contains("[[file:hiring/2025/Daily sync.org][Standup]]"),
+        "incoming link updated after move"
+    );
+    let open_text = cx.update(|_, cx| {
+        super::registry::live_shell_at(&moved, cx)
+            .expect("still open at moved path")
+            .read(cx)
+            .page
+            .read(cx)
+            .text()
+            .to_owned()
+    });
+    assert!(
+        open_text.contains("[[file:../../release.org][Release]]"),
+        "outgoing relative link rewritten live in open note: {open_text}"
+    );
+
+    // Trashing the open note works cleanly and navigates its window away!
+    let moved_id = runtime::encode_path(&moved);
+    with_page(&frame, cx, |p, cx| p.trash(&moved_id, cx));
+    cx.run_until_parked();
+    assert!(!moved.exists());
+    assert!(root.join("bin/Daily sync.org").exists());
+    assert!(cx.update(|_, cx| super::registry::all_live_shells(cx).is_empty()));
 }
 
 #[test]
@@ -155,16 +270,44 @@ fn a_folder_renamed_takes_its_notes_and_the_recent_notes_follow() {
 }
 
 #[test]
-fn new_note_starts_an_untitled_note_and_opens_it() {
+fn new_note_names_in_place_cancels_on_escape_and_creates_with_title_on_enter() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    with_page(&frame, cx, |p, cx| p.new_note(work.clone(), cx));
+    let tree = frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Notebook(p) => p.read(cx).tree.clone(),
+        _ => unreachable!(),
+    });
+    // Starting New note and pressing Escape cancels cleanly without creating any file.
+    cx.update(|window, cx| tree.update(cx, |p, cx| p.new_note(work.clone(), window, cx)));
     cx.run_until_parked();
+    assert_eq!(
+        with_page(&frame, cx, |p, cx| p.list.read(cx).editing()).as_deref(),
+        Some(super::notebook_commands::NEW_NOTE_ID)
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!work.join("Untitled.org").exists());
+    assert_eq!(
+        with_page(&frame, cx, |p, _| p.pending_new_note.clone()),
+        None
+    );
+
+    // Typing a name and pressing Enter creates `<name>.org` with a matching `#+title:` and opens it.
+    cx.update(|window, cx| tree.update(cx, |p, cx| p.new_note(work.clone(), window, cx)));
+    cx.run_until_parked();
+    cx.simulate_input("Sprint plan");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let created = work.join("Sprint plan.org");
     let shown = frame.read_with(cx, |f, cx| {
         f.shell().map(|s| s.read(cx).path.as_path().to_path_buf())
     });
-    assert_eq!(shown, Some(work.join("Untitled.org")));
+    assert_eq!(shown, Some(created.clone()));
+    assert_eq!(
+        fs::read_to_string(&created).unwrap(),
+        "#+title: Sprint plan\n\n"
+    );
 }
 
 #[test]
