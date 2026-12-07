@@ -37,7 +37,7 @@ fn a_missing_file_lists_nothing_and_the_first_add_creates_it() {
 #[test]
 fn paths_expand_the_home_and_start_from_the_config_folder() {
     let (dir, file) = setup();
-    let text = "[[notebook]]\npath = \"~/notes\"\nname = \"Notes\"\ncolor = \"orange\"\n\n\
+    let text = "[[notebook]]\npath = \"~/notes\"\nname = \"Notes\"\ntheme = \"orange\"\n\n\
                 [[notebook]]\npath = \"~\"\n\n\
                 [[notebook]]\npath = \"docs/../wiki\"\n";
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
@@ -47,17 +47,17 @@ fn paths_expand_the_home_and_start_from_the_config_folder() {
         ListedNotebook {
             path: home.join("notes"),
             name: Some("Notes".into()),
-            color: Some("orange".into()),
+            theme: Some("orange".into()),
         },
         ListedNotebook {
             path: home.clone(),
             name: None,
-            color: None,
+            theme: None,
         },
         ListedNotebook {
             path: dir.path().join("config/orgarium/wiki"),
             name: None,
-            color: None,
+            theme: None,
         },
     ];
     assert_eq!(file.load().unwrap(), Config { notebooks });
@@ -72,7 +72,7 @@ fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
             "write each notebook as a [[notebook]] table",
         ),
         (
-            "[[notebook]]\ncolor = \"red\"\n",
+            "[[notebook]]\ntheme = \"red\"\n",
             "notebook 1: path is missing",
         ),
         (
@@ -81,8 +81,8 @@ fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
         ),
         ("[[notebook]]\npath = \"\"\n", "notebook 1: path is empty"),
         (
-            "[[notebook]]\npath = \"a\"\ncolor = 1\n",
-            "notebook 1: color is not a string",
+            "[[notebook]]\npath = \"a\"\ntheme = 1\n",
+            "notebook 1: theme is not a string",
         ),
         (
             "[[notebook]]\npath = \"a\"\nname = true\n",
@@ -216,7 +216,7 @@ fn respell(folder: &Path, rng: &mut Rng) -> PathBuf {
 fn a_name_is_set_changed_and_taken_away_and_the_rest_of_the_file_stays() {
     let (_dir, file) = setup();
     let home = file.home.clone().unwrap();
-    let text = "# Mine.\n[[notebook]]\npath = \"~/work\" # the big one\ncolor = \"orange\"\n";
+    let text = "# Mine.\n[[notebook]]\npath = \"~/work\" # the big one\ntheme = \"orange\"\n";
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
     fs::write(&file.path, text).unwrap();
     let work = home.join("work");
@@ -235,7 +235,7 @@ fn a_name_is_set_changed_and_taken_away_and_the_rest_of_the_file_stays() {
         "an unlisted folder"
     );
     let after = fs::read_to_string(&file.path).unwrap();
-    for kept in ["# Mine.", "# the big one", "color = \"orange\""] {
+    for kept in ["# Mine.", "# the big one", "theme = \"orange\""] {
         assert!(after.contains(kept), "lost {kept:?}:\n{after}");
     }
 }

@@ -37,6 +37,7 @@ pub use element::prepaints;
 pub use layout::block_work;
 pub use segments::row_work;
 pub mod style;
+pub mod theme;
 mod view;
 
 pub use links::Names;

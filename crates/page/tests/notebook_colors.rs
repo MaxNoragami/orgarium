@@ -1,5 +1,6 @@
-//! A notebook's colour: one of 12 by name, else one picked from its folder's name by a fixed hash.
-use note_page::chips::{NOTEBOOK_COLORS, fnv1a, notebook};
+//! A notebook's theme: a built-in by name, in any case, else one of the 12 hues picked from its folder's name by a
+//! fixed hash.
+use note_page::theme::{HUES, Theme, fnv1a, for_folder, named, names};
 
 #[test]
 fn fnv1a_is_the_standard_32_bit_hash() {
@@ -9,21 +10,32 @@ fn fnv1a_is_the_standard_32_bit_hash() {
 }
 
 #[test]
-fn a_named_colour_is_taken_in_any_case_and_any_other_name_is_refused() {
-    let named = notebook(Some("Teal"), "work");
-    assert_eq!(named, notebook(Some("teal"), "anything"));
-    assert_ne!(named, notebook(Some("pink"), "work"));
-    assert_eq!(notebook(Some("mauve"), "work"), None);
+fn a_theme_is_named_in_any_case_and_any_other_name_is_refused() {
+    assert_eq!(named("Teal"), named("teal"));
+    assert_ne!(named("teal"), named("pink"));
+    assert_eq!(
+        named("WARM"),
+        Some(Theme::warm()),
+        "the warm theme is a built-in too"
+    );
+    assert_eq!(named("mauve"), None);
+    assert_eq!(names().len(), 13, "the warm theme and the 12 hues");
 }
 
 #[test]
-fn without_a_name_the_folder_picks_the_same_colour_every_time_among_the_12() {
-    assert_eq!(notebook(None, "work"), notebook(None, "work"));
-    assert_eq!(notebook(None, "work"), notebook(Some("red"), ""));
-    assert_eq!(notebook(None, "notes"), notebook(Some("violet"), ""));
+fn without_a_name_the_folder_picks_the_same_theme_every_time_among_the_12() {
+    assert_eq!(for_folder("work"), for_folder("work"));
+    assert_eq!(Some(for_folder("work")), named("red"));
+    assert_eq!(Some(for_folder("notes")), named("violet"));
     let all: std::collections::HashSet<String> = (0..200)
-        .filter_map(|i| notebook(None, &format!("folder-{i}")))
-        .map(|c| format!("{:?}", c.1))
+        .map(|i| format!("{:?}", for_folder(&format!("folder-{i}")).hue))
         .collect();
-    assert_eq!(all.len(), NOTEBOOK_COLORS.len(), "every colour is reached");
+    assert_eq!(all.len(), HUES.len(), "every hue is reached");
+}
+
+#[test]
+fn a_notebook_s_tab_is_a_chip_of_its_theme_s_hue() {
+    let violet = named("violet").unwrap();
+    assert_eq!(violet.tab(), violet.tone.of(0.76));
+    assert_eq!(Theme::warm().tab(), Theme::warm().tone.of(0.045));
 }

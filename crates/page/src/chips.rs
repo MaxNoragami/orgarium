@@ -205,45 +205,9 @@ pub fn selected_bg(bg: Hsla) -> Hsla {
     .into()
 }
 
-fn tint(hue: f32) -> (Hsla, Hsla) {
-    (hsla(hue, 0.55, 0.3, 1.), hsla(hue, 0.6, 0.93, 1.))
-}
-
-/// The 12 colours a notebook can take, by name, each a hue drawn as a chip is.
-pub const NOTEBOOK_COLORS: [(&str, f32); 12] = [
-    ("red", 0.0),
-    ("orange", 0.07),
-    ("amber", 0.11),
-    ("yellow", 0.15),
-    ("lime", 0.22),
-    ("green", 0.36),
-    ("teal", 0.47),
-    ("cyan", 0.53),
-    ("blue", 0.6),
-    ("indigo", 0.67),
-    ("violet", 0.76),
-    ("pink", 0.9),
-];
-
-/// A notebook's colour: the one `config.toml` names, else one picked by the folder's name with FNV-1a, a fixed hash,
-/// so a repository takes the same colour wherever it is cloned. None if `named` is not one of the 12.
-pub fn notebook(named: Option<&str>, folder: &str) -> Option<(Hsla, Hsla)> {
-    let hue = match named {
-        Some(name) => {
-            NOTEBOOK_COLORS
-                .iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case(name))?
-                .1
-        }
-        None => NOTEBOOK_COLORS[(fnv1a(folder) % 12) as usize].1,
-    };
-    Some(tint(hue))
-}
-
-/// The 32-bit FNV-1a hash of `text`.
-pub fn fnv1a(text: &str) -> u32 {
-    text.bytes()
-        .fold(0x811c_9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+/// A chip's colours in `hue`, in the theme's tone: deep text on a pale fill in a light theme.
+pub fn tint(hue: f32) -> (Hsla, Hsla) {
+    crate::theme::current().tone.of(hue)
 }
 
 /// A setting's key: muted text, no box.
@@ -260,36 +224,38 @@ pub fn neutral() -> (Hsla, Hsla) {
     (style::muted(), style::chip())
 }
 
-/// Open states are warm, done states green or grey.
+/// Open states are warm, done states green or grey, in the theme's own shades of them.
 pub fn todo(keyword: &str, done: bool) -> (Hsla, Hsla) {
+    let t = crate::theme::current();
     match (done, keyword) {
-        (true, "DONE") => tint(0.36),
+        (true, "DONE") => tint(t.done),
         (true, _) => neutral(),
-        (false, "TODO") => tint(0.02),
-        (false, _) => tint(0.11),
+        (false, "TODO") => tint(t.todo),
+        (false, _) => tint(t.open),
     }
 }
 
 pub fn priority(p: org_model::Priority) -> (Hsla, Hsla) {
+    let [a, b, c] = crate::theme::current().priority;
     match p.0 {
-        b'A' | 1 => tint(0.0),
-        b'B' | 2 => tint(0.08),
-        b'C' | 3 => tint(0.14),
+        b'A' | 1 => tint(a),
+        b'B' | 2 => tint(b),
+        b'C' | 3 => tint(c),
         _ => neutral(),
     }
 }
 
 pub fn overdue() -> (Hsla, Hsla) {
-    tint(0.0)
+    tint(crate::theme::current().overdue)
 }
 
 pub fn due_today() -> (Hsla, Hsla) {
-    tint(0.09)
+    tint(crate::theme::current().today)
 }
 
-/// A chosen option in a control: the accent's hue, as a pastel.
+/// A chosen option in a control: the theme's hue, as a pastel.
 pub fn chosen() -> (Hsla, Hsla) {
-    tint(0.045)
+    crate::theme::current().chosen
 }
 
 pub fn date() -> (Hsla, Hsla) {

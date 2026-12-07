@@ -18,8 +18,8 @@ pub struct ListedNotebook {
     pub path: PathBuf,
     /// The name the user gave it, if any. Without one, the app shows the folder's name.
     pub name: Option<String>,
-    /// The colour the user named, if any. The theme says what a name means.
-    pub color: Option<String>,
+    /// The theme the user named, if any: the app says what a name means.
+    pub theme: Option<String>,
 }
 
 /// A config file, and the home folder that `~` in it stands for.
@@ -165,7 +165,7 @@ impl ConfigFile {
         Ok(ListedNotebook {
             path: self.expand(path),
             name: text("name")?,
-            color: text("color")?,
+            theme: text("theme")?,
         })
     }
 

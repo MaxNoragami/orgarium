@@ -1,5 +1,6 @@
 //! Typography and colors, and text runs for a block's display text.
-use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, hsla, px, rgb};
+use crate::theme;
+use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, px};
 use org_text::Look;
 
 /// Prose face, bundled; the user's Emacs variable-pitch choice.
@@ -9,41 +10,46 @@ pub const MONO: &str = "IBM Plex Mono";
 /// Label face, bundled.
 pub const SANS: &str = "Noto Sans";
 
+// Every colour comes from the theme the window draws in: see `theme`.
 pub fn ink() -> Hsla {
-    rgb(0x1d1c1a).into()
+    theme::current().ink
 }
 pub fn muted() -> Hsla {
-    rgb(0x696662).into()
+    theme::current().muted
 }
 pub fn faint() -> Hsla {
-    rgb(0xc9c5bd).into()
+    theme::current().faint
 }
 /// The quiet 1 px edge of a popover or card at rest.
 pub fn edge() -> Hsla {
-    rgb(0xe3dfd7).into()
+    theme::current().edge
 }
 /// The focus ring: the accent, softened, at 3:1 on the paper.
 pub fn ring() -> Hsla {
     accent().opacity(0.8)
 }
 pub fn paper() -> Hsla {
-    rgb(0xfdfcfa).into()
+    theme::current().paper
 }
-/// Warm sienna: links, dates and picked choices; it sits with the paper and the serif rather than against them.
+/// Links, dates and picked choices.
 pub fn accent() -> Hsla {
-    rgb(0x9b4a2c).into()
+    theme::current().accent
 }
 /// Quiet warnings: a dark amber that still reads on the paper.
 pub fn warn() -> Hsla {
-    rgb(0x8a590f).into()
+    theme::current().warn
+}
+/// Errors: a red that reads on the paper.
+pub fn error() -> Hsla {
+    theme::current().error
 }
 /// Behind a setting's row under the pointer: the kit's hover fill, the lighter of the marks.
 pub fn hover() -> Hsla {
     ui_kit::look::hover(&palette())
 }
-/// The warm tint of a quote's card, laid over what is below it.
+/// The tint of a quote's card, laid over what is below it.
 pub fn quote_bg() -> Hsla {
-    hsla(0.09, 0.5, 0.45, 0.075)
+    theme::current().quote_bg
 }
 
 /// The fill of a quote's card inside `shade` others: the tint on the paper, and on a card inside a card once more. Deeper cards take that second shade, so text on any card, selected or not, keeps 4.5:1.
@@ -55,11 +61,11 @@ pub fn quote_fill(shade: usize) -> Hsla {
     }
 }
 pub fn chip() -> Hsla {
-    rgb(0xefece6).into()
+    theme::current().chip
 }
 /// Behind code: a shade off the paper.
 pub fn code_bg() -> Hsla {
-    rgb(0xf3f0ea).into()
+    theme::current().code_bg
 }
 
 /// Colors and face for kit controls.
@@ -81,7 +87,7 @@ pub fn palette() -> ui_kit::Palette {
 }
 
 pub fn selection() -> Hsla {
-    hsla(0.08, 0.7, 0.55, 0.22)
+    theme::current().selection
 }
 
 /// The selection over the opaque `fill`: as strong as the selection on the paper, or less where that would leave muted, accent, or ink text on it under 4.5:1, as on a quote's card.

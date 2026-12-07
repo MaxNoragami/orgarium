@@ -133,7 +133,7 @@ impl Frame {
                     WIDTH,
                     TOP,
                     FONT,
-                    (style::paper(), style::edge()),
+                    (style::paper(), style::edge(), style::ink()),
                 )),
         )
         .into_any_element()
