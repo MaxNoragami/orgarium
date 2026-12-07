@@ -2,9 +2,9 @@
 use crate::io::unblock;
 pub use crate::live_index::LiveIndex;
 use crate::path::CanonicalPath;
-use crate::store::DocumentStore;
+use crate::store::{DocumentStore, StoreEvent};
 use crate::watch::{WatchEvent, WatchSource, debounce_loop, start_os_watcher};
-use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Task};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Subscription, Task};
 use notebook::{Filter, Index, Note, Scope, notes_in};
 use notify::RecommendedWatcher;
 use org_model::Document;
@@ -33,10 +33,12 @@ pub struct Notebook {
     store: Entity<DocumentStore>,
     batch_size: usize,
     _watcher: Option<RecommendedWatcher>,
+    _store_events: Subscription,
     _watch_task: Task<()>,
     scan_task: Option<Task<()>>,
     pending_refresh: BTreeSet<PathBuf>,
     refresh_task: Option<Task<()>>,
+    refresh_waiters: Vec<async_channel::Sender<()>>,
 }
 
 impl EventEmitter<Arc<Index>> for Notebook {}
@@ -56,6 +58,7 @@ impl Notebook {
             let initial_gen = index.next_gen();
             let snapshot = index.snapshot();
             let watched = scope.clone();
+            let _store_events = cx.subscribe(&store, Self::on_store);
             let _watch_task = cx.spawn(async move |this, cx| {
                 let rx = match source {
                     WatchSource::Channel(rx) => Some(rx),
@@ -93,10 +96,12 @@ impl Notebook {
                 store,
                 batch_size: INDEX_BATCH_SIZE,
                 _watcher: None,
+                _store_events,
                 _watch_task,
                 scan_task: None,
                 pending_refresh: BTreeSet::new(),
                 refresh_task: None,
+                refresh_waiters: Vec::new(),
             }
         })
     }
@@ -127,6 +132,7 @@ impl Notebook {
         doc: &Document,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.pending_refresh.remove(path.as_path());
         let changed = self
             .index
             .upsert(path.as_path().to_path_buf(), notes_in(doc, path.as_path()));
@@ -154,6 +160,7 @@ impl Notebook {
     }
 
     pub fn record_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) -> bool {
+        self.pending_refresh.retain(|p| !p.starts_with(from));
         let changed = self.index.moved(from, to);
         if changed {
             self.publish(cx);
@@ -162,6 +169,7 @@ impl Notebook {
     }
 
     pub fn record_removed(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        self.pending_refresh.retain(|p| !p.starts_with(path));
         let changed = self.index.remove_under(path);
         if changed {
             self.publish(cx);
@@ -169,16 +177,60 @@ impl Notebook {
         changed
     }
 
+    /// Queue `paths` through the serialized refresh pipeline shared by saves and the watcher.
+    pub fn refresh_paths(
+        &mut self,
+        paths: impl IntoIterator<Item = PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut added = false;
+        for path in paths {
+            if self.filter.covers(&path, false) {
+                self.pending_refresh.insert(path);
+                added = true;
+            }
+        }
+        if added && self.refresh_task.is_none() {
+            self.launch_refresh(cx);
+        }
+    }
+
+    /// Resolves once all currently queued refresh batches have finished applying to the snapshot.
+    pub fn when_refreshed(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        if self.refresh_task.is_none() && self.pending_refresh.is_empty() {
+            return Task::ready(());
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        self.refresh_waiters.push(tx);
+        cx.spawn(async move |_, _| {
+            let _ = rx.recv().await;
+        })
+    }
+
+    fn on_store(
+        &mut self,
+        store: Entity<DocumentStore>,
+        event: &StoreEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let StoreEvent::Saved { path, rev, .. } = event else {
+            return;
+        };
+        if store
+            .read(cx)
+            .state(path)
+            .is_some_and(|s| s.live_rev > *rev)
+        {
+            return;
+        }
+        self.refresh_paths(std::iter::once(path.as_path().to_path_buf()), cx);
+    }
+
     /// Route one coalesced watcher event to both the index and the document store.
     pub fn dispatch_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
         match event {
             WatchEvent::Rescan => self.start_scan(cx),
-            WatchEvent::Changed(paths) => {
-                self.pending_refresh.extend(paths.iter().cloned());
-                if self.refresh_task.is_none() {
-                    self.launch_refresh(cx);
-                }
-            }
+            WatchEvent::Changed(paths) => self.refresh_paths(paths.iter().cloned(), cx),
         }
         self.store
             .update(cx, |s, cx| s.notify_watch_event(event, cx));
@@ -247,6 +299,9 @@ impl Notebook {
     fn launch_refresh(&mut self, cx: &mut Context<Self>) {
         if self.pending_refresh.is_empty() {
             self.refresh_task = None;
+            for tx in self.refresh_waiters.drain(..) {
+                let _ = tx.try_send(());
+            }
             return;
         }
         let batch: Vec<_> = std::mem::take(&mut self.pending_refresh)

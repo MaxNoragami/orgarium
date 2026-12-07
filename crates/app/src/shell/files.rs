@@ -20,14 +20,14 @@ pub(super) fn create_named_note(
     cx: &mut App,
 ) -> Task<Result<PathBuf, String>> {
     let made = runtime::spawn_io(cx, move || {
-        let (path, content) = runtime::create_named_note(&dir, &name)?;
-        let canon = CanonicalPath::resolve(&path).map_err(|e| e.to_string())?;
-        Ok::<_, String>((canon, content))
+        let (path, _) = runtime::create_named_note(&dir, &name)?;
+        CanonicalPath::resolve(&path).map_err(|e| e.to_string())
     });
     cx.spawn(async move |cx| {
-        let (canon, content) = made.await?;
-        cx.update(|cx| index_text(Some(&root), &canon, &content, cx));
-        Ok(canon.into_path_buf())
+        let canon = made.await?;
+        let path = canon.into_path_buf();
+        refresh_indexed(Some(&root), vec![path.clone()], cx).await;
+        Ok(path)
     })
 }
 
@@ -105,6 +105,7 @@ async fn apply_title_update(
                 let doc = page.read(cx).editor.note.doc().clone();
                 let canon = shell.read(cx).path.clone();
                 shell.update(cx, |s, cx| {
+                    s.last_title = s.title(cx);
                     s.notebook
                         .update(cx, |nb, cx| _ = nb.update_from_doc(&canon, &doc, cx));
                     cx.notify();
@@ -118,9 +119,8 @@ async fn apply_title_update(
         .update(|cx| runtime::spawn_io(cx, move || runtime::rewrite_closed_title(&p, &t)))
         .await
         .map_err(|e| e.to_string())?;
-    if let Some(text) = updated {
-        let canon = CanonicalPath::from_resolved(path.to_path_buf());
-        cx.update(|cx| index_text(Some(root), &canon, &text, cx));
+    if updated.is_some() {
+        refresh_indexed(Some(root), vec![path.to_path_buf()], cx).await;
     }
     Ok(())
 }
@@ -201,24 +201,36 @@ async fn move_path_async(
             })
             .await;
         if !rewritten.is_empty() {
-            cx.update(|cx| {
-                for (path, text) in rewritten {
-                    index_text(None, &CanonicalPath::from_resolved(path), &text, cx);
-                }
-            });
+            let paths = rewritten.into_iter().map(|(p, _)| p).collect();
+            refresh_indexed(None, paths, cx).await;
         }
     }
     Ok(())
 }
 
-/// Reindex `canon` from `text` in every live notebook that holds it, or whose root is `root`.
-fn index_text(root: Option<&Path>, canon: &CanonicalPath, text: &str, cx: &mut App) {
-    for nb in live_notebooks(cx) {
-        let nb_root = nb.read(cx).root();
-        let holds = root == Some(nb_root) || canon.as_path().starts_with(nb_root);
-        if holds {
-            nb.update(cx, |n, cx| _ = n.update_from_text(canon, text, cx));
-        }
+/// Queue disk-written `paths` through the serialized refresh pipeline of every covering live notebook.
+async fn refresh_indexed(root: Option<&Path>, paths: Vec<PathBuf>, cx: &mut AsyncApp) {
+    let waiters: Vec<_> = cx.update(|cx| {
+        live_notebooks(cx)
+            .into_iter()
+            .filter_map(|nb| {
+                let nb_root = nb.read(cx).root().to_path_buf();
+                let hits: Vec<_> = paths
+                    .iter()
+                    .filter(|p| root == Some(nb_root.as_path()) || p.starts_with(&nb_root))
+                    .cloned()
+                    .collect();
+                (!hits.is_empty()).then(|| {
+                    nb.update(cx, |n, cx| {
+                        n.refresh_paths(hits, cx);
+                        n.when_refreshed(cx)
+                    })
+                })
+            })
+            .collect()
+    });
+    for w in waiters {
+        w.await;
     }
 }
 

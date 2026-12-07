@@ -3,7 +3,7 @@ use super::Shell;
 use super::registry::{
     quit_count_for_test, quit_on_signal, set_recent_file_for_test, watch_exit_status,
 };
-use super::tests::{app, cmd, notes, open, real};
+use super::tests::{app, cmd, notes, open, real, watch_changed};
 use runtime::test_support::IoPause;
 use runtime::{AUTOSAVE_DELAY, CanonicalPath, QuitSignal, load_recent};
 use std::fs;
@@ -339,4 +339,133 @@ fn a_quit_the_app_did_not_start_leaves_a_file_changed_on_disk() {
 
     platform_quit(cx);
     assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+}
+
+/// Start following `file:b.org` from `a.org` and hold `load_note(b)` paused on `IoPause::before`.
+fn pause_nav_load(shell: &gpui::Entity<Shell>, cx: &mut gpui::VisualTestContext) -> IoPause {
+    let pause = IoPause::before();
+    shell.update_in(cx, |s, w, cx| s.follow("file:b.org", w, cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "resolve_canon paused");
+    pause.release();
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "load_note paused");
+    pause
+}
+
+#[test]
+fn disk_change_during_navigation_blocks_leaving_the_current_note() {
+    // 1. Deleted file -> Conflict, 2. Invalid UTF-8 -> Error, 3. In-flight read -> IoSlot::Reading.
+    for case in ["deleted", "read_error", "in_flight_read"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _b) = notes(&real(&dir), "Go [[file:b.org][to b]].\n", "#+title: B\n");
+        let mut app = app();
+        let (shell, cx) = open(&mut app, a.clone());
+        let pause = pause_nav_load(&shell, cx);
+
+        match case {
+            "deleted" => {
+                pause.disarm();
+                fs::remove_file(&a).unwrap();
+                watch_changed(&shell, cx, &a);
+                assert!(shell.read_with(cx, |s, cx| s.is_conflict(cx)));
+            }
+            "read_error" => {
+                pause.disarm();
+                fs::write(&a, [0xff, 0xfe]).unwrap();
+                watch_changed(&shell, cx, &a);
+                assert!(shell.read_with(cx, |s, _| s.error.is_some()));
+            }
+            "in_flight_read" => {
+                fs::write(&a, "external update\n").unwrap();
+                shell.update(cx, |s, cx| {
+                    let ev = runtime::WatchEvent::Changed(vec![a.clone()]);
+                    s.notebook
+                        .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
+                });
+                cx.run_until_parked();
+                pause.disarm();
+            }
+            _ => unreachable!(),
+        }
+
+        // Release load_note(b) (FIFO: first paused call); current note must not be left.
+        pause.release();
+        cx.run_until_parked();
+        assert_eq!(
+            shell.read_with(cx, |s, _| s.path.as_path().to_path_buf()),
+            a,
+            "{case}: must stay on current note when it is no longer clean"
+        );
+        drop(pause);
+        cx.run_until_parked();
+    }
+}
+
+#[test]
+fn navigation_focuses_other_window_when_target_opens_while_loading() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let b_text = "Intro\n* Target\n:PROPERTIES:\n:ID: target-b\n:END:\n";
+    let (a, b) = notes(&root, "Link [[id:target-b][to b]].\n", b_text);
+    let ca = CanonicalPath::resolve(&a).unwrap();
+    let cb = CanonicalPath::resolve(&b).unwrap();
+
+    let app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        super::registry::set_listed(vec![super::tests::folder(root)], cx);
+        crate::open_or_focus(ca.clone(), cx);
+    });
+    app.run_until_parked();
+    let wa = app.update(|cx| super::tests::note_windows(cx).into_iter().next().unwrap());
+
+    let pause = IoPause::before();
+    app.update(|cx| {
+        let _ = wa.update(cx, |s, w, cx| s.follow("id:target-b", w, cx));
+    });
+    app.run_until_parked();
+    assert!(pause.try_take_started(), "resolve_canon paused");
+    pause.release();
+    app.run_until_parked();
+    assert!(pause.try_take_started(), "load_note(b) paused");
+    pause.disarm();
+
+    // Another window opens b.org while window 1's load_note(b) is still in flight.
+    app.update(|cx| crate::open_or_focus(cb.clone(), cx));
+    app.run_until_parked();
+    let wb = app.update(|cx| {
+        let wins = super::tests::note_windows(cx);
+        assert_eq!(wins.len(), 2);
+        wins.into_iter()
+            .find(|w| w.read_with(cx, |s, _| s.path == cb).unwrap_or(false))
+            .unwrap()
+    });
+    // Make window 1 active so we can observe window 2 being activated on AlreadyOpen.
+    app.update(|cx| {
+        let _ = wa.update(cx, |_, w, _| w.activate_window());
+    });
+    assert_eq!(
+        app.update(|cx| wb.read_with(cx, |s, cx| s.caret(cx)).unwrap()),
+        0
+    );
+
+    pause.release();
+    app.run_until_parked();
+
+    app.update(|cx| {
+        assert_eq!(cx.windows().len(), 2);
+        assert_eq!(wa.read_with(cx, |s, _| s.path.clone()).unwrap(), ca);
+        assert_eq!(
+            wb.read_with(cx, |s, cx| s.caret(cx)).unwrap(),
+            b_text.find("* Target").unwrap(),
+            "other window's caret must jump to the navigation arrival"
+        );
+        let b_active = wb.update(cx, |_, w, _| w.is_window_active()).unwrap();
+        assert!(b_active, "other window must be activated on AlreadyOpen");
+        for w in cx.windows() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+    });
+    app.run_until_parked();
 }
