@@ -15,6 +15,8 @@ pub struct Wrap<'a> {
     pub width: Pixels,
     /// Extra left indent on the first row of line 0 (for heading TODO/priority chips); continuation rows wrap back to 0.
     pub first_indent: Pixels,
+    /// Indent wrapped continuation rows to match the line's leading whitespace (for code blocks).
+    pub indent_wrap: bool,
     pub size: Pixels,
     pub line_height: Pixels,
     /// Shown ranges set in code, which breaks only after a space, in order.
@@ -80,7 +82,12 @@ impl LineIn<'_> {
             let clip = r.start.max(self.start)..r.end.min(end);
             (clip.start - self.start, clip.end - self.start)
         };
-        (self.body, f32::from(self.hidden).to_bits()).hash(&mut h);
+        (
+            self.body,
+            f32::from(self.hidden).to_bits(),
+            wrap.indent_wrap,
+        )
+            .hash(&mut h);
         f32::from(wrap.reach).to_bits().hash(&mut h);
         wrap.code_size.map(|c| f32::from(c).to_bits()).hash(&mut h);
         wrap.chip
@@ -208,11 +215,12 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     } else {
         px(0.)
     };
+    let rest_indent = wrap_indent(drawn, body, &measure, wrap);
     let ends = fit.row_ends(
         &breaks,
         body,
         (wrap.width - first_indent).max(px(40.)),
-        wrap.width,
+        (wrap.width - rest_indent).max(px(40.)),
     );
     let mut cursor = RunCursor::new(&plain);
     let mut shape = |r: Range<usize>| {
@@ -237,12 +245,28 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
             levels: &levels,
             runs: line.runs,
             chip: wrap.chip.map(|(s, _)| s),
-            start_x: if from == 0 { first_indent } else { px(0.) },
+            start_x: if from == 0 { first_indent } else { rest_indent },
         };
         rows.push(row(drawn, row_in, &mut shape));
         from = end;
     }
     rows
+}
+
+/// How far a code line's wrapped continuation rows start in from the block's left edge: under its leading spaces and tabs, capped so deeply indented lines keep room to wrap.
+fn wrap_indent(drawn: &str, body: usize, measure: &Measure, wrap: &Wrap) -> Pixels {
+    if !wrap.indent_wrap {
+        return px(0.);
+    }
+    let lead = drawn[body..]
+        .bytes()
+        .take_while(|&b| b == b' ' || b == b'\t')
+        .count();
+    if lead == 0 || body + lead >= drawn.len() {
+        return px(0.);
+    }
+    let cap = (wrap.width - px(40.)).max(px(0.)).min(wrap.width / 2.);
+    measure.width(body, body + lead).min(cap)
 }
 
 /// Shape one segment with tab expansion, reusing cached shapes.
@@ -336,10 +360,13 @@ impl Fit<'_> {
             }
             let mut best = None;
             while let Some(&b) = breaks.get(next) {
-                if self.measure.width(from, self.trimmed(from, b)) > avail {
+                let trim = self.trimmed(from, b);
+                if self.measure.width(from, trim) > avail {
                     break;
                 }
-                best = Some(b);
+                if trim > from {
+                    best = Some(b);
+                }
                 next += 1;
             }
             let end = best.unwrap_or_else(|| self.forced(from, avail));

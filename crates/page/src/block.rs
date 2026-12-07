@@ -269,6 +269,7 @@ fn shape_lines(
     let wrap = Wrap {
         width: wrap,
         first_indent,
+        indent_wrap: look == Look::Code,
         size: style.size,
         line_height: style.line_height,
         code: &code,

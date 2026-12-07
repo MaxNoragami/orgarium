@@ -79,7 +79,7 @@ pub struct RowText {
     pub strokes: Vec<Stroke>,
     /// The ascent and descent its segments sit on, one baseline for all.
     pub metrics: (Pixels, Pixels),
-    /// Left edge where this row's text starts, from the block's text column (non-zero on row 0 after TODO/priority chips).
+    /// Left edge where this row's text starts, from the block's text column (non-zero after TODO/priority chips or on indented wrapped code rows).
     pub start_x: Pixels,
 }
 
