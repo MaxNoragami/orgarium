@@ -89,6 +89,7 @@ impl NotebookTree {
         });
         self.menu = Some(Open { menu, row, _events });
         self.list.update(cx, |l, cx| l.hold(true, cx));
+        cx.emit(NotebookEvent::Lock(true));
         cx.notify();
     }
 
@@ -96,13 +97,15 @@ impl NotebookTree {
         let Some(open) = self.menu.take() else {
             return;
         };
-        cx.emit(NotebookEvent::MenuClosed);
         self.list.clone().update(cx, |l, cx| {
             l.hold(false, cx);
             l.focus(window, cx);
         });
         if let MenuEvent::Picked(n) = event {
             self.run(open.row, *n, window, cx);
+        }
+        if self.menu.is_none() && self.list.read(cx).editing().is_none() {
+            cx.emit(NotebookEvent::Lock(false));
         }
         cx.notify();
     }
@@ -147,6 +150,7 @@ impl NotebookTree {
             .unwrap_or_default();
         let id = SharedString::from(id.to_owned());
         self.list.update(cx, |l, cx| l.edit(id, &name, window, cx));
+        cx.emit(NotebookEvent::Lock(true));
     }
 
     pub(super) fn rename(&mut self, id: &str, to: &str, cx: &mut Context<Self>) {

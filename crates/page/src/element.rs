@@ -392,7 +392,7 @@ fn listen(view: &Entity<TextPage>, hitbox: gpui::Hitbox, window: &mut Window) {
     });
     let v = view.clone();
     window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
-        if phase != DispatchPhase::Bubble || !hitbox.is_hovered(window) {
+        if phase != DispatchPhase::Bubble || !hitbox.should_handle_scroll(window) {
             return;
         }
         v.update(cx, |v, cx| {

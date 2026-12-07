@@ -23,8 +23,8 @@ const SETTLE: Duration = Duration::from_millis(250);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotebookEvent {
     Open(PathBuf),
-    /// A row's menu closed: it lay over the drawer, so the drawer looks again where the pointer is.
-    MenuClosed,
+    /// A row's menu or in-place rename opened (`true`) or finished (`false`), locking or unlocking a floating drawer.
+    Lock(bool),
 }
 
 /// What a column shows.
@@ -257,7 +257,11 @@ impl NotebookTree {
             ListEvent::Menu { id, at } => self.show_menu(id, *at, window, cx),
             ListEvent::Remove(id) => self.trash(id, cx),
             ListEvent::Rename(id) => self.start_rename(id, window, cx),
-            ListEvent::Renamed { id, to } => self.rename(id, to, cx),
+            ListEvent::Renamed { id, to } => {
+                self.rename(id, to, cx);
+                cx.emit(NotebookEvent::Lock(false));
+            }
+            ListEvent::EditCancelled => cx.emit(NotebookEvent::Lock(false)),
             ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), cx),
         }
     }

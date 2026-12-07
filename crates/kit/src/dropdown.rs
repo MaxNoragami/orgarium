@@ -166,7 +166,7 @@ impl Dropdown {
             .popup(names)
             .children(rows)
             .surfaced()
-            .occlude();
+            .block_mouse_except_scroll();
         div().absolute().top_full().left_0().pt(px(4.)).child(
             deferred(anchored().snap_to_window_with_margin(px(8.)).child(list)).with_priority(2),
         )

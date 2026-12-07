@@ -226,7 +226,8 @@ impl Frame {
                     self.open_here_from_drawer(path.clone(), window, cx);
                 }
             }
-            DashboardEvent::MenuClosed => self.look_again(window, cx),
+            DashboardEvent::Lock(true) => self.lock_drawer(),
+            DashboardEvent::Lock(false) => self.unlock_drawer(window, cx),
         }
     }
 
@@ -254,7 +255,8 @@ impl Frame {
     ) {
         let path = match event {
             NotebookEvent::Open(path) => path,
-            NotebookEvent::MenuClosed => return self.look_again(window, cx),
+            NotebookEvent::Lock(true) => return self.lock_drawer(),
+            NotebookEvent::Lock(false) => return self.unlock_drawer(window, cx),
         };
         let (path, tree) = (path.clone(), tree.downgrade());
         let there = runtime::spawn_io(cx, {

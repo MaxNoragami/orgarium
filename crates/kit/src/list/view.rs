@@ -214,7 +214,7 @@ impl RenderOnce for List {
             }))
             .on_action(
                 window.listener_for(&self.state, |s, _: &crate::field::Escape, w, cx| {
-                    s.stop_editing(w, cx)
+                    s.cancel_editing(w, cx)
                 }),
             )
             .when(!self.headless, |d| d.child(header))

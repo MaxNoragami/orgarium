@@ -127,6 +127,8 @@ pub enum ListEvent {
     Rename(SharedString),
     /// A row's new name, typed in its place: by Enter, or by leaving the field.
     Renamed { id: SharedString, to: String },
+    /// Typing a row's name in place was cancelled by Escape.
+    EditCancelled,
     /// Move the row into the folder `into`, or to the top level when `None`: by dragging it there.
     Moved {
         id: SharedString,
@@ -349,6 +351,15 @@ impl ListState {
     pub fn stop_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing.borrow_mut().take().is_some() {
             self.focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// Cancel typing a name on Escape, giving the list the keys again and reporting the cancellation.
+    pub(crate) fn cancel_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.borrow_mut().take().is_some() {
+            self.focus(window, cx);
+            cx.emit(ListEvent::EditCancelled);
             cx.notify();
         }
     }

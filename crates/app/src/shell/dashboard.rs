@@ -16,8 +16,8 @@ use ui_kit::{Cell, Column, ListEvent, ListState, Row, list};
 pub enum DashboardEvent {
     /// Open these notes: the first in this window, the others in their own.
     Open(Vec<PathBuf>),
-    /// A row's menu closed.
-    MenuClosed,
+    /// A row's menu opened (`true`) or closed (`false`), locking or unlocking a floating drawer.
+    Lock(bool),
 }
 
 /// A recent note as the dashboard lists it.
