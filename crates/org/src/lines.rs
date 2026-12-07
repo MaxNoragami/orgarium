@@ -216,16 +216,12 @@ pub fn starts_element(line: &str) -> bool {
         return true;
     }
     let (indent, rest) = split_indent(line);
-    let lower = rest.get(..8).unwrap_or(rest).to_ascii_lowercase();
     rest.starts_with('|')
         || rule(rest)
         || fixed_width(rest)
         || comment(rest)
-        || latex_begin(rest).is_some()
         || rest.starts_with("CLOCK:")
-        || drawer_name(rest).is_some()
-        || lower.starts_with("#+begin")
-        || lower.starts_with("#+end")
+        || opener(rest).is_some()
         || keyword(rest).is_some()
         || list_marker(indent, rest).is_some()
         || star_bullet(rest)

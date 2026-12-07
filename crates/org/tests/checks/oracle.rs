@@ -190,6 +190,32 @@ const CASES: &[(&str, &str, &str)] = &[
         "link\t[[x][*desc [fn::https://a.org]*]]\nbold\t*desc [fn::https://a.org]*\n\
          footnote-reference\t[fn::https://a.org]\nlink\thttps://a.org\n",
     ),
+    (
+        "angle links",
+        "<https://x> <http:> <HTTP://x> <file:a b> <http:a\n  b> <http:a\n> <http:a\n  >\n\
+         <<http://x>> <<http://x> a<https://x>b <http://x\n| <https://x> |\n",
+        "link\t<https://x>\nlink\t<http:>\nlink\t<HTTP://x>\nlink\t<file:a b>\n\
+         link\t<http:a b>\nlink\t<http://x>\nlink\t<https://x>\nlink\thttp://x\n\
+         table\nlink\t<https://x>\n",
+    ),
+    (
+        "plain and angle links inside emphasis in a link label",
+        "[[k][https://x.org]] [[k][<https://x.org>]] [[k][*https://x.org*]] \
+         [[k][/https://x.org/]] [[k][_https://x.org_]] [[k][+https://x.org+]] \
+         [[k][~https://x.org~]] [[k][*<https://x.org>*]]\n",
+        "link\t[[k][https://x.org]]\nlink\t[[k][<https://x.org>]]\n\
+         link\t[[k][*https://x.org*]]\nbold\t*https://x.org*\nlink\thttps://x.org\n\
+         link\t[[k][/https://x.org/]]\nitalic\t/https://x.org/\nlink\thttps://x.org\n\
+         link\t[[k][_https://x.org_]]\nunderline\t_https://x.org_\nlink\thttps://x.org\n\
+         link\t[[k][+https://x.org+]]\nstrike-through\t+https://x.org+\nlink\thttps://x.org\n\
+         link\t[[k][~https://x.org~]]\ncode\t~https://x.org~\n\
+         link\t[[k][*<https://x.org>*]]\nbold\t*<https://x.org>*\nlink\t<https://x.org>\n",
+    ),
+    (
+        "a stray #+end_ line stays in its paragraph",
+        "*a\n#+end_quote\nb*\n\n*a\n#+END_SRC\nb*\n\n*a\n#+end:\nb*\n",
+        "bold\t*a #+end_quote b*\nbold\t*a #+END_SRC b*\n",
+    ),
 ];
 
 #[test]

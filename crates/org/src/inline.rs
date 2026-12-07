@@ -2,7 +2,7 @@
 //! footnote references and statistics cookies. Rules follow
 //! `org-element.el` (`org-element--parse-generic-emphasis` and friends).
 use crate::closers::{MAX_DEPTH, Source, Text, work};
-use crate::link::{link, url};
+use crate::link::{angle, link, url};
 use crate::opaque;
 use org_model::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
 
@@ -84,24 +84,20 @@ pub(crate) enum Scope {
     /// A table cell's own text, where Org reads no inline Babel calls or source blocks.
     Cell,
     LinkLabel,
-    MarkInLink,
 }
 
 impl Scope {
-    /// A footnote's contents take a paragraph's objects anywhere, per `org-element-object-restrictions`.
+    /// Each container object sets its own object restrictions, per `org-element-object-restrictions`.
     pub(crate) fn inside(self, kind: &MarkKind) -> Self {
-        match (self, kind) {
-            (_, MarkKind::Link(_)) => Self::LinkLabel,
-            (_, MarkKind::Footnote(_)) => Self::Text,
-            (Self::LinkLabel, _) => Self::MarkInLink,
-            (Self::Cell, _) => Self::Text,
-            _ => self,
+        match kind {
+            MarkKind::Link(_) => Self::LinkLabel,
+            _ => Self::Text,
         }
     }
 
-    /// Whether links can be here: not in a link's label.
+    /// Whether links can be here: not directly in a link's label.
     fn links(self) -> bool {
-        matches!(self, Self::Text | Self::Cell)
+        self != Self::LinkLabel
     }
 }
 
@@ -139,6 +135,7 @@ pub(crate) fn object_at(src: &mut Source, i: usize, scope: Scope) -> Option<Foun
             match (c, scope) {
                 ('[', Scope::LinkLabel) => cookie(src, i),
                 ('[', _) => footnote(src, i).or_else(|| cookie(src, i)),
+                ('<', _) if scope.links() => angle(src, i),
                 _ => None,
             }
         }

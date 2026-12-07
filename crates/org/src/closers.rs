@@ -18,6 +18,7 @@ enum Closer {
     Text(&'static str),
     Any(&'static [u8]),
     Emphasis(u8),
+    AngleEnd,
 }
 
 impl<'a> Text<'a> {
@@ -146,6 +147,34 @@ impl<'a> Source<'_, 'a> {
         self.local(found, 1).or(last)
     }
 
+    /// Closing `>` of an angle link whose path starts at `from`, as `org-link-angle-re` reads it.
+    pub(crate) fn angle_close(&mut self, from: usize) -> Option<usize> {
+        let gfrom = self.base + from;
+        let found = self.text.first(Closer::AngleEnd, gfrom, |s| {
+            let b = s.as_bytes();
+            let mut k = gfrom;
+            while k < b.len() {
+                match b[k] {
+                    b'>' => return Some(k),
+                    b'\n' => {
+                        let mut j = k + 1;
+                        while matches!(b.get(j), Some(b' ' | b'\t')) {
+                            j += 1;
+                        }
+                        if matches!(b.get(j), None | Some(b'>' | b'\n')) {
+                            return Some(k);
+                        }
+                        k = j + 1;
+                    }
+                    _ => k += 1,
+                }
+            }
+            None
+        });
+        let at = self.local(found, 1)?;
+        (self.s.as_bytes()[at] == b'>').then_some(at)
+    }
+
     /// Counts only this kind of bracket, as `org-element--parse-paired-brackets` does.
     pub(crate) fn pair(&mut self, at: usize, open: u8) -> Option<usize> {
         if self.s.as_bytes().get(at) != Some(&open) {
@@ -236,10 +265,16 @@ mod tests {
             "\\a{x",
             "$a ",
             "<2026-12-01 ",
+            "<http: ",
+            "<http:\n",
             "[1/",
         ];
         let mut all: Vec<(&'static str, String)> =
             repeated.iter().map(|s| (*s, s.repeat(n))).collect();
+        all.push((
+            "unclosed angle links over lines",
+            format!("{}{}\n>", "<http: ".repeat(n), "\na".repeat(n)),
+        ));
         all.push((
             "nested [fn::",
             format!("{}x{}", "[fn::".repeat(n), "]".repeat(n)),
