@@ -79,7 +79,12 @@ fn edit_follow_and_remove_a_link_through_the_window() {
     cx.update(|_, cx| {
         cx.subscribe(&view, move |_, event: &PageEvent, _| match event {
             PageEvent::Open(target) => sink.borrow_mut().push(target.clone()),
-            PageEvent::Changed(_) => sink.borrow_mut().push("changed".into()),
+            PageEvent::Changed(_) => {
+                let mut log = sink.borrow_mut();
+                if log.last().map(String::as_str) != Some("changed") {
+                    log.push("changed".into());
+                }
+            }
             PageEvent::OverlayChanged(_) => {}
         })
         .detach();
@@ -92,8 +97,11 @@ fn edit_follow_and_remove_a_link_through_the_window() {
         cx.notify();
     });
     cx.simulate_keystrokes("ctrl-k");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        "Read the [[][manual]], please.\n"
+    );
     cx.simulate_input("id:manual");
-    cx.simulate_keystrokes("enter");
     let linked = "Read the [[id:manual][manual]], please.\n";
     assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), linked);
     let inside = linked.find("][manual").unwrap() + 4;
@@ -105,9 +113,13 @@ fn edit_follow_and_remove_a_link_through_the_window() {
     cx.simulate_keystrokes("ctrl-enter");
     let point = view.read_with(cx, |v, _| v.point_of(inside).unwrap());
     cx.simulate_click(gpui::point(point.x + px(1.), point.y), Modifiers::control());
-    cx.simulate_keystrokes("ctrl-k ctrl-a");
+    cx.simulate_keystrokes("ctrl-k");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text()[v.editor.sel.range()].to_owned()),
+        "id:manual"
+    );
     cx.simulate_input("id:revised");
-    cx.simulate_keystrokes("enter ctrl-enter ctrl-shift-k");
+    cx.simulate_keystrokes("ctrl-enter ctrl-shift-k");
     assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), source);
     assert_eq!(
         *events.borrow(),
@@ -197,20 +209,84 @@ fn scroll(cx: &mut gpui::VisualTestContext, dy: f32) {
 }
 
 #[test]
-fn the_link_field_stays_in_view_while_it_has_the_keys() {
+fn ctrl_k_wraps_a_selection_opens_suggestions_and_keeps_the_label() {
     let mut cx = app();
-    let source = format!("Here\n{}", "Line\n\n".repeat(200));
-    let (view, cx) = open(&mut cx, &source);
-    view.update(cx, |v, cx| v.set_caret(2, cx));
+    let (view, cx) = open(&mut cx, "Read the manual, please.\n");
+    view.update(cx, |v, cx| {
+        v.set_notes(
+            [("Calendar", "id:cal"), ("Cave", "id:cave")]
+                .into_iter()
+                .map(|(title, target)| NoteRef {
+                    title: title.into(),
+                    target: target.into(),
+                    detail: "notes".into(),
+                })
+                .collect(),
+            cx,
+        );
+        v.select(
+            Selection {
+                anchor: 9,
+                head: 15,
+            },
+            cx,
+        );
+    });
     cx.simulate_keystrokes("ctrl-k");
-    scroll(cx, -3000.);
-    let field = cx.update(|_, cx| ui_kit::Controls::get(cx, "link-field"));
-    let window = cx.update(|window, _| window.bounds());
-    let field = field.expect("the field is drawn");
-    assert!(field.top() >= px(0.) && field.bottom() <= window.size.height);
-    cx.simulate_input("id:x");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        "Read the [[][manual]], please.\n"
+    );
+    assert!(view.read_with(cx, |v, _| v.is_completing()));
+    cx.simulate_input("ca");
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        "Read the [[id:cave][manual]], please.\n"
+    );
+    assert!(!view.read_with(cx, |v, _| v.is_completing()));
+
+    // Ctrl+K on an existing link selects its target; Escape dismisses suggestions keeping edits.
+    cx.simulate_keystrokes("ctrl-k");
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text()[v.editor.sel.range()].to_owned()),
+        "id:cave"
+    );
+    assert!(!view.read_with(cx, |v, _| v.is_completing()));
+    cx.simulate_input("ca");
+    assert!(view.read_with(cx, |v, _| v.is_completing()));
+    cx.simulate_keystrokes("escape");
+    assert!(!view.read_with(cx, |v, _| v.is_completing()));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        "Read the [[ca][manual]], please.\n"
+    );
+}
+
+#[test]
+fn ctrl_k_with_empty_caret_inserts_brackets_and_completes_with_title() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "Here\n");
+    view.update(cx, |v, cx| {
+        v.set_notes(
+            vec![NoteRef {
+                title: "Cave".into(),
+                target: "id:cave".into(),
+                detail: "".into(),
+            }],
+            cx,
+        );
+        v.set_caret(2, cx);
+    });
+    cx.simulate_keystrokes("ctrl-k");
+    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), "He[[]]re\n");
+    assert!(view.read_with(cx, |v, _| v.is_completing()));
+    cx.simulate_input("ca");
     cx.simulate_keystrokes("enter");
-    assert!(view.read_with(cx, |v, _| v.text().starts_with("He[[id:x]]re")));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.text().to_owned()),
+        "He[[id:cave][Cave]]re\n"
+    );
 }
 
 #[test]

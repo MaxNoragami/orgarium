@@ -1,5 +1,5 @@
-//! Ctrl+K and `[[` completion write links that Org reads as the links they mean.
-use org_text::{LinkEdit, Selection, TextEditor};
+//! Ctrl+K in-place editing and link completion write links that Org reads as the links they mean.
+use org_text::{LinkEdit, LinkQueryKind, Selection, TextEditor};
 use std::path::Path;
 
 /// An editor on `text` with `selected` selected.
@@ -14,10 +14,21 @@ fn selecting(text: &str, selected: &str) -> TextEditor {
 }
 
 #[test]
-fn a_selection_in_a_label_retargets_its_link() {
-    for selected in ["manual", "anu", "[[id:old][manual]]"] {
-        let mut e = selecting("Read the [[id:old][manual]] now.\n", selected);
-        e.set_link("id:new");
+fn a_selection_in_a_link_selects_its_target_in_place() {
+    let text = "Read the [[id:old][manual]] now.\n";
+    let target_start = text.find("id:old").unwrap();
+    for selected in ["manual", "anu", "id:old", "old", "[[id:old][manual]]"] {
+        let mut e = selecting(text, selected);
+        assert!(e.edit_link_in_place(), "{selected}");
+        assert_eq!(
+            e.sel,
+            Selection {
+                anchor: target_start,
+                head: target_start + "id:old".len(),
+            },
+            "{selected}"
+        );
+        e.type_text("id:new");
         assert_eq!(e.text(), "Read the [[id:new][manual]] now.\n", "{selected}");
     }
 }
@@ -34,13 +45,110 @@ fn a_selection_over_link_syntax_is_refused() {
     ] {
         let mut e = selecting(text, selected);
         assert!(e.link_edit().is_none(), "{selected}");
-        e.set_link("id:new");
+        assert!(!e.edit_link_in_place(), "{selected}");
         assert_eq!(e.text(), text, "{selected}");
     }
     let mut e = selecting(text, "now");
     assert!(matches!(e.link_edit(), Some(LinkEdit::Wrap(_))));
-    e.set_link("id:now");
-    assert!(e.text().contains("[[id:now][now]]"));
+    assert!(e.edit_link_in_place());
+    assert!(e.text().contains("[[][now]]"), "{}", e.text());
+    assert!(e.in_empty_link());
+    let before = e.text().to_owned();
+    assert!(
+        e.edit_link_in_place(),
+        "repeating in empty link does not nest"
+    );
+    assert_eq!(e.text(), before);
+    e.type_text("id:now");
+    assert!(e.text().contains("[[id:now][now]]"), "{}", e.text());
+}
+
+#[test]
+fn editing_plain_unlabelled_and_empty_links_in_place() {
+    let mut e = selecting("See https://x.org/a now.\n", "x.org");
+    e.set_selection(Selection::caret(e.sel.anchor));
+    assert!(e.edit_link_in_place());
+    assert_eq!(&e.text()[e.sel.range()], "https://x.org/a");
+    e.type_text("https://y.org/b");
+    assert_eq!(e.text(), "See https://y.org/b now.\n");
+
+    let mut e = selecting("See [[id:old]] now.\n", "old");
+    e.set_selection(Selection::caret(e.sel.anchor));
+    assert!(e.edit_link_in_place());
+    assert_eq!(&e.text()[e.sel.range()], "id:old");
+    e.type_text("id:new");
+    assert_eq!(e.text(), "See [[id:new]] now.\n");
+
+    let mut e = TextEditor::new("Here\n");
+    e.set_selection(Selection::caret(2));
+    assert!(e.edit_link_in_place());
+    assert_eq!(e.text(), "He[[]]re\n");
+    assert_eq!(e.sel, Selection::caret(4));
+    assert!(e.in_empty_link());
+    assert!(e.edit_link_in_place());
+    assert_eq!(e.text(), "He[[]]re\n", "does not nest empty brackets");
+    e.type_text("id:x");
+    assert_eq!(e.text(), "He[[id:x]]re\n");
+}
+
+#[test]
+fn link_query_covers_open_empty_and_in_bracket_targets() {
+    let mut e = TextEditor::new("See [[ca\n");
+    e.set_selection(Selection::caret(8));
+    let q = e.link_query().expect("open query");
+    assert_eq!(&e.text()[q.query.clone()], "ca");
+    assert!(matches!(q.kind, LinkQueryKind::Open(_)));
+    e.complete_link(&q, "id:cave", "Cave");
+    assert_eq!(e.text(), "See [[id:cave][Cave]]\n");
+
+    let mut e = TextEditor::new("Read [[pack][the plan]] now.\n");
+    e.set_selection(Selection::caret(e.text().find("][").unwrap()));
+    let q = e.link_query().expect("in-bracket target query");
+    assert_eq!(&e.text()[q.query.clone()], "pack");
+    assert!(matches!(
+        q.kind,
+        LinkQueryKind::Target {
+            has_label: true,
+            ..
+        }
+    ));
+    e.complete_link(&q, "id:pack", "Packing");
+    assert_eq!(e.text(), "Read [[id:pack][the plan]] now.\n");
+    assert_eq!(e.sel, Selection::caret(e.text().find(" now").unwrap()));
+
+    let mut e = TextEditor::new("Read [[pack]] now.\n");
+    e.set_selection(Selection::caret(e.text().find("]]").unwrap()));
+    let q = e.link_query().expect("unlabelled target query");
+    assert!(matches!(
+        q.kind,
+        LinkQueryKind::Target {
+            has_label: false,
+            ..
+        }
+    ));
+    e.complete_link(&q, "id:pack", "Packing");
+    assert_eq!(e.text(), "Read [[id:pack][Packing]] now.\n");
+
+    let mut e = TextEditor::new("Read [[id:abc][the plan]] now.\n");
+    e.set_selection(Selection::caret(e.text().find("abc").unwrap()));
+    assert!(
+        e.link_query().is_none(),
+        "scheme target is not a note query"
+    );
+    e.set_selection(Selection::caret(e.text().find("plan").unwrap()));
+    assert!(e.link_query().is_none(), "label is not a target query");
+
+    let mut e = TextEditor::new("Read ~[[pack][the plan]]~ now.\n");
+    e.set_selection(Selection::caret(e.text().find("pack").unwrap() + 2));
+    assert!(e.link_query().is_none(), "literal code has no link query");
+
+    let mut e = TextEditor::new("λa\n");
+    e.set_selection(Selection::caret("λa".len()));
+    assert!(
+        e.link_query().is_none(),
+        "multibyte text before caret is safe"
+    );
+    assert!(!e.in_empty_link());
 }
 
 /// Labels Org writes with no `]]` left; it leaves one in a run of three, as in `a]]]b`.
@@ -115,72 +223,13 @@ fn link_at(e: &TextEditor, needle: &str) -> (String, String) {
 }
 
 #[test]
-fn a_plain_address_retargeted_to_what_a_plain_link_cannot_hold_becomes_a_bracket_link() {
-    let text = "See https://x.org/a now.\n";
-    for (target, title, written) in [
-        ("https://y.org/b", None, "https://y.org/b"),
-        (
-            "file:Trip plans.org",
-            Some("Trip plans"),
-            "[[file:Trip plans.org][Trip plans]]",
-        ),
-        ("file:a[1].org", None, "file:a[1].org"),
-        (
-            "file:a [1].org",
-            None,
-            "[[file:a \\[1\\].org][https://x.org/a]]",
-        ),
-        ("id:abc", Some("Trip"), "[[id:abc][Trip]]"),
-    ] {
-        let mut e = selecting(text, "x.org");
-        e.set_selection(Selection::caret(e.sel.anchor));
-        let draft = e.link_draft().expect("a link to change");
-        assert!(e.apply_link(&draft, target, title));
-        assert_eq!(e.text(), format!("See {written} now.\n"), "{target}");
-        assert_eq!(
-            link_at(&e, &written[..3.min(written.len())]).1,
-            target,
-            "reads back"
-        );
-    }
-}
-
-#[test]
 fn a_bracket_links_target_is_escaped_and_reads_back_as_written() {
     for target in ["file:a b.org", "file:a[1].org", "id:x]y", "file:c:\\dir\\"] {
-        let mut e = selecting("Read [[id:old][the plan]] now.\n", "plan");
-        e.set_link(target);
+        let mut e = TextEditor::new("Read [[old][the plan]] now.\n");
+        e.set_selection(Selection::caret(e.text().find("][").unwrap()));
+        let q = e.link_query().expect("in-bracket query");
+        e.complete_link(&q, target, "Plan");
         assert_eq!(link_at(&e, "[[").1, target, "{:?}", e.text());
         assert!(e.text().contains("][the plan]]"), "{:?}", e.text());
     }
-}
-
-#[test]
-fn a_draft_changes_nothing_once_the_text_under_it_changed() {
-    let mut e = selecting("Read [[id:old][the plan]] now.\n", "plan");
-    let draft = e.link_draft().unwrap();
-    e.remove_link();
-    let after = e.text().to_owned();
-    assert!(!e.apply_link(&draft, "id:new", None));
-    assert_eq!(e.text(), after);
-}
-
-#[test]
-fn a_draft_does_not_follow_identical_text_that_slides_into_its_place() {
-    let text = "[[id:a][x]] [[id:a][x]] end\n";
-    let mut e = TextEditor::new(text);
-    e.set_selection(Selection::caret(9));
-    let draft = e.link_draft().unwrap();
-    e.set_selection(Selection {
-        anchor: 0,
-        head: 12,
-    });
-    e.type_text("");
-    assert_eq!(
-        e.text(),
-        "[[id:a][x]] end\n",
-        "the second link now stands where the first was"
-    );
-    assert!(!e.apply_link(&draft, "id:new", None));
-    assert_eq!(e.text(), "[[id:a][x]] end\n");
 }

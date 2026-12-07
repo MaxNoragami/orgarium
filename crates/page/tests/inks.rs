@@ -76,12 +76,12 @@ fn no_control_sets_its_text_in_the_faint_color() {
     assert!(bar.size.width > px(0.));
     check(&view, cx, "the link bar");
     cx.simulate_keystrokes("ctrl-k");
-    check(&view, cx, "the link field");
+    check(&view, cx, "editing a link in place");
     cx.simulate_keystrokes("escape");
     put_caret(&view, cx, away);
     assert!(
         !view.read_with(cx, |v, _| v.has_overlay()),
-        "the field closed"
+        "no overlay open"
     );
     let date = NOTE.find("<2026-12-01").unwrap();
     let p = view.read_with(cx, |v, _| v.point_of(date + 3).unwrap());

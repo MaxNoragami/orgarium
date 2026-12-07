@@ -1,4 +1,4 @@
-//! What floats over the page, as painted: every popover, menu, list, link field, and tooltip sits on the paper with a quiet 1 px edge, the shared radius, and the one soft shadow; and the type list closes on a press outside it and toggles on its own button.
+//! What floats over the page, as painted: every popover, menu, list, and tooltip sits on the paper with a quiet 1 px edge, the shared radius, and the one soft shadow; and the type list closes on a press outside it and toggles on its own button.
 mod common;
 use common::pick::{bounds, click, open_on, org, picking};
 use common::{app, open};
@@ -104,7 +104,7 @@ fn the_picker_its_type_list_and_a_tooltip_sit_on_the_raised_surface() {
 }
 
 #[test]
-fn the_link_bar_field_and_completion_sit_on_the_raised_surface() {
+fn the_link_bar_and_completion_sit_on_the_raised_surface() {
     let org = "Go [[id:x][to x]] now.\n\nNew \n";
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
@@ -117,9 +117,10 @@ fn the_link_bar_field_and_completion_sit_on_the_raised_surface() {
     common::put_caret(&view, cx, org.find("to x").unwrap() + 1);
     raised_around(cx, "link-bar");
     cx.simulate_keystrokes("ctrl-k");
-    raised_around(cx, "link-field");
+    cx.simulate_input("Oth");
+    raised_around(cx, "completion");
     cx.simulate_keystrokes("escape");
-    common::put_caret(&view, cx, org.find("New ").unwrap() + 4);
+    common::put_caret(&view, cx, view.read_with(cx, |v, _| v.text().len() - 1));
     cx.simulate_input("[[Oth");
     raised_around(cx, "completion");
 }

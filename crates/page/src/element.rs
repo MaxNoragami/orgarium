@@ -329,9 +329,6 @@ fn press(
         _ => return,
     }
     let first = e.click_count <= 1;
-    if v.dismiss_link_field(window, cx) && first {
-        return;
-    }
     if v.picker.is_some() {
         v.dismiss_picker(window, cx);
         if first {

@@ -373,7 +373,7 @@ impl TextPage {
         } else if self.context.is_some() {
             Some("edit menu")
         } else {
-            self.has_overlay().then_some("link field")
+            None
         }
     }
 
