@@ -177,9 +177,12 @@ fn scroll_near_top(
 
 #[test]
 fn the_link_bar_places_from_the_current_frame_and_avoids_covering_the_next_row() {
+    // The link opens its own source line, so it starts at the column's left on any platform's fonts and the bar
+    // is never pushed in from the window's edge; its label is long enough to wrap.
     let wrapped = format!(
-        "Lead.\n\n{}[[https://example.org/a][a label that wraps]] {}\n\nNext line [[id:x][another]].\n",
+        "Lead.\n\n{}\n[[https://example.org/a][a label that {}wraps]] {}\n\nNext line [[id:x][another]].\n",
         "word ".repeat(30),
+        "keeps going ".repeat(12),
         "tail ".repeat(10)
     );
     let mut cx = app();

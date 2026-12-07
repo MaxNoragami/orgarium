@@ -60,6 +60,10 @@ fn middles(
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "Windows draws right-to-left text in logical order (#122)"
+)]
 fn right_to_left_text_with_inline_code_is_ordered_as_without_it() {
     for (org, words) in [
         ("אבג ~foo~ דהו\n\nEnd.\n", ["אבג", "foo", "דהו"]),
