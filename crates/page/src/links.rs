@@ -268,7 +268,7 @@ fn overlay_at(
             .anchor(corner)
             .position(at)
             .snap_to_window_with_margin(px(8.))
-            .child(content.probe(probe).occlude()),
+            .child(content.probe(probe).block_mouse_except_scroll()),
     )
     .into_any_element()
 }

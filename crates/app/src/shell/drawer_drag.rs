@@ -67,6 +67,7 @@ impl Frame {
             false => self.drawer.float_width = width,
         }
         self.drawer.drag = Some(Drag { docked, from, zone });
+        self.lock_drawer();
         cx.notify();
     }
 
@@ -98,7 +99,7 @@ impl Frame {
                 ui_state::update(|s| (s.width, s.float_width) = (docked, width), cx);
             }
         }
-        self.look_again(window, cx);
+        self.unlock_drawer(window, cx);
         cx.notify();
     }
 }

@@ -75,6 +75,7 @@ impl Dashboard {
         });
         self.recent.update(cx, |l, cx| l.hold(true, cx));
         self.menu = Some(Open { menu, row, _events });
+        cx.emit(DashboardEvent::Lock(true));
         cx.notify();
     }
 
@@ -89,7 +90,7 @@ impl Dashboard {
         if let MenuEvent::Picked(n) = event {
             self.run(open.row, *n, cx);
         }
-        cx.emit(DashboardEvent::MenuClosed);
+        cx.emit(DashboardEvent::Lock(false));
         cx.notify();
     }
 

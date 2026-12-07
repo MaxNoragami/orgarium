@@ -397,7 +397,7 @@ fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_
 }
 
 #[test]
-fn a_row_s_menu_keeps_the_drawer_while_the_pointer_is_on_it_and_the_drawer_goes_once_it_closes() {
+fn a_row_s_menu_locks_the_drawer_without_polling_and_clicking_away_closes_both() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (_, work, cx) = plan(&mut app, &real(&dir));
@@ -411,10 +411,13 @@ fn a_row_s_menu_keeps_the_drawer_while_the_pointer_is_on_it_and_the_drawer_goes_
         "the menu is open"
     );
     away(cx);
-    assert_eq!(drawer(cx), (true, false), "the menu keeps it");
+    assert_eq!(drawer(cx), (true, false), "the menu locks the drawer");
+    assert!(
+        frame(cx).read_with(cx, |f: &Frame, _| f.drawer.hover.is_none()),
+        "no hover timer polls while locked"
+    );
+    // Clicking away closes the menu and unlocks/closes the drawer immediately, without waiting on a timer.
     cx.simulate_click(gpui::point(px(900.), px(600.)), Modifiers::none());
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(500));
     cx.run_until_parked();
     assert!(
         tree.read_with(cx, |t, _| t.menu.is_none()),
@@ -423,8 +426,28 @@ fn a_row_s_menu_keeps_the_drawer_while_the_pointer_is_on_it_and_the_drawer_goes_
     assert_eq!(
         drawer(cx),
         (false, false),
-        "and once it closes, the drawer goes"
+        "and once it closes, the drawer goes right away"
     );
+}
+
+#[test]
+fn picking_rename_from_a_row_menu_keeps_the_drawer_locked_until_escape_cancels() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    on_spine(cx);
+    let release = runtime::encode_path(&work.join("release.org"));
+    rest(cx, 150., 233.);
+    click(cx, &format!("drawer-row-{release}-menu"));
+    click(cx, "menu-Rename file");
+    let tree = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.tree().unwrap());
+    assert!(tree.read_with(cx, |t, cx| t.list.read(cx).editing().is_some()));
+    away(cx);
+    assert_eq!(drawer(cx), (true, false), "in-place rename keeps it locked");
+    assert!(frame(cx).read_with(cx, |f: &Frame, _| f.drawer.hover.is_none()));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(drawer(cx), (false, false), "escape unlocks and closes it");
 }
 
 #[test]

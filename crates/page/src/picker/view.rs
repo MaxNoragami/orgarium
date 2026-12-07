@@ -344,7 +344,7 @@ impl TextPage {
                 anchored()
                     .position(at)
                     .snap_to_window_with_margin(px(8.))
-                    .child(card.surfaced().occlude()),
+                    .child(card.surfaced().block_mouse_except_scroll()),
             )
             .into_any_element(),
         )

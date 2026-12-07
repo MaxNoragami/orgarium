@@ -7,7 +7,10 @@ use super::drawer::Book;
 use super::frame::Frame;
 use super::registry::{listed, names, notebook_color};
 use super::shown;
-use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui::{
+    AnyElement, Context, IntoElement, ParentElement, Styled, Window, div, prelude::FluentBuilder,
+    px,
+};
 use note_page::style;
 use ui_kit::{Icon, Tab};
 
@@ -91,8 +94,9 @@ impl Frame {
     }
 
     /// The spine's faint tint, as a binder's, so the page's own tab shows white against it. It lies under everything
-    /// in the spine's column, the sheet a docked drawer's tab runs into among it.
-    pub(super) fn spine_ground() -> AnyElement {
+    /// in the spine's column, the sheet a docked drawer's tab runs into among it. Rounded on its left corners in a
+    /// floating client-decorated window so it stays inside the frame's border (GPUI clips only to a rectangle).
+    pub(super) fn spine_ground(window: &Window) -> AnyElement {
         let tint = ui_kit::solid(style::ink().opacity(0.035), style::paper());
         div()
             .absolute()
@@ -101,6 +105,9 @@ impl Frame {
             .left_0()
             .w(px(WIDTH))
             .bg(tint)
+            .when(chrome::is_floating(window), |d| {
+                d.rounded_l(px(chrome::WINDOW_RADIUS - 1.))
+            })
             .into_any_element()
     }
 

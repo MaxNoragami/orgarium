@@ -41,6 +41,7 @@ impl Frame {
             root,
             _events,
         });
+        self.lock_drawer();
         cx.notify();
     }
 
@@ -54,7 +55,7 @@ impl Frame {
             MenuEvent::Picked(_) => self.unlist(open.root, window, cx),
             MenuEvent::Closed => self.focus_page(window, cx),
         }
-        self.look_again(window, cx);
+        self.unlock_drawer(window, cx);
         cx.notify();
     }
 

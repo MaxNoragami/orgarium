@@ -163,3 +163,26 @@ fn the_type_list_closes_on_a_press_outside_and_toggles_on_its_button() {
     assert!(picking(&view, cx), "and leaves the picker open");
     assert_eq!(org(&view, cx), note);
 }
+
+#[test]
+fn scrolling_over_a_popover_still_scrolls_the_page() {
+    let note = format!("* TODO Pack\n\n{}", "Line of text.\n\n".repeat(60));
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &note);
+    let text = view.read_with(cx, |v, _| v.point_of(18).unwrap());
+    right_press(cx, text);
+    let menu = bounds(cx, "menu").expect("the context menu is drawn");
+    let over = menu.center();
+    let before = view.read_with(cx, |v, _| v.scrolled());
+    cx.simulate_mouse_move(over, None, Modifiers::none());
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: over,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-240.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(
+        view.read_with(cx, |v, _| v.scrolled()) > before,
+        "wheel over a popover scrolls the page beneath it"
+    );
+}

@@ -109,6 +109,7 @@ impl NotebookTree {
             _events,
         });
         self.list.update(cx, |l, cx| l.hold(true, cx));
+        cx.emit(NotebookEvent::Lock(true));
         cx.notify();
     }
 
@@ -116,7 +117,6 @@ impl NotebookTree {
         let Some(open) = self.menu.take() else {
             return;
         };
-        cx.emit(NotebookEvent::MenuClosed);
         self.list.clone().update(cx, |l, cx| {
             l.hold(false, cx);
             l.focus(window, cx);
@@ -125,6 +125,9 @@ impl NotebookTree {
             && let Some(&action) = open.actions.get(*n)
         {
             self.run(open.row, action, window, cx);
+        }
+        if self.menu.is_none() && self.list.read(cx).editing().is_none() {
+            cx.emit(NotebookEvent::Lock(false));
         }
         cx.notify();
     }
@@ -172,6 +175,7 @@ impl NotebookTree {
                     .unwrap_or_default();
                 self.list
                     .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+                cx.emit(NotebookEvent::Lock(true));
             }
             None => {}
         }
@@ -196,6 +200,7 @@ impl NotebookTree {
             .unwrap_or_else(|| notebook::stem(&p));
         self.list
             .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+        cx.emit(NotebookEvent::Lock(true));
     }
 
     /// Rename file: edit the file's stem on disk without modifying `#+title:`.
@@ -212,6 +217,7 @@ impl NotebookTree {
         let name = notebook::stem(&p);
         self.list
             .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+        cx.emit(NotebookEvent::Lock(true));
     }
 
     pub(super) fn rename(&mut self, id: &str, to: &str, cx: &mut Context<Self>) {
@@ -291,6 +297,7 @@ impl NotebookTree {
             l.select(&id, cx);
             l.edit(id, "", window, cx);
         });
+        cx.emit(NotebookEvent::Lock(true));
     }
 
     pub(super) fn cancel_pending_new_note(&mut self, cx: &mut Context<Self>) {

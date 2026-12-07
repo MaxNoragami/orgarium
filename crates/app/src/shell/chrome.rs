@@ -10,14 +10,20 @@ use note_page::style;
 
 const FRAME: Pixels = px(8.);
 pub(super) const HEADER_HEIGHT: Pixels = px(40.);
+pub(super) const WINDOW_RADIUS: f32 = 10.;
 
-/// `body` inside the frame a floating window draws for itself.
-pub(super) fn framed(body: AnyElement, window: &mut Window) -> Div {
-    let floating = matches!(
+/// Whether the window draws its own rounded client frame.
+pub(super) fn is_floating(window: &Window) -> bool {
+    matches!(
         window.window_decorations(),
         Decorations::Client { tiling } if !tiling.is_tiled()
     ) && !window.is_maximized()
-        && !window.is_fullscreen();
+        && !window.is_fullscreen()
+}
+
+/// `body` inside the frame a floating window draws for itself.
+pub(super) fn framed(body: AnyElement, window: &mut Window) -> Div {
+    let floating = is_floating(window);
     if !floating {
         window.set_client_inset(px(0.));
     }
@@ -25,7 +31,9 @@ pub(super) fn framed(body: AnyElement, window: &mut Window) -> Div {
         .size_full()
         .bg(style::paper())
         .when(floating, |d| {
-            d.border_1().border_color(style::faint()).rounded(px(10.))
+            d.border_1()
+                .border_color(style::faint())
+                .rounded(px(WINDOW_RADIUS))
         })
         .overflow_hidden()
         .child(body);
