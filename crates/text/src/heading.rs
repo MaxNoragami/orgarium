@@ -42,7 +42,10 @@ impl TextEditor {
 
     /// Give heading `h` the state `keyword`, or none. Becoming done adds `CLOSED:` with `now`. Becoming none, or open from none or done, removes it, as `org-todo` does.
     pub fn set_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
-        self.one_step(|e| e.keeping_tags(h, |e| e.write_todo(h, keyword, now)));
+        self.one_step(|e| {
+            e.keeping_tags(h, |e| e.write_todo(h, keyword, now));
+            e.update_todo_cookies(h);
+        });
         self.keep_caret();
     }
 
