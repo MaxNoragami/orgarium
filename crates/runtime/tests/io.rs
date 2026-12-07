@@ -1,5 +1,6 @@
-use runtime::{CanonicalPath, DiskState, compare_and_write, hash_bytes};
+use runtime::{CanonicalPath, DiskState, compare_and_write, hash_bytes, read_existing, read_note};
 use std::fs;
+use std::io::ErrorKind;
 use std::sync::Arc;
 
 fn hex(bytes: &[u8]) -> String {
@@ -76,4 +77,22 @@ fn exclusive_temp_creation_retries_past_existing_temp_files() {
         fs::read_to_string(dir.path().join(format!(".orgarium.{pid}.1.tmp"))).unwrap(),
         "busy"
     );
+}
+
+#[test]
+fn invalid_utf8_fails_consistently_across_reads_and_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = CanonicalPath::resolve(&dir.path().join("bad.org")).unwrap();
+    let bad = [0xff, 0xfe, 0x00];
+    fs::write(path.as_path(), bad).unwrap();
+
+    let existing_err = read_existing(&path).unwrap_err();
+    let note_err = read_note(&path).unwrap_err();
+    let update_err = compare_and_write(&path, Some(hash_bytes(b"v1")), "mine").unwrap_err();
+    let create_err = compare_and_write(&path, None, "mine").unwrap_err();
+
+    for err in [&existing_err, &note_err, &update_err, &create_err] {
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+    }
+    assert_eq!(fs::read(path.as_path()).unwrap(), bad);
 }
