@@ -18,6 +18,8 @@ cargo run --bin orgarium -- path/to/note.org
 - ~make bench~ — typing latency benchmark in release mode.
 - ~make look~ — render visual check fixtures in ~crates/page/look/shots~ to ~target/look/~ (Linux, needs ~Xvfb~ and ~ffmpeg~).
 
+~.github/workflows/macos.yml~ runs Clippy and the workspace tests on ~macos-latest~ on pushes to ~main~ and on manual dispatch.
+
 Fuzzing tests accept ~FUZZ_CASES~, ~FUZZ_SEED~, ~FUZZ_ALL=1~, and ~FUZZ_SHRINK=1~:
 
 #+begin_src sh
