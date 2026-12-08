@@ -130,6 +130,9 @@ name = "Travel"
 notebook = "~/src/orgarium/docs"
 
 [[tab]]
+notebook = "~/school"
+
+[[tab]]
 in = ["~/notes", "~/school"]    # a view over two notebooks; "*" is every tracked one
 filter = "#exam"
 place = "~/school/exams"        # with several notebooks, a place is written in full
