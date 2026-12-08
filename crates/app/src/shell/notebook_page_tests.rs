@@ -96,7 +96,7 @@ fn a_listed_notebook_s_page_shows_each_note_s_folder_inside_it_and_its_tags() {
     let (_, cx) = dashboard(&mut app, &work);
     let tab = format!(
         "tab-{}",
-        runtime::encode_path(&work.canonicalize().unwrap())
+        runtime::encode_path(&runtime::canonicalize(&work).unwrap())
     );
     assert!(drawn(cx, &tab), "the spine has the notebook's tab");
     open_first_notebook(cx);

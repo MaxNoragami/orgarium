@@ -102,7 +102,7 @@ fn the_list_keeps_the_newest_notes_up_to_its_limit() {
 #[gpui::test]
 async fn the_writer_serializes_and_coalesces_writes(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let file = root.join("recent");
     let a = root.join("a.org");
 
@@ -139,7 +139,7 @@ async fn the_writer_serializes_and_coalesces_writes(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn two_concurrent_flushes_both_wait_for_in_flight_write(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let file = root.join("recent");
     let a = root.join("a.org");
 

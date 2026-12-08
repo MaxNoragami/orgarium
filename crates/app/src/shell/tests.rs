@@ -27,7 +27,7 @@ pub(super) fn step_key(step: Step) -> &'static str {
 
 /// The temporary folder `dir`, with symbolic links resolved, as the app names the notes in it.
 pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
-    dir.path().canonicalize().unwrap()
+    runtime::canonicalize(dir.path()).unwrap()
 }
 
 pub(super) fn app() -> TestAppContext {

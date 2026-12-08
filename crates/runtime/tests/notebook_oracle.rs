@@ -57,7 +57,7 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
     for seed in 0..cases(20) {
         let mut rng = Rng::new(seed as u64 + 100);
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = runtime::canonicalize(dir.path()).unwrap();
         let store = cx.new(|_| DocumentStore::new());
         let (tx, rx) = async_channel::unbounded();
         let nb = cx.update(|cx| {
@@ -242,7 +242,7 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
 #[gpui::test]
 async fn stale_disk_refresh_cannot_overwrite_newer_live_update(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let file = root.join("a.org");
     fs::write(&file, "#+title: Disk Old\n").unwrap();
     let path = CanonicalPath::resolve(&file).unwrap();
@@ -271,7 +271,7 @@ async fn stale_disk_refresh_cannot_overwrite_newer_live_update(cx: &mut TestAppC
 #[gpui::test]
 async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let file = root.join("a.org");
     fs::write(&file, "v1").unwrap();
     let path = CanonicalPath::resolve(&file).unwrap();
@@ -322,7 +322,7 @@ async fn notebook_routes_watch_events_directly_to_document_store(cx: &mut TestAp
 #[gpui::test]
 async fn live_update_before_initial_scan_finishes_is_not_dropped(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let store = cx.new(|_| DocumentStore::new());
     let (_tx, rx) = async_channel::unbounded();
     let nb = cx.update(|cx| {
@@ -351,7 +351,7 @@ async fn live_update_before_initial_scan_finishes_is_not_dropped(cx: &mut TestAp
 async fn stale_save_event_cannot_overwrite_newer_watcher_refresh(cx: &mut TestAppContext) {
     for deleted in [false, true] {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
+        let root = runtime::canonicalize(dir.path()).unwrap();
         let file = root.join("a.org");
         fs::write(&file, "#+title: Base\n").unwrap();
         let path = CanonicalPath::resolve(&file).unwrap();

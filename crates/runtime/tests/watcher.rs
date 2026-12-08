@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 #[gpui::test]
 async fn notebook_applies_disk_modifications_and_deletions(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let a = root.join("a.org");
     let b = root.join("b.org");
     fs::write(&a, "#+title: Alpha\n").unwrap();
@@ -48,7 +48,7 @@ async fn notebook_applies_disk_modifications_and_deletions(cx: &mut TestAppConte
 #[gpui::test]
 async fn watcher_coalesces_events_filters_hidden_and_rescans_on_errors(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let hidden = root.join(".git");
     fs::create_dir_all(&hidden).unwrap();
     let a = root.join("a.org");
@@ -120,7 +120,7 @@ async fn watcher_coalesces_events_filters_hidden_and_rescans_on_errors(cx: &mut 
 #[gpui::test]
 async fn directory_create_rename_and_remove_trigger_rescan(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let (tx, rx) = async_channel::unbounded();
     let store = cx.new(|_| DocumentStore::new());
     let nb = cx.update(|cx| {
@@ -179,7 +179,7 @@ async fn directory_create_rename_and_remove_trigger_rescan(cx: &mut TestAppConte
 #[test]
 fn real_os_watcher_reports_org_file_modifications() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let note = root.join("note.org");
     fs::write(&note, "initial\n").unwrap();
 
@@ -240,7 +240,7 @@ async fn in_a_repository_ignored_changes_read_nothing_and_an_ignore_file_change_
     cx: &mut TestAppContext,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     fs::create_dir_all(root.join(".git")).unwrap();
     fs::create_dir_all(root.join("target/debug")).unwrap();
     fs::write(root.join(".gitignore"), "target/\n").unwrap();
@@ -284,7 +284,7 @@ async fn in_a_repository_ignored_changes_read_nothing_and_an_ignore_file_change_
 #[gpui::test]
 async fn a_loose_note_follows_only_itself(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let (note, other) = (root.join("note.org"), root.join("other.org"));
     fs::write(&note, "#+title: Note\n").unwrap();
     fs::write(&other, "#+title: Other\n").unwrap();
@@ -310,7 +310,7 @@ async fn a_loose_note_follows_only_itself(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn an_empty_folder_made_or_removed_reaches_the_index(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let (tx, rx) = async_channel::unbounded();
     let store = cx.new(|_| DocumentStore::new());
     let nb = cx.update(|cx| {

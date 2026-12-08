@@ -51,7 +51,7 @@ impl Drop for ExitGuard {
 #[gpui::test]
 async fn enqueue_racing_worker_exit_is_written(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = crate::canonicalize(dir.path()).unwrap();
     let file = root.join("recent");
     let a = root.join("a.org");
 
