@@ -352,12 +352,10 @@ mod tests {
         assert_eq!(settings(begin), ["#+title: T"], "an unclosed dynamic block");
     }
 
-    #[test]
-    fn filetags_are_chips_as_org_splits_them() {
-        let note = Note::new("#+filetags: :a:b: c\n");
-        let chips: Vec<_> = note
-            .decorations(0)
-            .into_iter()
+    /// The tag chips of a note's first line: each tag's name and the text it covers.
+    fn tag_chips(text: &str) -> Vec<(String, String)> {
+        let note = Note::new(text);
+        (note.decorations(0).into_iter())
             .filter_map(|d| match d.kind {
                 DecoKind::Widget {
                     widget: Widget::Tag(t),
@@ -365,39 +363,30 @@ mod tests {
                 } => Some((t, note.text()[d.range].to_owned())),
                 _ => None,
             })
-            .collect();
-        let want = [("a", ":a"), ("b", ":b:"), ("c", "c")];
-        let want: Vec<_> = want.map(|(a, b)| (a.to_owned(), b.to_owned())).into();
-        assert_eq!(chips, want);
-    }
-
-    fn tag_names(text: &str) -> Vec<String> {
-        let note = Note::new(text);
-        (note.decorations(0).into_iter())
-            .filter_map(|d| match d.kind {
-                DecoKind::Widget {
-                    widget: Widget::Tag(t),
-                    ..
-                } => Some(t),
-                _ => None,
-            })
             .collect()
     }
 
+    /// Filetags split at colons and spaces as Org splits them, not at a non-breaking or em space, and empty tags are not drawn.
     #[test]
-    fn filetags_split_only_where_org_splits_them() {
-        let nbsp = "#+filetags: :two\u{a0}words:\n";
-        assert_eq!(
-            tag_names(nbsp),
-            ["two\u{a0}words"],
-            "a non-breaking space is no break"
-        );
-        assert_eq!(
-            tag_names("#+filetags: ::foo::\n"),
-            ["foo"],
-            "empty tags are not drawn"
-        );
-        assert_eq!(tag_names("#+filetags: a\u{2003}b\n"), ["a\u{2003}b"]);
+    fn filetags_are_chips_as_org_splits_them() {
+        let cases: [(&str, &[(&str, &str)]); 4] = [
+            (
+                "#+filetags: :a:b: c\n",
+                &[("a", ":a"), ("b", ":b:"), ("c", "c")],
+            ),
+            (
+                "#+filetags: :two\u{a0}words:\n",
+                &[("two\u{a0}words", ":two\u{a0}words:")],
+            ),
+            ("#+filetags: ::foo::\n", &[("foo", "::foo::")]),
+            ("#+filetags: a\u{2003}b\n", &[("a\u{2003}b", "a\u{2003}b")]),
+        ];
+        for (text, want) in cases {
+            let want: Vec<_> = (want.iter())
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect();
+            assert_eq!(tag_chips(text), want, "{text:?}");
+        }
     }
 
     #[test]

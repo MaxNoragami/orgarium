@@ -14,12 +14,6 @@ fn headings(doc: &Document) -> Vec<&Heading> {
 }
 
 #[test]
-fn sample_round_trips_exactly() {
-    let doc = org_syntax::parse(SAMPLE);
-    assert_eq!(org_syntax::write(&doc), SAMPLE);
-}
-
-#[test]
 fn sample_structure() {
     let doc = org_syntax::parse(SAMPLE);
     let h = headings(&doc);

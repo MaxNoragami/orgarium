@@ -448,3 +448,13 @@ fn random_interleavings_match_independent_reference_model() {
         }
     }
 }
+
+/// A reset, which the model does not make.
+#[test]
+fn reset_clears_leased_flag() {
+    let mut state = NoteState::new(disk("v0"), 0);
+    state.apply(Input::LeaseChanged { leased: true });
+    assert!(state.leased);
+    state.reset(disk("v1"), 0);
+    assert!(!state.leased, "reset must clear leased for the new page");
+}

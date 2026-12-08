@@ -1,11 +1,5 @@
-use notebook::{Index, LinkTarget, Place, Scope, file_tags, locate, notes_in, parse_link, title};
+use notebook::{Index, LinkTarget, Place, Scope, file_tags, locate, notes_in, parse_link};
 use std::path::Path;
-
-#[test]
-fn a_title_on_several_lines_is_their_values_joined_with_a_space() {
-    let doc = org_syntax::parse("#+title: A\n#+author: x\n#+title: B\n* H\n#+title: C\n");
-    assert_eq!(title(&doc, Path::new("n.org")), "A B C");
-}
 
 #[test]
 fn a_note_has_the_tags_of_all_its_filetags_lines_once_each_and_a_heading_none() {
@@ -20,7 +14,8 @@ fn a_note_has_the_tags_of_all_its_filetags_lines_once_each_and_a_heading_none() 
 
 #[test]
 fn indexes_titles_ids_and_resolves_links() {
-    let dir = std::env::temp_dir().join(format!("notes-{}", std::process::id()));
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("notes");
     let sub = dir.join("zettel");
     std::fs::create_dir_all(&sub).unwrap();
     std::fs::create_dir_all(dir.join(".git")).unwrap();
@@ -68,5 +63,4 @@ fn indexes_titles_ids_and_resolves_links() {
     ] {
         assert_eq!(index.title_of(target, from).as_deref(), title, "{target}");
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }

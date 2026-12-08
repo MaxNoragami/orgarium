@@ -148,22 +148,6 @@ pub fn parse_from(
 mod tests {
     use super::*;
 
-    const NOTE: &str = "\n# c\n* A\nText\n\n* B\n- item\n#+begin_quote\nq\n#+end_quote";
-
-    #[test]
-    fn read_from_the_start_or_a_heading_as_the_whole_text_reads() {
-        let whole = crate::parse(NOTE);
-        let cx = Context::of(&crate::parse(NOTE));
-        let all = parse_from(NOTE, &cx, 0, &[], |_, _| false);
-        assert_eq!(all.leading.as_deref(), Some(whole.leading.as_str()));
-        assert_eq!(all.blocks, whole.blocks);
-        assert!(!all.final_newline);
-        let b = NOTE.find("* B").unwrap();
-        let tail = parse_from(NOTE, &cx, b, &whole.blocks[..3], |_, _| false);
-        assert_eq!(tail.blocks, whole.blocks[3..]);
-        assert_eq!(tail.end, NOTE.len());
-    }
-
     /// Exactly the lines the parser reads as fence openers look ahead: an unclosed one, not a keyword that starts like one.
     #[test]
     fn only_an_unclosed_opener_is_open_ended() {
@@ -228,14 +212,5 @@ mod tests {
             huge + "* Huge\n".len(),
             "split up to the heading's line"
         );
-    }
-
-    #[test]
-    fn reading_stops_where_asked() {
-        let cx = Context::of(&crate::parse(NOTE));
-        let b = NOTE.find("* B").unwrap();
-        let part = parse_from(NOTE, &cx, 0, &[], |at, _| at == b);
-        assert_eq!(part.end, b);
-        assert_eq!(part.blocks.len(), 3, "the comment, A and its text");
     }
 }

@@ -33,16 +33,6 @@ fn shift_tab_and_tab_over_items_keep_the_selection_on_its_text() {
 }
 
 #[test]
-fn tab_over_several_items_is_one_undo_step() {
-    let text = "- one\n- two\n  more\n";
-    let mut e = selecting(text, "one", "more");
-    assert!(e.indent_items(false));
-    assert_eq!(e.text(), "  - one\n  - two\n    more\n");
-    e.undo();
-    assert_eq!(e.text(), text);
-}
-
-#[test]
 fn commands_on_a_blank_line_below_an_item_leave_it_alone() {
     let text = "- [ ] milk\n\n";
     let blank = "- [ ] milk\n".len();

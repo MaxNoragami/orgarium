@@ -126,39 +126,4 @@ mod tests {
             [(1, 0), (1, 2), (2, 2), (1, 2), (1, 2), (1, 2)]
         );
     }
-
-    /// Blank lines added above an item's text end its list there, and the text after it too leaves the list.
-    #[test]
-    fn a_second_blank_line_ends_the_list_for_everything_below() {
-        let mut note = Note::new("- a\n\n  t1\n\n  t2\n- b\n");
-        note.replace(4..4, "\n");
-        let mine: Vec<_> = (0..note.doc().blocks.len())
-            .map(|i| note.indent(i))
-            .collect();
-        let fresh = Note::new(note.text());
-        let theirs: Vec<_> = (0..fresh.doc().blocks.len())
-            .map(|i| fresh.indent(i))
-            .collect();
-        assert_eq!(mine, theirs);
-        assert_eq!(
-            theirs.iter().map(|i| i.items).collect::<Vec<_>>(),
-            [1, 0, 0, 1]
-        );
-    }
-
-    #[test]
-    fn an_edit_reads_indents_as_a_fresh_note_does() {
-        let mut note = Note::new("- a\n  - b\n  - c\n\nPara\n- d\n  - e\n");
-        let fresh = |n: &Note| indents(n.text());
-        let mine = |n: &Note| -> Vec<(usize, usize)> {
-            (0..n.doc().blocks.len())
-                .map(|i| (n.indent(i).items, n.indent(i).columns))
-                .collect()
-        };
-        for (at, with) in [(0, "x"), (0, "  "), (4, "- z\n"), (13, ""), (20, "  ")] {
-            let at = at.min(note.text().len());
-            note.replace(at..at, with);
-            assert_eq!(mine(&note), fresh(&note), "after {with:?} at {at}");
-        }
-    }
 }

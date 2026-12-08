@@ -5,41 +5,49 @@ use notebook::{
 use std::path::{Path, PathBuf};
 use testkit::{Rng, cases};
 
+/// A note's title is its `#+title:` lines joined with a space, never its first heading, or else its file's stem.
 #[test]
-fn title_ignores_first_heading_and_falls_back_to_file_stem() {
-    let doc = org_syntax::parse("* Just a heading\nBody.\n");
-    assert_eq!(explicit_title(&doc), None);
-    assert_eq!(title(&doc, Path::new("/n/notes.org")), "notes");
-
-    let doc = org_syntax::parse("#+TITLE: Real title\n* Heading\n");
-    assert_eq!(explicit_title(&doc).as_deref(), Some("Real title"));
-    assert_eq!(title(&doc, Path::new("/n/notes.org")), "Real title");
+fn a_title_comes_from_the_title_lines_or_the_file_stem() {
+    let cases = [
+        ("* Just a heading\nBody.\n", None, "notes"),
+        (
+            "#+TITLE: Real title\n* Heading\n",
+            Some("Real title"),
+            "Real title",
+        ),
+        (
+            "#+title: A\n#+author: x\n#+title: B\n* H\n#+title: C\n",
+            Some("A B C"),
+            "A B C",
+        ),
+    ];
+    for (src, explicit, shown) in cases {
+        let doc = org_syntax::parse(src);
+        assert_eq!(explicit_title(&doc).as_deref(), explicit, "{src:?}");
+        assert_eq!(title(&doc, Path::new("/n/notes.org")), shown, "{src:?}");
+    }
 }
 
+/// A new title replaces the first title line and drops the others, or goes after a leading property drawer, or at the top.
 #[test]
-fn set_title_edits_updates_in_place_and_collapses_multi_line_titles() {
-    let src = ":PROPERTIES:\n:ID: 1\n:END:\n#+TITLE: Old\n#+author: Ada\n#+title: Extra\n* H\n";
-    let edits = set_title_edits(src, "New Title");
-    let after = apply_edits(src, &edits);
-    assert_eq!(
-        after,
-        ":PROPERTIES:\n:ID: 1\n:END:\n#+TITLE: New Title\n#+author: Ada\n* H\n"
-    );
-    assert_eq!(
-        explicit_title(&org_syntax::parse(&after)).as_deref(),
-        Some("New Title")
-    );
-}
-
-#[test]
-fn set_title_edits_inserts_after_leading_property_drawer_when_missing() {
-    let src = ":PROPERTIES:\n:ID: 1\n:END:\n* H\n";
-    let after = apply_edits(src, &set_title_edits(src, "Added"));
-    assert_eq!(after, ":PROPERTIES:\n:ID: 1\n:END:\n#+title: Added\n* H\n");
-
-    let plain = "* H\n";
-    let after = apply_edits(plain, &set_title_edits(plain, "Added"));
-    assert_eq!(after, "#+title: Added\n* H\n");
+fn set_title_edits_rewrite_or_insert_the_title_line() {
+    let cases = [
+        (
+            ":PROPERTIES:\n:ID: 1\n:END:\n#+TITLE: Old\n#+author: Ada\n#+title: Extra\n* H\n",
+            ":PROPERTIES:\n:ID: 1\n:END:\n#+TITLE: New\n#+author: Ada\n* H\n",
+        ),
+        (
+            ":PROPERTIES:\n:ID: 1\n:END:\n* H\n",
+            ":PROPERTIES:\n:ID: 1\n:END:\n#+title: New\n* H\n",
+        ),
+        ("* H\n", "#+title: New\n* H\n"),
+    ];
+    for (src, want) in cases {
+        let after = apply_edits(src, &set_title_edits(src, "New"));
+        assert_eq!(after, want);
+        let doc = org_syntax::parse(&after);
+        assert_eq!(explicit_title(&doc).as_deref(), Some("New"), "{src:?}");
+    }
 }
 
 #[test]

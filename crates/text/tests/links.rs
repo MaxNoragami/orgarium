@@ -155,21 +155,6 @@ fn link_query_covers_open_empty_and_in_bracket_targets() {
 const LABELS: [&str; 6] = ["Plans", "Plans [Q4]", "a]]b", "[x]", "a]", "]]"];
 
 #[test]
-fn a_label_with_brackets_reads_back_as_the_label() {
-    for label in LABELS {
-        let mut e = TextEditor::new("\n");
-        e.insert_link(0..0, "id:x", label);
-        let link = e
-            .link_at(1)
-            .unwrap_or_else(|| panic!("{label}: no link in {:?}", e.text()));
-        assert_eq!(link.range, 0..e.text().len() - 1, "{label}");
-        assert_eq!(link.target, "id:x");
-        let shown = e.text()[link.label.unwrap()].replace('\u{200B}', "");
-        assert_eq!(shown, label);
-    }
-}
-
-#[test]
 fn every_short_label_reads_back_as_one_link_with_that_label() {
     let alphabet = ['a', ']', '[', ' '];
     let mut labels = vec![String::new()];

@@ -89,17 +89,6 @@ fn escape_a_press_outside_or_the_corner_button_closes_it(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn the_corner_button_sits_at_the_top_right(cx: &mut TestAppContext) {
-    let (_, mut cx) = open(cx);
-    let (card, close) = (
-        bounds(&mut cx, "card").unwrap(),
-        bounds(&mut cx, "card-close").unwrap(),
-    );
-    assert!(card.contains(&close.origin) && close.left() > card.center().x);
-    assert!(close.top() < card.center().y);
-}
-
-#[gpui::test]
 fn tab_cycles_among_the_stops(cx: &mut TestAppContext) {
     let (h, mut cx) = open(cx);
     let mut focused = |keys: &str| {

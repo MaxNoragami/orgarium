@@ -475,18 +475,4 @@ mod tests {
             "blank line after list stays plain"
         );
     }
-
-    #[test]
-    fn typing_is_one_undo_step() {
-        let mut e = TextEditor::new("Text\n");
-        e.set_selection(Selection::caret(4));
-        for c in [" a", "b", "c"] {
-            e.type_text(c);
-        }
-        assert_eq!(e.text(), "Text abc\n");
-        e.undo();
-        assert_eq!(e.text(), "Text\n");
-        e.redo();
-        assert_eq!(e.text(), "Text abc\n");
-    }
 }

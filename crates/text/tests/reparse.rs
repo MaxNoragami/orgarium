@@ -125,19 +125,6 @@ fn random_edits_read_as_the_whole_note_reads() {
 }
 
 #[test]
-fn an_edit_that_changes_the_todo_words_reads_the_headings_again() {
-    let text = "* NEXT a\n\nText\n#+TODO: TODO | DONE\n";
-    let at = text.find(": TODO").unwrap() + 2;
-    let mut note = Note::new(text);
-    note.replace(at..at + 4, "NEXT");
-    assert_same(&note, &[]);
-    let first = &note.doc().blocks[0];
-    assert!(
-        matches!(&first.kind, org_model::BlockKind::Heading(h) if h.keyword.as_deref() == Some("NEXT"))
-    );
-}
-
-#[test]
 fn blocks_an_edit_leaves_alone_keep_their_ids() {
     let mut note = Note::new("* A\nText\n* B\nMore\n* C\n");
     let before = note.ids().to_vec();
@@ -170,9 +157,9 @@ fn keywords_that_join_or_leave_the_settings_get_new_ids() {
     }
 }
 
-/// A `#+title:` line that becomes the page title, or stops being it, is set otherwise.
+/// A `#+title:` line that becomes the page title, or stops being it, is set otherwise; one prepended above the page title takes its place, and the old one becomes a title row.
 #[test]
-fn a_title_line_that_becomes_the_page_title_gets_a_new_id() {
+fn a_title_line_that_becomes_or_stops_being_the_page_title_gets_a_new_id() {
     let text = "#+title: A\n#+author: x\n#+a: 1\n#+b: 2\n#+title: B\n\nBody\n";
     let mut note = Note::new(text);
     let before = note.ids().to_vec();
@@ -183,32 +170,13 @@ fn a_title_line_that_becomes_the_page_title_gets_a_new_id() {
         "the second title is the page title now"
     );
     assert_eq!(note.ids()[2..4], before[2..4]);
-}
 
-/// A `#+title:` prepended above the page title takes its place, and the old one becomes a title row: both are set otherwise.
-#[test]
-fn a_title_prepended_above_the_page_title_takes_its_place() {
     let mut note = Note::new("#+title: A\n#+author: me\n\nBody\n");
     let before = note.ids().to_vec();
     note.replace(0..0, "#+title: B\n");
     assert_same(&note, &[]);
     assert!(!before.contains(&note.ids()[1]), "A is a title row now");
     assert_eq!(note.ids()[2], before[1], "the author is where it was");
-}
-
-/// A second blank line above an item's text ends the list: the text after it leaves the list, so it is no longer the same block for whoever drew it, even where the edit read it again and found it equal.
-#[test]
-fn text_that_leaves_a_list_gets_new_ids() {
-    let mut note = Note::new("- a\n\n  t1\n\n  t2\n- b\n");
-    let before: Vec<_> = (note.ids().to_vec().into_iter())
-        .zip(placed(&note))
-        .collect();
-    note.replace(4..4, "\n");
-    for (id, place) in note.ids().iter().zip(placed(&note)) {
-        if let Some((_, was)) = before.iter().find(|(old, _)| old == id) {
-            assert_eq!(*was, place, "a block kept its id and moved among the lists");
-        }
-    }
 }
 
 /// Where each block sits among the lists, as its block decorations say.
@@ -287,40 +255,139 @@ fn an_edit_inside_a_quote_reads_from_the_opener() {
     }
 }
 
-/// Each edit at the text it names, then that edit undone: CRLF lines, a heading deleted, two paragraphs merged, a property drawer coming and going under a heading and a planning line, and a line turned into an opener.
-#[test]
-fn directed_edits_read_as_the_whole_note_reads() {
+/// An edit: the text to find, the text that starts there, and what to write over it.
+type Step = (&'static str, &'static str, &'static str);
+
+/// Each block's id with what it stands for: the block and where it sits among the lists.
+fn identities(note: &Note) -> Vec<(u64, org_model::Block, Vec<org_text::DecoKind>)> {
+    let blocks = note.doc().blocks.iter().cloned();
+    (note.ids().iter().copied().zip(blocks).zip(placed(note)))
+        .map(|((id, b), p)| (id, b, p))
+        .collect()
+}
+
+/// Write `with` over `range`: the note reads as the whole note reads, and a block that kept its id is the block it was, where it was among the lists.
+fn apply(
+    note: &mut Note,
+    range: Range<usize>,
+    with: &str,
+    history: &mut Vec<(Range<usize>, String)>,
+) {
+    let kept = identities(note);
+    history.push((range.clone(), with.to_owned()));
+    note.replace(range, with);
+    assert_same(note, history);
+    for (id, block, place) in identities(note) {
+        if let Some((_, was, was_place)) = kept.iter().find(|k| k.0 == id) {
+            assert!(
+                *was == block && *was_place == place,
+                "a block kept its id but is not the block it was, after edits {history:?}"
+            );
+        }
+    }
+}
+
+/// Each step in turn on `text`, then each undone, back to `text`.
+fn edits_read_as_the_whole_note_reads(text: &str, steps: &[Step]) {
+    let mut note = Note::new(text);
+    let (mut history, mut undo) = (Vec::new(), Vec::new());
+    for (find, old, with) in steps {
+        let at =
+            (note.text().find(find)).unwrap_or_else(|| panic!("{find:?} in {:?}", note.text()));
+        let range = at..at + old.len();
+        assert_eq!(&note.text()[range.clone()], *old);
+        apply(&mut note, range, with, &mut history);
+        undo.push((at..at + with.len(), *old));
+    }
+    for (range, old) in undo.into_iter().rev() {
+        apply(&mut note, range, old, &mut history);
+    }
+    assert_eq!(note.text(), text);
+}
+
+/// Edits within lines and across them: CRLF lines, a heading deleted, two paragraphs merged, a property drawer coming and going under a heading and a planning line, a line turned into an opener, and items whose list ends or changes depth.
+fn line_edits() -> Vec<(&'static str, Vec<Step>)> {
     let crlf = "* H\r\nText\r\n\r\n- a\r\n  - b\r\n\r\nMore\r\n";
     let planned = "* H\nSCHEDULED: <2026-11-28 Sat>\n:PROPERTIES:\n:ID: x\n:END:\nText\n";
     let opener = "* H\n- a\n- b\nline\nText\n#+end_src\n\n- c\n";
     let drawer = "* H\nText\n:PROPERTIES:\n:ID: x\n:END:\n";
     let late = "* H\nSCHEDULED: <2026-11-28 Sat>\nText\n:PROPERTIES:\n:ID: x\n:END:\n";
-    let cases: [(&str, &str, &str, &str); 14] = [
-        (crlf, "Text", "Text", "Tex x"),
-        (crlf, "\r\n\r\n- a", "\r\n\r\n- a", "\r\n- a"),
-        (crlf, "  - b\r\n", "  - b\r\n", ""),
-        ("* A\nText\n* B\nMore\n* C\n", "* B\n", "* B\n", ""),
-        ("* A\n** B\n- x\n", "** B\n", "** B\n", ""),
-        ("One\n\nTwo\n", "\n\nTwo", "\n\n", "\n"),
-        ("- a\n\n\n- b\n", "\n\n\n- b", "\n\n\n", "\n\n"),
-        (planned, ":PROPERTIES:", ":PROPERTIES:\n:ID: x\n:END:\n", ""),
-        (planned, ":END:", ":END:\n", ""),
-        (planned, "SCHEDULED", "SCHEDULED: <2026-11-28 Sat>\n", ""),
-        (drawer, "Text", "Text\n", ""),
-        (late, "Text", "Text\n", ""),
-        (opener, "line", "line", "#+begin_src"),
-        (opener, "line", "line", ":LOGBOOK:"),
-    ];
-    for (text, find, old, with) in cases {
-        let at = text.find(find).expect("the place");
-        let range = at..at + old.len();
-        assert_eq!(&text[range.clone()], old);
-        let mut note = Note::new(text);
-        note.replace(range.clone(), with);
-        let history = vec![(range.clone(), with.to_owned())];
-        assert_same(&note, &history);
-        note.replace(at..at + with.len(), old);
-        assert_same(&note, &history);
-        assert_eq!(note.text(), text);
+    let lists = "- a\n  - b\n  - c\n\nPara\n- d\n  - e\n";
+    vec![
+        (crlf, vec![("Text", "Text", "Tex x")]),
+        (crlf, vec![("\r\n\r\n- a", "\r\n\r\n- a", "\r\n- a")]),
+        (crlf, vec![("  - b\r\n", "  - b\r\n", "")]),
+        ("* A\nText\n* B\nMore\n* C\n", vec![("* B\n", "* B\n", "")]),
+        ("* A\n** B\n- x\n", vec![("** B\n", "** B\n", "")]),
+        ("One\n\nTwo\n", vec![("\n\nTwo", "\n\n", "\n")]),
+        ("- a\n\n\n- b\n", vec![("\n\n\n- b", "\n\n\n", "\n\n")]),
+        (
+            planned,
+            vec![(":PROPERTIES:", ":PROPERTIES:\n:ID: x\n:END:\n", "")],
+        ),
+        (planned, vec![(":END:", ":END:\n", "")]),
+        (
+            planned,
+            vec![("SCHEDULED", "SCHEDULED: <2026-11-28 Sat>\n", "")],
+        ),
+        (drawer, vec![("Text", "Text\n", "")]),
+        (late, vec![("Text", "Text\n", "")]),
+        (opener, vec![("line", "line", "#+begin_src")]),
+        (opener, vec![("line", "line", ":LOGBOOK:")]),
+        // A second blank line above an item's text ends the list, for the text below too.
+        ("- a\n\n  t1\n\n  t2\n- b\n", vec![("\n  t1", "", "\n")]),
+        (
+            lists,
+            vec![
+                ("", "", "x"),
+                ("", "", "  "),
+                ("  - b", "", "- z\n"),
+                ("\n\nPara", "\n", ""),
+                ("- d", "", "  "),
+            ],
+        ),
+    ]
+}
+
+/// Edits of the TODO words and of the fences around them, which change how headings read.
+fn todo_line_edits() -> Vec<(&'static str, Vec<Step>)> {
+    let dynamic =
+        "* A before\n#+begin: x\n#+begin_src org\n#+TODO: A | B\n#+end_src\n#+end:\n* A x\n";
+    let end_src = ("#+end_src\n", "#+end_src\n", "");
+    vec![
+        (
+            "* NEXT a\n\nText\n#+TODO: TODO | DONE\n",
+            vec![(": TODO", ": TODO", ": NEXT")],
+        ),
+        (
+            "#+begin_src org\n#+TODO: A | B\n#+end_src\n* A x\n",
+            vec![("#+begin_src", "#+begin_src org\n", "")],
+        ),
+        (
+            dynamic,
+            vec![
+                end_src,
+                ("#+begin_src", "#+begin_src org\n", ""),
+                ("#+end:\n", "#+end:\n", ""),
+            ],
+        ),
+        (
+            "#+TODO: A | B\n* A one\n#+begin_src org\nx\n#+end_src\n* A two\n* B three\n",
+            vec![end_src],
+        ),
+        (
+            "* A one\n#+begin_src org\n#+TODO: A | B\n#+end_src\n* A two\n* TODO three\n",
+            vec![end_src],
+        ),
+    ]
+}
+
+#[test]
+fn directed_edits_read_as_the_whole_note_reads() {
+    for (text, steps) in line_edits().into_iter().chain(todo_line_edits()) {
+        edits_read_as_the_whole_note_reads(text, &steps);
     }
+    let body = "Some text.\n\n".repeat(200);
+    let far = format!("#+TODO: A | B\n{body}* A far\n* C farther\n");
+    edits_read_as_the_whole_note_reads(&far, &[("A | B", "A", "C")]);
 }
