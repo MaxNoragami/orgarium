@@ -246,21 +246,6 @@ fn opening_a_link_or_a_pill_moves_nothing_unless_its_line_wraps_further() {
 }
 
 #[test]
-fn backspace_after_a_link_takes_its_label_a_letter_at_a_time() {
-    let org = "See [[id:x][ab]] now\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, org);
-    view.update(cx, |v, cx| v.set_caret(org.find(" now").unwrap(), cx));
-    cx.simulate_keystrokes("backspace");
-    assert_eq!(
-        view.read_with(cx, |v, _| v.text().to_owned()),
-        "See [[id:x][a]] now\n"
-    );
-    cx.simulate_keystrokes("backspace");
-    assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), "See  now\n");
-}
-
-#[test]
 fn a_click_on_a_date_pill_opens_the_picker_alone_and_the_arrows_open_its_text() {
     let org = format!("* Trip {DATE}\nSCHEDULED: {DATE}\nMeet {DATE} there.\n\nEnd\n");
     let starts: Vec<usize> = org.match_indices(DATE).map(|(i, _)| i).collect();
@@ -361,10 +346,11 @@ fn alt_period_on_or_beside_any_date_opens_that_date_and_done_writes_it_in_place(
     let org = format!("* Trip\nSCHEDULED: {DATE}\nMeet {DATE} there.\n");
     let next = "<2026-11-29 Sun>";
     let starts: Vec<usize> = org.match_indices(DATE).map(|(i, _)| i).collect();
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
     for (n, &start) in starts.iter().enumerate() {
         for at in [start, start + 5, start + DATE.len()] {
-            let mut cx = app();
-            let (view, cx) = open(&mut cx, &org);
+            common::reload(&view, cx, &org);
             view.update(cx, |v, cx| v.set_caret(at, cx));
             cx.run_until_parked();
             cx.simulate_keystrokes("alt-.");

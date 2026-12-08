@@ -3,7 +3,7 @@ use crate::element::ours;
 use crate::emacs::script;
 use testkit::emacs::{Emacs, ORG};
 
-/// Each case: a name, Org text, and the lines `element.el` prints for it under Org `ORG`.
+/// Each case: a name, Org text, and the lines `element.el` prints for it under Org `ORG`. Each also writes back as it was read.
 const CASES: &[(&str, &str, &str)] = &[
     (
         "heading separators",
@@ -216,12 +216,91 @@ const CASES: &[(&str, &str, &str)] = &[
         "*a\n#+end_quote\nb*\n\n*a\n#+END_SRC\nb*\n\n*a\n#+end:\nb*\n",
         "bold\t*a #+end_quote b*\nbold\t*a #+END_SRC b*\n",
     ),
+    (
+        "tags after an empty title stay tags, up to the end of the note",
+        "*  :g:\n* :tagsonly:\n* TODO  :b:",
+        "headline\t-\t-\t\tg\nheadline\t-\t-\t\ttagsonly\nheadline\tTODO\t-\t\tb\n",
+    ),
+    (
+        "tags after a tab and an empty title, at the end of the note",
+        "* \t:a:",
+        "headline\t-\t-\t\ta\n",
+    ),
+    (
+        "the file's properties follow a comment",
+        "# a\n# b\n:PROPERTIES:\n:Y: \n:END:\n",
+        "comment\nproperty-drawer\n",
+    ),
+    (
+        "the file's properties follow one comment at most",
+        "#\n\n#\n:PROPERTIES:\n:Y: \n:END:\n",
+        "comment\ncomment\ndrawer\n",
+    ),
+    (
+        "the file's properties never follow a paragraph",
+        "Text.\n:PROPERTIES:\n:Y: \n:END:\n",
+        "drawer\n",
+    ),
+    (
+        "an export snippet holds no objects and runs over lines to the next @@",
+        "@@l:\\x@@\n\na @@html:x \\alpha{} <2026-11-30 Mon>\n  @@ b\n\n@@html:x \\alpha\n\n\
+         @@:x@@ \\alpha\n\n@@a b:x@@ $y$\n\n[fn:x] @@html:x \\alpha{}\n  @@ *b*\n",
+        "export-snippet\t@@l:\\x@@\n\
+         export-snippet\t@@html:x \\alpha{} <2026-11-30 Mon> @@\nentity\t\\alpha\n\
+         entity\t\\alpha\nlatex-fragment\t$y$\nfootnote-definition\n\
+         export-snippet\t@@html:x \\alpha{} @@\nbold\t*b*\n",
+    ),
+    (
+        "a LaTeX environment ends at \\end{NAME} in any case, then only spaces and tabs",
+        "\\begin{equation}\n\\end{equation}\n\n\\begin{equation}\nx \\END{Equation} \t\n\n\
+         \\begin{a*}\\end{a*}\n",
+        "latex-environment\nlatex-environment\nlatex-environment\n",
+    ),
+    (
+        "a LaTeX environment needs a name of letters, digits and stars, and nothing after its end",
+        "\\begin{equation}\n\\end{equation}2\n\n\\begin{a b}\n\\end{a b}\n\n\\begin{}\n\\end{}\n",
+        "latex-fragment\t\\begin{equation}\nlatex-fragment\t\\end{equation}\n\
+         latex-fragment\t\\begin{a b}\nlatex-fragment\t\\end{a b}\n\
+         latex-fragment\t\\begin{}\nlatex-fragment\t\\end{}\n",
+    ),
+    (
+        "macros, inline calls and inline source hold no objects",
+        "call_f()[[l]]\n\ncall_f[\\alpha](\\alpha)[\\alpha]\n\ncall_f((\\alpha))\n\nsrc_x{\\alpha}\n\n\
+         src_x[:a \\alpha]{b {\\alpha}}\n\n{{{m(\\alpha)}}}\n\n{{{m(a,\n\\alpha)}}}\n\n\
+         call_f[x] \\alpha\n\nxcall_f(\\alpha)\n\nsrc_x \\alpha\n\n{{{1m(\\alpha)}}}\n\n\
+         {{{m (\\alpha)}}}\n\n| src_x{\\alpha} |\n",
+        "inline-babel-call\tcall_f()[[l]]\n\
+         inline-babel-call\tcall_f[\\alpha](\\alpha)[\\alpha]\n\
+         inline-babel-call\tcall_f((\\alpha))\ninline-src-block\tsrc_x{\\alpha}\n\
+         inline-src-block\tsrc_x[:a \\alpha]{b {\\alpha}}\nmacro\t{{{m(\\alpha)}}}\n\
+         macro\t{{{m(a, \\alpha)}}}\nentity\t\\alpha\nentity\t\\alpha\nentity\t\\alpha\n\
+         entity\t\\alpha\nentity\t\\alpha\ntable\nentity\t\\alpha\n",
+    ),
+    (
+        "an inline footnote runs to the bracket that pairs with its own, over lines",
+        "a [fn::\n]\n\na [fn:x:a\nb]\n\na [fn::b [c]\nd] e\n",
+        "footnote-reference\t[fn:: ]\nfootnote-reference\t[fn:x:a b]\n\
+         footnote-reference\t[fn::b [c] d]\n",
+    ),
+    (
+        "an angle link over lines, with no path, or of an unknown type",
+        "<http:\n  b> <unknown:x> <http:a\n\nb>\n",
+        "link\t<http: b>\n",
+    ),
+    (
+        "a stray end line stays in its paragraph, item or footnote",
+        "*a\n#+end_foo bar\nb*\n\n*a\n#+end\nb*\n\n- *a\n  #+end_quote\n  b*\n\n\
+         [fn:1] *a\n#+end_quote\nb*\n",
+        "bold\t*a #+end_foo bar b*\nbold\t*a #+end b*\nitem\nbold\t*a #+end_quote b*\n\
+         footnote-definition\nbold\t*a #+end_quote b*\n",
+    ),
 ];
 
 #[test]
 fn we_read_the_cases_as_emacs_does() {
     for (name, src, expected) in CASES {
         assert_eq!(unplaced(&ours(src)), *expected, "{name}");
+        assert_eq!(crate::parse::check_document(src), Ok(()), "{name}");
     }
 }
 
@@ -241,6 +320,7 @@ fn unplaced(printed: &str) -> String {
 }
 
 #[test]
+#[ignore = "compares with Org; make test-org"]
 fn emacs_reads_the_cases_as_expected() {
     let emacs = match Emacs::find() {
         Ok(e) => e,

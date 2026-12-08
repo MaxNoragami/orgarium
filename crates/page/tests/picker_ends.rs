@@ -1,6 +1,7 @@
 //! Grabbing an end of a range in the calendar: a press on the start or the
 //! end day holds that end, the band follows it, and the other end stays.
-//! A click moves the nearer end; the keys keep their own end.
+//! The rules for each end are checked against the picker's oracle in
+//! `src/picker/props.rs`; these tests hold what the window adds.
 mod common;
 use chrono::NaiveDate;
 use common::app;
@@ -44,7 +45,6 @@ fn let_go(cx: &mut VisualTestContext, name: &'static str) {
 }
 
 const TRIP: &str = "Trip <2026-11-20 Fri>--<2026-11-25 Wed> here\n";
-const MEET: &str = "Meet <2026-11-20 Fri 10:00>--<2026-11-25 Wed 11:30> here\n";
 
 #[test]
 fn grabbing_the_end_moves_only_the_end_and_the_band_follows() {
@@ -75,75 +75,6 @@ fn grabbing_the_end_moves_only_the_end_and_the_band_follows() {
     assert_eq!(
         org(&view, cx),
         "Trip <2026-11-20 Fri>--<2026-11-23 Mon> here\n"
-    );
-}
-
-#[test]
-fn grabbing_the_start_moves_only_the_start_with_its_time() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, MEET);
-    press(cx, "day-2026-11-20");
-    over(cx, "day-2026-11-17");
-    assert_eq!(band(&view, cx), Some((day(11, 17), day(11, 25))));
-    let_go(cx, "day-2026-11-17");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-17 Tue 10:00>--<2026-11-25 Wed 11:30>"
-    );
-}
-
-#[test]
-fn an_end_dragged_past_the_other_swaps_and_each_end_keeps_its_time() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, MEET);
-    press(cx, "day-2026-11-25");
-    over(cx, "day-2026-11-18");
-    assert_eq!(
-        band(&view, cx),
-        Some((day(11, 18), day(11, 20))),
-        "the band flips"
-    );
-    let_go(cx, "day-2026-11-18");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-18 Wed 10:00>--<2026-11-20 Fri 11:30>"
-    );
-    press(cx, "day-2026-11-18");
-    over(cx, "day-2026-11-26");
-    let_go(cx, "day-2026-11-26");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-20 Fri 10:00>--<2026-11-26 Thu 11:30>"
-    );
-}
-
-#[test]
-fn a_drop_on_a_day_the_end_cannot_take_leaves_the_range() {
-    let mut cx = app();
-    let late = "Shift <2026-11-20 Fri 12:00>--<2026-11-25 Wed 09:00> here\n";
-    let (view, cx) = open_on(&mut cx, late);
-    press(cx, "day-2026-11-25");
-    over(cx, "day-2026-11-20");
-    assert_eq!(
-        band(&view, cx),
-        Some((day(11, 20), day(11, 25))),
-        "the range stays"
-    );
-    let_go(cx, "day-2026-11-20");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-20 Fri 12:00>--<2026-11-25 Wed 09:00>",
-        "09:00 is before 12:00"
-    );
-    // The same day with times in order takes it.
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, MEET);
-    press(cx, "day-2026-11-25");
-    over(cx, "day-2026-11-20");
-    let_go(cx, "day-2026-11-20");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-20 Fri 10:00>--<2026-11-20 Fri 11:30>"
     );
 }
 
@@ -186,68 +117,14 @@ fn the_pointer_is_an_open_hand_over_an_end_and_closed_while_holding_one() {
         "<2026-11-20 Fri>--<2026-11-25 Wed>",
         "back in place"
     );
+    // A time range on one day has its day as both ends.
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, "Meet <2026-11-20 Fri 10:00-11:00> here\n");
+    assert_eq!(hand(cx, "day-2026-11-20"), Some(CursorStyle::OpenHand));
     // A lone day has no ends to grab.
     let mut cx = app();
     let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
     assert_eq!(hand(cx, "day-2026-11-20"), Some(CursorStyle::PointingHand));
-}
-
-#[test]
-fn a_click_moves_the_nearer_end_and_the_keys_go_on_with_it() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, TRIP);
-    click(cx, "day-2026-11-27");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-20 Fri>--<2026-11-27 Fri>",
-        "after the end"
-    );
-    click(cx, "day-2026-11-18");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-18 Wed>--<2026-11-27 Fri>",
-        "before the start"
-    );
-    click(cx, "day-2026-11-21");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-21 Sat>--<2026-11-27 Fri>",
-        "nearer the start"
-    );
-    click(cx, "day-2026-11-24");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-21 Sat>--<2026-11-24 Tue>",
-        "as near: the end"
-    );
-    cx.simulate_keystrokes("right enter");
-    assert_eq!(
-        org(&view, cx),
-        "Trip <2026-11-21 Sat>--<2026-11-25 Wed> here\n"
-    );
-}
-
-#[test]
-fn the_ends_rows_choose_the_end_the_keys_move() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, TRIP);
-    click(cx, "edit-end");
-    cx.simulate_keystrokes("right");
-    click(cx, "edit-start");
-    cx.simulate_keystrokes("left enter");
-    assert_eq!(
-        org(&view, cx),
-        "Trip <2026-11-19 Thu>--<2026-11-25 Wed> here\n"
-    );
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, TRIP);
-    click(cx, "edit-end");
-    cx.simulate_keystrokes("left left left left enter");
-    assert_eq!(
-        org(&view, cx),
-        "Trip <2026-11-20 Fri>--<2026-11-21 Sat> here\n",
-        "the end, not the nearer start"
-    );
 }
 
 #[test]
@@ -308,76 +185,66 @@ fn let_go_of(view: &gpui::Entity<TextPage>, cx: &mut VisualTestContext, why: &st
     assert_eq!(now(view, cx), "<2026-11-20 Fri>--<2026-11-25 Wed>", "{why}");
 }
 
-#[test]
-fn a_tab_switch_while_holding_lets_go_of_the_end() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, TRIP);
-    hold(cx);
-    cx.simulate_keystrokes("tab");
-    let p = center(cx, "date-done");
-    cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
-    cx.simulate_keystrokes("shift-tab");
-    cx.run_until_parked();
-    let_go_of(&view, cx, "back on the date tab");
-}
+/// A way to end a hold on the end of `TRIP`, and whether the picker must stay open.
+type Way = (&'static str, fn(&mut VisualTestContext), bool);
+
+const WAYS: [Way; 5] = [
+    (
+        "a tab switch",
+        |cx| {
+            cx.simulate_keystrokes("tab");
+            let p = center(cx, "date-done");
+            cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+            cx.simulate_keystrokes("shift-tab");
+            cx.run_until_parked();
+        },
+        false,
+    ),
+    (
+        "the window going inactive",
+        |cx| cx.deactivate_window(),
+        false,
+    ),
+    (
+        "a move with the button up",
+        |cx| {
+            let p = center(cx, "day-2026-11-28");
+            cx.simulate_mouse_move(p, None, Modifiers::none());
+        },
+        false,
+    ),
+    ("Escape", |cx| cx.simulate_keystrokes("escape"), true),
+    (
+        "a release off the days, on Done",
+        |cx| {
+            let p = center(cx, "date-done");
+            cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+            cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+            cx.run_until_parked();
+        },
+        true,
+    ),
+];
 
 #[test]
-fn a_window_going_inactive_or_a_move_with_the_button_up_lets_go() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, TRIP);
-    cx.update(|window, _| window.activate_window());
-    cx.run_until_parked();
-    hold(cx);
-    cx.deactivate_window();
-    let_go_of(&view, cx, "the window went inactive");
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, TRIP);
-    hold(cx);
-    let p = center(cx, "day-2026-11-28");
-    cx.simulate_mouse_move(p, None, Modifiers::none());
-    let_go_of(&view, cx, "the release was lost");
-}
-
-#[test]
-fn escape_while_holding_lets_go_and_keeps_the_picker_open() {
+fn each_way_to_let_go_of_a_held_end_leaves_the_range() {
+    for (why, way, stays_open) in WAYS {
+        let mut cx = app();
+        let (view, cx) = open_on(&mut cx, TRIP);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        hold(cx);
+        way(cx);
+        if stays_open {
+            assert!(picking(&view, cx), "{why}: the picker stays open");
+        }
+        let_go_of(&view, cx, why);
+    }
     let mut cx = app();
     let (view, cx) = open_on(&mut cx, TRIP);
     hold(cx);
-    cx.simulate_keystrokes("escape");
-    assert!(picking(&view, cx), "Escape lets go first");
-    let_go_of(&view, cx, "Escape");
-    cx.simulate_keystrokes("escape");
-    assert!(!picking(&view, cx), "then closes");
-}
-
-#[test]
-fn keys_that_move_an_end_do_nothing_while_one_is_held() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, TRIP);
-    hold(cx);
-    cx.simulate_keystrokes("shift-left enter shift-right");
-    assert_eq!(now(&view, cx), "<2026-11-20 Fri>--<2026-11-25 Wed>");
-    assert!(picking(&view, cx), "Enter does not close while holding");
-    over(cx, "day-2026-11-28");
-    let_go(cx, "day-2026-11-28");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-20 Fri>--<2026-11-28 Sat>",
-        "the start stays"
-    );
-}
-
-#[test]
-fn a_drag_let_go_off_the_days_changes_nothing() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, TRIP);
-    hold(cx);
-    let p = center(cx, "date-done");
-    cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
-    cx.run_until_parked();
-    assert_eq!(now(&view, cx), "<2026-11-20 Fri>--<2026-11-25 Wed>");
-    assert!(picking(&view, cx), "and Done is not clicked");
+    cx.simulate_keystrokes("escape escape");
+    assert!(!picking(&view, cx), "a second Escape closes the picker");
 }
 
 #[test]
@@ -442,50 +309,5 @@ fn an_end_a_pick_cannot_take_shows_faded_under_its_one_mark() {
     assert!(
         faded(cx, "day-2026-11-20"),
         "Enter on the end cannot take it"
-    );
-}
-
-#[test]
-fn a_time_range_on_one_day_has_its_day_as_both_ends_to_drag() {
-    let meet = "Meet <2026-11-20 Fri 10:00-11:00> here\n";
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, meet);
-    assert_eq!(hand(cx, "day-2026-11-20"), Some(CursorStyle::OpenHand));
-    press(cx, "day-2026-11-20");
-    over(cx, "day-2026-11-23");
-    assert_eq!(band(&view, cx), Some((day(11, 20), day(11, 23))));
-    let start = common::marks_on(cx, "day-2026-11-20");
-    assert!(
-        !start[0].disabled,
-        "the day pressed takes a drop: it stays as it is"
-    );
-    let_go(cx, "day-2026-11-23");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-20 Fri 10:00>--<2026-11-23 Mon 11:00>"
-    );
-    cx.simulate_keystrokes("right enter");
-    assert_eq!(
-        org(&view, cx),
-        "Meet <2026-11-20 Fri 10:00>--<2026-11-24 Tue 11:00> here\n",
-        "the keys go on with the end"
-    );
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, meet);
-    press(cx, "day-2026-11-20");
-    over(cx, "day-2026-11-18");
-    let_go(cx, "day-2026-11-18");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-18 Wed 10:00>--<2026-11-20 Fri 11:00>",
-        "past the start: they swap"
-    );
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, meet);
-    click(cx, "day-2026-11-23");
-    assert_eq!(
-        now(&view, cx),
-        "<2026-11-23 Mon 10:00-11:00>",
-        "a click moves the one day"
     );
 }

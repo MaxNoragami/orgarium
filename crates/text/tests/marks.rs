@@ -69,94 +69,47 @@ fn typing_at_outer_edges_extends_all_mark_kinds_as_one_undo_step() {
     }
 }
 
-#[test]
-fn spaces_and_org_border_punctuation_stay_outside_without_breaking_marks() {
-    for d in ALL_MARKS {
-        let org = format!("A {d}bold{d} word\n");
-        for s in [" ", "\t", "\u{200B}", "\n", " next", ". Next"] {
-            let mut e = TextEditor::new(&org);
-            e.set_selection(Selection::caret(8));
-            e.type_text(s);
-            assert_eq!(
-                e.text(),
-                format!("A {d}bold{d}{s} word\n"),
-                "{d} close {s:?}"
-            );
-            assert_eq!(
-                emphasis_bodies(e.text()),
-                vec![(d, "bold".into())],
-                "{d} close {s:?} keeps Org mark"
-            );
-        }
-        for c in ORG_POST.chars() {
-            let mut e = TextEditor::new(&org);
-            e.set_selection(Selection::caret(8));
-            e.type_text(&c.to_string());
-            assert_eq!(
-                e.text(),
-                format!("A {d}bold{d}{c} word\n"),
-                "{d} post {c:?}"
-            );
-            assert_eq!(
-                emphasis_bodies(e.text()),
-                vec![(d, "bold".into())],
-                "{d} post {c:?} keeps Org mark"
-            );
-        }
-        for s in [" ", "\t", "\u{200B}", "\n", "very ", "see ("] {
-            let mut e = TextEditor::new(&org);
-            e.set_selection(Selection::caret(2));
-            e.type_text(s);
-            assert_eq!(
-                e.text(),
-                format!("A {s}{d}bold{d} word\n"),
-                "{d} open {s:?}"
-            );
-            assert_eq!(
-                emphasis_bodies(e.text()),
-                vec![(d, "bold".into())],
-                "{d} open {s:?} keeps Org mark"
-            );
-        }
-        for c in ORG_PRE.chars() {
-            let mut e = TextEditor::new(&org);
-            e.set_selection(Selection::caret(2));
-            e.type_text(&c.to_string());
-            assert_eq!(e.text(), format!("A {c}{d}bold{d} word\n"), "{d} pre {c:?}");
-            assert_eq!(
-                emphasis_bodies(e.text()),
-                vec![(d, "bold".into())],
-                "{d} pre {c:?} keeps Org mark"
-            );
-        }
-    }
+/// Type `s` at the closing edge of `A {d}bold{d} word` or at its opening one: it goes inside the mark when `inside`, else outside, and Org reads the mark around what is inside.
+fn typed_at_an_edge(d: char, closing: bool, s: &str, inside: bool) {
+    let org = format!("A {d}bold{d} word\n");
+    let mut e = TextEditor::new(&org);
+    e.set_selection(Selection::caret(if closing { 8 } else { 2 }));
+    e.type_text(s);
+    let (text, body) = match (closing, inside) {
+        (true, true) => (format!("A {d}bold{s}{d} word\n"), format!("bold{s}")),
+        (true, false) => (format!("A {d}bold{d}{s} word\n"), "bold".into()),
+        (false, true) => (format!("A {d}{s}bold{d} word\n"), format!("{s}bold")),
+        (false, false) => (format!("A {s}{d}bold{d} word\n"), "bold".into()),
+    };
+    let edge = if closing { "close" } else { "open" };
+    assert_eq!(e.text(), text, "{d} {edge} {s:?}");
+    assert_eq!(
+        emphasis_bodies(e.text()),
+        vec![(d, body)],
+        "{d} {edge} {s:?}"
+    );
 }
 
 #[test]
-fn non_border_characters_at_outer_edges_extend_marks_and_stay_valid_org() {
+fn spaces_and_org_border_characters_stay_outside_and_others_extend_the_mark() {
     for d in ALL_MARKS {
-        let org = format!("A {d}bold{d} word\n");
+        for s in [" ", "\t", "\u{200B}", "\n", " next", ". Next"] {
+            typed_at_an_edge(d, true, s, false);
+        }
+        for c in ORG_POST.chars() {
+            typed_at_an_edge(d, true, &c.to_string(), false);
+        }
         for s in ["(", "@", "é", "字"] {
-            let mut e = TextEditor::new(&org);
-            e.set_selection(Selection::caret(8));
-            e.type_text(s);
-            assert_eq!(
-                e.text(),
-                format!("A {d}bold{s}{d} word\n"),
-                "{d} non-post {s:?}"
-            );
-            assert_eq!(emphasis_bodies(e.text()), vec![(d, format!("bold{s}"))]);
+            typed_at_an_edge(d, true, s, true);
+        }
+        for s in [" ", "\t", "\u{200B}", "\n", "very ", "see ("] {
+            typed_at_an_edge(d, false, s, false);
+        }
+        for c in ORG_PRE.chars() {
+            typed_at_an_edge(d, false, &c.to_string(), false);
         }
         for s in [".", "@", "é", "字"] {
-            let mut e = TextEditor::new(&org);
-            e.set_selection(Selection::caret(2));
-            e.type_text(s);
-            assert_eq!(
-                e.text(),
-                format!("A {d}{s}bold{d} word\n"),
-                "{d} non-pre {s:?}"
-            );
-            assert_eq!(emphasis_bodies(e.text()), vec![(d, format!("{s}bold"))]);
+            typed_at_an_edge(d, false, s, true);
         }
     }
 }

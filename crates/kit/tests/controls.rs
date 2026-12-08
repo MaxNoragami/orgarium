@@ -164,16 +164,3 @@ fn buttons_take_enter_and_are_big_enough(cx: &mut TestAppContext) {
         assert!(b.size.width >= px(24.), "{name}: {b:?}");
     }
 }
-
-#[gpui::test]
-fn buttons_record_the_text_they_show(cx: &mut TestAppContext) {
-    let (_, cx) = open(cx);
-    cx.run_until_parked();
-    let texts = cx.update(|_, cx| cx.global::<Controls>().texts.clone());
-    assert_eq!(texts.get("done").map(|t| t.as_ref()), Some("Done"));
-    assert_eq!(
-        texts.get("kind").map(|t| t.as_ref()),
-        Some("a"),
-        "a dropdown shows its choice, and its chevron as an icon"
-    );
-}

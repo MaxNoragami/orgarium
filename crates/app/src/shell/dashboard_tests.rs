@@ -3,7 +3,7 @@ use super::frame::{Frame, Shown};
 use super::header::Control;
 use super::registry::set_recent_file_for_test;
 use super::report_tests::alerted;
-use super::tests::{app, cmd, frame, real, under};
+use super::tests::{app, cmd, frame, real};
 use gpui::{Entity, SharedString, TestAppContext, VisualTestContext, px, size};
 use runtime::CanonicalPath;
 use std::fs;
@@ -71,45 +71,45 @@ fn two_notes(root: &Path) -> (PathBuf, PathBuf) {
 }
 
 #[test]
-fn the_dashboard_lists_the_recent_notes_by_title_and_enter_opens_one_where_it_was_left() {
+fn the_dashboard_lists_the_recent_notes_and_opens_one_where_it_was_left_and_back_returns_to_it() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = two_notes(&real(&dir));
     let mut app = app();
     let (_, cx) = dashboard(&mut app, &real(&dir), &[(&b, 0), (&a, 18)]);
     assert_eq!(shown(cx), None);
-    assert_eq!(rows(cx).0, ["Beta", "Alpha"]);
+    assert_eq!(rows(cx).0, ["Beta", "Alpha"], "newest first");
     assert_eq!(selected_row(cx), None, "none is selected until asked");
     cx.simulate_keystrokes("down");
-    assert_eq!(
-        selected_row(cx).as_deref(),
-        Some("Beta"),
-        "Down starts at the first"
-    );
+    let first = selected_row(cx);
+    assert_eq!(first.as_deref(), Some("Beta"), "Down starts at the first");
     cx.simulate_keystrokes("down enter");
     cx.run_until_parked();
     assert_eq!(shown(cx).as_deref(), Some(a.as_path()));
     assert_eq!(caret(cx), 18);
     assert!(enabled(cx, Control::Back));
-}
 
-#[test]
-fn back_returns_to_the_dashboard_and_forward_to_the_note_where_it_was_left() {
-    let dir = tempfile::tempdir().unwrap();
-    let (a, b) = two_notes(&real(&dir));
-    let mut app = app();
-    let (_, cx) = dashboard(&mut app, &real(&dir), &[(&a, 0), (&b, 0)]);
-    cx.simulate_keystrokes("down enter");
-    cx.run_until_parked();
     let page = frame(cx).read_with(cx, |f, cx| f.shell().unwrap().read(cx).page.clone());
     page.update(cx, |p, cx| p.set_caret(5, cx));
     cx.simulate_keystrokes(super::tests::step_key(super::history::Step::Back));
     cx.run_until_parked();
-    assert_eq!(shown(cx), None);
+    assert_eq!(shown(cx), None, "Back returns to the dashboard");
     assert!(enabled(cx, Control::Forward));
     cx.simulate_keystrokes(super::tests::step_key(super::history::Step::Forward));
     cx.run_until_parked();
     assert_eq!(shown(cx).as_deref(), Some(a.as_path()));
-    assert_eq!(caret(cx), 5);
+    assert_eq!(caret(cx), 5, "and Forward to the note where it was left");
+    cx.simulate_keystrokes(super::tests::step_key(super::history::Step::Back));
+    cx.run_until_parked();
+    for order in [["Alpha", "Beta"], ["Beta", "Alpha"]] {
+        let column = cx.update(|_, cx| ui_kit::Controls::get(cx, "recent-column-0"));
+        cx.simulate_click(column.unwrap().center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            rows(cx).0,
+            order,
+            "a column title sorts by it, then the other way"
+        );
+    }
 }
 
 #[test]
@@ -188,78 +188,6 @@ fn showing_the_dashboard_brings_forward_a_window_that_shows_it_or_opens_one() {
     cx.update(|_, cx| super::show_dashboard(cx));
     cx.run_until_parked();
     assert_eq!(count(cx), 2, "and then that one comes forward");
-}
-
-/// The dashboard's notes as listed: title, notebook, and tags.
-fn listed(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<String>)> {
-    let frame = frame(cx);
-    cx.update(|_, cx| {
-        let Shown::Dashboard(d) = &frame.read(cx).shown else {
-            panic!("the window shows a note");
-        };
-        let d = d.read(cx);
-        let row =
-            |e: &super::dashboard::Entry| (e.title.clone(), e.notebook.clone(), e.tags.clone());
-        d.entries.iter().map(row).collect()
-    })
-}
-
-#[test]
-fn each_recent_note_shows_its_notebook_and_tags() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let (work, loose) = (root.join("work"), root.join("loose"));
-    fs::create_dir_all(work.join("meetings")).unwrap();
-    fs::create_dir_all(&loose).unwrap();
-    let (plan, todo) = (under(&work, "meetings/plan.org"), loose.join("todo.org"));
-    fs::write(&plan, "#+title: Plan\n#+filetags: :q1:team:\n").unwrap();
-    fs::write(&todo, "#+title: Todo\n").unwrap();
-    let mut app = app();
-    app.update(|cx| {
-        let named = runtime::ListedNotebook {
-            name: Some("Work notes".into()),
-            ..super::tests::folder(work.clone())
-        };
-        crate::init(cx);
-        super::registry::set_listed(vec![named], cx);
-    });
-    let (_, cx) = dashboard(&mut app, &root, &[(&plan, 0), (&todo, 0)]);
-    let want = [
-        ("Plan", "Work notes", vec!["q1", "team"]),
-        ("Todo", "", vec![]),
-    ];
-    let want: Vec<_> = want
-        .into_iter()
-        .map(|(t, n, g)| {
-            (
-                t.into(),
-                n.into(),
-                g.into_iter().map(String::from).collect(),
-            )
-        })
-        .collect();
-    assert_eq!(listed(cx), want, "a note in no notebook names none");
-}
-
-#[test]
-fn a_column_title_sorts_by_it_and_again_the_other_way() {
-    let dir = tempfile::tempdir().unwrap();
-    let (a, b) = two_notes(&real(&dir));
-    let mut app = app();
-    let (frame, cx) = dashboard(&mut app, &real(&dir), &[(&a, 0), (&b, 0)]);
-    assert_eq!(rows(cx).0, ["Alpha", "Beta"], "newest first: as listed");
-    let sort = |cx: &mut VisualTestContext| {
-        let column = cx
-            .update(|_, cx| ui_kit::Controls::get(cx, "recent-column-0"))
-            .unwrap();
-        cx.simulate_click(column.center(), gpui::Modifiers::none());
-        cx.run_until_parked();
-    };
-    let _ = frame;
-    sort(cx);
-    assert_eq!(rows(cx).0, ["Alpha", "Beta"]);
-    sort(cx);
-    assert_eq!(rows(cx).0, ["Beta", "Alpha"]);
 }
 
 /// The title of the recent note selected.

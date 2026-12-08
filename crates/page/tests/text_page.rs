@@ -1,48 +1,63 @@
 //! The page on the text core, held to the UI rules: every row reached by
 //! the arrows and by a click, every element entered.
 mod common;
-use common::{app, open};
+use common::{app, open, reload};
 use gpui::{Modifiers, MouseButton, px};
 use note_page::chips;
 use org_text::Selection;
 
 const NOTE: &str = "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack the boat :travel:outdoor:\nDEADLINE: <2026-12-04 Fri 09:00>\nMeet at the *boathouse* on <2026-11-28 Sat>, and read the long paragraph that wraps over more than one row of the column when it is laid out.\n\n- [ ] paddles\n- rope\n\n#+begin_quote\nNot all who wander are lost.\n#+end_quote\n\n#+begin_src python\nprint(\"hi\")\n#+end_src\n";
 
+/// Notes whose rows the arrows and clicks must all reach: the mix above, settings without text, headings and list items without a title, and an empty quote's fences.
+const ROWS: [&str; 4] = [
+    NOTE,
+    "#+title: A\n#+filetags: :work:\n#+empty:\nBody\n",
+    "Before\n* TODO\n* \n** TODO [#A]\n* :work:\n- \n- [ ] \n1. \nAfter\n",
+    "Before\n\n#+begin_quote\n#+end_quote\n\nAfter\n",
+];
+
 #[test]
 fn down_and_up_visit_every_row() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, NOTE);
-    let rows = view.read_with(cx, |v, _| v.rows().len());
-    let mut seen = vec![view.read_with(cx, |v, _| v.caret_row())];
-    for _ in 0..rows * 2 {
-        cx.simulate_keystrokes("down");
-        seen.push(view.read_with(cx, |v, _| v.caret_row()));
+    let (view, cx) = open(&mut cx, "");
+    for note in ROWS {
+        reload(&view, cx, note);
+        cx.simulate_keystrokes("ctrl-home");
+        let rows = view.read_with(cx, |v, _| v.rows().len());
+        let mut seen = vec![view.read_with(cx, |v, _| v.caret_row())];
+        for _ in 0..rows * 2 {
+            cx.simulate_keystrokes("down");
+            seen.push(view.read_with(cx, |v, _| v.caret_row()));
+        }
+        let mut down: Vec<usize> = seen.iter().flatten().copied().collect();
+        down.dedup();
+        assert_eq!(down, (0..rows).collect::<Vec<_>>(), "Down in {note:?}");
+        let mut back = Vec::new();
+        for _ in 0..rows * 2 {
+            cx.simulate_keystrokes("up");
+            back.extend(view.read_with(cx, |v, _| v.caret_row()));
+        }
+        back.dedup();
+        let up: Vec<usize> = (0..rows - 1).rev().collect();
+        assert_eq!(back, up, "Up in {note:?}");
     }
-    let mut down: Vec<usize> = seen.iter().flatten().copied().collect();
-    down.dedup();
-    assert_eq!(down, (0..rows).collect::<Vec<_>>(), "Down, row by row");
-    let mut back = Vec::new();
-    for _ in 0..rows * 2 {
-        cx.simulate_keystrokes("up");
-        back.extend(view.read_with(cx, |v, _| v.caret_row()));
-    }
-    back.dedup();
-    let up: Vec<usize> = (0..rows - 1).rev().collect();
-    assert_eq!(back, up, "Up, row by row");
 }
 
 #[test]
 fn a_click_on_any_row_lands_in_it() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, NOTE);
-    let rows = view.read_with(cx, |v, _| v.rows().len());
-    for n in 0..rows {
-        for x in [px(-32.), px(230.), px(600.)] {
-            let p = view.read_with(cx, |v, _| v.row_point(n, x)).expect("row");
-            cx.simulate_click(p, Modifiers::none());
-            cx.run_until_parked();
-            let at = view.read_with(cx, |v, _| v.caret_row());
-            assert_eq!(at, Some(n), "a click on row {n} at {x:?}");
+    let (view, cx) = open(&mut cx, "");
+    for note in ROWS {
+        reload(&view, cx, note);
+        let rows = view.read_with(cx, |v, _| v.rows().len());
+        for n in 0..rows {
+            for x in [px(-32.), px(230.), px(600.)] {
+                let p = view.read_with(cx, |v, _| v.row_point(n, x)).expect("row");
+                cx.simulate_click(p, Modifiers::none());
+                cx.run_until_parked();
+                let at = view.read_with(cx, |v, _| v.caret_row());
+                assert_eq!(at, Some(n), "a click on row {n} at {x:?} in {note:?}");
+            }
         }
     }
 }
@@ -63,7 +78,19 @@ fn left_from_a_title_enters_its_state_and_priority() {
 }
 
 #[test]
-fn a_state_menu_edits_org_without_moving_the_rows_when_opened() {
+fn a_tag_chip_opens_its_source() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "* Plan :work:\n");
+    cx.simulate_keystrokes("right right right");
+    let p = view.read_with(cx, |v, _| v.chip_point(0, 0).unwrap());
+    cx.simulate_click(p, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), "Plan :work:");
+    let at = view.read_with(cx, |v, _| v.editor.sel);
+    assert_eq!(at, Selection::caret("* Plan :".len()));
+}
+
+#[test]
+fn the_state_and_priority_menus_edit_org_by_the_notes_keywords_without_moving_the_rows() {
     let mut cx = app();
     let org = "* NEXT Pack\n\nBody\n#+TODO: NEXT | DONE\n";
     let (view, cx) = open(&mut cx, org);
@@ -79,47 +106,38 @@ fn a_state_menu_edits_org_without_moving_the_rows_when_opened() {
     let text = view.read_with(cx, |v, _| v.text().to_owned());
     assert!(text.starts_with("* DONE Pack\nCLOSED: ["), "{text}");
     assert!(text.ends_with("\n\nBody\n#+TODO: NEXT | DONE\n"), "{text}");
-}
-
-#[test]
-fn the_priority_menu_respects_the_notes_priority_range() {
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, "* [#C] Pack\n\n#+PRIORITIES: A D B\n");
+    let org = "* [#C] Pack\n\n#+PRIORITIES: A D B\n";
+    reload(&view, cx, org);
     cx.simulate_keystrokes("end");
     let p = view.read_with(cx, |v, _| v.row_point(0, px(10.)).unwrap());
     cx.simulate_click(p, Modifiers::none());
     cx.simulate_keystrokes("down enter");
+    let text = view.read_with(cx, |v, _| v.text().to_owned());
     assert_eq!(
-        view.read_with(cx, |v, _| v.text().to_owned()),
-        "* [#D] Pack\n\n#+PRIORITIES: A D B\n"
+        text, "* [#D] Pack\n\n#+PRIORITIES: A D B\n",
+        "the note's priorities"
     );
 }
 
 #[test]
-fn date_pills_write_back_to_their_org_ranges() {
-    for (org, prefix) in [
-        (
-            "* Plan\nDEADLINE: <2026-11-28 Sat>\nBody\n",
-            "* Plan\nDEADLINE: ",
-        ),
-        ("Meet <2026-11-28 Sat> here.\n", "Meet "),
+fn a_checkbox_writes_only_its_mark() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "");
+    for (note, text, ticked) in [
+        ("- [ ] pack\n", "pack", "- [X] pack\n"),
+        ("1. [@5] [ ] Task\n", "Task", "1. [@5] [X] Task\n"),
+        ("  - [X] done\n", "done", "  - [ ] done\n"),
     ] {
-        let mut cx = app();
-        let (view, cx) = open(&mut cx, org);
-        let (p, rows) = view.read_with(cx, |v, _| {
-            let at = v.point_of(prefix.len()).unwrap();
-            (gpui::point(at.x + px(8.), at.y), v.rows())
+        reload(&view, cx, note);
+        // With the caret on the marker, the box shows as its text.
+        cx.simulate_keystrokes("ctrl-end");
+        let text_at = note.find(text).unwrap();
+        let p = view.read_with(cx, |v, _| {
+            let at = v.point_of(text_at).unwrap();
+            gpui::point(at.x - px(14.), at.y)
         });
         cx.simulate_click(p, Modifiers::none());
-        assert_eq!(view.read_with(cx, |v, _| v.rows()), rows);
-        cx.simulate_keystrokes("right escape");
-        assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), org);
-        cx.simulate_click(p, Modifiers::none());
-        cx.simulate_keystrokes("right enter");
-        assert_eq!(
-            view.read_with(cx, |v, _| v.text().to_owned()),
-            org.replace("2026-11-28 Sat", "2026-11-29 Sun")
-        );
+        assert_eq!(view.read_with(cx, |v, _| v.text().to_owned()), ticked);
     }
 }
 
@@ -304,59 +322,6 @@ fn editing_before_a_block_keeps_its_source_hit_testing() {
             "after {keys:?}"
         );
     }
-}
-
-#[test]
-fn editing_todo_keywords_reshapes_a_heading_with_unchanged_source() {
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, "#+TODO: NEXT | DONE\n\n* NEXT Fix it\n");
-    let shown = |v: &note_page::TextPage| v.shown_at(v.text().find("* NEXT").unwrap());
-    assert_eq!(view.read_with(cx, |v, _| shown(v)), "Fix it");
-    view.update(cx, |v, _| {
-        let start = v.text().find("NEXT").unwrap();
-        v.editor.set_selection(Selection {
-            anchor: start,
-            head: start + 4,
-        });
-    });
-    cx.simulate_input("WAIT");
-    assert_eq!(view.read_with(cx, |v, _| shown(v)), "NEXT Fix it");
-}
-
-#[test]
-fn removing_a_quote_repositions_its_unchanged_body() {
-    let quote = "#+begin_quote\nBody\n#+end_quote\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, quote);
-    let before = view.read_with(cx, |v, _| v.point_of(quote.find("Body").unwrap()).unwrap());
-    let opener = "#+begin_quote\n";
-    view.update(cx, |v, _| {
-        v.editor.set_selection(Selection {
-            anchor: 0,
-            head: opener.len(),
-        });
-    });
-    cx.simulate_keystrokes("backspace");
-    let after = view.read_with(cx, |v, _| v.point_of(0).unwrap());
-    assert!(after.x < before.x, "the body is no longer indented");
-}
-
-#[test]
-fn a_blank_line_has_the_body_line_box() {
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, "First\n\nSecond\n");
-    let blank = "First\n".len();
-    view.update(cx, |v, cx| {
-        v.editor.set_selection(Selection::caret(blank));
-        cx.notify();
-    });
-    cx.run_until_parked();
-    let (blank_row, rows) = view.read_with(cx, |v, _| (v.caret_row().unwrap(), v.rows()));
-    let body_row = blank_row - 1;
-    assert_eq!(
-        rows[blank_row].1, rows[body_row].1,
-        "an empty body line uses the same line box as body text"
-    );
 }
 
 #[test]

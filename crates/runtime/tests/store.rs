@@ -2,7 +2,7 @@ use gpui::{AppContext, TestAppContext};
 use runtime::test_support::IoPause;
 use runtime::{
     AUTOSAVE_DELAY, CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Phase, SaveError,
-    StoreEvent, compare_and_write, hash_bytes, read_note,
+    StoreEvent, hash_bytes, read_note,
 };
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,30 +39,6 @@ fn canonical_path_resolves_symlinks_and_uncreated_files() {
         CanonicalPath::resolve(&missing_via_link).unwrap().as_path(),
         real_dir.join("brand_new.org")
     );
-}
-
-#[test]
-fn compare_and_write_detects_external_changes_and_leaves_disk_untouched() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
-
-    let h1 = compare_and_write(&path, None, "v1").unwrap().unwrap();
-    assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "v1");
-
-    fs::write(path.as_path(), "external").unwrap();
-    let check = compare_and_write(&path, Some(h1), "v2").unwrap();
-    assert_eq!(
-        check,
-        Err(DiskState::Present {
-            text: Arc::from("external"),
-            hash: hash_bytes(b"external"),
-        })
-    );
-    assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "external");
-
-    fs::remove_file(path.as_path()).unwrap();
-    let deleted = compare_and_write(&path, Some(h1), "v2").unwrap();
-    assert_eq!(deleted, Err(DiskState::Missing));
 }
 
 #[gpui::test]
@@ -308,13 +284,6 @@ async fn external_edit_causes_conflict_status_and_event(cx: &mut TestAppContext)
             phase: Phase::Conflict(expected_disk),
         }]
     );
-}
-
-#[test]
-fn blocking_pool_executes_off_the_calling_thread() {
-    let caller = std::thread::current().id();
-    let worker = futures::executor::block_on(blocking::unblock(|| std::thread::current().id()));
-    assert_ne!(caller, worker);
 }
 
 #[gpui::test]

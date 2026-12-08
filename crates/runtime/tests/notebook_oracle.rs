@@ -54,7 +54,7 @@ async fn seeded_random_fs_mutations_match_fresh_index_scan(cx: &mut TestAppConte
     const DIRS: [&str; 3] = ["sub1", "sub2", "sub3"];
     const IDS: [&str; 6] = ["id-1", "id-2", "id-3", "id-4", "id-5", "id-6"];
 
-    for seed in 0..cases(20) {
+    for seed in 0..cases(10, 200) {
         let mut rng = Rng::new(seed as u64 + 100);
         let dir = tempfile::tempdir().unwrap();
         let root = runtime::canonicalize(dir.path()).unwrap();

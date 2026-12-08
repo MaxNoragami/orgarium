@@ -60,7 +60,7 @@ jobs:
       - if: matrix.task == 'clippy'
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - if: matrix.task == 'test'
-        run: cargo test --workspace --all-features --locked
+        run: cargo test --workspace --all-features --locked --no-fail-fast
 
   macos:
     if: github.event_name == 'workflow_dispatch' && inputs.macos

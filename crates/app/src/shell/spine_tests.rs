@@ -17,42 +17,22 @@ fn about(cx: &mut VisualTestContext) -> Result<Option<usize>, ()> {
 }
 
 #[test]
-fn the_mark_opens_about_over_the_note_and_close_closes_it() {
+fn the_mark_opens_about_over_the_note_with_its_licenses_and_close_or_escape_closes_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (shell, work, cx) = plan(&mut app, &real(&dir));
+    rest(cx, 20., 20.);
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "the mark's strip opens no drawer"
+    );
+    on_spine(cx);
+    assert!(drawer(cx).0, "the tabs' part still does");
+
     click(cx, MARK);
     assert_eq!(about(cx), Ok(None), "the card opens on its summary");
     assert!(drawn(cx, ABOUT));
-    click(cx, CLOSE);
-    assert_eq!(about(cx), Err(()));
-    assert!(!drawn(cx, ABOUT));
-    assert_eq!(
-        shown(&shell, cx),
-        under(&work, "meetings/plan.org"),
-        "the note stays"
-    );
-}
-
-#[test]
-fn escape_closes_about_and_gives_the_keys_back_to_the_note() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (shell, _work, cx) = plan(&mut app, &real(&dir));
-    click(cx, MARK);
-    cx.simulate_keystrokes("escape");
-    cx.run_until_parked();
-    assert_eq!(about(cx), Err(()));
-    let page = shell.read_with(cx, |s, cx| s.page.focus_handle(cx));
-    assert!(cx.update(|window, _| page.is_focused(window)));
-}
-
-#[test]
-fn licenses_shows_each_bundled_text_and_back_returns_to_the_summary() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (_shell, _work, cx) = plan(&mut app, &real(&dir));
-    click(cx, MARK);
     click(cx, TOGGLE);
     assert_eq!(about(cx), Ok(Some(0)), "the app's own license first");
     assert!(drawn(cx, TEXT));
@@ -60,7 +40,26 @@ fn licenses_shows_each_bundled_text_and_back_returns_to_the_summary() {
     click(cx, &format!("{PICK}-2"));
     assert_eq!(about(cx), Ok(Some(2)));
     click(cx, TOGGLE);
-    assert_eq!(about(cx), Ok(None));
+    assert_eq!(about(cx), Ok(None), "back to the summary");
+    click(cx, CLOSE);
+    assert_eq!(about(cx), Err(()));
+    assert!(!drawn(cx, ABOUT));
+    let plan = under(&work, "meetings/plan.org");
+    assert_eq!(shown(&shell, cx), plan, "the note stays");
+
+    click(cx, MARK);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(about(cx), Err(()), "Escape closes it too");
+    let page = shell.read_with(cx, |s, cx| s.page.focus_handle(cx));
+    let keys = cx.update(|window, _| page.is_focused(window));
+    assert!(keys, "and gives the keys back to the note");
+
+    assert!(!drawn(cx, BANNER));
+    let frame = frame(cx);
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.go_home(window, cx)));
+    cx.run_until_parked();
+    assert!(drawn(cx, BANNER), "the dashboard shows the banner");
 }
 
 #[test]
@@ -72,27 +71,4 @@ fn the_build_line_gives_the_utc_date_and_the_commit_when_known() {
         "Built on 7 December 2026 · 54441e6"
     );
     assert_eq!(build_line(at, ""), "Built on 7 December 2026");
-}
-
-#[test]
-fn the_dashboard_shows_the_banner() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (_shell, _work, cx) = plan(&mut app, &real(&dir));
-    assert!(!drawn(cx, BANNER));
-    let frame = frame(cx);
-    cx.update(|window, cx| frame.update(cx, |f, cx| f.go_home(window, cx)));
-    cx.run_until_parked();
-    assert!(drawn(cx, BANNER));
-}
-
-#[test]
-fn the_pointer_on_the_mark_leaves_the_drawer_closed_and_on_the_tabs_opens_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (_shell, _work, cx) = plan(&mut app, &real(&dir));
-    rest(cx, 20., 20.);
-    assert_eq!(drawer(cx), (false, false), "the mark's strip opens nothing");
-    on_spine(cx);
-    assert!(drawer(cx).0, "the tabs' part still opens the drawer");
 }

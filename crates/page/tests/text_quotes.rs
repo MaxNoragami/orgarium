@@ -130,14 +130,10 @@ fn text_inside_cards(org: &str, width: f32) {
 }
 
 #[test]
-fn text_stays_inside_its_card_however_deep() {
+fn text_stays_inside_its_card_however_deep_and_in_a_narrow_column() {
     for depth in [1, 4, 7] {
         text_inside_cards(&nested(depth), 900.);
     }
-}
-
-#[test]
-fn deep_cards_in_a_narrow_column_keep_a_width() {
     text_inside_cards(&nested(7), 420.);
 }
 
@@ -159,16 +155,11 @@ fn a_quote_in_a_list_item_is_a_card_under_the_item_text() {
 }
 
 #[test]
-fn the_fences_of_an_empty_quote_are_rows_to_reach_and_click() {
+fn a_click_on_an_empty_quote_lands_on_a_fence_and_opens_it() {
     let org = "Before\n\n#+begin_quote\n#+end_quote\n\nAfter\n";
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
-    put_caret(&view, cx, 0);
-    for line in [1, 2, 3, 4] {
-        cx.simulate_keystrokes("down");
-        cx.run_until_parked();
-        assert_eq!(common::caret_line(&view, cx, org), line, "Down");
-    }
+    // Down and Up reach both fences too: see the rows in `text_page.rs`.
     put_caret(&view, cx, 0);
     let card = view.read_with(cx, |v, _| v.quote_cards()[0]);
     let p = view.read_with(cx, |v, _| {

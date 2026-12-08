@@ -419,7 +419,7 @@ fn hidden_now(s: &PickState, a: &Action) -> bool {
 
 #[test]
 fn random_actions_do_what_each_control_says() {
-    let cases = testkit::cases(3000);
+    let cases = testkit::cases(3000, 30_000);
     let mut n = Tally::default();
     for seed in 0..cases as u64 {
         run(seed, &mut n);
@@ -449,17 +449,6 @@ fn random_actions_do_what_each_control_says() {
         grabs > cases / 40 && swaps > cases / 200,
         "{grabs} held ends dropped, {swaps} of them past the other end"
     );
-}
-
-#[test]
-fn a_day_activated_without_the_pointer_is_a_click() {
-    let mut s = PickState::new(parse("<2026-12-01 Tue>"), Kind::Text, false, today());
-    let day = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
-    assert_eq!(
-        s.apply(&Action::Calendar(Cal::Activate(day))),
-        Outcome::Open
-    );
-    assert_eq!(org_syntax::write_timestamp(&s.stamp), "<2026-12-03 Thu>");
 }
 
 #[test]

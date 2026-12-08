@@ -3,20 +3,28 @@ use std::fs;
 use std::io::ErrorKind;
 use std::sync::Arc;
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 #[test]
-fn sha256_matches_nist_known_vectors() {
+fn compare_and_write_detects_external_changes_and_leaves_disk_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = CanonicalPath::resolve(&dir.path().join("note.org")).unwrap();
+
+    let h1 = compare_and_write(&path, None, "v1").unwrap().unwrap();
+    assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "v1");
+
+    fs::write(path.as_path(), "external").unwrap();
+    let check = compare_and_write(&path, Some(h1), "v2").unwrap();
     assert_eq!(
-        hex(hash_bytes(b"").as_bytes()),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        check,
+        Err(DiskState::Present {
+            text: Arc::from("external"),
+            hash: hash_bytes(b"external"),
+        })
     );
-    assert_eq!(
-        hex(hash_bytes(b"abc").as_bytes()),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
+    assert_eq!(fs::read_to_string(path.as_path()).unwrap(), "external");
+
+    fs::remove_file(path.as_path()).unwrap();
+    let deleted = compare_and_write(&path, Some(h1), "v2").unwrap();
+    assert_eq!(deleted, Err(DiskState::Missing));
 }
 
 #[test]

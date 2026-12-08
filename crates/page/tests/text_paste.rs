@@ -77,7 +77,7 @@ fn fresh(org: &str, at: usize) -> Drawn {
 #[test]
 fn a_span_cut_and_pasted_back_is_the_same_org_and_draws_the_same() {
     let mut rng = Rng::new(10);
-    for case in 0..testkit::cases(24) {
+    for case in 0..testkit::cases(8, 240) {
         let span = span(&mut rng, case % 8 == 0);
         let mut cx = app();
         let (view, cx) = open(&mut cx, NOTE);
@@ -173,4 +173,27 @@ fn every_chip_and_pill_copied_alone_pastes_back_as_itself() {
             "{w} draws as before"
         );
     }
+}
+
+#[test]
+fn copying_returns_exact_org_for_a_note_or_whole_blocks() {
+    let heading = "* TODO [#A] Préparer :work:\nDEADLINE: <2026-11-28 Sat>\n\n";
+    let org = format!("#+title: Test\n\n{heading}Read *this* on <2026-12-01 Tue>.");
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, &org);
+    cx.simulate_keystrokes("ctrl-a ctrl-c");
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(copied.as_deref(), Some(org.as_str()));
+
+    let start = org.find("* TODO").unwrap();
+    view.update(cx, |v, cx| {
+        v.editor.set_selection(Selection {
+            anchor: start,
+            head: start + heading.len(),
+        });
+        cx.notify();
+    });
+    cx.simulate_keystrokes("ctrl-c");
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(copied.as_deref(), Some(heading));
 }

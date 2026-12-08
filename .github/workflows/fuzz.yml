@@ -1,0 +1,45 @@
+# The random tests with their many deep cases, weekly and by hand, off the pull request path. Each scheduled run
+# takes a new seed, its run number; a failure names it, and FUZZ_SEED=<n> make fuzz runs the same inputs locally.
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: FUZZ_SEED (empty for the run number)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      FUZZ_SEED: ${{ inputs.seed || github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GPUI build libraries and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev \
+            fonts-noto-cjk fonts-noto-color-emoji
+      - name: Install Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fuzz
+          cache-on-failure: true
+      - run: echo "FUZZ_SEED=$FUZZ_SEED" && make fuzz

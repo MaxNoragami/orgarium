@@ -145,7 +145,7 @@ fn the_scan_and_the_filter_ignore_what_git_ignores() {
     if Command::new("git").arg("--version").output().is_err() {
         return skipped("the_scan_and_the_filter_ignore_what_git_ignores", "no git");
     }
-    for case in 0..cases(60) {
+    for case in 0..cases(20, 600) {
         let mut rng = Rng::new(case as u64);
         let (_dir, root) = tree();
         let git = |args: &[&str]| {

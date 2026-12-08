@@ -21,7 +21,7 @@ const KEYS: &[&str] = &[
 fn random_notes_lay_out_and_take_keys() {
     let seeds = testkit::seeds();
     let mut rng = Rng::new(6);
-    for case in 0..cases(12) {
+    for case in 0..cases(12, 240) {
         let note = match rng.below(2) {
             0 => random::document(&mut rng, 20),
             _ => seeds[rng.below(seeds.len())].chars().take(3000).collect(),

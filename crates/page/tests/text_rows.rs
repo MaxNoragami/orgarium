@@ -1,4 +1,4 @@
-//! Every source line gets a row with the height its look gives, even when it shows nothing, so arrows, clicks, caret, and selection reach it.
+//! Every source line gets a row with the height its look gives, even when it shows nothing, so arrows, clicks, caret, and selection reach it. The arrows and clicks over every row are in `text_page.rs`.
 mod common;
 use common::{app, caret_line, open, put_caret};
 use gpui::{Modifiers, Pixels, px};
@@ -7,12 +7,13 @@ use org_text::{Look, Selection};
 
 #[test]
 fn every_empty_block_gets_a_row_with_its_looks_height() {
-    let org = "#+title:\n#+empty:\n* TODO\n** \n- \n- [ ] \n#+begin_quote\n#+end_quote\nAfter\n";
+    let org =
+        "#+title:\n#+empty:\n* TODO\n** \n- \n- [ ] \n#+begin_quote\n#+end_quote\nAfter\n\nLast\n";
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
     put_caret(&view, cx, org.find("After").unwrap());
     let rows = view.read_with(cx, |v, _| v.rows());
-    let expected: [Pixels; 9] = [
+    let expected: [Pixels; 10] = [
         style::block_style(Look::Title).line_height,
         style::block_style(Look::Setting).line_height,
         style::heading(1).line_height,
@@ -22,27 +23,11 @@ fn every_empty_block_gets_a_row_with_its_looks_height() {
         style::block_style(Look::QuoteOpen).line_height,
         style::block_style(Look::QuoteClose).line_height,
         style::block_style(Look::Paragraph).line_height,
+        // A blank line has the body's line box.
+        style::block_style(Look::Paragraph).line_height,
     ];
     let heights: Vec<Pixels> = rows.iter().take(expected.len()).map(|r| r.1).collect();
     assert_eq!(heights, expected, "a row of its look's height per line");
-}
-
-#[test]
-fn up_and_down_stop_on_titleless_headings_and_empty_list_items() {
-    let org = "Before\n* TODO\n* \n** TODO [#A]\n* :work:\n- \n- [ ] \n1. \nAfter\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, org);
-    put_caret(&view, cx, org.find("After").unwrap());
-    for line in (0..8).rev() {
-        cx.simulate_keystrokes("up");
-        cx.run_until_parked();
-        assert_eq!(caret_line(&view, cx, org), line, "Up to line {line}");
-    }
-    for line in 1..=8 {
-        cx.simulate_keystrokes("down");
-        cx.run_until_parked();
-        assert_eq!(caret_line(&view, cx, org), line, "Down to line {line}");
-    }
 }
 
 #[test]

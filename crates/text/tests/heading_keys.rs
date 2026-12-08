@@ -116,21 +116,6 @@ fn a_state_change_from_the_body_maps_the_caret_through_every_edit() {
 }
 
 #[test]
-fn retagging_a_planning_date_is_one_undo_step() {
-    use org_model::PlanningKind::{Deadline, Scheduled};
-    let text = "* a\nSCHEDULED: <2026-11-20 Fri> CLOSED: [2026-11-01 Sun 10:00]\n";
-    let mut e = TextEditor::new(text);
-    let stamp = org_syntax::parse_timestamp("<2026-11-21 Sat>").unwrap().0;
-    e.retag_planning(0, Scheduled, Deadline, &stamp);
-    assert_eq!(
-        e.text(),
-        "* a\nDEADLINE: <2026-11-21 Sat> CLOSED: [2026-11-01 Sun 10:00]\n"
-    );
-    e.undo();
-    assert_eq!(e.text(), text);
-}
-
-#[test]
 fn a_toggle_that_changes_nothing_takes_no_undo_step() {
     let text = "- [X] p\n  - [X] a\n  - [X] b\nend\n";
     let mut e = TextEditor::new(text);
@@ -163,7 +148,8 @@ fn tick_time(n: usize) -> std::time::Duration {
 }
 
 #[test]
-fn ticking_a_box_grows_with_the_list_not_faster() {
+#[ignore = "timings; make bench"]
+fn bench_ticking_a_box_grows_with_the_list_not_faster() {
     let (small, large) = (tick_time(500), tick_time(2000));
     let ratio = large.as_secs_f64() / small.as_secs_f64();
     assert!(

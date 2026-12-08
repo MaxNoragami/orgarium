@@ -76,14 +76,15 @@ fn random_top(rng: &mut Rng) -> String {
 }
 
 #[test]
-fn the_settings_are_the_keyword_elements_org_element_reads() {
+#[ignore = "compares with Org; make test-org"]
+fn emacs_settings_are_the_keyword_elements_org_element_reads() {
     let emacs = match testkit::emacs::Emacs::find() {
         Ok(e) => e,
         Err(why) => return testkit::skipped("settings as org-element reads them", &why),
     };
     let mut rng = Rng::new(11);
     let mut docs: Vec<String> = CASES.iter().map(|s| s.to_string()).collect();
-    docs.extend((0..testkit::cases(400)).map(|_| random_top(&mut rng)));
+    docs.extend((0..testkit::cases(400, 4000)).map(|_| random_top(&mut rng)));
     let refs: Vec<&str> = docs.iter().map(String::as_str).collect();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/settings.el");
     let (_, theirs) = emacs.run(&script, &refs);

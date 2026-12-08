@@ -30,14 +30,6 @@ pub fn fixed() -> Vec<Input> {
     read_all(org_files(&root().join("crates/testkit/fixed"), false))
 }
 
-/// The repository's own Org files as they are now: `docs/` and the top-level ones, in path order.
-pub fn docs() -> Vec<Input> {
-    let mut paths = org_files(&root().join("docs"), false);
-    paths.extend(files_in(&root(), "org"));
-    paths.sort();
-    read_all(paths)
-}
-
 /// Real notes from `NOTES_CORPUS`, in path order.
 pub fn notes() -> Vec<Input> {
     let mut paths: Vec<_> = corpus_roots()
@@ -113,11 +105,6 @@ pub fn seeds() -> Vec<String> {
     seeds_of(fixed())
 }
 
-/// Text to cut and splice: fixed examples and short excerpts from the live `docs()`, for `make test-docs`.
-pub fn docs_seeds() -> Vec<String> {
-    seeds_of(docs())
-}
-
 fn seeds_of(files: Vec<Input>) -> Vec<String> {
     let examples = fixed().into_iter().map(|i| i.text);
     examples
@@ -175,16 +162,4 @@ fn walk(dir: &Path, private: bool, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
-}
-
-/// Files directly in `dir` with extension `ext`.
-fn files_in(dir: &Path, ext: &str) -> Vec<PathBuf> {
-    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
-    entries
-        .map(|e| {
-            e.unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
-                .path()
-        })
-        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == ext))
-        .collect()
 }

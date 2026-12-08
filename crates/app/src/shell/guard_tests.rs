@@ -1,9 +1,10 @@
-//! Back, Forward, and F6 leave no open picker or menu behind.
+//! An open picker or menu holds back a reload from disk until it closes, and the reload still comes.
 use super::Shell;
-use super::history::Step;
-use super::nav_tests::{chain, focused, path};
-use super::tests::{app, follow, open, real, step_key};
-use gpui::{Entity, Focusable, Modifiers, MouseButton, NavigationDirection, VisualTestContext};
+use super::tests::{app, open, real};
+use gpui::{Entity, VisualTestContext};
+use runtime::{CanonicalPath, Input, StoreEvent, WatchEvent};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// The platform's key for inserting a date: Alt on Linux, Ctrl on macOS.
 pub(super) fn date_key() -> &'static str {
@@ -16,82 +17,6 @@ pub(super) fn date_key() -> &'static str {
 
 fn open_overlay(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
     shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay())
-}
-
-fn page_focused(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> bool {
-    cx.update(|window, cx| {
-        let page = shell.read(cx).page.clone();
-        page.focus_handle(cx).is_focused(window)
-    })
-}
-
-/// Press the mouse's Back side button over the page.
-fn side_back(cx: &mut VisualTestContext) {
-    let at = gpui::point(gpui::px(400.), gpui::px(300.));
-    let back = MouseButton::Navigate(NavigationDirection::Back);
-    cx.simulate_mouse_down(at, back, Modifiers::none());
-    cx.simulate_mouse_up(at, back, Modifiers::none());
-    cx.run_until_parked();
-}
-
-/// Open b from a, so there is a note to go back to.
-fn at_b(dir: &std::path::Path) -> (TestApp, std::path::PathBuf, std::path::PathBuf) {
-    let [a, b, _, _] = chain(dir);
-    (app(), a, b)
-}
-
-type TestApp = gpui::TestAppContext;
-
-/// Back and Forward from the keys and the mouse stay on the note while an overlay is open, and leave its focus alone.
-fn stays_while_open(shell: &Entity<Shell>, cx: &mut VisualTestContext, b: &std::path::Path) {
-    assert!(open_overlay(shell, cx));
-    let focus_on_page = page_focused(shell, cx);
-    cx.simulate_keystrokes(step_key(Step::Back));
-    assert_eq!(path(shell, cx), b, "the key leaves the draft open");
-    side_back(cx);
-    assert_eq!(path(shell, cx), b, "the side button leaves the draft open");
-    assert!(open_overlay(shell, cx));
-    assert_eq!(page_focused(shell, cx), focus_on_page, "the focus stays");
-    cx.simulate_keystrokes("escape");
-    assert!(!open_overlay(shell, cx), "Escape closes it");
-}
-
-#[test]
-fn back_waits_while_the_date_picker_is_open() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, a, b) = at_b(&real(&dir));
-    let (shell, cx) = open(&mut app, a.clone());
-    follow(&shell, cx, "to b");
-    cx.simulate_keystrokes(date_key());
-    cx.run_until_parked();
-    stays_while_open(&shell, cx, &b);
-    cx.simulate_keystrokes(step_key(Step::Back));
-    assert_eq!(path(&shell, cx), a);
-}
-#[test]
-fn f6_leaves_an_open_picker_where_it_is() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, a, _) = at_b(&real(&dir));
-    let (shell, cx) = open(&mut app, a);
-    cx.simulate_keystrokes(date_key());
-    cx.run_until_parked();
-    assert!(open_overlay(&shell, cx));
-    let on_page = page_focused(&shell, cx);
-    for keys in ["f6", "f6", "f6 escape"] {
-        cx.simulate_keystrokes(keys);
-        if keys == "f6 escape" {
-            assert!(!open_overlay(&shell, cx), "Escape still reaches the picker");
-            break;
-        }
-        assert!(open_overlay(&shell, cx));
-        assert_eq!(focused(&shell, cx), None, "the header takes no focus");
-        assert_eq!(page_focused(&shell, cx), on_page, "the focus stays");
-    }
-    cx.simulate_keystrokes("f6");
-    assert!(
-        focused(&shell, cx).is_some(),
-        "with nothing open, F6 reaches the header"
-    );
 }
 
 #[test]
@@ -128,22 +53,14 @@ fn date_picker_defers_external_reload_until_closed() {
     assert_eq!(super::tests::text(&shell, cx), "updated externally\n");
 }
 
-#[test]
-fn reload_not_dropped_when_overlay_opens_before_store_event_delivery() {
-    use runtime::{CanonicalPath, Input, StoreEvent, WatchEvent};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    std::fs::write(&path, "original\n").unwrap();
-    let canon = CanonicalPath::resolve(&path).unwrap();
-
-    let app = app();
-    let target = canon.clone();
+/// Lease `target` the first time the store reloads it, before any window hears of the reload; true once it has.
+fn lease_on_first_reload(
+    app: &gpui::TestAppContext,
+    target: runtime::CanonicalPath,
+) -> (gpui::Subscription, Rc<RefCell<bool>>) {
     let triggered = Rc::new(RefCell::new(false));
     let trig = Rc::clone(&triggered);
-    let _sub = app.update(|cx| {
+    let sub = app.update(|cx| {
         crate::init(cx);
         let store = super::registry::store(cx);
         // Subscribed before Shell opens so this runs before Shell::on_store on StoreEvent::Reload.
@@ -160,6 +77,18 @@ fn reload_not_dropped_when_overlay_opens_before_store_event_delivery() {
             }
         })
     });
+    (sub, triggered)
+}
+
+#[test]
+fn reload_not_dropped_when_overlay_opens_before_store_event_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("note.org");
+    std::fs::write(&path, "original\n").unwrap();
+    let canon = CanonicalPath::resolve(&path).unwrap();
+
+    let app = app();
+    let (_sub, triggered) = lease_on_first_reload(&app, canon.clone());
 
     app.update(|cx| crate::open_or_focus(canon.clone(), cx));
     app.run_until_parked();
@@ -213,10 +142,5 @@ fn reload_not_dropped_when_overlay_opens_before_store_event_delivery() {
         "saving after reload must not overwrite external text with stale page content"
     );
 
-    app.update(|cx| {
-        for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| window.remove_window());
-        }
-    });
-    app.run_until_parked();
+    super::tests::close_windows(&app);
 }

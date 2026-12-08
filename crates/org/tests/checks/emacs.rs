@@ -221,56 +221,53 @@ mod tests {
         assert_eq!(aligned[0].1, format!("| x | {date} |\n"));
     }
 
+    /// Each source, our alignment, Emacs's, and whether they count as the same: padding may differ where widths are unusual, cell text and valid separators may not.
     #[test]
-    fn padding_exceptions_do_not_hide_changes_to_cells_or_valid_separators() {
-        let source = "|\ta| b |\n";
-        assert!(same_alignment(source, "| a  | b |\n", "| a | b |\n"));
-        assert!(!same_alignment(source, "| a |\n", "| a | b |\n"));
-        assert!(!same_alignment("|---+---|\n", "|---|\n", "|---+---|\n"));
-    }
-
-    #[test]
-    fn a_bare_row_may_be_padded_differently_but_stays_empty() {
-        let source = "|\n| ~s~ |\n";
-        assert!(same_alignment(
-            source,
-            "|   |\n| ~s~ |\n",
-            "|     |\n| ~s~ |\n"
-        ));
-        assert!(!same_alignment(
-            source,
-            "| x |\n| ~s~ |\n",
-            "|     |\n| ~s~ |\n"
-        ));
-        let empty_cell = "||\n| ~m ~t~ |\n";
-        assert!(same_alignment(
-            empty_cell,
-            "|      |\n| ~m ~t~ |\n",
-            "|     |\n| ~m ~t~ |\n"
-        ));
-    }
-
-    #[test]
-    fn crowded_marks_may_change_padding_but_not_cell_text() {
-        let source = "|~\n| ~m ~t~\n";
-        assert!(same_alignment(
-            source,
-            "| ~      |\n| ~m ~t~ |\n",
-            "| ~     |\n| ~m ~t~ |\n"
-        ));
-        assert!(!same_alignment(
-            source,
-            "| ~      |\n| ~m t~ |\n",
-            "| ~     |\n| ~m ~t~ |\n"
-        ));
-    }
-
-    #[test]
-    fn carriage_return_width_can_differ_but_the_cell_must_keep_it() {
-        let source = "| x | a\rb |\n";
-        let emacs = "| x | a\rb  |\n";
-        assert!(same_alignment(source, "| x | a\rb |\n", emacs));
-        assert!(!same_alignment(source, "| x | ab |\n", emacs));
+    fn padding_exceptions_do_not_hide_changes_to_cells_or_separators() {
+        let cases = [
+            ("|\ta| b |\n", "| a  | b |\n", "| a | b |\n", true),
+            ("|\ta| b |\n", "| a |\n", "| a | b |\n", false),
+            ("|---+---|\n", "|---|\n", "|---+---|\n", false),
+            (
+                "|\n| ~s~ |\n",
+                "|   |\n| ~s~ |\n",
+                "|     |\n| ~s~ |\n",
+                true,
+            ),
+            (
+                "|\n| ~s~ |\n",
+                "| x |\n| ~s~ |\n",
+                "|     |\n| ~s~ |\n",
+                false,
+            ),
+            (
+                "||\n| ~m ~t~ |\n",
+                "|      |\n| ~m ~t~ |\n",
+                "|     |\n| ~m ~t~ |\n",
+                true,
+            ),
+            (
+                "|~\n| ~m ~t~\n",
+                "| ~      |\n| ~m ~t~ |\n",
+                "| ~     |\n| ~m ~t~ |\n",
+                true,
+            ),
+            (
+                "|~\n| ~m ~t~\n",
+                "| ~      |\n| ~m t~ |\n",
+                "| ~     |\n| ~m ~t~ |\n",
+                false,
+            ),
+            ("| x | a\rb |\n", "| x | a\rb |\n", "| x | a\rb  |\n", true),
+            ("| x | a\rb |\n", "| x | ab |\n", "| x | a\rb  |\n", false),
+        ];
+        for (source, ours, emacs, same) in cases {
+            assert_eq!(
+                same_alignment(source, ours, emacs),
+                same,
+                "{source:?}: {ours:?}"
+            );
+        }
     }
 
     #[test]

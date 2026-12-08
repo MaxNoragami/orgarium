@@ -75,6 +75,16 @@ pub(super) fn open(
     (shell, cx)
 }
 
+/// Close every window, so no window outlives its test.
+pub(super) fn close_windows(app: &TestAppContext) {
+    app.update(|cx| {
+        for w in cx.windows() {
+            let _ = w.update(cx, |_, window, _| window.remove_window());
+        }
+    });
+    app.run_until_parked();
+}
+
 /// `path` as a notebook the config lists, with no name or colour.
 pub(super) fn folder(path: PathBuf) -> runtime::ListedNotebook {
     runtime::ListedNotebook {
@@ -216,73 +226,68 @@ fn follows_a_saved_heading_id_and_restores_the_caret_on_back() {
 }
 
 #[test]
-fn an_id_opens_where_its_heading_is_now() {
+fn an_id_opens_where_its_heading_is_now_and_back_reads_the_note_again() {
     let dir = tempfile::tempdir().unwrap();
     let target = "* Other\n* Target\n:PROPERTIES:\n:ID: t\n:END:\n";
     let (a, b) = notes(&real(&dir), "See [[id:t][target]].\n", target);
     let mut app = app();
-    let (shell, cx) = open(&mut app, a);
+    let (shell, cx) = open(&mut app, a.clone());
     let moved = format!("* New first\nText\n{target}");
     fs::write(&b, &moved).unwrap();
     follow(&shell, cx, "target");
     assert_eq!(text(&shell, cx), moved);
     assert_eq!(caret(&shell, cx), moved.find("* Target").unwrap());
-}
 
-/// Follow the link to a target that `gone` takes away after the index is read: the page and history stay, and the failure shows.
-fn stays_when_the_target_is_gone(gone: impl FnOnce(&Path)) {
-    let dir = tempfile::tempdir().unwrap();
-    let a_text = "See [[id:t][target]].\n";
-    let (a, b) = notes(
-        &real(&dir),
-        a_text,
-        "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
-    );
-    let mut app = app();
-    let (shell, cx) = open(&mut app, a.clone());
-    gone(&b);
-    let at = follow(&shell, cx, "target");
-    assert!(
-        super::report_tests::alerted(cx).is_some(),
-        "the failure shows"
-    );
-    shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
-    frame(cx).read_with(cx, |f, _| {
-        assert!(!f.history.can(Step::Back) && !f.history.can(Step::Forward));
-    });
-    assert_eq!(text(&shell, cx), a_text);
-    assert_eq!(caret(&shell, cx), at);
-}
-
-#[test]
-fn a_target_whose_id_went_leaves_the_page_and_the_history() {
-    stays_when_the_target_is_gone(|b| fs::write(b, "* Target, its ID gone\n").unwrap());
-}
-
-#[test]
-fn a_deleted_target_leaves_the_page_and_the_history() {
-    stays_when_the_target_is_gone(|b| fs::remove_file(b).unwrap());
-}
-
-#[test]
-fn back_reads_the_note_again_and_its_new_ids_lead_somewhere() {
-    let dir = tempfile::tempdir().unwrap();
-    let (a, _) = notes(
-        &real(&dir),
-        "See [[id:t][target]].\n",
-        "* Target\n:PROPERTIES:\n:ID: t\n:END:\n",
-    );
-    let mut app = app();
-    let (shell, cx) = open(&mut app, a.clone());
-    follow(&shell, cx, "target");
     let grown = "See [[id:new][the new part]].\n* New\n:PROPERTIES:\n:ID: new\n:END:\n";
     fs::write(&a, grown).unwrap();
     cx.simulate_keystrokes(step_key(Step::Back));
-    assert_eq!(text(&shell, cx), grown);
+    assert_eq!(text(&shell, cx), grown, "Back reads the note again");
     follow(&shell, cx, "the new part");
-    assert_eq!(super::report_tests::alerted(cx), None);
+    assert_eq!(
+        super::report_tests::alerted(cx),
+        None,
+        "its new IDs lead somewhere"
+    );
     shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a));
     assert_eq!(caret(&shell, cx), grown.find("* New").unwrap());
+}
+
+/// Ways a link's target is gone: what b holds when a opens, and what happens to b after the index is read.
+type Gone = (&'static str, &'static str, fn(&Path));
+
+#[test]
+fn a_link_whose_target_is_gone_is_reported_once_and_leaves_the_page_and_the_history() {
+    const TARGET: &str = "* Target\n:PROPERTIES:\n:ID: target-id\n:END:\n";
+    let cases: [Gone; 3] = [
+        ("its ID went", TARGET, |b| {
+            fs::write(b, "* Target, its ID gone\n").unwrap()
+        }),
+        ("its note was deleted", TARGET, |b| {
+            fs::remove_file(b).unwrap()
+        }),
+        ("it never was", "B\n", |_| {}),
+    ];
+    for (what, b_text, gone) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let a_text = "See [[id:target-id][target]].\n";
+        let (a, b) = notes(&real(&dir), a_text, b_text);
+        let mut app = app();
+        let (shell, cx) = open(&mut app, a.clone());
+        gone(&b);
+        let at = follow(&shell, cx, "target");
+        let message = super::report_tests::alerted(cx);
+        assert!(message.is_some(), "{what}: a dialog says why");
+        assert_eq!(super::report_tests::alerted(cx), None, "{what}: only one");
+        if b_text != TARGET {
+            assert!(message.unwrap().contains("target-id"), "{what}");
+        }
+        shell.read_with(cx, |s, _| assert_eq!(s.path.as_path(), a, "{what}"));
+        frame(cx).read_with(cx, |f, _| {
+            assert!(!f.history.can(Step::Back) && !f.history.can(Step::Forward));
+        });
+        assert_eq!(text(&shell, cx), a_text, "{what}");
+        assert_eq!(caret(&shell, cx), at, "{what}");
+    }
 }
 
 #[test]
@@ -381,22 +386,6 @@ fn document_lease_blocks_navigation_but_not_close() {
 }
 
 #[test]
-fn request_close_flushes_dirty_note_before_closing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "start").unwrap();
-    let mut app = app();
-    let (shell, cx) = open(&mut app, path.clone());
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input(" end");
-    assert_eq!(fs::read_to_string(&path).unwrap(), "start");
-    let immediate = shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
-    assert!(!immediate, "dirty note waits for async flush");
-    cx.run_until_parked();
-    assert_eq!(fs::read_to_string(&path).unwrap(), "start end");
-}
-
-#[test]
 fn external_change_auto_reloads_clean_note_and_defers_while_leased() {
     let dir = tempfile::tempdir().unwrap();
     let path = real(&dir).join("note.org");
@@ -419,6 +408,16 @@ fn external_change_auto_reloads_clean_note_and_defers_while_leased() {
     set_leased(&shell, cx, false);
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "line 1\nline three\n");
+
+    // A change held back, then undone on disk before the lease ends, is not applied.
+    set_leased(&shell, cx, true);
+    fs::write(&path, "line 1\nline four\n").unwrap();
+    watch_changed(&shell, cx, &path);
+    fs::write(&path, "line 1\nline three\n").unwrap();
+    watch_changed(&shell, cx, &path);
+    set_leased(&shell, cx, false);
+    cx.run_until_parked();
+    assert_eq!(text(&shell, cx), "line 1\nline three\n", "no stale text");
 }
 
 #[test]
@@ -455,6 +454,18 @@ fn conflict_actions_reload_from_disk_or_keep_local_text() {
         assert!(!s.is_conflict(cx));
         assert!(!super::report_tests::save_failed(s, cx));
     });
+
+    // The open note deleted on disk is a conflict too, and Keep mine writes it back.
+    fs::remove_file(&path).unwrap();
+    watch_changed(&shell, cx, &path);
+    shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx), "deleted"));
+    shell.update(cx, |s, cx| s.keep_mine(cx));
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "from disk 2\n");
+    shell.read_with(cx, |s, cx| {
+        assert!(!s.is_conflict(cx));
+        assert!(!super::report_tests::save_failed(s, cx));
+    });
 }
 
 #[test]
@@ -464,30 +475,15 @@ fn open_or_focus_reuses_existing_window_and_opens_second_for_another_note() {
     let ca = runtime::CanonicalPath::resolve(&a).unwrap();
     let cb = runtime::CanonicalPath::resolve(&b).unwrap();
     let app = app();
-    app.update(|cx| {
-        crate::init(cx);
-        crate::open_or_focus(ca.clone(), cx);
-    });
-    app.run_until_parked();
-    app.update(|cx| {
-        assert_eq!(cx.windows().len(), 1);
-        crate::open_or_focus(ca.clone(), cx);
-    });
-    app.run_until_parked();
-    app.update(|cx| {
-        assert_eq!(
-            cx.windows().len(),
-            1,
-            "reuses existing window for same note"
-        );
-        crate::open_or_focus(cb.clone(), cx);
-    });
-    app.run_until_parked();
-    app.update(|cx| {
-        assert_eq!(cx.windows().len(), 2, "opens second window for other note");
-        for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| window.remove_window());
-        }
-    });
-    app.run_until_parked();
+    app.update(crate::init);
+    for (note, windows, what) in [
+        (&ca, 1, "opens a window for the note"),
+        (&ca, 1, "reuses the window for the same note"),
+        (&cb, 2, "opens a second window for another note"),
+    ] {
+        app.update(|cx| crate::open_or_focus(note.clone(), cx));
+        app.run_until_parked();
+        assert_eq!(app.update(|cx| cx.windows().len()), windows, "{what}");
+    }
+    close_windows(&app);
 }

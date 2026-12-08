@@ -153,32 +153,20 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
 }
 
 #[test]
-fn a_page_opens_as_the_tree_which_drops_the_folder_column_and_the_list_shows_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let work = notebook(&real(&dir));
-    let mut app = app();
-    let (_, cx) = dashboard(&mut app, &work);
-    open_first_notebook(cx);
-    assert!(drawn(cx, "row-folder:meetings"), "it opens as the tree");
-    assert!(drawn(cx, "row-folder:hiring"));
-    assert!(!drawn(cx, "column-3"), "with three columns");
-    let list = cx.update(|_, cx| Controls::get(cx, "view-list")).unwrap();
-    cx.simulate_click(list.center(), gpui::Modifiers::none());
-    cx.run_until_parked();
-    assert!(drawn(cx, "column-3"), "the list has four");
-    assert!(!drawn(cx, "row-folder:meetings"));
-}
-
-#[test]
-fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
+fn a_page_opens_as_the_tree_and_back_from_a_note_returns_to_it_with_its_filter_and_selection() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let mut app = app();
     let (frame, cx) = dashboard(&mut app, &work);
     open_first_notebook(cx);
+    assert!(drawn(cx, "row-folder:meetings"), "it opens as the tree");
     let list = cx.update(|_, cx| Controls::get(cx, "view-list")).unwrap();
     cx.simulate_click(list.center(), gpui::Modifiers::none());
     cx.run_until_parked();
+    assert!(
+        !drawn(cx, "row-folder:meetings"),
+        "the list has no folder rows"
+    );
     let tree = frame.read_with(cx, |f, cx| match &f.shown {
         Shown::Notebook(p) => p.read(cx).tree.clone(),
         _ => unreachable!(),

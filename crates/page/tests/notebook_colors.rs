@@ -32,10 +32,3 @@ fn without_a_name_the_folder_picks_the_same_theme_every_time_among_the_12() {
         .collect();
     assert_eq!(all.len(), HUES.len(), "every hue is reached");
 }
-
-#[test]
-fn a_notebook_s_tab_is_a_chip_of_its_theme_s_hue() {
-    let violet = named("violet").unwrap();
-    assert_eq!(violet.tab(), violet.tone.of(0.76));
-    assert_eq!(Theme::warm().tab(), Theme::warm().tone.of(0.045));
-}

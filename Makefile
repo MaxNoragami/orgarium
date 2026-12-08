@@ -1,9 +1,10 @@
 # Targets, by when to run them:
 #
 #   check            before every pull request: lines, fmt, clippy and test
-#   check-all        check, test-docs and test-corpus
+#   check-all        check, fuzz, test-org and test-corpus
 #   clippy-windows   when code behind cfg(windows) or cfg(unix) changes
-#   test-docs        the parser checks over the live docs
+#   fuzz             the random tests with many cases, on purpose
+#   test-org         the comparisons with Org, with ORG_LISP set
 #   test-corpus      the checks over real notes in NOTES_CORPUS
 #   bench            typing speed, on a quiet machine
 #   look             screenshots of the look fixtures, for a person
@@ -12,7 +13,7 @@
 # `make` alone runs check. Targets run side by side; clippy builds in its
 # own target dir so it doesn't wait on the tests' build.
 MAKEFLAGS += -j
-.PHONY: check lines fmt clippy test check-all clippy-windows test-docs test-corpus bench look dist
+.PHONY: check lines fmt clippy test check-all clippy-windows fuzz test-org test-corpus bench look dist
 
 check: lines fmt clippy test
 
@@ -27,11 +28,12 @@ fmt:
 clippy:
 	CARGO_TARGET_DIR=$${CARGO_TARGET_DIR:-target}/clippy cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
+# Fixed inputs and seeds: a random test tries its few quick cases.
 test:
-	cargo test --workspace --all-features --locked
+	cargo test --workspace --all-features --locked --no-fail-fast
 
 # Everything that checks, including the notes that still fail.
-check-all: check test-docs test-corpus
+check-all: check fuzz test-org test-corpus
 
 # Clippy for Windows, from Linux. GPUI needs llvm-rc for its Windows
 # resources; a versioned LLVM in /usr/lib is used when llvm-rc is not on PATH.
@@ -43,10 +45,19 @@ clippy-windows:
 	  CARGO_TARGET_DIR=$${CARGO_TARGET_DIR:-target}/windows cargo clippy --workspace --all-targets \
 	    --all-features --locked --target x86_64-pc-windows-msvc -- -D warnings
 
-# The parser checks over the docs as they are now, and random documents
-# cut from them.
-test-docs:
-	cargo test -p org-syntax --test checks --all-features --locked --no-fail-fast -- --ignored docs_
+# Every test, the random ones with their many deep cases, in an optimized
+# build that keeps debug assertions and overflow checks. Set FUZZ_SEED for
+# new inputs, FUZZ_CASES for a count of your own.
+fuzz:
+	FUZZ_DEEP=1 CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true \
+	  CARGO_TARGET_DIR=$${CARGO_TARGET_DIR:-target}/fuzz \
+	  cargo test --release --workspace --all-features --locked --no-fail-fast
+
+# What Org itself reads and writes, against the pinned release in ORG_LISP
+# (docs/development.org says how to get it).
+test-org:
+	@test -f "$$ORG_LISP/org.el" || { echo 'Set ORG_LISP to the lisp folder of Org 9.8.13 (docs/development.org).' >&2; exit 1; }
+	cargo test -p org-syntax -p org-text --all-features --locked --no-fail-fast -- --ignored emacs_
 
 # The opt-in checks over the folders in NOTES_CORPUS.
 test-corpus:
@@ -57,7 +68,7 @@ test-corpus:
 # Typing speed in a release build, as a table, held to strict budgets in
 # a frame.
 bench:
-	cargo test --release -p note-page --test text_bench --locked -- --ignored --nocapture
+	cargo test --release -p note-page -p org-text --all-features --locked --no-fail-fast -- --ignored bench_ --nocapture
 
 # Render the notes in crates/page/look/shots to target/look/*.png in a
 # private Xvfb display.

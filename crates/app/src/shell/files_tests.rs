@@ -1,8 +1,6 @@
 //! File operations.
 use notebook::{check_name, renamed_path};
-use runtime::{
-    create_folder, create_named_note, create_untitled_note, rename_no_overwrite, to_trash,
-};
+use runtime::{create_folder, create_named_note, create_untitled_note, rename_no_overwrite};
 use std::fs;
 use std::path::Path;
 
@@ -59,7 +57,7 @@ fn a_rename_never_goes_over_a_file_but_may_change_only_the_case() {
 }
 
 #[test]
-fn a_new_note_takes_the_first_free_name_with_a_matching_title() {
+fn a_new_note_or_folder_takes_the_first_free_name_and_a_note_a_matching_title() {
     let dir = tempfile::tempdir().unwrap();
     let (first, first_text) = create_untitled_note(dir.path()).unwrap();
     let (second, second_text) = create_untitled_note(dir.path()).unwrap();
@@ -75,28 +73,8 @@ fn a_new_note_takes_the_first_free_name_with_a_matching_title() {
         create_named_note(dir.path(), "Sprint plan").is_err(),
         "never overwrites an existing note"
     );
-}
-
-#[test]
-fn a_new_folder_takes_the_first_free_name_past_a_file_of_that_name() {
-    let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("Untitled folder"), "").unwrap();
     let made = create_folder(dir.path()).unwrap();
     assert_eq!(made, dir.path().join("Untitled folder 2"));
     assert!(made.is_dir());
-}
-
-#[test]
-fn the_trash_a_test_gives_takes_a_file_or_a_folder() {
-    let dir = tempfile::tempdir().unwrap();
-    let bin = dir.path().join("bin");
-    fs::create_dir(&bin).unwrap();
-    let note = dir.path().join("a.org");
-    fs::write(&note, "a").unwrap();
-    to_trash(&note, Some(&bin)).unwrap();
-    assert!(!note.exists() && bin.join("a.org").exists());
-    let folder = dir.path().join("old");
-    fs::create_dir(&folder).unwrap();
-    to_trash(&folder, Some(&bin)).unwrap();
-    assert!(!folder.exists() && bin.join("old").is_dir());
 }

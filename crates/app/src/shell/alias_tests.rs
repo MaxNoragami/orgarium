@@ -1,14 +1,14 @@
 //! A symbolic link to a note and the note are one note: saving writes the note, and the history knows them as one.
 use super::history::Step;
-use super::nav_tests::{A, B, path, stacks};
-use super::tests::{app, caret, cmd, open, real, step_key, text};
+use super::nav_tests::{path, stacks};
+use super::tests::{app, caret, cmd, follow, open, real, step_key, text};
 use std::{fs, path::Path, path::PathBuf};
 
-/// Notes a and b in `dir`, and `alias.org` linking to a; `None` where symbolic links cannot be made.
-fn with_alias(dir: &Path, b: &str) -> Option<(PathBuf, PathBuf, PathBuf)> {
-    let (a, pb, alias) = (dir.join("a.org"), dir.join("b.org"), dir.join("alias.org"));
-    fs::write(&a, A).unwrap();
-    fs::write(&pb, b).unwrap();
+/// Notes a and b in `dir` with the texts given, and `alias.org` linking to a; `None` where symbolic links cannot be made.
+fn with_alias(dir: &Path, a_text: &str, b_text: &str) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let (a, b, alias) = (dir.join("a.org"), dir.join("b.org"), dir.join("alias.org"));
+    fs::write(&a, a_text).unwrap();
+    fs::write(&b, b_text).unwrap();
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(&a, &alias);
     #[cfg(windows)]
@@ -16,70 +16,55 @@ fn with_alias(dir: &Path, b: &str) -> Option<(PathBuf, PathBuf, PathBuf)> {
     #[cfg(not(any(unix, windows)))]
     let made: std::io::Result<()> = Err(std::io::ErrorKind::Unsupported.into());
     if let Err(e) = made {
-        eprintln!("SKIPPED: symbolic links: {e}");
+        testkit::skipped("a note behind a symbolic link", &e.to_string());
         return None;
     }
-    Some((a, pb, alias))
+    Some((a, b, alias))
 }
 
 #[test]
-fn saving_through_an_alias_writes_its_note_and_keeps_the_alias() {
+fn an_alias_opens_saves_and_is_visited_as_its_note_and_the_alias_stays() {
     let dir = tempfile::tempdir().unwrap();
-    let Some((a, _, alias)) = with_alias(&real(&dir), B) else {
+    let own = "[[file:alias.org][me]] and [[file:b.org][b]].\n";
+    let to_alias = "Go [[file:alias.org][alias]].\n";
+    let Some((a, b, alias)) = with_alias(&real(&dir), own, to_alias) else {
         return;
     };
+    let is_link = || fs::symlink_metadata(&alias).unwrap().is_symlink();
     let mut app = app();
     let (shell, cx) = open(&mut app, alias.clone());
     assert_eq!(path(&shell, cx), a, "the alias opens its note");
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("!");
     cx.simulate_keystrokes(&cmd("s"));
-    assert!(
-        fs::symlink_metadata(&alias).unwrap().is_symlink(),
-        "the alias stays"
-    );
-    assert_eq!(fs::read_to_string(&a).unwrap(), format!("{A}!"));
-}
+    assert!(is_link(), "saving through it keeps the alias");
+    assert_eq!(fs::read_to_string(&a).unwrap(), format!("{own}!"));
 
-#[test]
-fn a_link_through_an_alias_is_a_visit_to_its_note() {
-    let dir = tempfile::tempdir().unwrap();
-    let to_alias = "Go [[file:alias.org][alias]].\n";
-    let Some((a, b, alias)) = with_alias(&real(&dir), to_alias) else {
-        return;
-    };
-    let mut app = app();
-    let (shell, cx) = open(&mut app, b.clone());
-    super::tests::follow(&shell, cx, "alias");
-    assert_eq!(path(&shell, cx), a);
+    follow(&shell, cx, "file:b.org");
+    assert_eq!(path(&shell, cx), b);
+    follow(&shell, cx, "alias");
+    assert_eq!(
+        path(&shell, cx),
+        a,
+        "a link through the alias visits its note"
+    );
     cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("!");
+    cx.simulate_input("?");
     cx.simulate_keystrokes(step_key(Step::Back));
-    assert!(
-        fs::symlink_metadata(&alias).unwrap().is_symlink(),
-        "the alias stays"
-    );
-    assert_eq!(fs::read_to_string(&a).unwrap(), format!("{A}!"));
-    assert_eq!(stacks(&shell, cx), (vec![], vec![a]));
-}
+    assert!(is_link(), "leaving it keeps the alias");
+    assert_eq!(fs::read_to_string(&a).unwrap(), format!("{own}!?"));
+    assert_eq!(stacks(&shell, cx), (vec![a.clone()], vec![a.clone()]));
 
-#[test]
-fn a_link_to_its_own_alias_at_the_caret_changes_no_history() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some((a, _, _)) = with_alias(&real(&dir), B) else {
-        return;
-    };
-    let own = "[[file:alias.org][me]] and [[file:b.org][b]].\n";
-    fs::write(&a, own).unwrap();
-    let mut app = app();
-    let (shell, cx) = open(&mut app, a.clone());
-    super::tests::follow(&shell, cx, "b");
-    cx.simulate_keystrokes(step_key(Step::Back));
+    cx.simulate_keystrokes(step_key(Step::Forward));
     let forward = stacks(&shell, cx);
     let page = shell.read_with(cx, |s, _| s.page.clone());
     page.update(cx, |p, cx| p.set_caret(0, cx));
     cx.simulate_keystrokes(&cmd("enter"));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (a, 0));
-    assert_eq!(text(&shell, cx), own);
-    assert_eq!(stacks(&shell, cx), forward, "the alias is the same note");
+    assert_eq!(text(&shell, cx), format!("{own}!?"));
+    assert_eq!(
+        stacks(&shell, cx),
+        forward,
+        "a link to its own alias is no visit"
+    );
 }

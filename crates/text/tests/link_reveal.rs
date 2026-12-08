@@ -341,7 +341,7 @@ fn linked_note(rng: &mut testkit::Rng) -> String {
 fn no_delete_in_or_beside_a_link_moves_where_any_link_starts_or_ends_and_every_key_takes_something()
 {
     let mut rng = testkit::Rng::new(11);
-    for case in 0..testkit::cases(150) {
+    for case in 0..testkit::cases(4, 300) {
         let text = linked_note(&mut rng);
         let before = extents(&TextEditor::new(&text));
         for from in (0..text.len()).filter(|&i| text.is_char_boundary(i)) {

@@ -133,18 +133,6 @@ fn a_click_outside_closes_popovers_and_changes_nothing() {
     assert_eq!(org(&view, cx), note);
 }
 
-#[test]
-fn the_picker_warns_of_odd_times_in_one_line() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, "* Report\nDEADLINE: <2026-11-28 Sat 00:00>\n");
-    let warning = view.read_with(cx, |v, _| v.picker_warning());
-    assert_eq!(warning, Some("Due at 00:00, the start of the day"));
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, "Call <2026-11-28 Sat 11:30-01:00> here\n");
-    let warning = view.read_with(cx, |v, _| v.picker_warning());
-    assert_eq!(warning, Some("Ends before it starts"));
-}
-
 /// Open the picker on the first date of what the page holds now.
 fn press_pill(view: &gpui::Entity<note_page::TextPage>, cx: &mut gpui::VisualTestContext) {
     cx.run_until_parked();

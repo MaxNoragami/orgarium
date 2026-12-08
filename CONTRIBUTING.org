@@ -23,7 +23,7 @@ If your change affects Org parsing or writing, also run ~make test-corpus~ again
 
 * Tests
 
-Add a test for every behavior you add or fix. Prefer property or reference checks over hand-written cases where a reference exists (see [[file:./docs/testing.org][Testing]]).
+Cover every behavior you add or fix, preferably as a case in an existing table, property, or reference check rather than a new test (see [[file:./docs/testing.org][Testing]]). A new test belongs in ~make test~ only if it guards something nothing there catches: an invariant, data safety, or a bug that came back. Don't test pixel values, colours, or a library's own behavior; don't measure time outside ~make bench~.
 
 * Commits and pull requests
 

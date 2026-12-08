@@ -204,21 +204,20 @@ mod tests {
         }
     }
 
+    /// A row keeps an empty first cell, and every character that is not padding: non-breaking spaces and carriage returns.
     #[test]
-    fn table_rows_keep_an_empty_first_cell() {
-        assert_eq!(
-            parse_row("|| value |"),
-            Row::Cells(vec![cell(""), cell("value")])
-        );
-    }
-
-    #[test]
-    fn table_rows_preserve_nonpadding_cell_characters() {
-        assert_eq!(
-            parse_row("| \u{a0}x\u{a0} | y\rz |\r\n"),
-            Row::Cells(vec![cell("\u{a0}x\u{a0}"), cell("y\rz")])
-        );
-        assert_eq!(parse_row("| x\u{a0}"), Row::Cells(vec![cell("x\u{a0}")]));
+    fn table_rows_keep_their_cells_as_written() {
+        let cases = [
+            ("|| value |", vec![cell(""), cell("value")]),
+            (
+                "| \u{a0}x\u{a0} | y\rz |\r\n",
+                vec![cell("\u{a0}x\u{a0}"), cell("y\rz")],
+            ),
+            ("| x\u{a0}", vec![cell("x\u{a0}")]),
+        ];
+        for (row, cells) in cases {
+            assert_eq!(parse_row(row), Row::Cells(cells), "{row:?}");
+        }
     }
 
     #[test]

@@ -41,14 +41,6 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<Harness>, gpui::VisualTestCont
 }
 
 #[gpui::test]
-fn filled_buttons_are_taller_than_quiet_ones(cx: &mut TestAppContext) {
-    let (_, mut cx) = open(cx);
-    let mut height = |name| bounds(&mut cx, name).unwrap().size.height;
-    assert_eq!(height("quiet"), px(24.));
-    assert!(height("primary") >= px(28.) && height("secondary") >= px(28.));
-}
-
-#[gpui::test]
 fn the_lit_layer_shows_over_the_body_only_once_hovered(cx: &mut TestAppContext) {
     let (h, mut cx) = open(cx);
     assert!(bounds(&mut cx, "body").is_some());

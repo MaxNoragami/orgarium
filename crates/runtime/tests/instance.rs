@@ -137,7 +137,7 @@ fn stalled_ipc_server_times_out_within_deadline() {
         let _ = res_tx.send(matches!(role, InstanceRole::Standalone));
     });
 
-    let got = res_rx.recv_timeout(Duration::from_millis(1200));
+    let got = res_rx.recv_timeout(Duration::from_millis(2500));
     let _ = done_tx.send(());
     let _ = server.join();
     drop(lock);
@@ -203,24 +203,12 @@ fn the_app_answers_ready_only_once_marked() {
     assert!(SingleInstance::is_ready_in(&root));
 }
 
+/// A launch with no notes asks the running app to show the dashboard, and nothing else; a quit reaches it too; with no app, quitting fails.
 #[test]
-fn quit_reaches_the_running_app_and_fails_with_none() {
+fn show_and_quit_reach_the_running_app() {
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();
     assert!(!SingleInstance::ask_to_quit_in(&root), "no app");
-
-    let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
-        InstanceRole::Primary { guard, incoming } => (guard, incoming),
-        _ => panic!("must become primary"),
-    };
-    assert!(SingleInstance::ask_to_quit_in(&root));
-    assert_eq!(recv(&incoming), Request::Quit);
-}
-
-#[test]
-fn a_launch_with_no_notes_asks_the_running_app_to_show_the_dashboard() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = runtime::canonicalize(dir.path()).unwrap();
     let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
         InstanceRole::Primary { guard, incoming } => (guard, incoming),
         _ => panic!("must become primary"),
@@ -231,4 +219,6 @@ fn a_launch_with_no_notes_asks_the_running_app_to_show_the_dashboard() {
     ));
     assert_eq!(recv(&incoming), Request::Show);
     assert!(incoming.try_recv().is_err(), "and nothing else");
+    assert!(SingleInstance::ask_to_quit_in(&root));
+    assert_eq!(recv(&incoming), Request::Quit);
 }

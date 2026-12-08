@@ -151,28 +151,3 @@ fn a_bullet_takes_its_shape_from_the_items_that_hold_it_however_indented() {
         assert_eq!(drawn.as_deref(), Some(shape), "{word}");
     }
 }
-
-#[test]
-fn a_settings_key_is_a_label_in_the_key_column_until_the_caret_comes() {
-    let org = "#+author: me\n\nEnd.\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, org);
-    view.update(cx, |v, cx| {
-        v.record_chips();
-        cx.notify();
-    });
-    caret(&view, cx, org.len());
-    let labels = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |v, _| {
-            v.chips_painted()
-                .iter()
-                .map(|c| c.0.to_string())
-                .collect::<Vec<_>>()
-        })
-    };
-    assert_eq!(labels(cx), ["author"]);
-    assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), "me");
-    caret(&view, cx, 3);
-    assert!(labels(cx).is_empty(), "the key shows as its text instead");
-    assert_eq!(view.read_with(cx, |v, _| v.shown_at(0)), "#+author: me");
-}

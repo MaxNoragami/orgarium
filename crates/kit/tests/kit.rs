@@ -152,20 +152,6 @@ fn every_pixel_of_the_grid_is_on_a_day_and_days_follow_in_order() {
 }
 
 #[test]
-fn a_day_covers_half_the_gap_to_each_neighbour() {
-    let grid = Bounds::new(point(px(0.), px(0.)), size(px(WIDTH), px(ROW * 5.)));
-    let w = WIDTH / 7.;
-    for col in 0..7 {
-        let centre = w * (col as f32 + 0.5);
-        // Just inside either edge of the cell, the day is still this one.
-        for x in [centre - w / 2. + 0.01, centre + w / 2. - 0.01] {
-            let p = point(px(x), px(ROW * 2.5));
-            assert_eq!(cell_at(grid, 5, p), Some((2, col)), "x = {x}");
-        }
-    }
-}
-
-#[test]
 fn the_clock_reads_digits_and_steps() {
     let mut c = ClockState::new(hm(9, 0));
     let feed = |c: &mut ClockState, e| {

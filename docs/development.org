@@ -11,18 +11,20 @@ cargo run --bin orgarium -- path/to/note.org
 * Checks
 
 - ~make check~ — formatting, Clippy, tests, and the 500-line file limit.
-- ~make check-all~ — ~check~, ~test-docs~, and ~test-corpus~.
+- ~make check-all~ — ~check~, ~fuzz~, ~test-org~, and ~test-corpus~.
 - ~make clippy-windows~ — cross-check Clippy for ~x86_64-pc-windows-msvc~ (needs the Rust target and LLVM's ~llvm-rc~).
-- ~make test-docs~ — parser checks against the current ~docs/~ files.
+- ~make fuzz~ — every test, the random ones with their many deep cases, in an optimized build that keeps debug assertions. Set ~FUZZ_SEED~ for new inputs.
+- ~make test-org~ — the comparisons with Org itself (needs ~ORG_LISP~; see below).
 - ~NOTES_CORPUS=/path/to/notes make test-corpus~ — run checks over real Org notes (colon-separated folders).
-- ~make bench~ — typing latency benchmark in release mode.
+- ~make bench~ — typing latency budgets and the wall-clock growth checks, in release mode.
 - ~make look~ — render visual check fixtures in ~crates/page/look/shots~ to ~target/look/~ (Linux, needs ~Xvfb~ and ~ffmpeg~).
 
-~.github/workflows/check.yml~ runs the checks on Linux and Windows on pushes to ~main~ and pull requests, with Clippy and the tests as parallel jobs and each job caching its build (and on macOS when triggered manually with ~macos=true~).
+~.github/workflows/check.yml~ runs the checks on Linux and Windows on pushes to ~main~ and pull requests, with Clippy and the tests as parallel jobs and each job caching its build (and on macOS when triggered manually with ~macos=true~). ~.github/workflows/fuzz.yml~ runs ~make fuzz~ weekly with a new seed, and by hand.
 
-Fuzzing tests accept ~FUZZ_CASES~, ~FUZZ_SEED~, ~FUZZ_ALL=1~, and ~FUZZ_SHRINK=1~:
+A random test tries a few cases in ~make test~ and many in ~make fuzz~ (~FUZZ_DEEP=1~). Random tests also accept ~FUZZ_CASES~ (a count of your own), ~FUZZ_SEED~, ~FUZZ_ALL=1~ (report every failure, not the first), and ~FUZZ_SHRINK=1~:
 
 #+begin_src sh
+FUZZ_SEED=42 make fuzz
 FUZZ_CASES=1000000 cargo test --release -p org-syntax --test checks random_documents_pass_the_parser_checks
 #+end_src
 
@@ -44,4 +46,4 @@ make -C org-mode autoloads
 export ORG_LISP="$PWD/org-mode/lisp"
 #+end_src
 
-If Emacs or ~ORG_LISP~ is missing, those tests report ~SKIPPED~. Set ~ORG_RAW=1~ to compare without the documented exceptions in [[file:./org-rules.org][Org rules]].
+Then run ~make test-org~. These tests are named ~emacs_*~ and ignored in ~make test~, so a check without Org never passes in silence; ~make test-org~ refuses to start without ~ORG_LISP~. Set ~ORG_RAW=1~ to compare without the documented exceptions in [[file:./org-rules.org][Org rules]].

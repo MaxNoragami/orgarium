@@ -47,7 +47,7 @@ fn covers(b: [Pixels; 4], left: Pixels, last: Pixels, n: usize) {
 }
 
 #[test]
-fn a_selection_over_three_wrapped_rows_tints_each_row() {
+fn a_selection_over_wrapped_rows_or_three_clicks_tints_each_row() {
     let org = paragraph();
     let mut cx = app();
     let (view, cx) = open(&mut cx, &org);
@@ -64,14 +64,7 @@ fn a_selection_over_three_wrapped_rows_tints_each_row() {
     let head_x = x_of(&view, cx, head);
     covers(b[2], px(0.), head_x - px(1.), 2);
     assert!((b[2][2] - head_x).abs() < px(1.), "row 2 ends at the head");
-}
-
-#[test]
-fn three_clicks_on_a_wrapped_paragraph_tint_every_row() {
-    let org = paragraph();
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, &org);
-    let s = row_starts(&view, cx);
+    // Three clicks take the paragraph: every row is tinted.
     let p = view.read_with(cx, |v, _| v.row_point(1, px(100.)).unwrap());
     for n in 1..=3 {
         cx.simulate_event(gpui::MouseDownEvent {

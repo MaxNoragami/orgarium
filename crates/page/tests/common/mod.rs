@@ -34,6 +34,16 @@ pub fn open_with<'a>(
     (view, vcx)
 }
 
+/// A new page on `org` in the window of `view`, focused and laid out: one window for many cases.
+pub fn reload(view: &Entity<note_page::TextPage>, cx: &mut VisualTestContext, org: &str) {
+    view.update(cx, |v, cx| {
+        *v = note_page::TextPage::new(org.to_owned(), cx);
+        cx.notify();
+    });
+    cx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
+    cx.run_until_parked();
+}
+
 /// What breaks the controls rule in the last frame: a control outside the window, under 24 px, covering another beside it, or showing a character as an icon.
 pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
     cx.run_until_parked();

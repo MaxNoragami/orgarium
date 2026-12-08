@@ -227,12 +227,6 @@ pub fn write(t: &Timestamp) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_diary_expression_without_an_opener_is_text() {
-        assert!(parse("<%%é>").is_none());
-        assert!(parse("<%%字)>").is_none());
-    }
-
     fn round(s: &str) {
         let (t, len) = parse(s).unwrap_or_else(|| panic!("no timestamp in {s}"));
         assert_eq!(len, s.len(), "{s}");
@@ -260,6 +254,11 @@ mod tests {
     #[test]
     fn rejects_non_timestamps() {
         assert!(parse("[fn:1]").is_none());
+        assert!(
+            parse("<%%é>").is_none(),
+            "a diary expression without an opener"
+        );
+        assert!(parse("<%%字)>").is_none());
         assert!(parse("<2024-13-45 Mon>").is_none());
         assert!(parse("[2024-11-25 Mon] and").is_some_and(|(_, l)| l == 16));
     }

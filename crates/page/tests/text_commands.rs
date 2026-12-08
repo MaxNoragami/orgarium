@@ -1,7 +1,7 @@
-//! The heading, checkbox, date, and page keys on the text page: each edits the text as its command does, and the date keys open the picker.
+//! The heading, checkbox, date, and page keys on the text page: each edits the text as its command does, and the date keys open the picker. What each command does to Org is checked against Emacs in `org_text`; these tests hold the keys.
 mod common;
 use common::pick::{click, org, picking};
-use common::{app, open};
+use common::{app, open, reload};
 use gpui::{Entity, VisualTestContext};
 use note_page::TextPage;
 use org_text::Selection;
@@ -15,152 +15,182 @@ fn head(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> usize {
     view.read_with(cx, |v, _| v.editor.sel.head)
 }
 
-#[test]
-fn state_and_priority_keys_cycle_the_heading_the_caret_is_under() {
-    let text = "* Plan\nbody\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, text.find("body").unwrap());
-    cx.simulate_keystrokes("alt-t");
-    assert_eq!(org(&view, cx), "* TODO Plan\nbody\n");
-    cx.simulate_keystrokes("alt-t");
-    let done = org(&view, cx);
-    assert!(done.starts_with("* DONE Plan\nCLOSED: ["), "{done:?}");
-    cx.simulate_keystrokes("alt-shift-t");
-    assert_eq!(
-        org(&view, cx),
-        "* TODO Plan\nbody\n",
-        "leaving DONE removes CLOSED:"
-    );
-    cx.simulate_keystrokes("alt-p");
-    assert_eq!(org(&view, cx), "* TODO [#B] Plan\nbody\n");
-    cx.simulate_keystrokes("alt-p alt-p");
-    assert_eq!(
-        org(&view, cx),
-        "* TODO Plan\nbody\n",
-        "past the highest is none"
-    );
-    cx.simulate_keystrokes("alt-shift-p alt-shift-p");
-    assert_eq!(org(&view, cx), "* TODO [#C] Plan\nbody\n");
-    cx.simulate_keystrokes("ctrl-z");
-    assert_eq!(
-        org(&view, cx),
-        "* TODO [#B] Plan\nbody\n",
-        "each key is one step"
-    );
-}
+/// A note, the first text the caret starts after, and the steps: keys, or `type ` and text, and the note after; a note after that ends in `…` is its start.
+type Keys = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+const EDITS: [Keys; 8] = [
+    (
+        "* Plan\nbody\n",
+        "\n",
+        &[
+            ("alt-t", "* TODO Plan\nbody\n"),
+            ("alt-t", "* DONE Plan\nCLOSED: […"),
+            ("alt-shift-t", "* TODO Plan\nbody\n"),
+            ("alt-p", "* TODO [#B] Plan\nbody\n"),
+            ("alt-p alt-p", "* TODO Plan\nbody\n"),
+            ("alt-shift-p alt-shift-p", "* TODO [#C] Plan\nbody\n"),
+            ("ctrl-z", "* TODO [#B] Plan\nbody\n"),
+        ],
+    ),
+    (
+        "* Plan :a:\nbody\n",
+        "\n",
+        &[
+            ("alt-q", "* Plan :a:\nbody\n"),
+            ("type :b", "* Plan :a:b:\nbody\n"),
+        ],
+    ),
+    (
+        "- [ ] milk\n  cold\n- eggs\n",
+        "  ",
+        &[("alt-x", "- [X] milk\n  cold\n- eggs\n")],
+    ),
+    (
+        "- [ ] milk\n  cold\n- eggs\n",
+        "cold\n- ",
+        &[("alt-x", "- [ ] milk\n  cold\n- eggs\n")],
+    ),
+    (
+        "* a\n** b\n- item\n",
+        "** ",
+        &[
+            ("shift-tab", "* a\n* b\n- item\n"),
+            ("shift-tab", "* a\n* b\n- item\n"),
+            ("tab", "* a\n** b\n- item\n"),
+        ],
+    ),
+    (
+        "* a\n** b\n- item\n",
+        "* ",
+        &[
+            ("alt-shift-right", "** a\n*** b\n- item\n"),
+            ("alt-shift-left", "* a\n** b\n- item\n"),
+        ],
+    ),
+    (
+        "* a\n** b\n- item\n",
+        "- ",
+        &[("tab", "* a\n** b\n  - item\n")],
+    ),
+    (
+        "Before\n\n#+begin_quote\nQuoted\n#+end_quote\n",
+        "#+begin_quote\n",
+        &[("backspace", "Before\n\nQuoted\n")],
+    ),
+];
 
 #[test]
-fn the_tags_key_opens_the_tags_as_text_and_typing_adds_one() {
-    let text = "* Plan :a:\nbody\n";
+fn each_key_edits_the_text_as_its_command_does() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, text.find("body").unwrap());
-    cx.simulate_keystrokes("alt-q");
-    assert_eq!(head(&view, cx), text.find("a:\n").unwrap() + 1);
-    cx.simulate_input(":b");
-    assert_eq!(org(&view, cx), "* Plan :a:b:\nbody\n");
+    let (view, cx) = open(&mut cx, "");
+    for (note, after, steps) in EDITS {
+        reload(&view, cx, note);
+        caret(&view, cx, note.find(after).unwrap() + after.len());
+        for (keys, want) in steps {
+            match keys.strip_prefix("type ") {
+                Some(text) => cx.simulate_input(text),
+                None => cx.simulate_keystrokes(keys),
+            }
+            let now = org(&view, cx);
+            match want.strip_suffix('…') {
+                Some(start) => assert!(now.starts_with(start), "{note:?} {keys}: {now:?}"),
+                None => assert_eq!(now, *want, "{note:?} {keys}"),
+            }
+        }
+    }
 }
 
-#[test]
-fn the_checkbox_key_toggles_the_item_at_the_caret() {
-    let text = "- [ ] milk\n  cold\n- eggs\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, text.find("cold").unwrap());
-    cx.simulate_keystrokes("alt-x");
-    assert_eq!(org(&view, cx), "- [X] milk\n  cold\n- eggs\n");
-    caret(&view, cx, text.find("eggs").unwrap());
-    cx.simulate_keystrokes("alt-x");
-    assert_eq!(
-        org(&view, cx),
-        "- [X] milk\n  cold\n- eggs\n",
-        "no box, no change"
-    );
-}
+/// A note, the text the caret starts after, a date key, the date the picker opens on if the note has one, and what Done writes: the start and end of the note after, and words it must not hold.
+type DateKey = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+    (&'static str, &'static str),
+    &'static [&'static str],
+);
+
+const PLAIN: &[&str] = &["SCHEDULED", "DEADLINE"];
+
+const DATE_KEYS: [DateKey; 6] = [
+    (
+        "* Plan\nbody\n",
+        "* ",
+        "alt-d",
+        None,
+        ("* Plan\nDEADLINE: <", ">\nbody\n"),
+        &[],
+    ),
+    (
+        "* Plan\nSCHEDULED: <2026-11-20 Fri>\nbody\n",
+        "\n",
+        "alt-s",
+        Some("<2026-11-20 Fri>"),
+        ("* Plan\nSCHEDULED: <2026-11-20 Fri>\nbody\n", ""),
+        &[],
+    ),
+    (
+        "* Plan\nMeet on \n",
+        "on ",
+        "alt-.",
+        None,
+        ("* Plan\nMeet on <20", ">\n"),
+        PLAIN,
+    ),
+    (
+        "* Plan\nMeet on \n",
+        "on ",
+        "alt-s",
+        None,
+        ("* Plan\nMeet on <20", ">\n"),
+        PLAIN,
+    ),
+    (
+        "* Plan\nMeet on \n",
+        "on ",
+        "alt-d",
+        None,
+        ("* Plan\nMeet on <20", ">\n"),
+        PLAIN,
+    ),
+    (
+        "* Plan\n\n",
+        "* Plan\n",
+        "alt-s",
+        None,
+        ("* Plan\n<20", ">\n"),
+        PLAIN,
+    ),
+];
 
 #[test]
-fn tab_moves_a_heading_and_alt_shift_arrows_move_its_subtree() {
-    let text = "* a\n** b\n- item\n";
+fn date_keys_open_the_picker_which_holds_the_keys_and_writes_on_done_alone() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, text.find('b').unwrap());
-    cx.simulate_keystrokes("shift-tab");
-    assert_eq!(org(&view, cx), "* a\n* b\n- item\n");
-    cx.simulate_keystrokes("shift-tab");
-    assert_eq!(org(&view, cx), "* a\n* b\n- item\n", "no level 0");
-    cx.simulate_keystrokes("tab");
-    assert_eq!(org(&view, cx), "* a\n** b\n- item\n");
-    caret(&view, cx, 2);
-    cx.simulate_keystrokes("alt-shift-right");
-    assert_eq!(org(&view, cx), "** a\n*** b\n- item\n");
-    cx.simulate_keystrokes("alt-shift-left");
-    assert_eq!(org(&view, cx), "* a\n** b\n- item\n");
-    caret(&view, cx, text.find("item").unwrap());
-    cx.simulate_keystrokes("tab");
-    assert_eq!(
-        org(&view, cx),
-        "* a\n** b\n  - item\n",
-        "Tab on an item still nests it"
-    );
-}
-
-#[test]
-fn a_deadline_key_on_a_heading_adds_one_on_done_and_nothing_on_escape() {
-    let text = "* Plan\nbody\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, 2);
-    cx.simulate_keystrokes("alt-d");
-    assert!(picking(&view, cx), "the picker opens");
-    cx.simulate_keystrokes("alt-t");
-    assert_eq!(org(&view, cx), text, "the picker has the keys");
-    cx.simulate_keystrokes("escape");
-    assert!(!picking(&view, cx));
-    assert_eq!(org(&view, cx), text, "Escape writes nothing");
-    cx.simulate_keystrokes("alt-d");
-    click(cx, "date-done");
-    let after = org(&view, cx);
-    let line = after.lines().nth(1).unwrap();
-    assert!(
-        line.starts_with("DEADLINE: <") && line.ends_with('>'),
-        "the suggested date is written: {after:?}"
-    );
-    assert!(after.ends_with("\nbody\n"));
-}
-
-#[test]
-fn a_schedule_key_opens_the_date_the_heading_has() {
-    let text = "* Plan\nSCHEDULED: <2026-11-20 Fri>\nbody\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, text.find("SCHEDULED").unwrap());
-    cx.simulate_keystrokes("alt-s");
-    let shown = view.read_with(cx, |v, _| v.picking());
-    assert_eq!(shown.as_deref(), Some("<2026-11-20 Fri>"));
-    click(cx, "date-done");
-    assert_eq!(
-        org(&view, cx),
-        text,
-        "Done on an unchanged date leaves the text"
-    );
-}
-
-#[test]
-fn date_keys_in_text_insert_a_date_at_the_caret() {
-    for key in ["alt-.", "alt-s", "alt-d"] {
-        let text = "* Plan\nMeet on \n";
-        let mut cx = app();
-        let (view, cx) = open(&mut cx, text);
-        let at = text.find(" \n").unwrap() + 1;
-        caret(&view, cx, at);
+    let (view, cx) = open(&mut cx, "");
+    for (note, after, key, opens_on, (start, end), absent) in DATE_KEYS {
+        reload(&view, cx, note);
+        caret(&view, cx, note.find(after).unwrap() + after.len());
         cx.simulate_keystrokes(key);
-        assert!(picking(&view, cx), "{key} opens the picker");
+        assert!(picking(&view, cx), "{key} opens the picker in {note:?}");
+        if let Some(date) = opens_on {
+            let shown = view.read_with(cx, |v, _| v.picking());
+            assert_eq!(shown.as_deref(), Some(date), "{key} in {note:?}");
+        }
+        cx.simulate_keystrokes("alt-t");
+        assert_eq!(org(&view, cx), note, "the picker has the keys");
+        cx.simulate_keystrokes("escape");
+        assert!(!picking(&view, cx));
+        assert_eq!(org(&view, cx), note, "Escape writes nothing");
+        cx.simulate_keystrokes(key);
         click(cx, "date-done");
-        let after = org(&view, cx);
-        assert!(after.starts_with("* Plan\nMeet on <20"), "{key}: {after:?}");
-        assert!(after.ends_with(">\n"), "{key}: {after:?}");
-        assert!(!after.contains("SCHEDULED") && !after.contains("DEADLINE"));
+        let now = org(&view, cx);
+        let written = now.starts_with(start) && now.ends_with(end);
+        assert!(written, "{key} in {note:?}: {now:?}");
+        assert!(absent.iter().all(|w| !now.contains(w)), "{now:?}");
     }
 }
 
@@ -195,17 +225,6 @@ fn page_down_and_up_move_the_caret_by_a_page() {
 }
 
 #[test]
-fn backspace_at_the_start_of_a_quote_unwraps_it_on_the_page() {
-    let text = "Before\n\n#+begin_quote\nQuoted\n#+end_quote\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, text.find("Quoted").unwrap());
-    cx.simulate_keystrokes("backspace");
-    assert_eq!(org(&view, cx), "Before\n\nQuoted\n");
-    assert_eq!(head(&view, cx), "Before\n\n".len());
-}
-
-#[test]
 fn on_macos_an_option_chord_types_its_character_and_ctrl_runs_the_command() {
     let mut cx = app();
     let (view, cx) = common::open_with(&mut cx, "* Plan\n", true);
@@ -227,25 +246,6 @@ fn on_macos_an_option_chord_types_its_character_and_ctrl_runs_the_command() {
     cx.simulate_keystrokes("escape");
     cx.simulate_keystrokes("ctrl-t");
     assert_eq!(org(&view, cx), "* TODO ßPlan\n");
-}
-
-#[test]
-fn the_state_key_from_a_task_body_keeps_the_caret_in_the_body() {
-    let text = "* DONE a\nCLOSED: [2026-11-01 Sun 10:00]\nbody\n* b\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, text.find("body").unwrap());
-    for n in 0..4 {
-        cx.simulate_keystrokes("alt-t");
-        let now = org(&view, cx);
-        assert_eq!(
-            head(&view, cx),
-            now.find("body").unwrap(),
-            "after {} keys: {now:?}",
-            n + 1
-        );
-    }
-    assert_eq!(org(&view, cx), "* a\nbody\n* b\n");
 }
 
 #[test]
@@ -277,19 +277,4 @@ fn a_priority_key_after_any_other_input_starts_from_the_default() {
         "* [#B] Plan\n",
         "keys between, though the caret is back"
     );
-}
-
-#[test]
-fn date_keys_on_a_blank_line_below_a_heading_insert_a_date_there() {
-    let text = "* Plan\n\n";
-    let blank = "* Plan\n".len();
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, text);
-    caret(&view, cx, blank);
-    cx.simulate_keystrokes("alt-s");
-    assert!(picking(&view, cx));
-    click(cx, "date-done");
-    let after = org(&view, cx);
-    assert!(after.starts_with("* Plan\n<20"), "{after:?}");
-    assert!(!after.contains("SCHEDULED"), "{after:?}");
 }

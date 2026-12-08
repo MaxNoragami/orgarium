@@ -29,56 +29,123 @@ fn meta(h: &Heading) -> (Option<&str>, Option<char>, String, Vec<String>) {
 
 const A: Option<org_model::Priority> = Some(org_model::Priority(b'A'));
 
+/// A heading line, a command on it, the line it gives, and the state, priority, title and tags read from that.
+type Case = (
+    &'static str,
+    fn(&mut TextEditor),
+    &'static str,
+    (
+        Option<&'static str>,
+        Option<char>,
+        &'static str,
+        &'static [&'static str],
+    ),
+);
+
+/// As `org-todo`, `org-priority` and `org-set-tags` write them: a priority after the state whatever the spaces; a state or priority removed keeping the rest, the tags in their column; a state or priority before bare tags keeping them tags; tags after the title, over its trailing spaces.
+const CASES: [Case; 14] = [
+    (
+        "*  TODO x\n",
+        |e| e.set_priority(0, A),
+        "*  TODO [#A] x\n",
+        (Some("TODO"), Some('A'), "x", &[]),
+    ),
+    (
+        "*  TODO  [#B]  x  :a:\n",
+        |e| e.set_priority(0, A),
+        "*  TODO  [#A]  x  :a:\n",
+        (Some("TODO"), Some('A'), "x", &["a"]),
+    ),
+    (
+        "* TODO \n",
+        |e| e.set_priority(0, A),
+        "* TODO [#A]\n",
+        (Some("TODO"), Some('A'), "", &[]),
+    ),
+    (
+        "* TODO :a:\n",
+        |e| e.set_todo(0, None, now()),
+        "*      :a:\n",
+        (None, None, "", &["a"]),
+    ),
+    (
+        "* [#A] :a:\n",
+        |e| e.set_priority(0, None),
+        "*      :a:\n",
+        (None, None, "", &["a"]),
+    ),
+    (
+        "*  TODO  [#B]  x\n",
+        |e| e.set_todo(0, None, now()),
+        "*  [#B]  x\n",
+        (None, Some('B'), "x", &[]),
+    ),
+    (
+        "* :a:\n",
+        |e| e.set_todo(0, Some("TODO"), now()),
+        "* TODO :a:\n",
+        (Some("TODO"), None, "", &["a"]),
+    ),
+    (
+        "* :a:\n",
+        |e| e.set_priority(0, A),
+        "* [#A] :a:\n",
+        (None, Some('A'), "", &["a"]),
+    ),
+    (
+        "* [#A]\n",
+        |e| e.set_tags(0, &["b".into()]),
+        "* [#A] :b:\n",
+        (None, Some('A'), "", &["b"]),
+    ),
+    (
+        "* x\n",
+        |e| e.set_todo(0, Some("TODO"), now()),
+        "* TODO x\n",
+        (Some("TODO"), None, "x", &[]),
+    ),
+    (
+        "* x   \n",
+        |e| e.set_tags(0, &["b".into()]),
+        "* x :b:\n",
+        (None, None, "x", &["b"]),
+    ),
+    (
+        "* x\r\n",
+        |e| e.set_tags(0, &["b".into()]),
+        "* x :b:\r\n",
+        (None, None, "x", &["b"]),
+    ),
+    (
+        "* :a:\n",
+        |e| e.set_tags(0, &[]),
+        "* \n",
+        (None, None, "", &[]),
+    ),
+    (
+        "*  TODO  [#B]  x  :a:\n",
+        |e| e.set_tags(0, &[]),
+        "*  TODO  [#B]  x\n",
+        (Some("TODO"), Some('B'), "x", &[]),
+    ),
+];
+
 #[test]
-fn a_priority_goes_after_the_state_whatever_the_spaces() {
-    let (text, h) = after("*  TODO x\n", |e| e.set_priority(0, A));
-    assert_eq!(text, "*  TODO [#A] x\n", "as org-priority writes it");
-    assert_eq!(meta(&h), (Some("TODO"), Some('A'), "x".into(), vec![]));
-    let (text, h) = after("*  TODO  [#B]  x  :a:\n", |e| e.set_priority(0, A));
-    assert_eq!(text, "*  TODO  [#A]  x  :a:\n");
-    assert_eq!(
-        meta(&h),
-        (Some("TODO"), Some('A'), "x".into(), vec!["a".into()])
-    );
-    let (text, h) = after("* TODO \n", |e| e.set_priority(0, A));
-    assert_eq!(text, "* TODO [#A]\n");
-    assert_eq!(meta(&h), (Some("TODO"), Some('A'), "".into(), vec![]));
+fn state_priority_and_tags_write_what_orgs_commands_write() {
+    for (before, command, line, (state, priority, title, tags)) in CASES {
+        let (text, h) = after(before, command);
+        assert_eq!(text, line, "{before:?}");
+        let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+        assert_eq!(
+            meta(&h),
+            (state, priority, title.into(), tags),
+            "{before:?}"
+        );
+    }
 }
 
 #[test]
-fn removing_a_state_or_priority_keeps_the_rest() {
-    let (text, h) = after("* TODO :a:\n", |e| e.set_todo(0, None, now()));
-    assert_eq!(
-        text, "*      :a:\n",
-        "the tags keep their column, as org-todo keeps them in its own"
-    );
-    assert_eq!(meta(&h), (None, None, "".into(), vec!["a".into()]));
-    let (text, h) = after("* [#A] :a:\n", |e| e.set_priority(0, None));
-    assert_eq!(text, "*      :a:\n", "the tags keep their column");
-    assert_eq!(meta(&h), (None, None, "".into(), vec!["a".into()]));
-    let (text, h) = after("*  TODO  [#B]  x\n", |e| e.set_todo(0, None, now()));
-    assert_eq!(text, "*  [#B]  x\n");
-    assert_eq!(meta(&h), (None, Some('B'), "x".into(), vec![]));
-}
-
-#[test]
-fn a_state_or_priority_before_bare_tags_keeps_them_tags() {
-    let (text, h) = after("* :a:\n", |e| e.set_todo(0, Some("TODO"), now()));
-    assert_eq!(text, "* TODO :a:\n", "as org-todo writes it");
-    assert_eq!(meta(&h), (Some("TODO"), None, "".into(), vec!["a".into()]));
-    let (text, h) = after("* :a:\n", |e| e.set_priority(0, A));
-    assert_eq!(text, "* [#A] :a:\n", "as org-priority writes it");
-    assert_eq!(meta(&h), (None, Some('A'), "".into(), vec!["a".into()]));
-    let (text, h) = after("* [#A]\n", |e| e.set_tags(0, &["b".into()]));
-    assert_eq!(text, "* [#A] :b:\n", "as org-set-tags writes it");
-    assert_eq!(meta(&h), (None, Some('A'), "".into(), vec!["b".into()]));
-}
-
-#[test]
-fn a_state_alone_is_a_state_and_a_priority_cookie_org_cannot_read_is_text() {
-    let (text, h) = after("* x\n", |e| e.set_todo(0, Some("TODO"), now()));
-    assert_eq!(text, "* TODO x\n");
-    assert_eq!(meta(&h).0, Some("TODO"));
+fn a_priority_cookie_org_cannot_read_is_text() {
     let (_, h) = after("* TODO\n", |_| {});
     assert_eq!(meta(&h), (Some("TODO"), None, "".into(), vec![]));
     for text in ["* [#字] x\n", "* [#07] x\n", "* [#65] x\n", "* [#AB] x\n"] {
@@ -91,21 +158,6 @@ fn a_state_alone_is_a_state_and_a_priority_cookie_org_cannot_read_is_text() {
         Some(org_model::Priority(64)),
         "a number up to 64"
     );
-}
-
-#[test]
-fn tags_go_after_the_title_and_replace_trailing_spaces() {
-    let (text, h) = after("* x   \n", |e| e.set_tags(0, &["b".into()]));
-    assert_eq!(text, "* x :b:\n", "as org-set-tags writes it");
-    assert_eq!(meta(&h), (None, None, "x".into(), vec!["b".into()]));
-    let (text, h) = after("* x\r\n", |e| e.set_tags(0, &["b".into()]));
-    assert_eq!(text, "* x :b:\r\n");
-    assert_eq!(meta(&h).3, ["b"]);
-    let (text, _) = after("* :a:\n", |e| e.set_tags(0, &[]));
-    assert_eq!(text, "* \n", "as org-set-tags writes it");
-    let (text, h) = after("*  TODO  [#B]  x  :a:\n", |e| e.set_tags(0, &[]));
-    assert_eq!(text, "*  TODO  [#B]  x\n", "as org-set-tags writes it");
-    assert_eq!(meta(&h), (Some("TODO"), Some('B'), "x".into(), vec![]));
 }
 
 fn stamp(s: &str) -> org_model::Timestamp {

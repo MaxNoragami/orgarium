@@ -1,7 +1,7 @@
-//! With each overlay open, Back, Forward, and Ctrl+Enter change nothing. A Ctrl+click is a press outside: it closes the overlay and follows nothing.
+//! With each overlay open, Back, Forward, F6, and Ctrl+Enter change nothing. A Ctrl+click is a press outside: it closes the overlay and follows nothing.
 use super::Shell;
 use super::history::Step;
-use super::nav_tests::{path, stacks};
+use super::nav_tests::{focused, path, stacks};
 use super::tests::{app, cmd, follow, open, real, step_key, text};
 use gpui::{
     Entity, Modifiers, MouseButton, NavigationDirection, Pixels, Point, VisualTestContext, point,
@@ -136,8 +136,34 @@ type History = (Vec<PathBuf>, Vec<PathBuf>);
 
 type Try = Box<dyn Fn(&mut VisualTestContext)>;
 
+/// What a user might press to leave the note, or to move the focus off the page, with an overlay open.
+fn tries() -> [(&'static str, Try); 6] {
+    let (back, forward) = (NavigationDirection::Back, NavigationDirection::Forward);
+    let enter = cmd("enter");
+    [
+        (
+            "the Back key",
+            Box::new(|cx| cx.simulate_keystrokes(step_key(Step::Back))),
+        ),
+        (
+            "the Forward key",
+            Box::new(|cx| cx.simulate_keystrokes(step_key(Step::Forward))),
+        ),
+        ("the Back side button", Box::new(move |cx| side(cx, back))),
+        (
+            "the Forward side button",
+            Box::new(move |cx| side(cx, forward)),
+        ),
+        (
+            "Ctrl+Enter",
+            Box::new(move |cx| cx.simulate_keystrokes(&enter)),
+        ),
+        ("F6", Box::new(|cx| cx.simulate_keystrokes("f6"))),
+    ]
+}
+
 #[test]
-fn no_overlay_is_left_by_back_forward_or_following_a_link() {
+fn no_overlay_is_left_by_back_forward_f6_or_following_a_link() {
     for overlay in [Overlay::Picker, Overlay::StateMenu, Overlay::EditMenu] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app();
@@ -145,28 +171,7 @@ fn no_overlay_is_left_by_back_forward_or_following_a_link() {
         let b = path(&shell, cx);
         let before = page_state(&shell, cx);
         assert!(before.1.is_some(), "something has the focus");
-        let (back, forward) = (NavigationDirection::Back, NavigationDirection::Forward);
-        let enter = cmd("enter");
-        let tries: [(&str, Try); 5] = [
-            (
-                "the Back key",
-                Box::new(|cx| cx.simulate_keystrokes(step_key(Step::Back))),
-            ),
-            (
-                "the Forward key",
-                Box::new(|cx| cx.simulate_keystrokes(step_key(Step::Forward))),
-            ),
-            ("the Back side button", Box::new(move |cx| side(cx, back))),
-            (
-                "the Forward side button",
-                Box::new(move |cx| side(cx, forward)),
-            ),
-            (
-                "Ctrl+Enter",
-                Box::new(move |cx| cx.simulate_keystrokes(&enter)),
-            ),
-        ];
-        for (what, act) in tries {
+        for (what, act) in tries() {
             act(cx);
             let what = format!("{what} with the {overlay:?} open");
             assert_eq!(path(&shell, cx), b, "{what}: the note stays");
@@ -195,6 +200,12 @@ fn no_overlay_is_left_by_back_forward_or_following_a_link() {
             "the press closes the {overlay:?}"
         );
         assert_eq!(text(&shell, cx), B);
+        cx.simulate_keystrokes("f6");
+        assert!(
+            focused(&shell, cx).is_some(),
+            "with nothing open, F6 reaches the header"
+        );
+        cx.simulate_keystrokes("escape");
         cx.simulate_click(click, Modifiers::secondary_key());
         cx.run_until_parked();
         assert_eq!(

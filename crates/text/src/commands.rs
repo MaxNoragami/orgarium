@@ -365,33 +365,28 @@ mod tests {
     }
 
     #[test]
-    fn planning_lines_are_made_changed_and_dropped() {
-        let mut e = TextEditor::new("* Lab\nText\n");
-        let d = org_syntax::parse_timestamp("<2026-11-28 Sat>").unwrap().0;
-        e.set_planning(0, PlanningKind::Deadline, Some(d.clone()));
-        assert_eq!(e.text(), "* Lab\nDEADLINE: <2026-11-28 Sat>\nText\n");
-        e.set_planning(0, PlanningKind::Scheduled, Some(d));
-        assert_eq!(
-            e.text(),
-            "* Lab\nDEADLINE: <2026-11-28 Sat> SCHEDULED: <2026-11-28 Sat>\nText\n"
-        );
-        e.set_planning(0, PlanningKind::Deadline, None);
-        e.set_planning(0, PlanningKind::Scheduled, None);
-        assert_eq!(e.text(), "* Lab\nText\n");
-    }
-
-    #[test]
     fn a_retag_changes_one_item_in_place_as_one_edit() {
-        let before = "* Lab\nDEADLINE: <2026-11-28 Sat> SCHEDULED: <2026-11-20 Fri>\n";
-        let mut e = TextEditor::new(before);
-        let d = org_syntax::parse_timestamp("[2026-11-29 Sun]").unwrap().0;
-        e.retag_planning(0, PlanningKind::Deadline, PlanningKind::Closed, &d);
-        assert_eq!(
-            e.text(),
-            "* Lab\nCLOSED: [2026-11-29 Sun] SCHEDULED: <2026-11-20 Fri>\n"
-        );
-        e.undo();
-        assert_eq!(e.text(), before);
+        use PlanningKind::{Closed, Deadline, Scheduled};
+        let cases = [
+            (
+                "* Lab\nDEADLINE: <2026-11-28 Sat> SCHEDULED: <2026-11-20 Fri>\n",
+                (Deadline, Closed, "[2026-11-29 Sun]"),
+                "* Lab\nCLOSED: [2026-11-29 Sun] SCHEDULED: <2026-11-20 Fri>\n",
+            ),
+            (
+                "* a\nSCHEDULED: <2026-11-20 Fri> CLOSED: [2026-11-01 Sun 10:00]\n",
+                (Scheduled, Deadline, "<2026-11-21 Sat>"),
+                "* a\nDEADLINE: <2026-11-21 Sat> CLOSED: [2026-11-01 Sun 10:00]\n",
+            ),
+        ];
+        for (before, (from, to, date), after) in cases {
+            let mut e = TextEditor::new(before);
+            let d = org_syntax::parse_timestamp(date).unwrap().0;
+            e.retag_planning(0, from, to, &d);
+            assert_eq!(e.text(), after);
+            e.undo();
+            assert_eq!(e.text(), before);
+        }
     }
 
     #[test]

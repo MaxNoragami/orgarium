@@ -2,6 +2,18 @@
 
 Orgarium's test suite focuses on invariants and reference comparisons rather than isolated snapshots.
 
+* What runs when
+
+| Target | What | When |
+|---+---+---|
+| ~make test~ | Fixed inputs and seeds; each random test tries a few quick cases; work counters | Every pull request |
+| ~make fuzz~ | The same tests, random ones with many deep cases and any ~FUZZ_SEED~ | On purpose, and weekly in CI |
+| ~make test-org~ | Comparisons with the pinned Org release (~emacs_*~ tests) | On purpose, with ~ORG_LISP~ |
+| ~make test-corpus~ | Checks over private notes | On purpose, with ~NOTES_CORPUS~ |
+| ~make bench~ | Wall-clock budgets and growth (~bench_*~ tests), release build | On purpose, on a quiet machine |
+
+A test earns its place in ~make test~ by guarding an invariant, a reference, data safety, or a bug that came back or could. Speed is held there by counting work (rows looked at, blocks laid out, scans), which gives the same answer on every machine; time is measured only in ~make bench~.
+
 * Reference checks
 
 | Property | Reference |
@@ -16,9 +28,9 @@ Orgarium's test suite focuses on invariants and reference comparisons rather tha
 
 * Inputs and privacy
 
-- ~make check~ runs parser checks over ~crates/testkit/fixed~ and seeded random documents cut from them.
+- ~make check~ runs parser checks over ~crates/testkit/fixed~ and seeded random documents cut from them. The docs are not test input: they change too often to be a stable one, and ~docs-excerpt.org~ keeps what they covered.
 - ~make test-corpus~ runs checks over private notes from ~NOTES_CORPUS~. Failures report note numbers only—never file names or note contents.
-- Tests that require Emacs or ~NOTES_CORPUS~ print ~SKIPPED~ with a reason rather than passing silently.
+- Tests that require Emacs or ~NOTES_CORPUS~ are ignored in ~make test~ and run by their own targets, which refuse to start without what they need.
 - Random tests print their seed and are reproducible via ~FUZZ_SEED~.
 
 * UI probes

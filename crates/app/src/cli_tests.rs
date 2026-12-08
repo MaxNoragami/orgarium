@@ -8,45 +8,87 @@ fn run(args: &[&str]) -> Result<Command, String> {
     parse(args.iter().map(Into::into))
 }
 
-fn open(notes: &[&str]) -> Command {
-    launch(false, false, notes)
-}
-
-fn launch(daemon: bool, foreground: bool, notes: &[&str]) -> Command {
-    Command::Open(Launch {
+fn launch(daemon: bool, foreground: bool, notes: &[&str]) -> Result<Command, String> {
+    Ok(Command::Open(Launch {
         daemon,
         foreground,
         notes: notes.iter().map(PathBuf::from).collect(),
-    })
+    }))
+}
+
+fn open(notes: &[&str]) -> Result<Command, String> {
+    launch(false, false, notes)
+}
+
+fn error(message: &str) -> Result<Command, String> {
+    Err(message.into())
 }
 
 #[test]
-fn foreground_in_any_form() {
-    for args in [&["-f"][..], &["--foreground"], &["a.org", "-f"]] {
-        let notes: Vec<_> = args
-            .iter()
-            .copied()
-            .filter(|a| !a.starts_with('-'))
-            .collect();
-        assert_eq!(run(args), Ok(launch(false, true, &notes)), "{args:?}");
-    }
-}
-
-#[test]
-fn daemon_and_foreground_combine_in_any_order_and_form() {
-    let both = [
-        &["-df"][..],
-        &["-fd"],
-        &["-d", "-f"],
-        &["-f", "-d"],
-        &["--daemon", "--foreground"],
-        &["-d", "--foreground"],
+fn the_arguments_parse_to_their_command() {
+    let alone = |flag: &str| error(&format!("{flag} takes no other arguments"));
+    let cases: Vec<(&[&str], Result<Command, String>)> = vec![
+        // Notes open, and none resumes.
+        (&[], open(&[])),
+        (&["a.org", "b.org"], open(&["a.org", "b.org"])),
+        // Foreground and daemon, in any form and order.
+        (&["-f"], launch(false, true, &[])),
+        (&["--foreground"], launch(false, true, &[])),
+        (&["a.org", "-f"], launch(false, true, &["a.org"])),
+        (&["-df"], launch(true, true, &[])),
+        (&["-fd"], launch(true, true, &[])),
+        (&["-d", "-f"], launch(true, true, &[])),
+        (&["-f", "-d"], launch(true, true, &[])),
+        (&["--daemon", "--foreground"], launch(true, true, &[])),
+        (&["-d", "--foreground"], launch(true, true, &[])),
+        (&["-d", "a.org"], launch(true, false, &["a.org"])),
+        (&["--daemon"], launch(true, false, &[])),
+        // Help wins in any form and position.
+        (&["-h"], Ok(Command::Help)),
+        (&["--help"], Ok(Command::Help)),
+        (&["a.org", "-h"], Ok(Command::Help)),
+        (&["--licenses", "--help"], Ok(Command::Help)),
+        // A double dash ends the flags.
+        (&["--", "-h", "--x"], open(&["-h", "--x"])),
+        (&["-"], open(&["-"])),
+        // Unknown flags.
+        (&["-x"], error("unknown option -x")),
+        (&["-hx"], error("unknown option -x")),
+        (&["--bogus"], error("unknown option --bogus")),
+        // Licenses, quit, and version stand alone.
+        (&["--licenses"], Ok(Command::Licenses)),
+        (&["--licenses", "a.org"], alone("--licenses")),
+        (&["--licenses", "-f"], alone("--licenses")),
+        (&["--licenses", "--version"], alone("--licenses")),
+        (&["--quit"], Ok(Command::Quit)),
+        (&["--quit", "a.org"], alone("--quit")),
+        (&["--quit", "-d"], alone("--quit")),
+        (&["--quit", "--licenses"], alone("--quit")),
+        (&["--version"], Ok(Command::Version)),
+        (&["--version", "a.org"], alone("--version")),
+        (&["--version", "-f"], alone("--version")),
     ];
-    for args in both {
-        assert_eq!(run(args), Ok(launch(true, true, &[])), "{args:?}");
+    for (args, want) in cases {
+        assert_eq!(run(args), want, "{args:?}");
     }
-    assert_eq!(run(&["-d", "a.org"]), Ok(launch(true, false, &["a.org"])));
-    assert_eq!(run(&["--daemon"]), Ok(launch(true, false, &[])));
+}
+
+#[test]
+fn parses_file_urls_and_raw_paths_and_ignores_other_schemes() {
+    assert_eq!(
+        crate::parse_open_url("file:///Users/a/my%20note.org"),
+        Some(PathBuf::from("/Users/a/my note.org"))
+    );
+    assert_eq!(
+        crate::parse_open_url("file://localhost/tmp/a.org?x=1#top"),
+        Some(PathBuf::from("/tmp/a.org"))
+    );
+    assert_eq!(
+        crate::parse_open_url("/tmp/direct.org"),
+        Some(PathBuf::from("/tmp/direct.org"))
+    );
+    assert_eq!(crate::parse_open_url("https://example.com/a.org"), None);
+    assert_eq!(crate::parse_open_url(""), None);
 }
 
 #[test]
@@ -69,41 +111,6 @@ fn a_started_app_counts_as_running_once_it_answers_or_hands_off() {
     assert_eq!(wait_for(|| None, || false, ms(120)), Started::TimedOut);
 }
 
-#[test]
-fn notes_open_and_none_resumes() {
-    assert_eq!(run(&[]), Ok(open(&[])));
-    assert_eq!(run(&["a.org", "b.org"]), Ok(open(&["a.org", "b.org"])));
-}
-
-#[test]
-fn help_wins_in_any_form_and_position() {
-    for args in [
-        &["-h"][..],
-        &["--help"],
-        &["a.org", "-h"],
-        &["--licenses", "--help"],
-    ] {
-        assert_eq!(run(args), Ok(Command::Help), "{args:?}");
-    }
-}
-
-#[test]
-fn double_dash_ends_the_flags() {
-    assert_eq!(run(&["--", "-h", "--x"]), Ok(open(&["-h", "--x"])));
-    assert_eq!(run(&["-"]), Ok(open(&["-"])));
-}
-
-#[test]
-fn unknown_flags_and_licenses_with_other_arguments_are_errors() {
-    assert_eq!(run(&["-x"]), Err("unknown option -x".into()));
-    assert_eq!(run(&["-hx"]), Err("unknown option -x".into()));
-    assert_eq!(run(&["--bogus"]), Err("unknown option --bogus".into()));
-    for args in [&["--licenses", "a.org"][..], &["--licenses", "-f"]] {
-        let want = Err("--licenses takes no other arguments".into());
-        assert_eq!(run(args), want, "{args:?}");
-    }
-}
-
 /// A stderr whose terminal is gone: every write fails.
 struct Gone;
 
@@ -117,37 +124,9 @@ impl io::Write for Gone {
 }
 
 #[test]
-fn report_survives_a_closed_stderr() {
-    crate::report_to(Gone, "note.org: not found");
-}
-
-#[test]
-fn report_prefixes_the_binary_name() {
+fn a_report_names_the_binary_and_survives_a_closed_stderr() {
     let mut out = Vec::new();
     crate::report_to(&mut out, "note.org: not found");
     assert_eq!(out, b"orgarium: note.org: not found\n");
-}
-
-#[test]
-fn quit_stands_alone() {
-    assert_eq!(run(&["--quit"]), Ok(Command::Quit));
-    for args in [
-        &["--quit", "a.org"][..],
-        &["--quit", "-d"],
-        &["--quit", "--licenses"],
-    ] {
-        let want = Err("--quit takes no other arguments".into());
-        assert_eq!(run(args), want, "{args:?}");
-    }
-}
-
-#[test]
-fn version_stands_alone() {
-    assert_eq!(run(&["--version"]), Ok(Command::Version));
-    for args in [&["--version", "a.org"][..], &["--version", "-f"]] {
-        let want = Err("--version takes no other arguments".into());
-        assert_eq!(run(args), want, "{args:?}");
-    }
-    let want = Err("--licenses takes no other arguments".into());
-    assert_eq!(run(&["--licenses", "--version"]), want);
+    crate::report_to(Gone, "note.org: not found");
 }

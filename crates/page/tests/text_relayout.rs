@@ -2,6 +2,8 @@
 mod common;
 #[path = "relayout/moves.rs"]
 mod moves;
+#[path = "relayout/pinned.rs"]
+mod pinned;
 #[path = "relayout/reveals.rs"]
 mod reveals;
 use common::{app, open};
@@ -128,9 +130,10 @@ fn reopen(view: &Entity<TextPage>, cx: &mut VisualTestContext, text: &str, sel: 
     cx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
 }
 
-/// Text that moves blocks into and out of lists, opens and closes quotes, adds blank lines, and adds settings, tags, and drawer fences.
-const INSERTIONS: [&str; 17] = [
+/// Text that moves blocks into and out of lists, opens and closes quotes, adds blank lines, and adds settings, TODO keywords, tags, and drawer fences.
+const INSERTIONS: [&str; 18] = [
     "#+author: x\n",
+    "#+TODO: NEXT | DONE\n",
     "#+title: ",
     " :t:u:",
     ":PROPERTIES:\n",
@@ -315,7 +318,7 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
     let (mut a, mut b) = (app(), app());
     let (view, cx) = open(&mut a, "");
     let (fresh, fresh_cx) = open(&mut b, "");
-    for case in 0..testkit::cases(48) {
+    for case in 0..testkit::cases(8, 480) {
         let start = document(&mut rng, &seeds);
         reopen(&view, cx, &start, Selection::default());
         let mut model = TextEditor::new(start.clone());
@@ -396,46 +399,6 @@ fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
 }
 
 #[test]
-fn text_that_a_blank_line_takes_out_of_a_list_moves_left() {
-    typed_as_fresh("- a\n\n  t1\n\n  t2\n- b\n", 4, &["\n"]);
-}
-
-#[test]
-fn typing_in_a_quote_inside_a_quote_keeps_both_bars() {
-    let text = "#+begin_quote\n#+begin_center\nbody\n#+end_center\n#+end_quote\n\nafter\n";
-    typed_as_fresh(text, text.find("body").unwrap() + 2, &["x", "\n", "y"]);
-}
-
-#[test]
-fn a_line_added_above_a_long_code_block_moves_it_where_a_fresh_page_puts_it() {
-    let text = format!(
-        "{}#+begin_src text\n{}#+end_src\n\nafter\n",
-        "x\n\n".repeat(47),
-        "x\n".repeat(250)
-    );
-    typed_as_fresh(&text, 0, &["\n", "\n"]);
-}
-
-#[test]
-fn keywords_that_an_edit_takes_into_the_settings_are_drawn_as_settings() {
-    let text = "#+title: T\nx\n#+author: me\n#+a: 1\n#+b: 2\n#+c: 3\n#+d: 4\n\nBody\n";
-    let at = text.find("x").unwrap() + 1;
-    typed_as_fresh(text, at, &["backspace", "backspace", "\n", "y"]);
-    let text = "#+title: T\n#+author: me\n#+a: 1\n#+b: 2\n#+c: 3\n#+d: 4\n\nBody\n";
-    typed_as_fresh(text, text.find("#+a").unwrap(), &["x", "\n", "y"]);
-    let text = format!("x\n{text}");
-    typed_as_fresh(&text, 1, &["backspace", "x", "backspace"]);
-}
-
-#[test]
-fn the_title_after_a_deleted_one_becomes_the_page_title() {
-    let text = "#+title: A\n#+title: B\n#+author: me\n\nBody\n";
-    typed_as_fresh(text, "#+title: A\n".len(), &["backspace", "backspace", "x"]);
-    let text = "x\n#+title: A\n#+title: B\n\nBody\n";
-    typed_as_fresh(text, 1, &["backspace", "x"]);
-}
-
-#[test]
 fn a_title_put_in_above_the_page_title_with_the_caret_below_is_drawn_as_fresh() {
     let text = "#+title: A\n#+author: me\n\nBody\n";
     let (mut a, mut b) = (app(), app());
@@ -458,29 +421,8 @@ fn a_title_put_in_above_the_page_title_with_the_caret_below_is_drawn_as_fresh() 
 }
 
 #[test]
-fn the_caret_moving_into_links_and_pills_and_typing_there_draws_as_fresh() {
-    let text = "See [[https://example.org][the site]] and [[id:x]] on <2026-11-28 Sat>.\n* H\nSCHEDULED: <2026-11-28 Sat>\n\nBelow\n";
-    let keys = [
-        "left",
-        "right",
-        "right",
-        "x",
-        "backspace",
-        "y",
-        "left",
-        "backspace",
-    ];
-    for (needle, k) in [
-        ("[[https", 0),
-        ("site", 2),
-        ("[[id", 0),
-        ("x]]", 1),
-        ("<2026", 0),
-    ] {
-        typed_as_fresh(text, text.find(needle).unwrap() + k, &keys);
+fn each_pinned_edit_draws_as_fresh() {
+    for (text, at, keys) in pinned::edits() {
+        typed_as_fresh(&text, at, &keys);
     }
-    let after = text.find(" on").unwrap();
-    typed_as_fresh(text, after, &["backspace", "left", "backspace", "right"]);
-    let planning = text.rfind("Sat>").unwrap() + 4;
-    typed_as_fresh(text, planning, &["left", "x", "right", "backspace"]);
 }

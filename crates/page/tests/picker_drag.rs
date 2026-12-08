@@ -61,29 +61,6 @@ fn a_drag_across_days_picks_the_range_and_shows_it_while_dragging() {
 }
 
 #[test]
-fn a_drag_keeps_each_ends_time() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, "Meet <2026-11-20 Fri 10:00-11:30> here\n");
-    drag(cx, &["day-2026-11-24", "day-2026-11-26"]);
-    assert_eq!(
-        view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-24 Tue 10:00>--<2026-11-26 Thu 11:30>"
-    );
-}
-
-#[test]
-fn a_planning_date_takes_the_day_a_drag_ends_on() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, "* Report\nDEADLINE: <2026-11-20 Fri>\n");
-    drag(cx, &["day-2026-11-23", "day-2026-11-25"]);
-    assert_eq!(
-        view.read_with(cx, |v, _| v.picking()).unwrap(),
-        "<2026-11-25 Wed>",
-        "a planning date is one day"
-    );
-}
-
-#[test]
 fn shift_with_the_arrows_moves_the_end() {
     let mut cx = app();
     let (view, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");

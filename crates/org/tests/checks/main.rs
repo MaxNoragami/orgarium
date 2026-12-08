@@ -1,4 +1,4 @@
-//! Every parser check over every input source: fixed examples, random documents, and real notes; and, for `make test-docs`, the live docs.
+//! Every parser check over every input source: fixed examples, random documents, and real notes.
 mod element;
 mod emacs;
 mod exceptions;
@@ -57,63 +57,32 @@ fn fixed_examples_pass_the_parser_checks() {
 fn random_documents_pass_the_parser_checks() {
     parser_checks(
         "random documents",
-        testkit::random_documents(1, cases(RANDOM)),
+        testkit::random_documents(1, cases(RANDOM, 20 * RANDOM)),
     );
 }
 
 #[test]
-fn fixed_examples_read_as_emacs_reads_them() {
+#[ignore = "compares with Org; make test-org"]
+fn emacs_reads_the_fixed_examples_as_we_do() {
     emacs_checks("fixed examples", &testkit::fixed(), false);
 }
 
 #[test]
-fn random_documents_read_as_emacs_reads_them() {
+#[ignore = "compares with Org; make test-org"]
+fn emacs_reads_random_documents_as_we_do() {
     emacs_check(
         "random documents: same as org-element",
-        testkit::random_documents(7, cases(RANDOM_EMACS)),
+        testkit::random_documents(7, cases(RANDOM_EMACS, 10 * RANDOM_EMACS)),
         SameAsEmacs,
     );
 }
 
 #[test]
-fn random_tables_align_as_emacs_aligns_them() {
+#[ignore = "compares with Org; make test-org"]
+fn emacs_aligns_random_tables_as_we_do() {
     emacs_check(
         "random documents: tables as org-table-align",
-        testkit::random_documents(7, cases(RANDOM_EMACS)),
-        AlignedAsEmacs,
-    );
-}
-
-/// Random documents cut from the docs as they are now.
-fn docs_documents(seed: u64, n: usize) -> impl Iterator<Item = Input> {
-    testkit::random_documents_from(testkit::docs_seeds(), seed, n).map(|mut input| {
-        input.name = format!("docs {}", input.name);
-        input
-    })
-}
-
-#[test]
-#[ignore = "the live docs; make test-docs"]
-fn docs_pass_the_parser_checks() {
-    parser_checks("docs", testkit::docs());
-    parser_checks(
-        "random documents from docs",
-        docs_documents(1, cases(RANDOM)),
-    );
-}
-
-#[test]
-#[ignore = "the live docs; make test-docs"]
-fn docs_read_as_emacs_reads_them() {
-    emacs_checks("docs", &testkit::docs(), false);
-    emacs_check(
-        "random documents from docs: same as org-element",
-        docs_documents(7, cases(RANDOM_EMACS)),
-        SameAsEmacs,
-    );
-    emacs_check(
-        "random documents from docs: tables as org-table-align",
-        docs_documents(7, cases(RANDOM_EMACS)),
+        testkit::random_documents(7, cases(RANDOM_EMACS, 10 * RANDOM_EMACS)),
         AlignedAsEmacs,
     );
 }
@@ -126,14 +95,14 @@ fn corpus_notes_pass_the_parser_checks() {
 
 #[test]
 #[ignore = "real notes; make test-corpus"]
-fn corpus_notes_read_as_emacs_reads_them() {
+fn corpus_notes_read_as_org_element_reads_them() {
     emacs_checks("real notes", &testkit::notes(), true);
 }
 
 /// Random lines and inline strings, and short documents when `documents`.
 fn inline_inputs(seed: u64, documents: bool) -> impl Iterator<Item = Input> {
     let mut rng = Rng::new(seed);
-    (0..cases(3000)).map(move |case| {
+    (0..cases(3000, 60_000)).map(move |case| {
         let text = match rng.below(2 + usize::from(documents)) {
             0 => random::line(&mut rng),
             1 => random::inline(&mut rng),

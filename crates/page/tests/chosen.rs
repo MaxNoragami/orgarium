@@ -144,94 +144,100 @@ const LEFT: [bool; 4] = [true, false, false, true];
 const RIGHT: [bool; 4] = [false, true, true, false];
 const ALL: [bool; 4] = [true; 4];
 
-#[test]
-fn a_range_ends_in_caps_that_face_the_band_and_a_lone_day_is_a_circle() {
+/// A range, its ends, and the shapes of their caps: a lone day is a circle.
+type Caps = (
+    &'static str,
+    &'static str,
+    &'static str,
+    [bool; 4],
+    [bool; 4],
+);
+
+const CAPS: [Caps; 4] = [
+    (
+        "Trip <2026-12-03 Thu>--<2026-12-09 Wed> here\n",
+        "2026-12-03",
+        "2026-12-09",
+        LEFT,
+        RIGHT,
+    ),
     // Sun 6 ends one week and Tue 8 is in the next: the band wraps.
-    for (org, start, end, a, b) in [
-        (
-            "Trip <2026-12-03 Thu>--<2026-12-09 Wed> here\n",
-            "2026-12-03",
-            "2026-12-09",
-            LEFT,
-            RIGHT,
-        ),
-        (
-            "Trip <2026-12-06 Sun>--<2026-12-08 Tue> here\n",
-            "2026-12-06",
-            "2026-12-08",
-            LEFT,
-            RIGHT,
-        ),
-        (
-            "Trip <2026-12-10 Thu>--<2026-12-10 Thu> here\n",
-            "2026-12-10",
-            "2026-12-10",
-            ALL,
-            ALL,
-        ),
-        (
-            "Trip <2026-12-10 Thu> here\n",
-            "2026-12-10",
-            "2026-12-10",
-            ALL,
-            ALL,
-        ),
-    ] {
+    (
+        "Trip <2026-12-06 Sun>--<2026-12-08 Tue> here\n",
+        "2026-12-06",
+        "2026-12-08",
+        LEFT,
+        RIGHT,
+    ),
+    (
+        "Trip <2026-12-10 Thu>--<2026-12-10 Thu> here\n",
+        "2026-12-10",
+        "2026-12-10",
+        ALL,
+        ALL,
+    ),
+    (
+        "Trip <2026-12-10 Thu> here\n",
+        "2026-12-10",
+        "2026-12-10",
+        ALL,
+        ALL,
+    ),
+];
+
+#[test]
+fn a_range_ends_in_caps_that_face_the_band_and_a_band_that_wraps_rounds_only_at_its_ends() {
+    for (org, start, end, a, b) in CAPS {
         let mut cx = app();
         let (_, cx) = open_on(&mut cx, org);
-        assert_eq!(
-            round(chosen(cx, &format!("day-{start}")).corners),
-            a,
-            "{org}"
-        );
+        let first = round(chosen(cx, &format!("day-{start}")).corners);
+        assert_eq!(first, a, "{org}");
         assert_eq!(round(chosen(cx, &format!("day-{end}")).corners), b, "{org}");
+        let mut bars = drawn_band(cx);
+        if bars.len() > 1 {
+            bars.sort_by(|x, y| x.bounds.top().partial_cmp(&y.bounds.top()).unwrap());
+            let shapes: Vec<_> = bars.iter().map(|b| round(b.corners)).collect();
+            assert_eq!(
+                shapes,
+                vec![LEFT, RIGHT],
+                "flat off the week's edge: {bars:?}"
+            );
+        }
     }
 }
 
-#[test]
-fn a_band_that_wraps_runs_flat_off_the_week_edge_and_rounds_at_its_ends() {
-    let mut cx = app();
-    let (_, cx) = open_on(&mut cx, "Trip <2026-12-06 Sun>--<2026-12-08 Tue> here\n");
-    let mut bars = drawn_band(cx);
-    bars.sort_by(|x, y| x.bounds.top().partial_cmp(&y.bounds.top()).unwrap());
-    let shapes: Vec<_> = bars.iter().map(|b| round(b.corners)).collect();
-    assert_eq!(shapes, vec![LEFT, RIGHT], "{bars:?}");
-}
-
-#[test]
-fn the_cursor_on_a_range_end_darkens_its_cap() {
-    let mut cx = app();
-    let (_, cx) = open_on(&mut cx, "Trip <2026-12-03 Thu>--<2026-12-09 Wed> here\n");
-    for key in ["right", "left"] {
-        let k = gpui::Keystroke::parse(key).unwrap();
-        cx.simulate_event(gpui::KeyDownEvent {
-            keystroke: k.clone(),
-            is_held: false,
-            prefer_character_input: false,
-        });
-        cx.simulate_event(gpui::KeyUpEvent { keystroke: k });
-    }
-    let marks = marks_on(cx, "day-2026-12-03");
-    assert_eq!(marks.len(), 1, "{marks:?}");
-    assert_eq!(marks[0].why, Why::ChosenCursor);
-    assert_eq!(round(marks[0].corners), LEFT);
-}
-
-#[test]
-fn while_the_keys_pick_an_end_the_previewed_end_shows_the_cursor_in_its_cap() {
-    let mut cx = app();
-    let (_, cx) = open_on(&mut cx, "Trip <2026-12-03 Thu>--<2026-12-09 Wed> here\n");
-    click(cx, "edit-end");
-    let k = gpui::Keystroke::parse("right").unwrap();
+/// Press and release `key` as the platform sends it.
+fn press(cx: &mut gpui::VisualTestContext, key: &str) {
+    let k = gpui::Keystroke::parse(key).unwrap();
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke: k.clone(),
         is_held: false,
         prefer_character_input: false,
     });
     cx.simulate_event(gpui::KeyUpEvent { keystroke: k });
-    let marks = marks_on(cx, "day-2026-12-10");
+}
+
+/// The one mark on the day `d`, the cursor in its cap: its corners.
+fn cursor_cap(cx: &mut gpui::VisualTestContext, d: &str) -> [bool; 4] {
+    let marks = marks_on(cx, &format!("day-{d}"));
     assert_eq!(marks.len(), 1, "{marks:?}");
-    assert_eq!(marks[0].why, Why::ChosenCursor);
-    assert_eq!(round(marks[0].corners), RIGHT);
+    assert_eq!(marks[0].why, Why::ChosenCursor, "{d}");
+    round(marks[0].corners)
+}
+
+#[test]
+fn the_cursor_on_a_range_end_or_a_previewed_end_darkens_its_cap() {
+    let mut cx = app();
+    let (_, cx) = open_on(&mut cx, CAPS[0].0);
+    press(cx, "right");
+    press(cx, "left");
+    assert_eq!(cursor_cap(cx, "2026-12-03"), LEFT);
+    click(cx, "edit-end");
+    press(cx, "right");
+    assert_eq!(
+        cursor_cap(cx, "2026-12-10"),
+        RIGHT,
+        "the end the keys preview"
+    );
     assert_eq!(round(chosen(cx, "day-2026-12-03").corners), LEFT);
 }

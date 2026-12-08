@@ -1,54 +1,10 @@
-//! Picker rules found in review: a planning type taken by another item,
-//! Shift back to one day, the current tab, All day, and dates written
-//! between multibyte text or as new.
+//! Picker rules found in review that the window adds to the picker's
+//! oracle in `src/picker/props.rs`: the current tab, Enter after All day,
+//! and dates written between multibyte text or as new.
 mod common;
 use common::app;
 use common::pick::*;
 use gpui::VisualTestContext;
-
-fn now(view: &gpui::Entity<note_page::TextPage>, cx: &mut VisualTestContext) -> String {
-    view.read_with(cx, |v, _| v.picking()).unwrap()
-}
-
-#[test]
-fn a_type_another_item_has_is_not_offered_and_a_retag_is_one_edit() {
-    let note = "* Report\nDEADLINE: <2026-11-28 Sat> SCHEDULED: <2026-11-20 Fri>\n";
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, note);
-    click(cx, "kind");
-    click(cx, "kind-scheduled");
-    click(cx, "date-done");
-    assert_eq!(org(&view, cx), note, "the scheduled date stays");
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, note);
-    click(cx, "kind");
-    click(cx, "kind-closed");
-    click(cx, "date-done");
-    assert_eq!(
-        org(&view, cx),
-        "* Report\nCLOSED: [2026-11-28 Sat] SCHEDULED: <2026-11-20 Fri>\n",
-        "retagged in place"
-    );
-    cx.simulate_keystrokes("ctrl-z");
-    assert_eq!(org(&view, cx), note, "one undo step");
-}
-
-#[test]
-fn shift_back_to_one_day_edits_the_start_again() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
-    cx.simulate_keystrokes("shift-right shift-left right enter");
-    assert_eq!(org(&view, cx), "Trip <2026-11-21 Sat> here\n");
-}
-
-#[test]
-fn shift_with_the_arrows_extends_only_among_days() {
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
-    click(cx, "calendar-month");
-    cx.simulate_keystrokes("shift-right shift-down");
-    assert_eq!(now(&view, cx), "<2026-11-20 Fri>", "months are not days");
-}
 
 #[test]
 fn a_click_on_the_current_tab_gives_its_control_the_keys() {
@@ -57,26 +13,6 @@ fn a_click_on_the_current_tab_gives_its_control_the_keys() {
     click(cx, "picker-date");
     cx.simulate_keystrokes("right enter");
     assert_eq!(org(&view, cx), "Trip <2026-11-21 Sat> here\n");
-}
-
-#[test]
-fn all_day_waits_for_done_like_every_other_edit() {
-    let note = "Meet <2026-11-28 Sat 10:00-11:30> here\n";
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, note);
-    click(cx, "picker-time");
-    click(cx, "no-time");
-    assert!(picking(&view, cx), "still open");
-    assert_eq!(now(&view, cx), "<2026-11-28 Sat>");
-    assert_eq!(org(&view, cx), note);
-    cx.simulate_keystrokes("escape");
-    assert_eq!(org(&view, cx), note, "Escape drops it");
-    let mut cx = app();
-    let (view, cx) = open_on(&mut cx, note);
-    click(cx, "picker-time");
-    click(cx, "no-time");
-    click(cx, "date-done");
-    assert_eq!(org(&view, cx), "Meet <2026-11-28 Sat> here\n");
 }
 
 #[test]

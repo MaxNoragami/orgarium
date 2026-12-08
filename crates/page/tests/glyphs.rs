@@ -250,7 +250,7 @@ fn no_control_shows_a_character_as_an_icon() {
 }
 
 #[test]
-fn glyphs_in_control_content_are_caught_escaped_or_as_chars() {
+fn glyphs_in_control_content_are_caught_and_prose_comments_and_named_exceptions_pass() {
     let caught = [
         r#"Button::new("x", "×", p)"#,
         r#"Button::new("x", "\u{25BE}", p)"#,
@@ -265,10 +265,6 @@ fn glyphs_in_control_content_are_caught_escaped_or_as_chars() {
     for src in caught {
         assert_eq!(glyphs("page/src/view.rs", src).len(), 1, "{src}");
     }
-}
-
-#[test]
-fn prose_comments_and_named_exceptions_pass() {
     let fine = [
         r#"Button::new("x", "2 × 3", p)"#,
         r#"let s = "2 × 3 and 4 → 5";"#,
@@ -292,13 +288,4 @@ fn prose_comments_and_named_exceptions_pass() {
         1,
         "and its literal"
     );
-}
-
-#[test]
-fn literals_keep_their_lines() {
-    let src = "let a = 1;\nlet b = \"one\\\n  two\";\nlet c = \"×\";\n";
-    let lits = literals(src);
-    assert_eq!(lits.len(), 2);
-    assert_eq!((lits[0].line, lits[0].text.as_str()), (2, "onetwo"));
-    assert_eq!(lits[1].line, 4);
 }

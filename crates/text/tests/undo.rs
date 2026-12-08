@@ -202,7 +202,7 @@ fn follow(s: &mut Snapshots, act: &Act, before: (String, Selection), was: &Note,
 fn undo_and_redo_give_the_texts_of_whole_snapshots() {
     let seeds = testkit::seeds();
     let mut rng = Rng::new(11);
-    for case in 0..testkit::cases(300) {
+    for case in 0..testkit::cases(60, 3000) {
         let start = match rng.below(2) {
             0 => random::document(&mut rng, 12),
             _ => seeds[rng.below(seeds.len())].clone(),
