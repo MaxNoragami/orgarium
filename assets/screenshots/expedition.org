@@ -1,16 +1,12 @@
-#+author: Orgarium
-#+startup: overview
 * TODO [#A] Prepare the river expedition :travel:outdoor:
-DEADLINE: <2025-07-04 Fri 09:00>
+DEADLINE: <2026-12-11 Fri 09:00>
 The group meets at the *northern boathouse* before sunrise, and /nobody/ paddles alone.
 Bring ~waterproof~ bags for anything that must stay dry.
-The trip runs <2025-07-08 Tue>--<2025-07-11 Fri>.
+The trip runs <2026-12-15 Tue>--<2026-12-18 Fri>.
 
 ** Equipment
 - [ ] two canoes with spare paddles
-- [ ] first aid kit
-  - [X] bandages and tape
-  - [ ] water purification tablets
+- [X] first aid kit
 - [ ] a laminated map of the lower valley
 
 ** Route
@@ -21,7 +17,3 @@ The trip runs <2025-07-08 Tue>--<2025-07-11 Fri>.
 #+begin_quote
 The river is everywhere at once: at the source and at the mouth.
 #+end_quote
-
-** DONE Book the campsite :admin:
-SCHEDULED: <2025-06-20 Fri>
-Confirmed by phone with the warden, who asked us to leave the meadow untouched.
