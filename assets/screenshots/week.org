@@ -1,0 +1,15 @@
+* TODO [#A] Renew the passport :errand:
+DEADLINE: <2026-12-10 Thu>
+The photo booth at the station takes cards; bring the old passport.
+
+* TODO Call the plumber about the boiler :home:
+- [X] find last year's invoice
+- [ ] ask about the annual service
+
+* TODO [#B] Plan Lena's birthday dinner :family:
+SCHEDULED: <2026-12-12 Sat 19:00>
+1. Book the table by the window
+2. Order the cake on Thursday
+
+* DONE Return the library books
+CLOSED: [2026-12-07 Mon 18:05]

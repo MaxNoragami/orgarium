@@ -1,0 +1,20 @@
+* Goals for the quarter :planning:q1:
+Ship the sync preview to the *beta group* by the end of February, and keep the release train weekly.
+
+* TODO [#A] Draft the roadmap :roadmap:
+DEADLINE: <2027-01-15 Fri>
+- [X] collect requests from support
+- [X] group them by theme
+- [ ] estimate the three largest
+- [ ] review with the team
+
+* TODO Hire a second designer
+SCHEDULED: <2027-01-11 Mon>
+The brief is in [[file:Meetings/Design review.org][the design review]].
+
+* DONE Close the autumn milestones
+CLOSED: [2026-12-04 Fri 17:20]
+
+* Risks
+1. The import format may change upstream
+2. Two people are away in March
