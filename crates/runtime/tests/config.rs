@@ -108,11 +108,11 @@ fn adding_a_listed_folder_by_another_spelling_or_a_nesting_one_changes_nothing()
     assert!(file.add_notebook(&home.join("notes")).unwrap());
     let before = fs::read_to_string(&file.path).unwrap();
     assert!(!file.add_notebook(&home.join("notes/./x/..")).unwrap());
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut cases = vec![
         ("notes/work", "is inside the notebook"),
         ("", "holds the notebook"),
     ];
-    // A link to a folder inside the notebook is that folder, wherever the link is.
     #[cfg(unix)]
     {
         fs::create_dir_all(home.join("notes/work")).unwrap();
@@ -129,7 +129,6 @@ fn adding_a_listed_folder_by_another_spelling_or_a_nesting_one_changes_nothing()
     assert!(file.add_notebook(&home.join("notes2")).unwrap());
 }
 
-/// Each pair of listed folders where one is inside the other, as the paths are written in the file.
 #[test]
 fn nested_notebooks_are_found_by_whole_folders() {
     let cases: [(&str, &[(&str, &str)]); 6] = [
