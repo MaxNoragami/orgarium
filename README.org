@@ -38,13 +38,29 @@ This checks and installs the latest release for x86_64 or aarch64: ~orgarium~ in
 curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh -s -- --uninstall
 #+end_src
 
+** NixOS and Nix
+
+#+begin_src sh
+nix run github:andyp1xe1/orgarium
+#+end_src
+
+Or install it from your flake:
+
+#+begin_src nix
+inputs.orgarium.url = "github:andyp1xe1/orgarium/vX.Y.Z";
+# in your NixOS configuration
+environment.systemPackages = [ inputs.orgarium.packages.${pkgs.system}.default ];
+#+end_src
+
+Nix builds it from source, which takes a few minutes the first time. The Linux release above runs on NixOS only with ~programs.nix-ld~ and the libraries listed in ~packaging/nix/package.nix~.
+
 ** Windows
 
 Download and run the ~windows-setup.exe~ installer from the [[https://github.com/andyp1xe1/orgarium/releases/latest][latest release]]. It installs for your user, without administrator rights, and puts ~orgarium~ on your ~PATH~.
 
 ** From source
 
-You need Rust and the libraries GPUI uses; ~shell.nix~ lists them for Linux.
+You need Rust and the libraries GPUI uses; ~packaging/nix/package.nix~ lists them for Linux, and ~nix develop~ provides them.
 
 #+begin_src sh
 git clone https://github.com/andyp1xe1/orgarium
