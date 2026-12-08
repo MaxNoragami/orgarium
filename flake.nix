@@ -1,6 +1,13 @@
 {
   description = "Orgarium, an editor for Org notes";
 
+  nixConfig = {
+    extra-substituters = [ "https://andyp1xe1.cachix.org" ];
+    extra-trusted-public-keys = [
+      "andyp1xe1.cachix.org-1:6RggMVk93ov0Qw1MlaPtFsRJGokYov3dH854SuJowJQ="
+    ];
+  };
+
   # Unstable, for the Rust that CI builds with.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

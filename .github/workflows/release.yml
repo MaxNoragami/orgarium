@@ -69,6 +69,10 @@ jobs:
           path: target/dist/*.exe
           if-no-files-found: error
 
+  nix:
+    uses: ./.github/workflows/nix.yml
+    secrets: inherit
+
   release:
     if: github.ref_type == 'tag'
     needs: [version, linux, windows]

@@ -1,6 +1,4 @@
-# Build the Nix package when something it depends on changes, so the flake
-# keeps working between releases. A full build takes a while, so other
-# changes skip it.
+# Build the Nix package when its inputs change; release.yml calls it for each tag.
 name: Nix
 
 on:
@@ -30,20 +28,30 @@ on:
       - crates/*/build.rs
       - .github/workflows/nix.yml
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
+# Keyed by the caller too, so a release doesn't cancel a build of main.
 concurrency:
-  group: nix-${{ github.ref }}
+  group: ${{ github.workflow }}-nix-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v16
+        with:
+          name: andyp1xe1
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ github.event_name == 'pull_request' }}
       - run: nix flake check
       - run: nix build -L .#orgarium
       - name: Check that the package runs and carries its menu entry

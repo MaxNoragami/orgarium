@@ -52,7 +52,7 @@ inputs.orgarium.url = "github:andyp1xe1/orgarium/vX.Y.Z";
 environment.systemPackages = [ inputs.orgarium.packages.${pkgs.system}.default ];
 #+end_src
 
-Nix builds it from source, which takes a few minutes the first time. The Linux release above runs on NixOS only with ~programs.nix-ld~ and the libraries listed in ~packaging/nix/package.nix~.
+Nix builds it from source, which takes a few minutes the first time. Every release is also in the [[https://andyp1xe1.cachix.org][andyp1xe1.cachix.org]] cache: ~nix run~ asks whether to use it, and a flake input doesn't, so for NixOS add it to ~nix.settings.substituters~ and ~nix.settings.trusted-public-keys~ (the key is in ~flake.nix~). With the cache, Nix downloads a release instead of building it.
 
 ** Windows
 
