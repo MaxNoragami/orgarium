@@ -365,8 +365,10 @@ fn math_dollar(src: &mut Source, i: usize) -> Option<Found> {
     Some(Found::Atom(kind, k + 2))
 }
 
-pub(crate) const PRE: &str = "-('\"{";
-pub(crate) const POST: &str = "-.,;:!?'\")}\\[";
+/// What may stand before an emphasis opener, besides whitespace.
+pub const PRE: &str = "-('\"{";
+/// What may stand after an emphasis closer, besides whitespace.
+pub const POST: &str = "-.,;:!?'\")}\\[";
 
 /// `s[plain..i]` without a zero-width space that only separates it from an opening delimiter.
 fn unseparated(s: &str, plain: usize, i: usize) -> &str {
@@ -388,7 +390,7 @@ pub(crate) fn needs_separator_after(c: char) -> bool {
 }
 
 /// Whitespace for emphasis borders; Org treats a zero-width space as one.
-pub(crate) fn is_ws(c: char) -> bool {
+pub fn is_ws(c: char) -> bool {
     c.is_whitespace() || c == '\u{200B}'
 }
 

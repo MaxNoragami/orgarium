@@ -19,6 +19,7 @@ mod todo;
 mod write;
 
 pub use heading::{HeadingParts, heading_parts, priority_text};
+pub use inline::{POST as MARK_POST, PRE as MARK_PRE, is_ws as is_mark_space};
 pub use lines::{columns, width};
 use org_model::{Document, Priority, Rich, Table, Timestamp};
 pub use parse::Context;
