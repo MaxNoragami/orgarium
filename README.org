@@ -3,7 +3,8 @@
 
 Orgarium is a desktop app for reading and editing Org-mode files. It renders headings, lists, checkboxes, timestamps and links as interactive elements and saves your changes back to the ~.org~ file as plain Org text.
 
-#+html: <p align="center"><img src="assets/screenshots/drawer.png" alt="A notebook's drawer floating over a note" width="49%"/> <img src="assets/screenshots/picker-range.png" alt="A note with the date picker open on a date range" width="49%"/></p>
+#+html: <p align="center"><img src="assets/screenshots/notebook-pinned.png" alt="A note with its notebook's drawer pinned beside it" width="49%"/> <img src="assets/screenshots/picker-range.png" alt="A note with the date picker open on a date range" width="49%"/></p>
+#+html: <p align="center"><img src="assets/screenshots/notebook-page.png" alt="A notebook's page, listing its notes with their tags" width="49%"/> <img src="assets/screenshots/state-menu.png" alt="A heading's state menu open in a note" width="49%"/></p>
 
 - Notes are ordinary ~.org~ files. The text Orgarium writes matches what Emacs writes, so both can edit the same files.
 - A native app written in Rust on [[https://www.gpui.rs][GPUI]], the GPU-rendered UI framework behind the Zed editor.

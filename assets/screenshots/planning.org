@@ -1,4 +1,4 @@
-* Goals for the quarter                                    :planning:q1:
+* Goals for the quarter :planning:q1:
 Ship the sync preview to the *beta group* by the end of February, and keep the release train weekly.
 
 * TODO [#A] Draft the roadmap :roadmap:
