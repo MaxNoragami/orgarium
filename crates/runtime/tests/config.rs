@@ -1,4 +1,6 @@
 //! The user's config: reading the listed notebooks, reporting a broken file, and editing in place.
+#[path = "config/tabs.rs"]
+mod tabs;
 
 use runtime::{Config, ConfigFile, ListedNotebook, Nested, Problem};
 use std::fs;
