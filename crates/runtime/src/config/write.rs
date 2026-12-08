@@ -88,7 +88,7 @@ impl ConfigFile {
                 }
                 let entry = loaded.at[k];
                 let table = tabs(&mut doc).get_mut(entry).expect("parsed");
-                match self.narrow(table, root) {
+                match narrow(table, view, root) {
                     None => {
                         gone.push(entry);
                         removal.views_gone.push(view.clone());
@@ -179,25 +179,25 @@ impl ConfigFile {
 
     fn view_entry(&self, query: &Query, place: Option<&Place>, look: &Look) -> io::Result<Table> {
         let mut t = Table::new();
+        let mut default = None;
         match &query.sources {
             Sources::All => {}
             Sources::Folders(folders) if folders.is_empty() => {
                 return Err(refused("a view reads from one folder or more"));
             }
             Sources::Folders(folders) if folders.len() == 1 => {
-                t.insert("in", value(self.shown(&folders[0])?));
+                t.insert("in", value(self.shown(&folders[0].path())?));
+                default = query.filter.is_none().then_some(&folders[0]);
             }
             Sources::Folders(folders) => {
-                let shown = folders.iter().map(|f| self.shown(f));
+                let shown = folders.iter().map(|f| self.shown(&f.path()));
                 t.insert("in", value(shown.collect::<io::Result<Array>>()?));
             }
         }
         if let Some(filter) = &query.filter {
             t.insert("filter", value(filter));
         }
-        let folder_view =
-            matches!(&query.sources, Sources::Folders(f) if f.len() == 1) && query.filter.is_none();
-        if let Some(place) = place.filter(|_| !folder_view) {
+        if let Some(place) = place.filter(|p| Some(*p) != default) {
             t.insert("place", value(self.shown(&place.path())?));
         }
         for (key, text) in [("name", &look.name), ("theme", &look.theme)] {
@@ -207,37 +207,34 @@ impl ConfigFile {
         }
         Ok(t)
     }
+}
 
-    /// None when nothing the view reads is left; else whether it changed.
-    fn narrow(&self, table: &mut Table, root: &Path) -> Option<bool> {
-        let gone = |s: &str| inside(&self.expand(s), root);
-        let mut changed = false;
-        match table.get_mut("in") {
-            Some(Item::Value(Value::String(s))) if gone(s.value()) => return None,
-            Some(Item::Value(Value::Array(list))) => {
-                let before = list.len();
-                list.retain(|v| !v.as_str().is_some_and(gone));
-                if list.is_empty() {
-                    return None;
-                }
-                changed = list.len() != before;
+/// None when nothing the view reads is left; else whether it changed.
+fn narrow(table: &mut Table, view: &Tab, root: &Path) -> Option<bool> {
+    let Tab::View { query, place, .. } = view else {
+        return Some(false);
+    };
+    let mut changed = false;
+    if let Sources::Folders(sources) = &query.sources {
+        let gone: Vec<_> = (0..sources.len())
+            .filter(|i| sources[*i].notebook == root)
+            .collect();
+        if gone.len() == sources.len() {
+            return None;
+        }
+        if let Some(Item::Value(Value::Array(list))) = table.get_mut("in") {
+            for i in gone.iter().rev() {
+                list.remove(*i);
             }
-            _ => {}
+            list.fmt();
         }
-        if table.get("place").and_then(Item::as_str).is_some_and(gone) {
-            table.remove("place");
-            changed = true;
-        }
-        let one = match table.get("in") {
-            Some(Item::Value(Value::Array(list))) => list.len() == 1,
-            in_ => in_.is_some(),
-        };
-        // Left with one folder and no filter, it is a folder view, whose place is its folder.
-        if changed && one && !table.contains_key("filter") {
-            table.remove("place");
-        }
-        Some(changed)
+        changed = !gone.is_empty();
     }
+    if table.contains_key("place") && place.as_ref().is_some_and(|p| p.notebook == root) {
+        table.remove("place");
+        changed = true;
+    }
+    Some(changed)
 }
 
 /// The file writes tables in the order of their positions, so the tabs take their slots in their own order.

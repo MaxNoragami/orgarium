@@ -62,26 +62,8 @@ fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
     let cases = [
         ("[[tab]\n", "line 1"),
         ("tab = 1\n", "write each tab as a [[tab]] table"),
-        ("[[tab]]\nnotebook = 3\n", "tab 1: notebook is not a string"),
-        ("[[tab]]\nnotebook = \"\"\n", "tab 1: notebook is empty"),
-        ("[[tab]]\nin = 3\n", "tab 1: in is not a string or a list"),
-        (
-            "[[tab]]\nin = [\"a\", 1]\n",
-            "tab 1: in is not a string or a list",
-        ),
-        ("[[tab]]\nin = []\n", "tab 1: in is empty"),
-        ("[[tab]]\nin = \"\"\n", "tab 1: in is empty"),
-        ("[[tab]]\nfilter = 2\n", "tab 1: filter is not a string"),
-        ("notebooks = 1\n", "notebooks is not a string"),
-        ("inbox = \"\"\n", "inbox is empty"),
-        (
-            "[[tab]]\nnotebook = \"a\"\ntheme = 1\n",
-            "tab 1: theme is not a string",
-        ),
-        (
-            "[[tab]]\nnotebook = \"a\"\n[[tab]]\nnotebook = \"b\"\nname = true\n",
-            "tab 2: name is not a string",
-        ),
+        ("notebooks = 1\n", "expected a string\nin `notebooks`"),
+        ("inbox = [\"a\"]\n", "inbox"),
     ];
     let (dir, file) = setup();
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();

@@ -39,7 +39,7 @@ pub struct Query {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sources {
-    Folders(Vec<PathBuf>),
+    Folders(Vec<Place>),
     All,
 }
 
