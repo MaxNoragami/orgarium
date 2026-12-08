@@ -1,4 +1,4 @@
-use super::model::{Config, Place, Problem, Removal, Sources, Tab, View};
+use super::model::{Config, Look, Place, Problem, Query, Removal, Sources, Tab, inside};
 use super::nest::{nested, resolve_folder};
 use super::{ConfigFile, normalize};
 use std::io::{self, ErrorKind};
@@ -48,18 +48,14 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
-    pub fn add_view(&self, view: &View) -> io::Result<()> {
+    pub fn add_view(&self, query: &Query, place: Option<&Place>, look: &Look) -> io::Result<()> {
         let mut doc = self.read()?;
         self.parse(&doc)?;
-        let entry = self.view_entry(view)?;
+        let entry = self.view_entry(query, place, look)?;
         let list = tabs(&mut doc);
         list.push(entry);
         let n = list.len();
-        let problem = self
-            .parse(&doc)?
-            .config
-            .problems
-            .into_iter()
+        let problem = (self.parse(&doc)?.config.problems.into_iter())
             .find(|p| matches!(p, Problem::Tab { n: m, .. } if *m == n));
         match problem {
             Some(problem) => Err(refused(problem)),
@@ -78,6 +74,7 @@ impl ConfigFile {
             .cloned()
             .ok_or_else(|| no_tab(index))?;
         let mut gone = vec![loaded.at[index]];
+        let mut changed = Vec::new();
         let mut removal = Removal {
             tab,
             views_gone: Vec::new(),
@@ -85,29 +82,38 @@ impl ConfigFile {
             inbox_moves: false,
         };
         if let Tab::Notebook { root, .. } = &removal.tab {
-            for (k, after) in config.cascade(root) {
-                let Tab::View(before) = &config.tabs[k] else {
-                    unreachable!("cascade lists views")
-                };
+            for (k, view) in config.tabs.iter().enumerate() {
+                if !matches!(view, Tab::View { .. }) {
+                    continue;
+                }
                 let entry = loaded.at[k];
-                match after {
+                let table = tabs(&mut doc).get_mut(entry).expect("parsed");
+                match self.narrow(table, root) {
                     None => {
                         gone.push(entry);
-                        removal.views_gone.push(before.clone());
+                        removal.views_gone.push(view.clone());
                     }
-                    Some(after) => {
-                        let table = tabs(&mut doc).get_mut(entry).expect("parsed");
-                        self.narrow(table, root, before);
-                        removal.views_changed.push((before.clone(), after));
-                    }
+                    Some(true) => changed.push((k, entry)),
+                    Some(false) => {}
                 }
             }
             removal.inbox_moves = move_inbox(&mut doc, config, root);
         }
         gone.sort_unstable();
         let list = tabs(&mut doc);
-        for entry in gone.into_iter().rev() {
-            list.remove(entry);
+        for entry in gone.iter().rev() {
+            list.remove(*entry);
+        }
+        let after = self.parse(&doc)?;
+        for (k, entry) in changed {
+            let entry = entry - gone.iter().filter(|g| **g < entry).count();
+            let now = after
+                .at
+                .iter()
+                .position(|e| *e == entry)
+                .expect("still valid");
+            let pair = (config.tabs[k].clone(), after.config.tabs[now].clone());
+            removal.views_changed.push(pair);
         }
         self.write(&doc)?;
         Ok(removal)
@@ -147,7 +153,7 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
-    /// Name the notebook tab for `folder`, or take its name away with none. True if the file changed.
+    /// True if the file changed.
     pub fn set_name(&self, folder: &Path, name: Option<&str>) -> io::Result<bool> {
         let mut doc = self.read()?;
         let loaded = self.parse(&doc)?;
@@ -171,44 +177,30 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
-    fn view_entry(&self, view: &View) -> io::Result<Table> {
+    fn view_entry(&self, query: &Query, place: Option<&Place>, look: &Look) -> io::Result<Table> {
         let mut t = Table::new();
-        let one = match &view.sources {
-            Sources::All => {
-                t.insert("in", value("*"));
-                false
+        match &query.sources {
+            Sources::All => {}
+            Sources::Folders(folders) if folders.is_empty() => {
+                return Err(refused("a view reads from one folder or more"));
             }
-            Sources::Notebooks(roots) if roots.is_empty() => {
-                return Err(refused("a view reads from one notebook or more"));
+            Sources::Folders(folders) if folders.len() == 1 => {
+                t.insert("in", value(self.shown(&folders[0])?));
             }
-            Sources::Notebooks(roots) if roots.len() == 1 => {
-                t.insert("in", value(self.shown(&roots[0])?));
-                true
-            }
-            Sources::Notebooks(roots) => {
-                let shown = roots.iter().map(|r| self.shown(r));
+            Sources::Folders(folders) => {
+                let shown = folders.iter().map(|f| self.shown(f));
                 t.insert("in", value(shown.collect::<io::Result<Array>>()?));
-                false
             }
-        };
-        let written = |p: &Place| match one {
-            true => relative(&p.dir),
-            false => self.shown(&p.notebook.join(&p.dir)),
-        };
-        if let Some(folder) = &view.folder {
-            t.insert("folder", value(written(folder)?));
         }
-        if let Some(filter) = &view.filter {
+        if let Some(filter) = &query.filter {
             t.insert("filter", value(filter));
         }
-        if let Some(place) = view
-            .place
-            .as_ref()
-            .filter(|p| Some(*p) != view.folder.as_ref())
-        {
-            t.insert("place", value(written(place)?));
+        let folder_view =
+            matches!(&query.sources, Sources::Folders(f) if f.len() == 1) && query.filter.is_none();
+        if let Some(place) = place.filter(|_| !folder_view) {
+            t.insert("place", value(self.shown(&place.path())?));
         }
-        for (key, text) in [("name", &view.look.name), ("theme", &view.look.theme)] {
+        for (key, text) in [("name", &look.name), ("theme", &look.theme)] {
             if let Some(text) = text {
                 t.insert(key, value(text));
             }
@@ -216,20 +208,35 @@ impl ConfigFile {
         Ok(t)
     }
 
-    fn narrow(&self, table: &mut Table, root: &Path, before: &View) {
-        let real = resolve_folder(root);
-        if let Some(Item::Value(Value::Array(list))) = table.get_mut("in") {
-            list.retain(|v| {
-                v.as_str()
-                    .is_none_or(|s| resolve_folder(&self.expand(s)) != real)
-            });
-            list.fmt();
-        }
-        for (key, place) in [("folder", &before.folder), ("place", &before.place)] {
-            if place.as_ref().is_some_and(|p| p.notebook == root) {
-                table.remove(key);
+    /// None when nothing the view reads is left; else whether it changed.
+    fn narrow(&self, table: &mut Table, root: &Path) -> Option<bool> {
+        let gone = |s: &str| inside(&self.expand(s), root);
+        let mut changed = false;
+        match table.get_mut("in") {
+            Some(Item::Value(Value::String(s))) if gone(s.value()) => return None,
+            Some(Item::Value(Value::Array(list))) => {
+                let before = list.len();
+                list.retain(|v| !v.as_str().is_some_and(gone));
+                if list.is_empty() {
+                    return None;
+                }
+                changed = list.len() != before;
             }
+            _ => {}
         }
+        if table.get("place").and_then(Item::as_str).is_some_and(gone) {
+            table.remove("place");
+            changed = true;
+        }
+        let one = match table.get("in") {
+            Some(Item::Value(Value::Array(list))) => list.len() == 1,
+            in_ => in_.is_some(),
+        };
+        // Left with one folder and no filter, it is a folder view, whose place is its folder.
+        if changed && one && !table.contains_key("filter") {
+            table.remove("place");
+        }
+        Some(changed)
     }
 }
 
@@ -248,7 +255,7 @@ fn order(list: &mut ArrayOfTables) {
 fn move_inbox(doc: &mut DocumentMut, config: &Config, root: &Path) -> bool {
     let first = config.notebooks().into_iter().next().map(|n| n.path);
     let moves = match &config.inbox {
-        Some(inbox) => resolve_folder(inbox).starts_with(resolve_folder(root)),
+        Some(inbox) => inside(inbox, root),
         None => first.as_deref() == Some(root),
     };
     if moves && config.inbox.is_some() {
@@ -262,16 +269,6 @@ fn tabs(doc: &mut DocumentMut) -> &mut ArrayOfTables {
         .or_insert(Item::ArrayOfTables(ArrayOfTables::new()))
         .as_array_of_tables_mut()
         .expect("checked by parse")
-}
-
-fn relative(dir: &Path) -> io::Result<String> {
-    let parts: Option<Vec<_>> = dir.components().map(|c| c.as_os_str().to_str()).collect();
-    parts.map(|p| p.join("/")).ok_or_else(|| {
-        refused(format!(
-            "{}: a TOML file can only name a folder in UTF-8",
-            dir.display()
-        ))
-    })
 }
 
 fn refused(msg: impl ToString) -> io::Error {

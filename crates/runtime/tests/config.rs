@@ -37,22 +37,16 @@ fn a_missing_file_lists_nothing_and_the_first_add_creates_it() {
 #[test]
 fn paths_expand_the_home_and_start_from_the_config_folder() {
     let (dir, file) = setup();
-    let text = "[[tab]]\nnotebook = \"~/notes\"\nname = \"Notes\"\ntheme = \"orange\"\n\n\
-                [[tab]]\nnotebook = \"~\"\n\n\
+    let text = "[[tab]]\nnotebook = \"~\"\nname = \"Home\"\ntheme = \"orange\"\n\n\
                 [[tab]]\nnotebook = \"docs/../wiki\"\n";
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
     fs::write(&file.path, text).unwrap();
     let home = dir.path().join("home");
     let notebooks = vec![
         ListedNotebook {
-            path: home.join("notes"),
-            name: Some("Notes".into()),
-            theme: Some("orange".into()),
-        },
-        ListedNotebook {
             path: home.clone(),
-            name: None,
-            theme: None,
+            name: Some("Home".into()),
+            theme: Some("orange".into()),
         },
         ListedNotebook {
             path: dir.path().join("config/orgarium/wiki"),
@@ -77,10 +71,7 @@ fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
         ),
         ("[[tab]]\nin = []\n", "tab 1: in is empty"),
         ("[[tab]]\nin = \"\"\n", "tab 1: in is empty"),
-        (
-            "[[tab]]\nin = \"*\"\nfilter = 2\n",
-            "tab 1: filter is not a string",
-        ),
+        ("[[tab]]\nfilter = 2\n", "tab 1: filter is not a string"),
         ("notebooks = 1\n", "notebooks is not a string"),
         ("inbox = \"\"\n", "inbox is empty"),
         (
@@ -136,22 +127,37 @@ fn adding_a_listed_folder_by_another_spelling_or_a_nesting_one_changes_nothing()
 }
 
 #[test]
-fn nested_notebooks_are_found_by_whole_folders() {
-    let cases: [(&str, &[(&str, &str)]); 6] = [
-        ("~/notes ~/work", &[]),
-        ("~/notes ~/notes2", &[]),
-        ("~/notes ~/notes/work", &[("notes", "notes/work")]),
-        ("~/notes/work/ ~/notes/", &[("notes", "notes/work")]),
-        ("~/notes ~/notes/.", &[]),
+fn a_notebook_tab_inside_another_or_repeating_one_is_left_out_and_reported() {
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a [&'a str]);
+    let cases: [Case; 7] = [
+        ("~/notes ~/work", &[], &["notes", "work"]),
+        ("~/notes ~/notes2", &[], &["notes", "notes2"]),
+        (
+            "~/notes ~/notes/work",
+            &[("notes", "notes/work")],
+            &["notes"],
+        ),
+        (
+            "~/notes/work/ ~/notes/",
+            &[("notes", "notes/work")],
+            &["notes"],
+        ),
+        (
+            "~/notes ~/b ~/notes/.",
+            &[("notes", "notes")],
+            &["notes", "b"],
+        ),
         (
             "~ ~/notes ~/notes/a/../work",
-            &[("", "notes"), ("", "notes/work"), ("notes", "notes/work")],
+            &[("", "notes"), ("", "notes/work")],
+            &[""],
         ),
+        ("~/a ~/a/b ~/a", &[("a", "a/b"), ("a", "a")], &["a"]),
     ];
     let (_dir, file) = setup();
     let home = file.home.clone().unwrap();
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
-    for (paths, pairs) in cases {
+    for (paths, pairs, kept) in cases {
         let text: String = paths
             .split(' ')
             .map(|p| format!("[[tab]]\nnotebook = \"{p}\"\n"))
@@ -164,9 +170,15 @@ fn nested_notebooks_are_found_by_whole_folders() {
                 inner: runtime::resolve_folder(&home.join(inner)),
             })
             .collect();
-        assert_eq!(runtime::nested(&listed(&file)), want, "{paths}");
+        let written: Vec<_> = paths
+            .split(' ')
+            .map(|p| home.join(&p[2.min(p.len())..]))
+            .collect();
+        assert_eq!(runtime::nested(&written), want, "{paths}");
         let problems: Vec<_> = want.into_iter().map(Problem::Nested).collect();
         assert_eq!(file.load().unwrap().problems, problems, "{paths}");
+        let kept: Vec<_> = kept.iter().map(|k| home.join(k)).collect();
+        assert_eq!(listed(&file), kept, "{paths}");
     }
 }
 

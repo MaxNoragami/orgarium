@@ -1,8 +1,8 @@
-use super::nest::Nested;
+use super::nest::{Nested, resolve_folder};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-/// What the config says. Paths have `~` expanded, start from the config's folder, and have `.` and `..` resolved.
+/// Paths have `~` expanded, start from the config's folder, and have `.` and `..` resolved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
     /// The `notebooks` key: where New notebook makes folders.
@@ -14,8 +14,15 @@ pub struct Config {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Tab {
-    Notebook { root: PathBuf, look: Look },
-    View(View),
+    Notebook {
+        root: PathBuf,
+        look: Look,
+    },
+    View {
+        query: Query,
+        place: Option<Place>,
+        look: Look,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,19 +32,14 @@ pub struct Look {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct View {
+pub struct Query {
     pub sources: Sources,
-    pub folder: Option<Place>,
     pub filter: Option<String>,
-    /// The `place` key, else the folder.
-    pub place: Option<Place>,
-    pub look: Look,
 }
 
-/// Each notebook is named by its tab's root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sources {
-    Notebooks(Vec<PathBuf>),
+    Folders(Vec<PathBuf>),
     All,
 }
 
@@ -73,10 +75,15 @@ pub struct ListedNotebook {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Removal {
     pub tab: Tab,
-    pub views_gone: Vec<View>,
-    /// Each view before and after.
-    pub views_changed: Vec<(View, View)>,
+    pub views_gone: Vec<Tab>,
+    pub views_changed: Vec<(Tab, Tab)>,
     pub inbox_moves: bool,
+}
+
+impl Place {
+    pub fn path(&self) -> PathBuf {
+        self.notebook.join(&self.dir)
+    }
 }
 
 impl Config {
@@ -89,54 +96,12 @@ impl Config {
                     name: look.name.clone(),
                     theme: look.theme.clone(),
                 }),
-                Tab::View(_) => None,
+                Tab::View { .. } => None,
             })
             .collect()
     }
-
-    /// The views reading without `root` changes, by index, with what is left of each.
-    pub(super) fn cascade(&self, root: &Path) -> Vec<(usize, Option<View>)> {
-        let mut out = Vec::new();
-        for (i, tab) in self.tabs.iter().enumerate() {
-            let Tab::View(view) = tab else { continue };
-            let after = view.without(root);
-            if after.as_ref() != Some(view) {
-                out.push((i, after));
-            }
-        }
-        out
-    }
 }
 
-impl View {
-    fn without(&self, root: &Path) -> Option<View> {
-        let sources = match &self.sources {
-            Sources::All => Sources::All,
-            Sources::Notebooks(roots) => {
-                let left: Vec<_> = roots
-                    .iter()
-                    .filter(|r| r.as_path() != root)
-                    .cloned()
-                    .collect();
-                if left.is_empty() {
-                    return None;
-                }
-                Sources::Notebooks(left)
-            }
-        };
-        let folder = self.folder.clone().filter(|p| p.notebook != root);
-        if folder.is_none() && self.filter.is_none() {
-            return None;
-        }
-        let place = match &self.place {
-            Some(p) if p.notebook == root => folder.clone(),
-            place => place.clone(),
-        };
-        Some(View {
-            sources,
-            folder,
-            place,
-            ..self.clone()
-        })
-    }
+pub(super) fn inside(path: &Path, root: &Path) -> bool {
+    resolve_folder(path).starts_with(resolve_folder(root))
 }

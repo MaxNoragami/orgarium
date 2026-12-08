@@ -9,36 +9,43 @@ pub struct Nested {
 
 impl std::fmt::Display for Nested {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "the notebook {} is inside the notebook {}, and notebooks do not nest",
-            self.inner.display(),
-            self.outer.display()
-        )
+        let (inner, outer) = (self.inner.display(), self.outer.display());
+        if self.inner == self.outer {
+            write!(f, "the notebook {inner} has a tab already")
+        } else {
+            write!(
+                f,
+                "the notebook {inner} is inside the notebook {outer}, and notebooks do not nest"
+            )
+        }
     }
 }
 
+/// The folders left out, each with the first one it is inside or repeats.
 pub fn nested(folders: &[PathBuf]) -> Vec<Nested> {
+    left_out(folders)
+        .into_iter()
+        .map(|(_, pair)| pair)
+        .collect()
+}
+
+pub(super) fn left_out(folders: &[PathBuf]) -> Vec<(usize, Nested)> {
     let folders: Vec<_> = folders.iter().map(|f| resolve_folder(f)).collect();
-    let mut pairs = Vec::new();
-    for (i, a) in folders.iter().enumerate() {
-        for b in &folders[i + 1..] {
-            let (outer, inner) = if a == b {
-                continue;
-            } else if b.starts_with(a) {
-                (a, b)
-            } else if a.starts_with(b) {
-                (b, a)
-            } else {
-                continue;
-            };
-            pairs.push(Nested {
+    let mut out = Vec::new();
+    for (j, inner) in folders.iter().enumerate() {
+        let outer = folders
+            .iter()
+            .enumerate()
+            .find(|(i, outer)| *i != j && inner.starts_with(outer) && (inner != *outer || *i < j));
+        if let Some((_, outer)) = outer {
+            let pair = Nested {
                 outer: outer.clone(),
                 inner: inner.clone(),
-            });
+            };
+            out.push((j, pair));
         }
     }
-    pairs
+    out
 }
 
 /// Resolves symlinks through the nearest existing ancestor, so a folder not made yet resolves too.

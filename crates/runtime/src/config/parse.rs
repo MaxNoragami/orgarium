@@ -1,8 +1,8 @@
-use super::model::{Config, Look, Place, Problem, Sources, Tab, View};
-use super::nest::{nested, resolve_folder};
-use super::{ConfigFile, normalize};
+use super::ConfigFile;
+use super::model::{Config, Look, Place, Problem, Query, Sources, Tab};
+use super::nest::{left_out, resolve_folder};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, Value};
 
 pub(super) struct Loaded {
@@ -18,17 +18,10 @@ enum Entry {
 }
 
 struct RawView {
-    sources: RawSources,
-    folder: Option<String>,
+    sources: Option<Vec<String>>,
     filter: Option<String>,
     place: Option<String>,
     look: Look,
-}
-
-enum RawSources {
-    One(String),
-    Many(Vec<String>),
-    All,
 }
 
 /// A notebook tab's root, and that folder resolved.
@@ -39,8 +32,8 @@ impl ConfigFile {
         let notebooks_folder = self.path_key(doc.get("notebooks"), "notebooks")?;
         let inbox = self.path_key(doc.get("inbox"), "inbox")?;
         let mut entries = Vec::new();
-        for (i, t) in self.tables(doc, "tab")?.iter().enumerate() {
-            entries.push(self.tab_entry(i + 1, t)?);
+        for (i, t) in self.tables(doc)?.iter().enumerate() {
+            entries.push(self.entry(i + 1, t)?);
         }
         let mut loaded = self.resolve(entries);
         loaded.config.notebooks_folder = notebooks_folder;
@@ -48,50 +41,62 @@ impl ConfigFile {
         Ok(loaded)
     }
 
-    fn tab_entry(&self, n: usize, t: &Table) -> io::Result<Entry> {
+    fn entry(&self, n: usize, t: &Table) -> io::Result<Entry> {
         let at = |key: &str| format!("tab {n}: {key}");
         let text = |key: &str| self.string(t.get(key), &at(key));
         let notebook = text("notebook")?;
         let sources = self.sources(t.get("in"), &at("in"))?;
+        let (filter, place) = (text("filter")?, text("place")?);
         let look = Look {
             name: text("name")?,
             theme: text("theme")?,
         };
-        Ok(match (notebook, sources) {
-            (Some(_), Some(_)) => Entry::Bad("a tab is a notebook or a view, not both".into()),
-            (None, None) => Entry::Bad("a tab needs notebook or in".into()),
-            (Some(root), None) if root.is_empty() => {
+        Ok(match notebook {
+            Some(root) if root.is_empty() => {
                 return Err(self.invalid(format!("{} is empty", at("notebook"))));
             }
-            (Some(root), None) => Entry::Notebook {
+            Some(_) if sources.is_some() || filter.is_some() || place.is_some() => {
+                Entry::Bad("a tab is a notebook or a view, not both".into())
+            }
+            Some(root) => Entry::Notebook {
                 root: self.expand(&root),
                 look,
             },
-            (None, Some(sources)) => Entry::View(RawView {
+            None if sources.is_none() && filter.is_none() => {
+                Entry::Bad("a tab needs notebook, in, or filter".into())
+            }
+            None => Entry::View(RawView {
                 sources,
-                folder: text("folder")?,
-                filter: text("filter")?,
-                place: text("place")?,
+                filter,
+                place,
                 look,
             }),
         })
     }
 
     fn resolve(&self, entries: Vec<Entry>) -> Loaded {
-        let roots: Vec<Root> = entries
-            .iter()
-            .filter_map(|e| match e {
-                Entry::Notebook { root, .. } => Some((root.clone(), resolve_folder(root))),
+        let notebooks: Vec<_> = (entries.iter().enumerate())
+            .filter_map(|(i, e)| match e {
+                Entry::Notebook { root, .. } => Some((i, root.clone())),
                 _ => None,
             })
             .collect();
-        let folders: Vec<_> = roots.iter().map(|r| r.0.clone()).collect();
-        let mut problems: Vec<_> = nested(&folders).into_iter().map(Problem::Nested).collect();
+        let folders: Vec<_> = notebooks.iter().map(|n| n.1.clone()).collect();
+        let mut out: Vec<_> = left_out(&folders)
+            .into_iter()
+            .map(|(k, pair)| (notebooks[k].0, Problem::Nested(pair)))
+            .collect();
+        let roots: Vec<Root> = notebooks
+            .iter()
+            .filter(|(i, _)| !out.iter().any(|(j, _)| i == j))
+            .map(|(_, root)| (root.clone(), resolve_folder(root)))
+            .collect();
         let (mut tabs, mut at) = (Vec::new(), Vec::new());
         for (i, entry) in entries.into_iter().enumerate() {
             let tab = match entry {
+                _ if out.iter().any(|(j, _)| *j == i) => continue,
                 Entry::Notebook { root, look } => Ok(Tab::Notebook { root, look }),
-                Entry::View(raw) => self.view(&raw, &roots).map(Tab::View),
+                Entry::View(raw) => self.view(raw, &roots),
                 Entry::Bad(why) => Err(why),
             };
             match tab {
@@ -99,9 +104,11 @@ impl ConfigFile {
                     tabs.push(tab);
                     at.push(i);
                 }
-                Err(why) => problems.push(Problem::Tab { n: i + 1, why }),
+                Err(why) => out.push((i, Problem::Tab { n: i + 1, why })),
             }
         }
+        out.sort_by_key(|(i, _)| *i);
+        let problems = out.into_iter().map(|(_, p)| p).collect();
         let config = Config {
             tabs,
             problems,
@@ -110,91 +117,66 @@ impl ConfigFile {
         Loaded { config, at }
     }
 
-    fn view(&self, raw: &RawView, roots: &[Root]) -> Result<View, String> {
-        let find = |written: &String| {
-            let resolved = resolve_folder(&self.expand(written));
-            let root = roots.iter().find(|r| r.1 == resolved);
-            root.cloned()
-                .ok_or_else(|| format!("in names {written:?}, which has no notebook tab"))
-        };
-        let (reads, relative) = match &raw.sources {
-            RawSources::All => (roots.to_vec(), false),
-            RawSources::One(written) => (vec![find(written)?], true),
-            RawSources::Many(written) => {
-                (written.iter().map(find).collect::<Result<_, _>>()?, false)
-            }
-        };
-        let place = |key: &str, written: &Option<String>| {
-            let place = written
-                .as_ref()
-                .map(|w| self.place(key, w, &reads, relative));
-            place.transpose()
-        };
-        let folder = place("folder", &raw.folder)?;
-        if folder.is_none() && raw.filter.is_none() {
-            return Err("a view needs a folder or a filter".into());
+    fn view(&self, raw: RawView, roots: &[Root]) -> Result<Tab, String> {
+        let mut folders = Vec::new();
+        let mut reads = Vec::new();
+        for written in raw.sources.iter().flatten() {
+            let folder = self.expand(written);
+            let place = locate(&folder, roots)
+                .ok_or_else(|| format!("in names {written:?}, which is in no notebook tab"))?;
+            folders.push(folder);
+            reads.push(place.notebook);
         }
-        let sources = match raw.sources {
-            RawSources::All => Sources::All,
-            _ => Sources::Notebooks(reads.iter().map(|r| r.0.clone()).collect()),
+        let folder_view = folders.len() == 1 && raw.filter.is_none();
+        let place = match &raw.place {
+            Some(_) if folder_view => return Err("a folder view's place is its folder".into()),
+            Some(written) => {
+                let place = locate(&self.expand(written), roots);
+                let readable = |p: &Place| raw.sources.is_none() || reads.contains(&p.notebook);
+                let place = place.filter(readable).ok_or_else(|| {
+                    format!("place {written:?} is not in a notebook the view reads from")
+                })?;
+                Some(place)
+            }
+            None if folder_view => locate(&folders[0], roots),
+            None => None,
         };
-        Ok(View {
-            sources,
-            place: place("place", &raw.place)?.or_else(|| folder.clone()),
-            folder,
-            filter: raw.filter.clone(),
-            look: raw.look.clone(),
+        let sources = match raw.sources {
+            None => Sources::All,
+            Some(_) => Sources::Folders(folders),
+        };
+        Ok(Tab::View {
+            query: Query {
+                sources,
+                filter: raw.filter,
+            },
+            place,
+            look: raw.look,
         })
     }
 
-    fn place(
-        &self,
-        key: &str,
-        written: &str,
-        reads: &[Root],
-        relative: bool,
-    ) -> Result<Place, String> {
-        let full = match reads {
-            [(root, _)] if relative => normalize(&root.join(written)),
-            _ => self.expand(written),
-        };
-        let resolved = resolve_folder(&full);
-        reads
-            .iter()
-            .find_map(|(root, real)| {
-                let dir = resolved.strip_prefix(real).ok()?;
-                Some(Place {
-                    notebook: root.clone(),
-                    dir: dir.to_path_buf(),
-                })
-            })
-            .ok_or_else(|| format!("{key} {written:?} is not in a notebook the view reads from"))
-    }
-
-    fn tables<'d>(&self, doc: &'d DocumentMut, key: &str) -> io::Result<Vec<&'d Table>> {
-        match doc.get(key) {
+    fn tables<'d>(&self, doc: &'d DocumentMut) -> io::Result<Vec<&'d Table>> {
+        match doc.get("tab") {
             None => Ok(Vec::new()),
             Some(Item::ArrayOfTables(list)) => Ok(list.iter().collect()),
-            Some(_) => Err(self.invalid(format!("{key}: write each {key} as a [[{key}]] table"))),
+            Some(_) => Err(self.invalid("tab: write each tab as a [[tab]] table")),
         }
     }
 
-    fn sources(&self, item: Option<&Item>, at: &str) -> io::Result<Option<RawSources>> {
+    fn sources(&self, item: Option<&Item>, at: &str) -> io::Result<Option<Vec<String>>> {
         let not = || self.invalid(format!("{at} is not a string or a list of them"));
-        let empty = || self.invalid(format!("{at} is empty"));
         let Some(item) = item else { return Ok(None) };
-        Ok(Some(match item.as_value().ok_or_else(not)? {
-            Value::String(s) if s.value() == "*" => RawSources::All,
-            Value::String(s) if s.value().is_empty() => return Err(empty()),
-            Value::String(s) => RawSources::One(s.value().clone()),
-            Value::Array(list) if list.is_empty() => return Err(empty()),
-            Value::Array(list) => RawSources::Many(
-                list.iter()
-                    .map(|v| v.as_str().map(str::to_owned).ok_or_else(not))
-                    .collect::<io::Result<_>>()?,
-            ),
+        let list = match item.as_value().ok_or_else(not)? {
+            Value::String(s) => vec![s.value().clone()],
+            Value::Array(list) => (list.iter())
+                .map(|v| v.as_str().map(str::to_owned).ok_or_else(not))
+                .collect::<io::Result<_>>()?,
             _ => return Err(not()),
-        }))
+        };
+        if list.is_empty() || list.iter().any(String::is_empty) {
+            return Err(self.invalid(format!("{at} is empty")));
+        }
+        Ok(Some(list))
     }
 
     fn path_key(&self, item: Option<&Item>, at: &str) -> io::Result<Option<PathBuf>> {
@@ -211,4 +193,14 @@ impl ConfigFile {
             Some(None) => Err(self.invalid(format!("{at} is not a string"))),
         }
     }
+}
+
+fn locate(folder: &Path, roots: &[Root]) -> Option<Place> {
+    let resolved = resolve_folder(folder);
+    roots.iter().find_map(|(root, real)| {
+        Some(Place {
+            notebook: root.clone(),
+            dir: resolved.strip_prefix(real).ok()?.to_path_buf(),
+        })
+    })
 }
