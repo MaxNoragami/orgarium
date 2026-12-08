@@ -234,7 +234,7 @@ fn a_folder_added_from_the_spine_is_listed_in_the_config_and_its_page_shows() {
     let listed: Vec<_> = config
         .load()
         .unwrap()
-        .notebooks
+        .notebooks()
         .into_iter()
         .map(|n| n.path)
         .collect();

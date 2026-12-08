@@ -1,5 +1,6 @@
 //! The user's config: reading the listed notebooks, reporting a broken file, and editing in place.
-use runtime::{Config, ConfigFile, ListedNotebook, Nested};
+
+use runtime::{Config, ConfigFile, ListedNotebook, Nested, Problem};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,7 @@ fn setup() -> (tempfile::TempDir, ConfigFile) {
 
 fn listed(file: &ConfigFile) -> Vec<PathBuf> {
     let config = file.load().unwrap();
-    config.notebooks.into_iter().map(|n| n.path).collect()
+    config.notebooks().into_iter().map(|n| n.path).collect()
 }
 
 #[test]
@@ -27,16 +28,16 @@ fn a_missing_file_lists_nothing_and_the_first_add_creates_it() {
     let notes = file.home.clone().unwrap().join("notes");
     assert!(file.add_notebook(&notes).unwrap());
     let text = fs::read_to_string(&file.path).unwrap();
-    assert_eq!(text, "[[notebook]]\npath = \"~/notes\"\n");
+    assert_eq!(text, "[[tab]]\nnotebook = \"~/notes\"\n");
     assert_eq!(listed(&file), [notes]);
 }
 
 #[test]
 fn paths_expand_the_home_and_start_from_the_config_folder() {
     let (dir, file) = setup();
-    let text = "[[notebook]]\npath = \"~/notes\"\nname = \"Notes\"\ntheme = \"orange\"\n\n\
-                [[notebook]]\npath = \"~\"\n\n\
-                [[notebook]]\npath = \"docs/../wiki\"\n";
+    let text = "[[tab]]\nnotebook = \"~/notes\"\nname = \"Notes\"\ntheme = \"orange\"\n\n\
+                [[tab]]\nnotebook = \"~\"\n\n\
+                [[tab]]\nnotebook = \"docs/../wiki\"\n";
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
     fs::write(&file.path, text).unwrap();
     let home = dir.path().join("home");
@@ -57,33 +58,36 @@ fn paths_expand_the_home_and_start_from_the_config_folder() {
             theme: None,
         },
     ];
-    assert_eq!(file.load().unwrap(), Config { notebooks });
+    assert_eq!(file.load().unwrap().notebooks(), notebooks);
 }
 
 #[test]
 fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
     let cases = [
-        ("[[notebook]\n", "line 1"),
+        ("[[tab]\n", "line 1"),
+        ("tab = 1\n", "write each tab as a [[tab]] table"),
+        ("[[tab]]\nnotebook = 3\n", "tab 1: notebook is not a string"),
+        ("[[tab]]\nnotebook = \"\"\n", "tab 1: notebook is empty"),
+        ("[[tab]]\nin = 3\n", "tab 1: in is not a string or a list"),
         (
-            "notebook = \"~/notes\"\n",
-            "write each notebook as a [[notebook]] table",
+            "[[tab]]\nin = [\"a\", 1]\n",
+            "tab 1: in is not a string or a list",
+        ),
+        ("[[tab]]\nin = []\n", "tab 1: in is empty"),
+        ("[[tab]]\nin = \"\"\n", "tab 1: in is empty"),
+        (
+            "[[tab]]\nin = \"*\"\nfilter = 2\n",
+            "tab 1: filter is not a string",
+        ),
+        ("notebooks = 1\n", "notebooks is not a string"),
+        ("inbox = \"\"\n", "inbox is empty"),
+        (
+            "[[tab]]\nnotebook = \"a\"\ntheme = 1\n",
+            "tab 1: theme is not a string",
         ),
         (
-            "[[notebook]]\ntheme = \"red\"\n",
-            "notebook 1: path is missing",
-        ),
-        (
-            "[[notebook]]\npath = \"a\"\n[[notebook]]\npath = 3\n",
-            "notebook 2: path is not a string",
-        ),
-        ("[[notebook]]\npath = \"\"\n", "notebook 1: path is empty"),
-        (
-            "[[notebook]]\npath = \"a\"\ntheme = 1\n",
-            "notebook 1: theme is not a string",
-        ),
-        (
-            "[[notebook]]\npath = \"a\"\nname = true\n",
-            "notebook 1: name is not a string",
+            "[[tab]]\nnotebook = \"a\"\n[[tab]]\nnotebook = \"b\"\nname = true\n",
+            "tab 2: name is not a string",
         ),
     ];
     let (dir, file) = setup();
@@ -148,7 +152,7 @@ fn nested_notebooks_are_found_by_whole_folders() {
     for (paths, pairs) in cases {
         let text: String = paths
             .split(' ')
-            .map(|p| format!("[[notebook]]\npath = \"{p}\"\n"))
+            .map(|p| format!("[[tab]]\nnotebook = \"{p}\"\n"))
             .collect();
         fs::write(&file.path, text).unwrap();
         let want: Vec<_> = pairs
@@ -159,6 +163,8 @@ fn nested_notebooks_are_found_by_whole_folders() {
             })
             .collect();
         assert_eq!(runtime::nested(&listed(&file)), want, "{paths}");
+        let problems: Vec<_> = want.into_iter().map(Problem::Nested).collect();
+        assert_eq!(file.load().unwrap().problems, problems, "{paths}");
     }
 }
 
@@ -167,13 +173,22 @@ fn edits_keep_comments_and_other_settings() {
     let (_dir, file) = setup();
     let home = file.home.clone().unwrap();
     let text = "# My notebooks.\ntheme = \"paper\"\n\n\
-                # Work.\n[[notebook]]\npath = \"~/work\" # the big one\n\n\
-                # Home.\n[[notebook]]\npath = \"~/home-notes\"\n";
+                # Work.\n[[tab]]\nnotebook = \"~/work\" # the big one\n\n\
+                # Home.\n[[tab]]\nnotebook = \"~/home-notes\"\n";
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
     fs::write(&file.path, text).unwrap();
     assert!(file.add_notebook(&home.join("wiki")).unwrap());
-    assert!(file.remove_notebook(&home.join("home-notes")).unwrap());
+    assert!(
+        file.remove_notebook(&home.join("home-notes"))
+            .unwrap()
+            .is_some()
+    );
+    assert!(file.move_tab(0, 1).unwrap());
     let after = fs::read_to_string(&file.path).unwrap();
+    assert!(
+        after.starts_with("# My notebooks.\ntheme = \"paper\"\n\n[[tab]]\nnotebook = \"~/wiki\"\n"),
+        "{after}"
+    );
     for kept in [
         "# My notebooks.",
         "theme = \"paper\"",
@@ -183,17 +198,17 @@ fn edits_keep_comments_and_other_settings() {
         assert!(after.contains(kept), "lost {kept:?}:\n{after}");
     }
     assert!(!after.contains("home-notes"), "{after}");
-    assert_eq!(listed(&file), [home.join("work"), home.join("wiki")]);
+    assert_eq!(listed(&file), [home.join("wiki"), home.join("work")]);
 }
 
 #[test]
 fn removing_the_last_notebook_drops_the_list_and_an_unlisted_folder_changes_nothing() {
     let (_dir, file) = setup();
     let home = file.home.clone().unwrap();
-    assert!(!file.remove_notebook(&home.join("notes")).unwrap());
+    assert!(file.remove_notebook(&home.join("notes")).unwrap().is_none());
     assert!(!file.path.exists());
     file.add_notebook(&home.join("notes")).unwrap();
-    assert!(file.remove_notebook(&home.join("notes")).unwrap());
+    assert!(file.remove_notebook(&home.join("notes")).unwrap().is_some());
     assert_eq!(fs::read_to_string(&file.path).unwrap(), "");
 }
 
@@ -234,7 +249,7 @@ fn random_edits_list_what_a_model_lists() {
             } else {
                 let had = model.contains(folder);
                 model.retain(|f| f != folder);
-                assert_eq!(file.remove_notebook(folder).unwrap(), had);
+                assert_eq!(file.remove_notebook(folder).unwrap().is_some(), had);
                 had
             };
             let text = fs::read_to_string(&file.path).unwrap();
@@ -264,11 +279,11 @@ fn respell(folder: &Path, rng: &mut Rng) -> PathBuf {
 fn a_name_is_set_changed_and_taken_away_and_the_rest_of_the_file_stays() {
     let (_dir, file) = setup();
     let home = file.home.clone().unwrap();
-    let text = "# Mine.\n[[notebook]]\npath = \"~/work\" # the big one\ntheme = \"orange\"\n";
+    let text = "# Mine.\n[[tab]]\nnotebook = \"~/work\" # the big one\ntheme = \"orange\"\n";
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
     fs::write(&file.path, text).unwrap();
     let work = home.join("work");
-    let name = |file: &ConfigFile| file.load().unwrap().notebooks[0].name.clone();
+    let name = |file: &ConfigFile| file.load().unwrap().notebooks()[0].name.clone();
     assert!(file.set_name(&work, Some("Work notes")).unwrap());
     assert_eq!(name(&file).as_deref(), Some("Work notes"));
     assert!(

@@ -19,8 +19,11 @@ pub(super) fn read_listed_in(file: Option<ConfigFile>) -> Vec<ListedNotebook> {
             return Vec::new();
         }
     };
-    let listed: Vec<_> = config
-        .notebooks
+    for problem in &config.problems {
+        crate::report(format!("config.toml: {problem}"));
+    }
+    config
+        .notebooks()
         .into_iter()
         .filter_map(|n| {
             if let Some(theme) = &n.theme
@@ -37,12 +40,7 @@ pub(super) fn read_listed_in(file: Option<ConfigFile>) -> Vec<ListedNotebook> {
                 ..n
             })
         })
-        .collect();
-    let paths: Vec<_> = listed.iter().map(|n| n.path.clone()).collect();
-    for pair in runtime::nested(&paths) {
-        crate::report(format!("config.toml: {pair}"));
-    }
-    listed
+        .collect()
 }
 
 /// List `folder` in `config.toml`, then read the config again. The folder with symbolic links resolved, once done.
