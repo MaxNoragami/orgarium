@@ -1,7 +1,7 @@
 //! Back and forward through the screens a window showed, as in a browser.
 use super::doc::{LoadedNote, load_note};
 use super::registry::focus_open_note;
-use super::{Arrival, Miss, Shell};
+use super::{Arrival, Shell};
 use gpui::{App, AsyncWindowContext, Context, EventEmitter, WeakEntity, Window};
 use gpui_base::History;
 use notebook::{LinkTarget, parse_link};
@@ -233,7 +233,7 @@ impl Shell {
         if self.is_leased(cx) {
             return;
         }
-        let (self_id, here, from_path) = (cx.entity_id(), self.here(cx), self.path.clone());
+        let (here, from_path) = (self.here(cx), self.path.clone());
         let leave = self
             .store
             .update(cx, |s, cx| s.flush_one(&from_path, false, true, cx));
@@ -248,69 +248,54 @@ impl Shell {
                     return;
                 }
             };
-            let Some((path, arrival, step_dir)) = resolve_nav(&this, kind, cx).await else {
+            let Some(to) = resolve_nav(&this, kind, cx).await else {
                 return;
             };
-            if cx
-                .update(|_, cx| focus_open_note(&path, Some(self_id), arrival.clone(), cx))
-                .unwrap_or(false)
-            {
-                return;
-            }
             let read = cx
-                .update(|_, cx| load_note(path.clone(), true, cx))
+                .update(|_, cx| load_note(to.path.clone(), true, cx))
                 .unwrap()
                 .await;
-            let _ = this.update_in(cx, |s, window, cx| {
-                s.finish_nav(
-                    &from_path,
-                    flushed_rev,
-                    here,
-                    &path,
-                    arrival,
-                    step_dir,
-                    read,
-                    window,
-                    cx,
-                );
-            });
+            let from = Leaving {
+                path: from_path,
+                rev: flushed_rev,
+                here,
+            };
+            let _ = this.update_in(cx, |s, window, cx| s.finish_nav(from, to, read, window, cx));
         }));
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Focus the window that shows `to` by now, or else open it here unless this window can no longer leave `from`.
     fn finish_nav(
         &mut self,
-        from_path: &CanonicalPath,
-        flushed_rev: u64,
-        here: Visit,
-        path: &CanonicalPath,
-        arrival: Arrival,
-        step_dir: Option<Step>,
+        from: Leaving,
+        to: Going,
         read: std::io::Result<LoadedNote>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.still_at(from_path, flushed_rev, cx) {
+        if !self.still_at(&from.path, from.rev, cx) {
+            return;
+        }
+        if focus_open_note(&to.path, Some(cx.entity_id()), to.arrival.clone(), cx) {
             return;
         }
         let (mut moved, mut gone) = (false, false);
         match read {
-            Ok(loaded) => match self.commit_open(loaded, arrival.clone(), window, cx) {
-                Ok(()) => moved = true,
-                Err(Miss::AlreadyOpen) => {
-                    focus_open_note(path, Some(cx.entity_id()), arrival, cx);
-                    return;
-                }
-                Err(_) => {}
-            },
+            // `still_at` and the focus above leave only a missing ID to fail on, which `commit_open` reports.
+            Ok(loaded) => moved = self.commit_open(loaded, to.arrival, window, cx).is_ok(),
             Err(e) => {
-                self.fail(super::shown::open_error(path.as_path(), &e), cx);
+                self.fail(super::shown::open_error(to.path.as_path(), &e), cx);
                 gone = e.kind() == std::io::ErrorKind::NotFound;
             }
         }
-        let from = moved.then_some(here.clone());
-        match step_dir {
-            Some(step) => cx.emit(Moved::Stepped { step, from, gone }),
+        let here = from.here;
+        let left = moved.then_some(here.clone());
+        match to.step {
+            Some(step) => cx.emit(Moved::Stepped {
+                step,
+                from: left,
+                gone,
+            }),
             None if moved && self.here(cx) != here => {
                 let to = self.here(cx);
                 cx.emit(Moved::Followed { from: here, to });
@@ -320,13 +305,31 @@ impl Shell {
     }
 }
 
+/// Where a navigation leaves: the note, the page revision flushed before leaving, and the visit to return to.
+struct Leaving {
+    path: CanonicalPath,
+    rev: u64,
+    here: Visit,
+}
+
+/// Where a navigation goes: the note, where its caret lands, and the history step it takes, if any.
+struct Going {
+    path: CanonicalPath,
+    arrival: Arrival,
+    step: Option<Step>,
+}
+
 async fn resolve_nav(
     this: &WeakEntity<Shell>,
     kind: NavKind,
     cx: &mut AsyncWindowContext,
-) -> Option<(CanonicalPath, Arrival, Option<Step>)> {
+) -> Option<Going> {
     match kind {
-        NavKind::Step(step, to) => Some((to.path, Arrival::Caret(to.caret), Some(step))),
+        NavKind::Step(step, to) => Some(Going {
+            path: to.path,
+            arrival: Arrival::Caret(to.caret),
+            step: Some(step),
+        }),
         NavKind::Follow(target) => {
             if let Ok(wait) = this.update(cx, |s, cx| {
                 s.notebook.update(cx, |nb, cx| nb.when_refreshed(cx))
@@ -347,14 +350,18 @@ async fn resolve_canon(
     raw: PathBuf,
     id: Option<String>,
     cx: &mut AsyncWindowContext,
-) -> Option<(CanonicalPath, Arrival, Option<Step>)> {
+) -> Option<Going> {
     let raw_c = raw.clone();
     match cx
         .update(|_, cx| runtime::spawn_io(cx, move || CanonicalPath::resolve(&raw_c)))
         .ok()?
         .await
     {
-        Ok(p) => Some((p, Arrival::Id(id), None)),
+        Ok(path) => Some(Going {
+            path,
+            arrival: Arrival::Id(id),
+            step: None,
+        }),
         Err(e) => {
             let _ = this.update(cx, |s, cx| s.fail(super::shown::open_error(&raw, &e), cx));
             None

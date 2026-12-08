@@ -23,7 +23,7 @@ fn recv_path(rx: &async_channel::Receiver<Request>) -> CanonicalPath {
 #[test]
 fn secondary_launch_hands_off_all_paths_in_one_request_and_releases_lock_on_drop() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let a = root.join("a.org");
     let b = root.join("b.org");
     let c = root.join("c.org");
@@ -61,7 +61,7 @@ fn ipc_hands_off_paths_with_newlines_tabs_and_non_utf8() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let p1 = root.join("line1\nline2\t%20.org");
     let p2 = root.join(OsStr::from_bytes(b"raw_\xff\xfe.org"));
     fs::write(&p1, "1").unwrap();
@@ -84,7 +84,7 @@ fn ipc_hands_off_paths_with_newlines_tabs_and_non_utf8() {
 #[test]
 fn drop_joins_listener_before_releasing_lock_so_next_primary_keeps_socket() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let note = root.join("note.org");
     fs::write(&note, "hi").unwrap();
     let p = CanonicalPath::resolve(&note).unwrap();
@@ -110,7 +110,7 @@ fn stalled_ipc_server_times_out_within_deadline() {
     use std::os::unix::net::UnixListener;
 
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let note = root.join("note.org");
     fs::write(&note, "hi").unwrap();
     let p = CanonicalPath::resolve(&note).unwrap();
@@ -147,7 +147,7 @@ fn stalled_ipc_server_times_out_within_deadline() {
 #[test]
 fn open_in_running_hands_off_without_taking_the_lock() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let a = root.join("a.org");
     fs::write(&a, "a").unwrap();
     let pa = CanonicalPath::resolve(&a).unwrap();
@@ -188,7 +188,7 @@ fn open_in_running_hands_off_without_taking_the_lock() {
 #[test]
 fn the_app_answers_ready_only_once_marked() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     assert!(!SingleInstance::is_ready_in(&root), "no app");
 
     let (guard, _incoming) = match SingleInstance::acquire_in(&root, &[]) {
@@ -206,7 +206,7 @@ fn the_app_answers_ready_only_once_marked() {
 #[test]
 fn quit_reaches_the_running_app_and_fails_with_none() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     assert!(!SingleInstance::ask_to_quit_in(&root), "no app");
 
     let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
@@ -220,7 +220,7 @@ fn quit_reaches_the_running_app_and_fails_with_none() {
 #[test]
 fn a_launch_with_no_notes_asks_the_running_app_to_show_the_dashboard() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
         InstanceRole::Primary { guard, incoming } => (guard, incoming),
         _ => panic!("must become primary"),

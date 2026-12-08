@@ -11,6 +11,7 @@ test-support = []
 async-channel.workspace = true
 async-signal = "0.2"
 blocking.workspace = true
+dunce = "1"
 futures-lite = "2"
 gpui.workspace = true
 interprocess.workspace = true

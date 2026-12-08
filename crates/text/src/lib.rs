@@ -4,6 +4,7 @@ mod commands;
 mod cookies;
 mod deco;
 mod edit;
+mod entry;
 mod heading;
 mod indent;
 mod keep;

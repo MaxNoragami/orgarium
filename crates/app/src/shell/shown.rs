@@ -10,15 +10,10 @@ pub(super) fn home() -> Option<PathBuf> {
     (!home.is_empty()).then(|| PathBuf::from(home))
 }
 
-/// `dir` under the home folder as `~`, and without the `\\?\` a resolved Windows path starts with.
+/// `dir` under the home folder as `~`.
 pub(super) fn folder(dir: &Path, home: Option<&Path>) -> String {
-    let strip = |p: &Path| {
-        let s = p.to_string_lossy();
-        s.strip_prefix(r"\\?\").unwrap_or(&s).to_owned()
-    };
-    let full = strip(dir);
-    let home = home.map(strip);
-    match home.as_deref().map(|h| Path::new(&full).strip_prefix(h)) {
+    let full = dir.to_string_lossy().into_owned();
+    match home.map(|h| dir.strip_prefix(h)) {
         Some(Ok(rest)) if rest.as_os_str().is_empty() => "~".to_owned(),
         Some(Ok(rest)) => {
             let norm: PathBuf = rest.components().collect();

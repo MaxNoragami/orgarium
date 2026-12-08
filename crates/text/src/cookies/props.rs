@@ -1,22 +1,6 @@
-//! `:COOKIE_DATA:` property lookup and heading-hierarchy helpers for statistics cookies.
-use org_model::{BlockKind, Document, DrawerBody, LiteralKind};
-
-pub(super) fn heading_level(doc: &Document, h: usize) -> Option<usize> {
-    match &doc.blocks.get(h)?.kind {
-        BlockKind::Heading(head) => Some(head.level),
-        _ => None,
-    }
-}
-
-pub(super) fn parent_heading(doc: &Document, h: usize) -> Option<usize> {
-    let level = heading_level(doc, h)?;
-    if level <= 1 {
-        return None;
-    }
-    (0..h)
-        .rev()
-        .find(|&i| heading_level(doc, i).is_some_and(|l| l < level))
-}
+//! `:COOKIE_DATA:` as statistics cookies read it, with `:COOKIE_DATA+:` adding to it.
+use crate::entry::{drawer_props, file_properties, parent_heading, property_drawer};
+use org_model::Document;
 
 /// Whether `haystack` contains `needle` as a whole word (alphanumeric boundaries, matching Org's
 /// `\<word\>`).
@@ -32,7 +16,7 @@ pub(super) fn has_word(haystack: &str, needle: &str, case_sensitive: bool) -> bo
 /// Local (non-inherited) `:COOKIE_DATA:` of heading `h`, or the file-level `:PROPERTIES:` drawer
 /// when `h` is `None`.
 pub(super) fn local_cookie_data(doc: &Document, h: Option<usize>) -> Option<String> {
-    let idx = entry_property_drawer(doc, h)?;
+    let idx = property_drawer(doc, h)?;
     let (base, plus) = drawer_cookie_data(doc, idx);
     combine_prop(base, &plus)
 }
@@ -43,7 +27,7 @@ pub(super) fn inherited_cookie_data(doc: &Document, h: usize) -> Option<(String,
     let mut suffixes: Vec<Vec<String>> = Vec::new();
     let mut cur = Some(h);
     while let Some(anc) = cur {
-        if let Some(idx) = entry_property_drawer(doc, Some(anc)) {
+        if let Some(idx) = property_drawer(doc, Some(anc)) {
             let (base, plus) = drawer_cookie_data(doc, idx);
             if let Some(b) = base {
                 return Some((append_suffixes(b, &suffixes), Some(anc)));
@@ -54,7 +38,7 @@ pub(super) fn inherited_cookie_data(doc: &Document, h: usize) -> Option<(String,
         }
         cur = parent_heading(doc, anc);
     }
-    if let Some(idx) = entry_property_drawer(doc, None) {
+    if let Some(idx) = property_drawer(doc, None) {
         let (base, plus) = drawer_cookie_data(doc, idx);
         if let Some(b) = base {
             return Some((append_suffixes(b, &suffixes), None));
@@ -70,45 +54,10 @@ pub(super) fn inherited_cookie_data(doc: &Document, h: usize) -> Option<(String,
     combine_prop(None, &flat).map(|v| (v, None))
 }
 
-fn entry_property_drawer(doc: &Document, h: Option<usize>) -> Option<usize> {
-    match h {
-        Some(h) => {
-            let after = if h + 1 < doc.blocks.len()
-                && matches!(doc.blocks[h + 1].kind, BlockKind::Planning(_))
-            {
-                h + 1
-            } else {
-                h
-            };
-            if !doc.blocks[after].trailing.is_empty() || after + 1 >= doc.blocks.len() {
-                return None;
-            }
-            matches!(&doc.blocks[after + 1].kind, BlockKind::Drawer(d) if d.is_properties())
-                .then_some(after + 1)
-        }
-        None => {
-            for (i, b) in doc.blocks.iter().enumerate() {
-                match &b.kind {
-                    BlockKind::Literal(l) if l.kind == LiteralKind::Comment => continue,
-                    BlockKind::Drawer(d) if d.is_properties() => return Some(i),
-                    _ => break,
-                }
-            }
-            None
-        }
-    }
-}
-
 fn drawer_cookie_data(doc: &Document, idx: usize) -> (Option<String>, Vec<String>) {
-    let Some(BlockKind::Drawer(d)) = doc.blocks.get(idx).map(|b| &b.kind) else {
-        return (None, Vec::new());
-    };
-    let DrawerBody::Properties(props) = &d.body else {
-        return (None, Vec::new());
-    };
     let mut base: Option<String> = None;
     let mut plus = Vec::new();
-    for p in props {
+    for p in drawer_props(doc, idx) {
         let v = p.value.trim();
         if p.key.eq_ignore_ascii_case("cookie_data") {
             if base.is_none() {
@@ -127,18 +76,7 @@ fn drawer_cookie_data(doc: &Document, idx: usize) -> (Option<String>, Vec<String
 
 fn file_keyword_cookie_data(doc: &Document) -> Option<String> {
     let mut val: Option<String> = None;
-    for b in &doc.blocks {
-        let BlockKind::Keyword(k) = &b.kind else {
-            continue;
-        };
-        if !k.key.eq_ignore_ascii_case("property") {
-            continue;
-        }
-        let trimmed = k.value.text.trim();
-        let (name, rest) = match trimmed.split_once(char::is_whitespace) {
-            Some((n, r)) => (n, r.trim()),
-            None => (trimmed, ""),
-        };
+    for (name, rest) in file_properties(doc) {
         if name.eq_ignore_ascii_case("cookie_data") {
             val = Some(rest.to_owned());
         } else if name.eq_ignore_ascii_case("cookie_data+") {

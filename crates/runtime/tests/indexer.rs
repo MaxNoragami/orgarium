@@ -84,7 +84,7 @@ fn deleted_note_stays_gone_when_older_refresh_arrives_after_scan() {
 #[gpui::test]
 async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     for i in 0..5 {
         let path = root.join(format!("n{i}.org"));
         fs::write(
@@ -148,7 +148,7 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
 #[gpui::test]
 async fn update_from_doc_skips_republish_on_body_only_edit(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let path = CanonicalPath::resolve(&root.join("a.org")).unwrap();
 
     let store = cx.new(|_| DocumentStore::new());
@@ -193,7 +193,7 @@ async fn update_from_doc_skips_republish_on_body_only_edit(cx: &mut TestAppConte
 #[gpui::test]
 async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let file = root.join("a.org");
     fs::write(&file, "#+title: Old\n").unwrap();
     let path = CanonicalPath::resolve(&file).unwrap();
@@ -229,7 +229,7 @@ async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
     cx: &mut TestAppContext,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let a = root.join("a.org");
     let b = root.join("b.org");
     fs::write(&a, ":PROPERTIES:\n:ID: gone-id\n:END:\n#+title: A\n").unwrap();
@@ -296,7 +296,7 @@ async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
 #[gpui::test]
 async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let a = root.join("a.org");
     fs::write(&a, ":PROPERTIES:\n:ID: bad-utf8\n:END:\n#+title: Valid\n").unwrap();
 
@@ -334,7 +334,7 @@ async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContex
 #[gpui::test]
 async fn older_save_and_queued_refresh_do_not_overwrite_newer_live_edit(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let (a, b) = (root.join("a.org"), root.join("b.org"));
     fs::write(&a, "#+title: Disk A\n").unwrap();
     fs::write(&b, "#+title: Disk B\n").unwrap();

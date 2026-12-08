@@ -10,7 +10,7 @@ pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf,
     let added = runtime::spawn_io(cx, move || {
         let file = file.ok_or("no folder for config.toml")?;
         file.add_notebook(&folder).map_err(|e| e.to_string())?;
-        let root = folder.canonicalize().map_err(|e| e.to_string())?;
+        let root = runtime::canonicalize(&folder).map_err(|e| e.to_string())?;
         Ok::<(PathBuf, Vec<ListedNotebook>), String>((root, read_listed_in(Some(file))))
     });
     cx.spawn(async move |cx| {

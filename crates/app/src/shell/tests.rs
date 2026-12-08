@@ -27,7 +27,13 @@ pub(super) fn step_key(step: Step) -> &'static str {
 
 /// The temporary folder `dir`, with symbolic links resolved, as the app names the notes in it.
 pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
-    dir.path().canonicalize().unwrap()
+    runtime::canonicalize(dir.path()).unwrap()
+}
+
+/// `rel`, written with `/`, under `root`, with the platform's separator, as the app's own paths have it.
+pub(super) fn under(root: &std::path::Path, rel: &str) -> PathBuf {
+    rel.split('/')
+        .fold(root.to_path_buf(), |p, part| p.join(part))
 }
 
 pub(super) fn app() -> TestAppContext {

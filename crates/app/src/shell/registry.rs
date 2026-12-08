@@ -172,7 +172,7 @@ pub(super) fn read_listed_in(file: Option<ConfigFile>) -> Vec<ListedNotebook> {
                     ));
                 }
                 Some(ListedNotebook {
-                    path: n.path.canonicalize().ok()?,
+                    path: runtime::canonicalize(&n.path).ok()?,
                     ..n
                 })
             })

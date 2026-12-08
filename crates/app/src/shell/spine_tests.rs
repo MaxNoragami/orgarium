@@ -5,7 +5,7 @@ use super::drawer_tests::{click, drawer, on_spine, plan, rest, shown};
 use super::frame::Frame;
 use super::notebook_page_tests::drawn;
 use super::spine::MARK;
-use super::tests::{app, frame, real};
+use super::tests::{app, frame, real, under};
 use gpui::{Focusable, VisualTestContext};
 
 /// The license the open About card shows, or `None` for its summary; `Err` when the card is closed.
@@ -29,7 +29,7 @@ fn the_mark_opens_about_over_the_note_and_close_closes_it() {
     assert!(!drawn(cx, ABOUT));
     assert_eq!(
         shown(&shell, cx),
-        work.join("meetings/plan.org"),
+        under(&work, "meetings/plan.org"),
         "the note stays"
     );
 }

@@ -21,7 +21,7 @@ fn buf_reader(buf: &Arc<Mutex<(u64, String)>>) -> NoteReader {
 #[test]
 fn canonical_path_resolves_symlinks_and_uncreated_files() {
     let dir = tempfile::tempdir().unwrap();
-    let real_dir = dir.path().canonicalize().unwrap();
+    let real_dir = runtime::canonicalize(dir.path()).unwrap();
     let target = real_dir.join("note.org");
     let alias = real_dir.join("alias.org");
     fs::write(&target, "hi").unwrap();
@@ -411,7 +411,7 @@ async fn reload_is_not_overwritten_by_pending_flush_waiter(cx: &mut TestAppConte
 #[gpui::test]
 async fn rebind_under_preserves_dirty_edits_and_avoids_missing_conflict(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
     let old = CanonicalPath::resolve(&root.join("a.org")).unwrap();
     let next = CanonicalPath::from_resolved(root.join("b.org"));
     fs::write(old.as_path(), "v0").unwrap();

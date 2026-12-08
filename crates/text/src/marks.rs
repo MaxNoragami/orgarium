@@ -5,15 +5,8 @@ use crate::Note;
 use crate::edit::{Selection, TextEditor, Unit};
 use crate::undo::Group;
 use org_syntax::spans::{Span, SpanKind, spans};
+use org_syntax::{MARK_POST as POST, MARK_PRE as PRE, is_mark_space as is_ws};
 use std::ops::Range;
-
-/// Org's emphasis border characters (`org-element.el`), matching `org-syntax`.
-const PRE: &str = "-('\"{";
-const POST: &str = "-.,;:!?'\")}\\[";
-
-fn is_ws(c: char) -> bool {
-    c.is_whitespace() || c == '\u{200B}'
-}
 
 pub(crate) fn is_delim_byte(b: u8) -> bool {
     matches!(b, b'*' | b'/' | b'_' | b'+' | b'~' | b'=')

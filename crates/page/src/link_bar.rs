@@ -29,6 +29,15 @@ pub(crate) struct HoverBar {
     pub(crate) bar_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
+impl HoverBar {
+    /// Cancel a pending open or close.
+    fn stop(&mut self) {
+        self.pending = None;
+        self.closing = false;
+        self.timer = None;
+    }
+}
+
 /// Where `target` leads, as a person reads it: the title `names` gives the note it leads to, a file's name, a web address without its scheme, or the target as written.
 pub fn destination(target: &str, names: Option<&Names>) -> String {
     if let Some(title) = names.and_then(|n| n(target)) {
@@ -115,12 +124,16 @@ impl TextPage {
         }
     }
 
+    /// The destination cached for `link`'s target, if it is the one cached.
+    fn cached_destination(&self, link: &Link) -> Option<String> {
+        let (target, shown) = self.links.bar_name.as_ref()?;
+        (*target == link.target).then(|| shown.clone())
+    }
+
     /// The resolved destination for `link`, reusing the cached lookup while its target and `names` stay unchanged.
     fn bar_destination(&mut self, link: &Link) -> String {
-        if let Some((target, shown)) = &self.links.bar_name
-            && target == &link.target
-        {
-            return shown.clone();
+        if let Some(shown) = self.cached_destination(link) {
+            return shown;
         }
         let shown = destination(&link.target, self.links.names.as_ref());
         self.links.bar_name = Some((link.target.clone(), shown.clone()));
@@ -130,12 +143,8 @@ impl TextPage {
     /// What the link bar says its link leads to, if it shows (for tests and tools).
     pub fn link_destination(&self) -> Option<String> {
         let link = self.bar_link()?;
-        if let Some((target, shown)) = &self.links.bar_name
-            && target == &link.target
-        {
-            return Some(shown.clone());
-        }
-        Some(destination(&link.target, self.links.names.as_ref()))
+        let cached = self.cached_destination(&link);
+        Some(cached.unwrap_or_else(|| destination(&link.target, self.links.names.as_ref())))
     }
 
     pub(crate) fn copy_link(&mut self, cx: &mut Context<Self>) {
@@ -180,10 +189,8 @@ impl TextPage {
     /// Drop any hover-opened link bar and pending hover timers.
     pub(crate) fn clear_hover_bar(&mut self) {
         self.links.hover.shown = None;
-        self.links.hover.pending = None;
         self.links.hover.over_bar = false;
-        self.links.hover.closing = false;
-        self.links.hover.timer = None;
+        self.links.hover.stop();
     }
 
     /// The closed link directly under window point `p`, if any: neither revealed nor already the caret's link.
@@ -199,6 +206,14 @@ impl TextPage {
             .contains(&(link.range.start, link.range.end));
         let at_caret = self.caret_bar_link().is_some_and(|c| c.range == link.range);
         (!revealed && !at_caret).then_some(link)
+    }
+
+    /// Whether the pointer rests on the link hover holds open.
+    fn pointer_on_shown(&self) -> bool {
+        self.hover_bar_link().is_some_and(|shown| {
+            let under = self.pointer.and_then(|p| self.closed_link_under(p));
+            under.is_some_and(|l| l.range == shown.range)
+        })
     }
 
     /// Track pointer movement over closed links and the hover bar.
@@ -227,9 +242,7 @@ impl TextPage {
             self.links.hover.over_bar = false;
         }
         if on_bar && self.hover_bar_link().is_some() {
-            self.links.hover.pending = None;
-            self.links.hover.closing = false;
-            self.links.hover.timer = None;
+            self.links.hover.stop();
             return;
         }
         if let Some(link) = page_point.and_then(|p| self.closed_link_under(p)) {
@@ -237,9 +250,7 @@ impl TextPage {
                 .hover_bar_link()
                 .is_some_and(|shown| shown.range == link.range)
             {
-                self.links.hover.pending = None;
-                self.links.hover.closing = false;
-                self.links.hover.timer = None;
+                self.links.hover.stop();
                 return;
             }
             if self.links.hover.pending.as_ref() != Some(&link.range) {
@@ -247,12 +258,11 @@ impl TextPage {
             }
             return;
         }
-        self.links.hover.pending = None;
         if self.hover_bar_link().is_some() {
+            self.links.hover.pending = None;
             self.schedule_hover_close(cx);
         } else {
-            self.links.hover.closing = false;
-            self.links.hover.timer = None;
+            self.links.hover.stop();
         }
     }
 
@@ -260,16 +270,10 @@ impl TextPage {
     fn bar_hover(&mut self, over: bool, cx: &mut Context<Self>) {
         self.links.hover.over_bar = over;
         if over {
-            self.links.hover.pending = None;
-            self.links.hover.closing = false;
-            self.links.hover.timer = None;
+            self.links.hover.stop();
             return;
         }
-        let on_link = self.hover_bar_link().is_some_and(|shown| {
-            self.pointer
-                .and_then(|p| self.closed_link_under(p))
-                .is_some_and(|l| l.range == shown.range)
-        });
+        let on_link = self.pointer_on_shown();
         if !on_link && self.hover_bar_link().is_some() {
             self.schedule_hover_close(cx);
         }
@@ -330,11 +334,7 @@ impl TextPage {
         if self.links.hover.over_bar {
             return;
         }
-        let still_on = self.hover_bar_link().is_some_and(|shown| {
-            self.pointer
-                .and_then(|p| self.closed_link_under(p))
-                .is_some_and(|l| l.range == shown.range)
-        });
+        let still_on = self.pointer_on_shown();
         if still_on {
             return;
         }

@@ -17,22 +17,12 @@ pub fn remap_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
 
 /// Format `path` as an Org `file:` link target, using `~/` when under `home` and always `/` separators.
 pub fn file_target(path: &Path, home: Option<&Path>) -> String {
-    let clean = strip_verbatim(path);
-    let home = home.map(strip_verbatim);
-    let body = match home.as_deref().and_then(|h| clean.strip_prefix(h).ok()) {
+    let body = match home.and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
         Some(rest) => format!("~/{}", slash_path(rest)),
-        None => slash_path(&clean),
+        None => slash_path(path),
     };
     format!("file:{body}")
-}
-
-fn strip_verbatim(path: &Path) -> PathBuf {
-    let s = path.to_string_lossy();
-    match s.strip_prefix(r"\\?\") {
-        Some(rest) => PathBuf::from(rest),
-        None => path.to_path_buf(),
-    }
 }
 
 /// Byte-range edits to rewrite `file:` (and bare `.org`) links in `src` (living at `old_note`)
@@ -45,17 +35,13 @@ pub fn rewrite_links_edits(
     to: &Path,
     home: Option<&Path>,
 ) -> Vec<(Range<usize>, String)> {
-    let old_note = strip_verbatim(old_note);
-    let from = strip_verbatim(from);
-    let to = strip_verbatim(to);
-    let home = home.map(strip_verbatim);
-    let new_note = remap_path(&old_note, &from, &to).unwrap_or_else(|| old_note.clone());
+    let new_note = remap_path(old_note, from, to).unwrap_or_else(|| old_note.to_path_buf());
     let ctx = Ctx {
-        old_note: &old_note,
+        old_note,
         new_note: &new_note,
-        from: &from,
-        to: &to,
-        home: home.as_deref(),
+        from,
+        to,
+        home,
     };
     let doc = org_syntax::parse(src);
     let mut edits = Vec::new();
@@ -288,8 +274,7 @@ pub(crate) fn slash_path(path: &Path) -> String {
         match c {
             Component::Prefix(p) => {
                 has_prefix = true;
-                let s = p.as_os_str().to_string_lossy();
-                parts.push(s.strip_prefix(r"\\?\").unwrap_or(&s).to_owned());
+                parts.push(p.as_os_str().to_string_lossy().into_owned());
             }
             Component::RootDir => rooted = true,
             Component::CurDir => {}

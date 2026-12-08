@@ -94,29 +94,16 @@ impl Note {
     pub(crate) fn direct_lists(&self, blocks: Range<usize>) -> DirectLists {
         let mut lists = Vec::new();
         let mut holder = vec![None; blocks.len()];
-        let rows = self.rows(blocks.clone());
-        let (mut r, mut done) = (0, None);
-        while r < rows.len() {
-            if !matches!(rows[r], Row::Item { .. }) {
-                r += 1;
-                continue;
-            }
-            let (list, last) = list_at(&rows, r);
-            let first = list.items.first().map(|i| i.0);
-            let starts =
-                |q: &usize| matches!(rows[*q], Row::Item { block, .. } if Some(block) == first);
-            let top = (0..=r).rev().find(starts).unwrap_or(r);
-            let list_idx = lists.len();
-            let (held_items, end) = held(&rows, top, &list);
-            for (b, _, owner) in held_items {
+        let mut done = None;
+        each_list(&self.rows(blocks.clone()), |list, held| {
+            for (b, _, owner) in held {
                 if done.is_none_or(|d| b > d) {
-                    holder[b - blocks.start] = owner.map(|k| (list_idx, k));
+                    holder[b - blocks.start] = owner.map(|k| (lists.len(), k));
                     done = Some(b);
                 }
             }
             lists.push(list);
-            r = end.max(last + 1).max(r + 1);
-        }
+        });
         DirectLists { lists, holder }
     }
 
@@ -167,27 +154,15 @@ impl Note {
     /// The holders of `blocks` into `out`, which starts at block `base`, each under `outer` items more.
     fn hold(&self, blocks: Range<usize>, outer: usize, base: usize, out: &mut [usize]) {
         out[blocks.start - base..blocks.end - base].fill(outer);
-        let rows = self.rows(blocks.clone());
-        let (mut r, mut done) = (0, None);
-        while r < rows.len() {
-            if !matches!(rows[r], Row::Item { .. }) {
-                r += 1;
-                continue;
-            }
-            let (list, _) = list_at(&rows, r);
-            let first = list.items.first().map(|i| i.0);
-            let starts =
-                |q: &usize| matches!(rows[*q], Row::Item { block, .. } if Some(block) == first);
-            let top = (0..=r).rev().find(starts).unwrap_or(r);
-            let (held, end) = held(&rows, top, &list);
+        let mut done = None;
+        each_list(&self.rows(blocks.clone()), |_, held| {
             for (b, n, _) in held {
                 if done.is_none_or(|d| b > d) {
                     out[b - base] = outer + n;
                     done = Some(b);
                 }
             }
-            r = end.max(r + 1);
-        }
+        });
         for inner in self.quotes(blocks.clone()) {
             let around = out[inner.start - 1 - base];
             if inner.end < blocks.end {
@@ -310,6 +285,25 @@ pub(crate) fn shape(b: &org_model::Block) -> (u8, Vec<usize>, bool) {
 /// Whether the blank lines between two blocks end every list: two or more.
 pub(crate) fn ends_lists(gap: &str) -> bool {
     gap.matches('\n').count() >= 3
+}
+
+/// What each list among `rows` is, from its first item, and what it holds, as [`held`] says; a list found again from a later item is not visited twice.
+fn each_list(rows: &[Row], mut visit: impl FnMut(List, Vec<(usize, usize, Option<usize>)>)) {
+    let mut r = 0;
+    while r < rows.len() {
+        if !matches!(rows[r], Row::Item { .. }) {
+            r += 1;
+            continue;
+        }
+        let (list, _) = list_at(rows, r);
+        let first = list.items.first().map(|i| i.0);
+        let starts =
+            |q: &usize| matches!(rows[*q], Row::Item { block, .. } if Some(block) == first);
+        let top = (0..=r).rev().find(starts).unwrap_or(r);
+        let (held, end) = held(rows, top, &list);
+        visit(list, held);
+        r = end.max(r + 1);
+    }
 }
 
 /// For the rows from `top`, the first item of `list`, how many of its items hold each block and its innermost holding item, until the list ends; and the row where it ends. An item counts itself and its parents. Other text counts the items it is indented under, each item ending at the first line no deeper than it.

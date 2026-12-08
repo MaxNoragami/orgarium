@@ -116,14 +116,10 @@ fn home_relative_links_stay_home_relative() {
 }
 
 #[test]
-fn file_target_uses_forward_slashes_tilde_home_and_strips_verbatim_prefix() {
+fn file_target_uses_forward_slashes_and_tilde_home() {
     let home = Path::new("/home/ada");
     assert_eq!(
         file_target(&home.join("notes").join("plan.org"), Some(home)),
-        "file:~/notes/plan.org"
-    );
-    assert_eq!(
-        file_target(Path::new(r"\\?\/home/ada/notes/plan.org"), Some(home)),
         "file:~/notes/plan.org"
     );
     assert_eq!(file_target(home, Some(home)), "file:~");

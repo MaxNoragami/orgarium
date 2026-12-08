@@ -3,6 +3,11 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// `path` with symbolic links resolved, as `std::fs::canonicalize` gives it, but on Windows without the `\\?\` prefix wherever the path reads the same without it, so it compares with, and shows as, the paths people and Org write.
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    dunce::canonicalize(path)
+}
+
 /// A note's path with symbolic links resolved, or its parent folder resolved when the file does not exist yet.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CanonicalPath(PathBuf);
@@ -11,10 +16,10 @@ impl CanonicalPath {
     /// Resolve `path` to its canonical file location.
     pub fn resolve(path: &Path) -> io::Result<Self> {
         let abs = std::path::absolute(path)?;
-        if let Ok(real) = std::fs::canonicalize(&abs) {
+        if let Ok(real) = canonicalize(&abs) {
             return Ok(Self(real));
         }
-        let dir = abs.parent().and_then(|d| std::fs::canonicalize(d).ok());
+        let dir = abs.parent().and_then(|d| canonicalize(d).ok());
         match (dir, abs.file_name()) {
             (Some(dir), Some(name)) => Ok(Self(dir.join(name))),
             _ => Ok(Self(abs)),

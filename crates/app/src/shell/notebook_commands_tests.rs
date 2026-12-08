@@ -3,7 +3,7 @@ use super::frame::{Frame, Shown};
 use super::notebook_page_tests::{dashboard, notebook, open_first_notebook, shows_notebook};
 use super::notebook_tree::NotebookTree;
 use super::registry::{recent, set_bin_for_test, set_recent_file_for_test};
-use super::tests::{app, real};
+use super::tests::{app, real, under};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use runtime::{CanonicalPath, WatchEvent};
 use std::fs;
@@ -15,7 +15,7 @@ pub(super) fn page_on_plan<'a>(
     root: &Path,
 ) -> (Entity<Frame>, PathBuf, &'a mut VisualTestContext) {
     let work = notebook(root);
-    let plan = work.join("meetings/plan.org");
+    let plan = under(&work, "meetings/plan.org");
     let file = root.join("recent");
     fs::write(&file, format!("7\t{}\n", plan.display())).unwrap();
     let bin = root.join("bin");
@@ -82,8 +82,8 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     cx.simulate_input("Q1 plan");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    let renamed = work.join("meetings/Q1 plan.org");
-    assert!(renamed.exists() && !work.join("meetings/plan.org").exists());
+    let renamed = under(&work, "meetings/Q1 plan.org");
+    assert!(renamed.exists() && !under(&work, "meetings/plan.org").exists());
     assert!(
         fs::read_to_string(&renamed)
             .unwrap()
@@ -115,18 +115,18 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     assert_eq!(error(&frame, cx), None);
 
     // Even when stem matches title (`standup.org` / `#+title: Standup`), Rename title changes only `#+title:`.
-    let standup_id = runtime::encode_path(&work.join("meetings/standup.org"));
+    let standup_id = runtime::encode_path(&under(&work, "meetings/standup.org"));
     with_page(&frame, cx, |p, cx| {
         p.rename_file_only = false;
         p.rename(&standup_id, "Daily standup", cx);
     });
     cx.run_until_parked();
     assert!(
-        work.join("meetings/standup.org").exists(),
+        under(&work, "meetings/standup.org").exists(),
         "no silent filename sync"
     );
     assert_eq!(
-        fs::read_to_string(work.join("meetings/standup.org")).unwrap(),
+        fs::read_to_string(under(&work, "meetings/standup.org")).unwrap(),
         "#+title: Daily standup\n"
     );
 }
@@ -136,14 +136,14 @@ fn a_name_that_will_not_do_says_why_and_leaves_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    let plan_id = runtime::encode_path(&work.join("meetings/plan.org"));
+    let plan_id = runtime::encode_path(&under(&work, "meetings/plan.org"));
     with_page(&frame, cx, |p, cx| {
         p.rename_file_only = true;
         p.rename(&plan_id, "a/b", cx);
     });
     cx.run_until_parked();
     assert!(error(&frame, cx).is_some_and(|e| e.contains("cannot hold")));
-    assert!(work.join("meetings/plan.org").exists());
+    assert!(under(&work, "meetings/plan.org").exists());
     with_page(&frame, cx, |p, cx| {
         p.rename_file_only = true;
         p.rename(&plan_id, "standup", cx);
@@ -163,8 +163,8 @@ fn delete_sends_a_note_to_the_trash_and_off_the_recent_notes() {
     let (_, work, cx) = page_on_plan(&mut app, &root);
     cx.simulate_keystrokes("delete");
     cx.run_until_parked();
-    assert!(!work.join("meetings/plan.org").exists());
-    assert!(root.join("bin/plan.org").exists(), "it is in the trash");
+    assert!(!under(&work, "meetings/plan.org").exists());
+    assert!(under(&root, "bin/plan.org").exists(), "it is in the trash");
     assert!(cx.update(|_, cx| recent(cx).0.is_empty()));
 }
 
@@ -181,26 +181,26 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     )
     .unwrap();
     fs::write(
-        work.join("meetings/standup.org"),
+        under(&work, "meetings/standup.org"),
         "#+title: Standup\nBack to [[file:../release.org][Release]].\n",
     )
     .unwrap();
     rescan(&frame, cx);
 
     // Open standup.org in a second window AND keep it open while renaming & moving!
-    let standup = CanonicalPath::resolve(&work.join("meetings/standup.org")).unwrap();
+    let standup = CanonicalPath::resolve(&under(&work, "meetings/standup.org")).unwrap();
     cx.update(|_, cx| crate::open_or_focus(standup, cx));
     cx.run_until_parked();
 
     // Rename file on the open note moves it on disk, rebinds the open window, and rewrites incoming links!
-    let standup_id = runtime::encode_path(&work.join("meetings/standup.org"));
+    let standup_id = runtime::encode_path(&under(&work, "meetings/standup.org"));
     with_page(&frame, cx, |p, cx| {
         p.rename_file_only = true;
         p.rename(&standup_id, "Daily sync", cx);
     });
     cx.run_until_parked();
-    let daily = work.join("meetings/Daily sync.org");
-    assert!(daily.exists() && !work.join("meetings/standup.org").exists());
+    let daily = under(&work, "meetings/Daily sync.org");
+    assert!(daily.exists() && !under(&work, "meetings/standup.org").exists());
     assert_eq!(error(&frame, cx), None);
     assert!(
         fs::read_to_string(work.join("release.org"))
@@ -226,7 +226,7 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
         p.move_row(&daily_id, Some("folder:hiring/2025"), cx)
     });
     cx.run_until_parked();
-    let moved = work.join("hiring/2025/Daily sync.org");
+    let moved = under(&work, "hiring/2025/Daily sync.org");
     assert!(moved.exists() && !daily.exists());
     assert!(
         fs::read_to_string(work.join("release.org"))
@@ -253,7 +253,7 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     with_page(&frame, cx, |p, cx| p.trash(&moved_id, cx));
     cx.run_until_parked();
     assert!(!moved.exists());
-    assert!(root.join("bin/Daily sync.org").exists());
+    assert!(under(&root, "bin/Daily sync.org").exists());
     assert!(cx.update(|_, cx| super::registry::all_live_shells(cx).is_empty()));
 }
 
@@ -264,8 +264,8 @@ fn a_folder_renamed_takes_its_notes_and_the_recent_notes_follow() {
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     with_page(&frame, cx, |p, cx| p.rename("folder:meetings", "calls", cx));
     cx.run_until_parked();
-    assert!(work.join("calls/plan.org").exists() && !work.join("meetings").exists());
-    let kept = cx.update(|_, cx| recent(cx).caret_of(&work.join("calls/plan.org")));
+    assert!(under(&work, "calls/plan.org").exists() && !work.join("meetings").exists());
+    let kept = cx.update(|_, cx| recent(cx).caret_of(&under(&work, "calls/plan.org")));
     assert_eq!(kept, Some(7));
 }
 
@@ -332,7 +332,7 @@ fn copy_link_links_by_id_when_a_note_has_one_and_else_by_its_file() {
         copy(&release, cx).as_deref(),
         Some("[[id:rel-1][Release checklist]]")
     );
-    let plan = copy(&work.join("meetings/plan.org"), cx).unwrap();
+    let plan = copy(&under(&work, "meetings/plan.org"), cx).unwrap();
     assert!(
         plan.starts_with("[[file:")
             && plan.ends_with("meetings/plan.org][Quarterly planning]]")

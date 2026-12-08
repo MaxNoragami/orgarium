@@ -30,7 +30,7 @@ pub use note_state::{
     DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
 };
 pub use notebook::{LiveIndex, Notebook};
-pub use path::{CanonicalPath, decode_path, encode_path};
+pub use path::{CanonicalPath, canonicalize, decode_path, encode_path};
 pub use recent::{RECENT_LIMIT, RecentNote, RecentNotes, RecentWriter, load_recent, save_recent};
 pub use signals::{QuitSignal, QuitSignals};
 pub use state::{default_log_path, default_recent_path, default_ui_path};

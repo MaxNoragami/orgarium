@@ -1,4 +1,4 @@
-use runtime::{decode_path, encode_path};
+use runtime::{CanonicalPath, decode_path, encode_path};
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -55,4 +55,19 @@ fn encode_decode_path_round_trips_special_and_arbitrary_bytes() {
             assert_eq!(dec.as_os_str().as_bytes(), *bytes);
         }
     }
+}
+
+#[test]
+fn a_resolved_path_has_no_verbatim_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("note.org");
+    std::fs::write(&file, "").unwrap();
+    for path in [file.clone(), dir.path().join("new.org")] {
+        let resolved = CanonicalPath::resolve(&path).unwrap();
+        let shown = resolved.as_path().to_string_lossy().into_owned();
+        assert!(!shown.starts_with(r"\\?\"), "{shown}");
+        assert!(resolved.as_path().is_absolute(), "{shown}");
+    }
+    let root = runtime::canonicalize(dir.path()).unwrap();
+    assert!(!root.to_string_lossy().starts_with(r"\\?\"));
 }

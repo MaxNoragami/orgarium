@@ -3,7 +3,7 @@ use super::drawer_drag::Zone;
 use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, rest, root_of, tab};
 use super::frame::Frame;
 use super::notebook_page_tests::drawn;
-use super::tests::{app, frame, real};
+use super::tests::{app, frame, real, under};
 use gpui::{Modifiers, VisualTestContext, px};
 use ui_kit::Controls;
 
@@ -168,7 +168,7 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
     let sidebar = frame(cx).read_with(cx, |f: &Frame, _| f.enabled(super::header::Control::Drawer));
     assert!(!sidebar, "on a page, the sidebar button does nothing");
     click(cx, "contract");
-    let plan = work.join("meetings/plan.org");
+    let plan = under(&work, "meetings/plan.org");
     assert_eq!(
         shell.read_with(cx, |s, _| s.path.as_path().to_path_buf()),
         plan,

@@ -1,5 +1,6 @@
 //! Scanning an Org entry for active repeating timestamps and computing their stepped replacements.
 use crate::Note;
+use crate::entry::body_bounds;
 use org_model::{AtomKind, Block, BlockKind, DrawerBody, MarkKind, Moment, Timestamp, Unit, When};
 use org_syntax::spans::{Span, SpanKind};
 use std::ops::Range;
@@ -18,13 +19,6 @@ pub(super) fn collect_entry_repeats(
         }
     }
     out
-}
-
-pub(super) fn drawer_body_bounds(text: &str, range: Range<usize>) -> Option<(usize, usize)> {
-    let slice = &text[range.clone()];
-    let open_nl = slice.find('\n')?;
-    let close_nl = slice.rfind('\n')?;
-    Some((range.start + open_nl + 1, range.start + close_nl + 1))
 }
 
 pub(super) fn has_active_repeater(raw: &str) -> bool {
@@ -74,7 +68,7 @@ fn collect_block_repeats(
             }
         }
         BlockKind::Drawer(d) => {
-            let Some((body_start, close_start)) = drawer_body_bounds(text, range) else {
+            let Some((body_start, close_start)) = body_bounds(text, range) else {
                 return;
             };
             match &d.body {
@@ -92,7 +86,7 @@ fn collect_block_repeats(
         }
         BlockKind::Table(_) => collect_table_repeats(text, range, now, out),
         BlockKind::Verbatim(v) if v.kind() == "verse" => {
-            if let Some((body_start, close_start)) = drawer_body_bounds(text, range) {
+            if let Some((body_start, close_start)) = body_bounds(text, range) {
                 let spans = org_syntax::spans::spans(&text[body_start..close_start]);
                 collect_from_spans(text, body_start, &spans, now, out);
             }
