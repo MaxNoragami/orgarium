@@ -43,16 +43,40 @@ impl ConfigFile {
     }
 
     /// List `folder` as a notebook, unless it is listed already. True if the file changed.
+    /// An `InvalidInput` error, writing nothing, if it is inside a listed notebook or holds one.
     pub fn add_notebook(&self, folder: &Path) -> io::Result<bool> {
         let mut doc = self.read()?;
         let folder = normalize(folder);
-        if self
+        let mut paths: Vec<_> = self
             .config(&doc)?
             .notebooks
-            .iter()
-            .any(|n| n.path == folder)
-        {
+            .into_iter()
+            .map(|n| n.path)
+            .collect();
+        if paths.contains(&folder) {
             return Ok(false);
+        }
+        paths.push(folder.clone());
+        let pairs = nested(&paths);
+        if let Some(pair) = pairs
+            .iter()
+            .find(|p| p.inner == folder || p.outer == folder)
+        {
+            let msg = if pair.inner == folder {
+                format!(
+                    "{} is inside the notebook {}",
+                    folder.display(),
+                    pair.outer.display()
+                )
+            } else {
+                format!(
+                    "{} holds the notebook {}",
+                    folder.display(),
+                    pair.inner.display()
+                )
+            };
+            let msg = format!("{msg}, and notebooks do not nest");
+            return Err(io::Error::new(ErrorKind::InvalidInput, msg));
         }
         let mut entry = Table::new();
         entry.insert("path", value(self.shown(&folder)?));
@@ -213,6 +237,48 @@ impl ConfigFile {
             format!("{}: {msg}", self.path.display()),
         )
     }
+}
+
+/// Two listed folders, one inside the other. Notebooks do not nest, so the inner one is to become a view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Nested {
+    pub outer: PathBuf,
+    pub inner: PathBuf,
+}
+
+impl std::fmt::Display for Nested {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the notebook {} is inside the notebook {}, and notebooks do not nest",
+            self.inner.display(),
+            self.outer.display()
+        )
+    }
+}
+
+/// Every pair of `folders` where one is inside the other, in the order listed.
+/// Folders compare by whole components, so `notes2` is not inside `notes`; a folder listed twice does not nest.
+pub fn nested(folders: &[PathBuf]) -> Vec<Nested> {
+    let mut pairs = Vec::new();
+    for (i, a) in folders.iter().enumerate() {
+        for b in &folders[i + 1..] {
+            let (outer, inner) = if a == b {
+                continue;
+            } else if b.starts_with(a) {
+                (a, b)
+            } else if a.starts_with(b) {
+                (b, a)
+            } else {
+                continue;
+            };
+            pairs.push(Nested {
+                outer: outer.clone(),
+                inner: inner.clone(),
+            });
+        }
+    }
+    pairs
 }
 
 /// `.` and `..` resolved without touching the disk.

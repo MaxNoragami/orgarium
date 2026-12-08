@@ -1,5 +1,5 @@
 //! The user's config: reading the listed notebooks, reporting a broken file, and editing in place.
-use runtime::{Config, ConfigFile, ListedNotebook};
+use runtime::{Config, ConfigFile, ListedNotebook, Nested};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -102,13 +102,56 @@ fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
 }
 
 #[test]
-fn adding_a_listed_folder_by_another_spelling_changes_nothing() {
+fn adding_a_listed_folder_by_another_spelling_or_a_nesting_one_changes_nothing() {
     let (_dir, file) = setup();
     let home = file.home.clone().unwrap();
     assert!(file.add_notebook(&home.join("notes")).unwrap());
     let before = fs::read_to_string(&file.path).unwrap();
     assert!(!file.add_notebook(&home.join("notes/./x/..")).unwrap());
+    for (folder, says) in [
+        ("notes/work", "is inside the notebook"),
+        ("", "holds the notebook"),
+    ] {
+        let err = file.add_notebook(&home.join(folder)).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidInput, "{folder}");
+        assert!(err.to_string().contains(says), "{folder}: {err}");
+    }
     assert_eq!(fs::read_to_string(&file.path).unwrap(), before);
+    assert!(file.add_notebook(&home.join("notes2")).unwrap());
+}
+
+/// Each pair of listed folders where one is inside the other, as the paths are written in the file.
+#[test]
+fn nested_notebooks_are_found_by_whole_folders() {
+    let cases: [(&str, &[(&str, &str)]); 6] = [
+        ("~/notes ~/work", &[]),
+        ("~/notes ~/notes2", &[]),
+        ("~/notes ~/notes/work", &[("notes", "notes/work")]),
+        ("~/notes/work/ ~/notes/", &[("notes", "notes/work")]),
+        ("~/notes ~/notes/.", &[]),
+        (
+            "~ ~/notes ~/notes/a/../work",
+            &[("", "notes"), ("", "notes/work"), ("notes", "notes/work")],
+        ),
+    ];
+    let (_dir, file) = setup();
+    let home = file.home.clone().unwrap();
+    fs::create_dir_all(file.path.parent().unwrap()).unwrap();
+    for (paths, pairs) in cases {
+        let text: String = paths
+            .split(' ')
+            .map(|p| format!("[[notebook]]\npath = \"{p}\"\n"))
+            .collect();
+        fs::write(&file.path, text).unwrap();
+        let want: Vec<_> = pairs
+            .iter()
+            .map(|(outer, inner)| Nested {
+                outer: home.join(outer),
+                inner: home.join(inner),
+            })
+            .collect();
+        assert_eq!(runtime::nested(&listed(&file)), want, "{paths}");
+    }
 }
 
 #[test]
