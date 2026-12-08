@@ -2,7 +2,7 @@
 
 * Run
 
-You need Rust and the graphics/font libraries GPUI uses. On Nix, ~nix-shell~ (via ~shell.nix~) provides everything.
+You need Rust and the graphics/font libraries GPUI uses. On Nix, ~nix develop~ (from ~flake.nix~) provides everything.
 
 #+begin_src sh
 cargo run --bin orgarium -- path/to/note.org
@@ -32,6 +32,7 @@ FUZZ_CASES=1000000 cargo test --release -p org-syntax --test checks random_docum
 
 - ~make dist~ builds the release package for the OS you are on in ~target/dist~, as a release does. On Linux, ~packaging/linux/dist.sh~ builds the tarball (needs ~rsvg-convert~). On Windows, ~packaging/windows/dist.ps1~ builds the installer (needs PowerShell 7 and Inno Setup). Without ~make~, run it with ~pwsh~.
 - To release, bump the workspace version in ~Cargo.toml~, then push a ~vX.Y.Z~ tag. ~.github/workflows/release.yml~ builds the Linux tarballs and the Windows installer, and publishes them with a ~SHA256SUMS~ file. Run the workflow by hand to build them without a release.
+- ~nix build~ builds the Nix package in ~result~. ~.github/workflows/nix.yml~ builds it when the flake, the packaging or the dependencies change, and on ~main~ pushes it to the Cachix cache; the release workflow pushes each tag. The ~CACHIX_AUTH_TOKEN~ secret holds the cache's push token. Run ~nix flake update~ now and then to move to newer libraries and Rust.
 - ~packaging/icons.sh ico~ redraws ~packaging/windows/orgarium.ico~ from the logo.
 
 See [[file:./packaging.org][Packaging]] for the plan.

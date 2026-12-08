@@ -1,0 +1,61 @@
+# Build the Nix package when its inputs change; release.yml calls it for each tag.
+name: Nix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - flake.nix
+      - flake.lock
+      - packaging/nix/**
+      - packaging/linux/**
+      - packaging/icons.sh
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - crates/*/build.rs
+      - .github/workflows/nix.yml
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - packaging/nix/**
+      - packaging/linux/**
+      - packaging/icons.sh
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - crates/*/build.rs
+      - .github/workflows/nix.yml
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Keyed by the caller too, so a release doesn't cancel a build of main.
+concurrency:
+  group: ${{ github.workflow }}-nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v16
+        with:
+          name: andyp1xe1
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: ${{ github.event_name == 'pull_request' }}
+      - run: nix flake check
+      - run: nix build -L .#orgarium
+      - name: Check that the package runs and carries its menu entry
+        run: |
+          ./result/bin/orgarium --version
+          test -f result/share/applications/orgarium.desktop
+          test -f result/share/icons/hicolor/scalable/apps/orgarium.svg
