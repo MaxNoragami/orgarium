@@ -7,7 +7,6 @@ use toml_edit::{DocumentMut, Item, Table, Value};
 
 pub(super) struct Loaded {
     pub config: Config,
-    /// Each tab's `[[tab]]` entry.
     pub at: Vec<usize>,
 }
 

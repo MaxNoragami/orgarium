@@ -49,7 +49,6 @@ impl ConfigFile {
         atomic_write(&self.path, doc.to_string().as_bytes())
     }
 
-    /// The folder a path in the file names.
     fn expand(&self, path: &str) -> PathBuf {
         let rest = path
             .strip_prefix('~')
