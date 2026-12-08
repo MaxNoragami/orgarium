@@ -1,7 +1,7 @@
 //! The dashboard's recent notes' commands, and a notebook's tab's.
 use super::frame::{Frame, Shown};
 use super::registry::{recent, set_config_file_for_test, set_recent_file_for_test};
-use super::tests::{app, real};
+use super::tests::{app, real, under};
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, px, size};
 use runtime::{ConfigFile, load_recent};
 use std::fs;
@@ -64,14 +64,14 @@ fn a_recent_note_s_x_takes_it_off_the_list_and_its_file() {
     let root = real(&dir);
     let mut app = app();
     let (_, _, cx) = dashboard(&mut app, &root);
-    let a = root.join("work/a.org");
+    let a = under(&root, "work/a.org");
     press(
         cx,
         &format!("{}-remove", row("recent", &a)),
         MouseButton::Left,
     );
     let paths: Vec<PathBuf> = cx.update(|_, cx| recent(cx).0.into_iter().map(|n| n.path).collect());
-    assert_eq!(paths, [root.join("work/b.org")]);
+    assert_eq!(paths, [under(&root, "work/b.org")]);
     let kept = load_recent(&root.join("recent")).unwrap().0;
     assert_eq!(kept.len(), 1, "and the list on disk");
     assert!(a.exists(), "the note itself stays");
@@ -83,7 +83,7 @@ fn a_recent_note_s_menu_opens_it() {
     let root = real(&dir);
     let mut app = app();
     let (frame, _, cx) = dashboard(&mut app, &root);
-    let b = root.join("work/b.org");
+    let b = under(&root, "work/b.org");
     press(cx, &row("recent", &b), MouseButton::Right);
     press(cx, "menu-Open", MouseButton::Left);
     let shown = frame.read_with(cx, |f, cx| {

@@ -2,7 +2,7 @@
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_tree::{Note, matches};
-use super::tests::{app, folder, frame, real, step_key};
+use super::tests::{app, folder, frame, real, step_key, under};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -187,7 +187,7 @@ fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
     cx.update(|window, cx| filter.update(cx, |f, cx| f.set_value("#planning", window, cx)));
     tree.update(cx, |t, cx| t.show(cx));
     let list = tree.read_with(cx, |t, _| t.list.clone());
-    let plan = runtime::encode_path(&work.join("meetings/plan.org"));
+    let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
     cx.update(|window, cx| {
         list.update(cx, |l, cx| {
             l.select(&plan.clone().into(), cx);
@@ -201,7 +201,7 @@ fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
             f.shell().map(|s| s.read(cx).path.as_path().to_path_buf())
         })
     };
-    assert_eq!(shown(cx), Some(work.join("meetings/plan.org")));
+    assert_eq!(shown(cx), Some(under(&work, "meetings/plan.org")));
     cx.simulate_keystrokes(step_key(Step::Back));
     cx.run_until_parked();
     assert!(shows_notebook(cx));
@@ -216,7 +216,7 @@ fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
         )
     });
     assert_eq!(filter, "#planning");
-    let plan = runtime::encode_path(&work.join("meetings/plan.org"));
+    let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
     assert_eq!(selected.as_deref(), Some(plan.as_str()));
     cx.simulate_keystrokes(step_key(Step::Back));
     cx.run_until_parked();
@@ -231,7 +231,7 @@ fn a_folder_added_from_the_spine_is_listed_in_the_config_and_its_page_shows() {
     let dir = tempfile::tempdir().unwrap();
     let work = notebook(&real(&dir));
     let config = runtime::ConfigFile {
-        path: real(&dir).join("config/config.toml"),
+        path: under(&real(&dir), "config/config.toml"),
         home: Some(real(&dir)),
     };
     let mut app = app();

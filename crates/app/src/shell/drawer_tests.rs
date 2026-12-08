@@ -2,7 +2,7 @@
 use super::Shell;
 use super::frame::{Frame, Shown};
 use super::notebook_page_tests::{dashboard, drawn, notebook};
-use super::tests::{app, folder, frame, open, real, step_key};
+use super::tests::{app, folder, frame, open, real, step_key, under};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use std::path::{Path, PathBuf};
 use ui_kit::Controls;
@@ -21,7 +21,7 @@ pub(super) fn plan<'a>(
         let listed = vec![folder(work.clone()), folder(personal)];
         super::registry::set_listed(listed, cx);
     });
-    let (shell, cx) = open(app, work.join("meetings/plan.org"));
+    let (shell, cx) = open(app, under(&work, "meetings/plan.org"));
     cx.simulate_resize(size(px(980.), px(760.)));
     // Focus leaves the drawer only in the window that has the keys, as on a desktop; and the drawer comes at once,
     // as the test's clock does not run its slide.
@@ -172,7 +172,7 @@ fn a_note_clicked_in_the_drawer_opens_here_and_the_drawer_stays_until_the_pointe
     assert_eq!(drawer(cx), (false, false));
     cx.simulate_keystrokes(step_key(super::history::Step::Back));
     cx.run_until_parked();
-    assert_eq!(shown(&shell, cx), work.join("meetings/plan.org"));
+    assert_eq!(shown(&shell, cx), under(&work, "meetings/plan.org"));
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn a_note_gone_from_its_folder_is_not_opened_and_the_drawer_says_so() {
     assert!(drawn(cx, &name));
     std::fs::remove_file(&release).unwrap();
     click(cx, &name);
-    assert_eq!(shown(&shell, cx), work.join("meetings/plan.org"));
+    assert_eq!(shown(&shell, cx), under(&work, "meetings/plan.org"));
     let tree = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.tree().unwrap());
     let error = tree.read_with(cx, |t, _| t.error.clone());
     assert_eq!(
@@ -359,7 +359,7 @@ fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
         crate::init(cx);
         super::registry::set_listed(vec![folder(work.clone())], cx);
     });
-    let fresh = work.join("drafts/fresh.org");
+    let fresh = under(&work, "drafts/fresh.org");
     let canon = runtime::CanonicalPath::resolve(&fresh).unwrap();
     let opened = app.update(|cx| super::load_note(canon, false, cx));
     app.run_until_parked();
@@ -376,7 +376,7 @@ fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_
     click(cx, "tab-home");
     assert_eq!(drawer(cx), (true, false), "its drawer, over the note");
     assert_eq!(showing(cx).as_deref(), Some("Home"));
-    let plan = runtime::encode_path(&work.join("meetings/plan.org"));
+    let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
     assert!(drawn(cx, &format!("home-row-{plan}")), "the recent notes");
     let pins = frame(cx).read_with(cx, |f: &Frame, _| f.enabled(super::header::Control::Drawer));
     assert!(

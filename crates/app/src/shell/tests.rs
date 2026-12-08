@@ -30,6 +30,12 @@ pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
     runtime::canonicalize(dir.path()).unwrap()
 }
 
+/// `rel`, written with `/`, under `root`, with the platform's separator, as the app's own paths have it.
+pub(super) fn under(root: &std::path::Path, rel: &str) -> PathBuf {
+    rel.split('/')
+        .fold(root.to_path_buf(), |p, part| p.join(part))
+}
+
 pub(super) fn app() -> TestAppContext {
     // On Windows the headless platform shapes no text (GPUI's no-op text system), so take the real one's.
     let text = gpui_platform::current_platform(cfg!(not(windows))).text_system();

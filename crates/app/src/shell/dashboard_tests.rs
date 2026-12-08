@@ -3,7 +3,7 @@ use super::frame::{Frame, Shown};
 use super::header::Control;
 use super::registry::set_recent_file_for_test;
 use super::report_tests::alerted;
-use super::tests::{app, cmd, frame, real};
+use super::tests::{app, cmd, frame, real, under};
 use gpui::{Entity, SharedString, TestAppContext, VisualTestContext, px, size};
 use runtime::CanonicalPath;
 use std::fs;
@@ -211,7 +211,7 @@ fn each_recent_note_shows_its_notebook_and_tags() {
     let (work, loose) = (root.join("work"), root.join("loose"));
     fs::create_dir_all(work.join("meetings")).unwrap();
     fs::create_dir_all(&loose).unwrap();
-    let (plan, todo) = (work.join("meetings/plan.org"), loose.join("todo.org"));
+    let (plan, todo) = (under(&work, "meetings/plan.org"), loose.join("todo.org"));
     fs::write(&plan, "#+title: Plan\n#+filetags: :q1:team:\n").unwrap();
     fs::write(&todo, "#+title: Todo\n").unwrap();
     let mut app = app();
