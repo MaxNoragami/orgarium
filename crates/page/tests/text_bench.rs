@@ -26,7 +26,7 @@ fn cases() -> Vec<Case> {
 
 #[test]
 #[ignore = "a benchmark: run it with make bench"]
-fn every_key_fits_in_a_frame() {
+fn bench_every_key_fits_in_a_frame() {
     let (mean_budget, key_budget) = (FRAME / 2, FRAME);
     let ms = |d: std::time::Duration| format!("{:.2}", d.as_secs_f64() * 1000.);
     let mut late = Vec::new();

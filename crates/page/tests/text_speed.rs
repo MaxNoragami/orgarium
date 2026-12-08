@@ -42,24 +42,28 @@ fn holds(short: &Case, long: &Case, ratio: u32, ceiling: Duration) {
 }
 
 #[test]
-fn typing_in_a_long_note_costs_about_what_it_costs_in_a_short_one() {
+#[ignore = "timings; make bench"]
+fn bench_typing_in_a_long_note_costs_about_what_it_costs_in_a_short_one() {
     for place in ["start", "middle", "end"] {
         holds(&in_note(250, place), &in_note(5_000, place), 2, FRAME);
     }
 }
 
 #[test]
-fn typing_in_a_very_long_paragraph_grows_with_its_length_not_faster() {
+#[ignore = "timings; make bench"]
+fn bench_typing_in_a_very_long_paragraph_grows_with_its_length_not_faster() {
     holds(&in_paragraph(5_000), &in_paragraph(20_000), 6, FRAME * 10);
 }
 
 #[test]
-fn typing_in_a_long_nested_list_costs_less_than_its_length_grows() {
+#[ignore = "timings; make bench"]
+fn bench_typing_in_a_long_nested_list_costs_less_than_its_length_grows() {
     holds(&in_list(1_250), &in_list(5_000), 3, FRAME);
 }
 
 #[test]
-fn typing_in_a_long_indented_code_block_grows_with_its_length_not_faster() {
+#[ignore = "timings; make bench"]
+fn bench_typing_in_a_long_indented_code_block_grows_with_its_length_not_faster() {
     holds(&in_code(500), &in_code(2_000), 6, FRAME * 4);
 }
 

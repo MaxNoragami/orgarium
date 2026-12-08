@@ -315,7 +315,7 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
     let (mut a, mut b) = (app(), app());
     let (view, cx) = open(&mut a, "");
     let (fresh, fresh_cx) = open(&mut b, "");
-    for case in 0..testkit::cases(48) {
+    for case in 0..testkit::cases(8, 480) {
         let start = document(&mut rng, &seeds);
         reopen(&view, cx, &start, Selection::default());
         let mut model = TextEditor::new(start.clone());

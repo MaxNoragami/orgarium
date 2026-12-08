@@ -417,7 +417,8 @@ fn last_text(steps: &str) -> &str {
 }
 
 #[test]
-fn heading_and_checkbox_commands_write_what_org_writes() {
+#[ignore = "compares with Org; make test-org"]
+fn emacs_heading_and_checkbox_commands_write_what_org_writes() {
     let emacs = match testkit::emacs::Emacs::find() {
         Ok(e) => e,
         Err(why) => return testkit::skipped("Org commands", &why),

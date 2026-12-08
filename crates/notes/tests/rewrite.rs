@@ -138,7 +138,7 @@ fn property_every_rewritten_link_resolves_to_remapped_destination() {
     let dirs = ["", "a", "a/b", "c", "c/d/e"];
     let names = ["one.org", "two.org", "three plan.org", "four.org"];
     let root = PathBuf::from("/vault");
-    for seed in 0..cases(60) {
+    for seed in 0..cases(20, 600) {
         let mut rng = Rng::new(seed as u64 + 7);
         let mk = |r: &mut Rng| -> PathBuf {
             let d = r.pick(&dirs);

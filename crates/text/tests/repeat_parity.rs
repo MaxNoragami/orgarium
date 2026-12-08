@@ -182,7 +182,8 @@ fn run(commands: &str, text: &str, at: usize) -> String {
 }
 
 #[test]
-fn repeating_tasks_write_what_org_writes() {
+#[ignore = "compares with Org; make test-org"]
+fn emacs_repeating_tasks_write_what_org_writes() {
     let emacs = match testkit::emacs::Emacs::find() {
         Ok(e) => e,
         Err(why) => return testkit::skipped("Org repeating tasks", &why),

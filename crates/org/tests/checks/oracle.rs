@@ -241,6 +241,7 @@ fn unplaced(printed: &str) -> String {
 }
 
 #[test]
+#[ignore = "compares with Org; make test-org"]
 fn emacs_reads_the_cases_as_expected() {
     let emacs = match Emacs::find() {
         Ok(e) => e,

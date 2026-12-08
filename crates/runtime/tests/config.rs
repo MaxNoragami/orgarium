@@ -163,7 +163,7 @@ fn a_folder_outside_the_home_is_written_in_full() {
 /// with the user's comment and setting still there.
 #[test]
 fn random_edits_list_what_a_model_lists() {
-    for case in 0..cases(200) {
+    for case in 0..cases(20, 200) {
         let mut rng = Rng::new(case as u64);
         let (_dir, file) = setup();
         let home = file.home.clone().unwrap();

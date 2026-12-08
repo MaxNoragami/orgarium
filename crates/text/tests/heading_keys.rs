@@ -163,7 +163,8 @@ fn tick_time(n: usize) -> std::time::Duration {
 }
 
 #[test]
-fn ticking_a_box_grows_with_the_list_not_faster() {
+#[ignore = "timings; make bench"]
+fn bench_ticking_a_box_grows_with_the_list_not_faster() {
     let (small, large) = (tick_time(500), tick_time(2000));
     let ratio = large.as_secs_f64() / small.as_secs_f64();
     assert!(

@@ -1,0 +1,48 @@
+#+title: Docs excerpt
+
+Kept from the repository's docs when they stopped being test input: wide tables with markup in cells, source blocks, HTML lines, and links.
+
+#+html: <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo/banner-orange-dark.svg"><img src="assets/logo/banner-orange.svg" alt="Orgarium" width="420"></picture></p>
+#+html: <p align="center">A native Org-mode notes app for Linux and Windows.</p>
+
+Orgarium is a desktop app for reading and editing Org-mode files. It renders headings, lists, checkboxes, timestamps and links as interactive elements and saves your changes back to the ~.org~ file as plain Org text.
+
+#+html: <p align="center"><img src="assets/screenshots/dashboard.png" alt="The dashboard, listing recent notes from three notebooks" width="49%"/> <img src="assets/screenshots/picker-range.png" alt="A note with the date picker open on a date range" width="49%"/></p>
+
+- Notes are ordinary ~.org~ files. The text Orgarium writes matches what Emacs writes, so both can edit the same files.
+- A native app written in Rust on [[https://www.gpui.rs][GPUI]], the GPU-rendered UI framework behind the Zed editor.
+
+** Linux
+
+#+begin_src sh
+curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh
+#+end_src
+
+This checks and installs the latest release for x86_64 or aarch64: ~orgarium~ in =~/.local/bin=, and Orgarium in the app menu. Run it again to update. To uninstall:
+
+#+begin_src sh
+curl -fsSL https://github.com/andyp1xe1/orgarium/releases/latest/download/get.sh | sh -s -- --uninstall
+#+end_src
+
+
+* Settings live with the user
+
+| Where                                                                        | What                                                    | Written by                                                    |
+|------------------------------------------------------------------------------+---------------------------------------------------------+---------------------------------------------------------------|
+| =~/.config/orgarium/config.toml=, or =%APPDATA%\orgarium\config.toml=        | The listed notebooks, and later themes, keys, settings  | The user, and the app when it adds or removes a notebook      |
+| =$XDG_STATE_HOME/orgarium/=, or =%LOCALAPPDATA%\orgarium\=                   | The recent notes, each with its last caret, and the log | The app                                                       |
+
+#+begin_src toml
+[[notebook]]
+path = "~/notes"
+name = "Notes"     # optional: else the folder's name
+theme = "orange"   # optional: a built-in theme, "warm" or one of 12 hues; else one from the folder's name
+
+[[notebook]]
+path = "~/src/orgarium/docs"
+#+end_src
+
+The app edits ~config.toml~ with ~toml_edit~, which keeps the user's comments and layout. A config that does not parse is reported, and the app starts without it.
+
+Settings that should travel with the notes are Org's own: ~#+TODO~, ~#+FILETAGS~, ~#+STARTUP~, and ~#+SETUPFILE~ for those shared by several notes. Emacs reads them too. If a setting turns up that Org cannot say, the app can read an ~orgarium.toml~ at the notebook's root when one is there. It never creates one.
+

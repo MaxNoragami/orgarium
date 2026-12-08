@@ -77,7 +77,7 @@ fn fresh(org: &str, at: usize) -> Drawn {
 #[test]
 fn a_span_cut_and_pasted_back_is_the_same_org_and_draws_the_same() {
     let mut rng = Rng::new(10);
-    for case in 0..testkit::cases(24) {
+    for case in 0..testkit::cases(8, 240) {
         let span = span(&mut rng, case % 8 == 0);
         let mut cx = app();
         let (view, cx) = open(&mut cx, NOTE);

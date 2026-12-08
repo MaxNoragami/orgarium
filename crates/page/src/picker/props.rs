@@ -419,7 +419,7 @@ fn hidden_now(s: &PickState, a: &Action) -> bool {
 
 #[test]
 fn random_actions_do_what_each_control_says() {
-    let cases = testkit::cases(3000);
+    let cases = testkit::cases(3000, 30_000);
     let mut n = Tally::default();
     for seed in 0..cases as u64 {
         run(seed, &mut n);

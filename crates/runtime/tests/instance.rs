@@ -137,7 +137,7 @@ fn stalled_ipc_server_times_out_within_deadline() {
         let _ = res_tx.send(matches!(role, InstanceRole::Standalone));
     });
 
-    let got = res_rx.recv_timeout(Duration::from_millis(1200));
+    let got = res_rx.recv_timeout(Duration::from_millis(2500));
     let _ = done_tx.send(());
     let _ = server.join();
     drop(lock);

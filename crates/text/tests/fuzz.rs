@@ -170,7 +170,7 @@ fn command(rng: &mut Rng, e: &mut TextEditor, seeds: &[String]) -> String {
 fn random_edits_keep_blocks_in_the_text() {
     let seeds = testkit::seeds();
     let mut rng = Rng::new(4);
-    for case in 0..testkit::cases(300) {
+    for case in 0..testkit::cases(60, 3000) {
         let start = match rng.below(2) {
             0 => random::document(&mut rng, 20),
             _ => seeds[rng.below(seeds.len())].clone(),

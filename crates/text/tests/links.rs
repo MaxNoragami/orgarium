@@ -198,7 +198,8 @@ fn every_short_label_reads_back_as_one_link_with_that_label() {
 }
 
 #[test]
-fn a_label_is_written_as_org_link_make_string_writes_it() {
+#[ignore = "compares with Org; make test-org"]
+fn emacs_a_label_is_written_as_org_link_make_string_writes_it() {
     let emacs = match testkit::emacs::Emacs::find() {
         Ok(e) => e,
         Err(why) => return testkit::skipped("org-link-make-string", &why),

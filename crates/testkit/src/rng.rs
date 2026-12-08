@@ -44,10 +44,14 @@ pub(crate) fn fuzz_seed() -> u64 {
         .unwrap_or(0)
 }
 
-/// Number of cases from `FUZZ_CASES`, or `default`.
-pub fn cases(default: usize) -> usize {
-    std::env::var("FUZZ_CASES")
+/// How many random cases a test tries: `FUZZ_CASES` when set; else `deep` under `make fuzz`, which sets `FUZZ_DEEP`; else `quick`, few enough for every check.
+pub fn cases(quick: usize, deep: usize) -> usize {
+    match std::env::var("FUZZ_CASES")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
+    {
+        Some(n) => n,
+        None if std::env::var_os("FUZZ_DEEP").is_some() => deep,
+        None => quick,
+    }
 }

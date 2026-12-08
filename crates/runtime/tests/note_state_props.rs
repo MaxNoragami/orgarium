@@ -419,7 +419,7 @@ fn random_input(rng: &mut Rng, next_rev: &mut u64, ops: &[(u64, bool)]) -> Input
 #[test]
 fn random_interleavings_match_independent_reference_model() {
     const BODIES: [&str; 5] = ["v0", "v1", "v2", "ext", "other"];
-    for case in 0..cases(2000) {
+    for case in 0..cases(2000, 20000) {
         let mut rng = Rng::new(case as u64 + 1);
         let init = if rng.one_in(4) {
             DiskState::Missing
