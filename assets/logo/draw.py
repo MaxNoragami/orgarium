@@ -10,15 +10,10 @@ Run from the repository root:
     /tmp/logo-venv/bin/pip install fonttools
     /tmp/logo-venv/bin/python assets/logo/draw.py
 
-With no arguments it draws every file in this folder. A command draws one piece of art in the colours given:
+With no arguments it draws every file in this folder. A command draws one piece in any colours:
 
-    draw.py banner --letters github-white -o banner.svg
-    draw.py banner --letters ink --dark-letters cream --width 420 -o banner.svg
-    draw.py seal --disc org-dark -o seal.svg
-    draw.py tile --ground '#20242a' --wires org-teal -o icon.svg
-    draw.py mark --wires orange --letter ink -o mark.svg
-
-`draw.py COMMAND --help` lists each command's colours and their defaults.
+    draw.py banner --letters ink --dark-letters github-white -o banner.svg
+    draw.py seal --help
 """
 import argparse
 import math
@@ -146,10 +141,10 @@ def seal(disc, ink=CREAM):
             + monogram(ink, disc, ink))
 
 
-def tile(background, wire, letter=CREAM):
+def tile(ground, wires, letter=CREAM):
     """The app icon: a rounded square."""
-    return (f'<rect x="16" y="16" width="480" height="480" rx="108" fill="{background}"/>'
-            + monogram(wire, background, letter))
+    return (f'<rect x="16" y="16" width="480" height="480" rx="108" fill="{ground}"/>'
+            + monogram(wires, ground, letter))
 
 
 def origin(font, char, centre, size):
@@ -230,7 +225,8 @@ def mark(edge=34, gap=40, halo=16):
     """The woven O and r drawn as an icon, with nothing behind them: the header's way to the dashboard. At icon
     sizes the coil would blur, so the O is one thick outline, still passing over the r's stem and under the rest of
     it, with gaps as much wider. Returns the shared clips and masks, the ring and the r as layers that never
-    overlap, so the app can draw them grey at rest and in the logo's colours on hover, and a square viewBox."""
+    overlap, as functions of their colours, so the app can draw them grey at rest and in the logo's colours on
+    hover, and a square viewBox."""
     ox0, oy0, ox1, oy1 = ink_bounds("ETbb-Italic.otf", "O", O_CENTRE, O_SIZE)
     rx0, ry0, rx1, ry1 = ink_bounds("ETbb-BoldItalic.otf", "r", R_CENTRE, R_SIZE)
     pad = edge / 2 + 4
@@ -238,41 +234,51 @@ def mark(edge=34, gap=40, halo=16):
     side = max(max(ox1, rx1) + pad - left, max(oy1, ry1) + pad - top)
     room = 'maskUnits="userSpaceOnUse" x="-2000" y="-2000" width="8000" height="6000"'
     whole = '<rect x="-2000" y="-2000" width="8000" height="6000" fill="#fff"/>'
-    ring = f'<path d="{O}" fill="none" stroke="#000" stroke-width="{edge}"/>'
     rules = (f'<defs><clipPath id="over"><polygon points="{OVER}"/></clipPath>'
              f'<mask id="ring-clear-of-r" {room}>{whole}<path d="{R}" fill="#000" stroke="#000" '
              f'stroke-width="{gap}" stroke-linejoin="round"/></mask>'
              f'<mask id="r-clear-of-ring" {room}>{whole}<g clip-path="url(#over)">'
              f'<path d="{O}" fill="none" stroke="#000" stroke-width="{edge + 2 * halo}"/></g></mask></defs>')
-    wires = f'<g mask="url(#ring-clear-of-r)">{ring}</g><g clip-path="url(#over)">{ring}</g>'
-    letter = f'<path d="{R}" fill="#000" mask="url(#r-clear-of-ring)"/>'
-    return rules, wires, letter, f"{left:.0f} {top:.0f} {side:.0f} {side:.0f}"
+
+    def wire_layer(colour):
+        ring = f'<path d="{O}" fill="none" stroke="{colour}" stroke-width="{edge}"/>'
+        return f'<g mask="url(#ring-clear-of-r)">{ring}</g><g clip-path="url(#over)">{ring}</g>'
+
+    def letter_layer(colour):
+        return f'<path d="{R}" fill="{colour}" mask="url(#r-clear-of-ring)"/>'
+
+    return rules, wire_layer, letter_layer, f"{left:.0f} {top:.0f} {side:.0f} {side:.0f}"
 
 
-MARK_RULES, MARK_WIRES, MARK_LETTER, MARK_BOX = mark()
+MARK_RULES, MARK_WIRE_LAYER, MARK_LETTER_LAYER, MARK_BOX = mark()
 
 
-def banner_art(wire, letters, dark_wire=None, dark_letters=None):
-    """The banner with its wires in `wire` and its letters in `letters`. Given a dark colour for either, a style
-    inside the SVG switches to it under `prefers-color-scheme: dark`. In an `<img>` that query follows the
-    `color-scheme` of the page showing it, which GitHub sets from its theme. The style wins over each group's
-    `fill` or `stroke`, which stays the light colour for viewers that ignore it."""
-    if not (dark_wire or dark_letters):
-        return weave_rules() + WIRE_LAYER(wire) + LETTER_LAYER(letters)
-    light, dark, body = [], [], weave_rules()
-    if dark_wire:
-        light.append(f".wires{{stroke:{wire}}}")
-        dark.append(f".wires{{stroke:{dark_wire}}}")
-        body += f'<g class="wires" stroke="{wire}">{WIRE_LAYER("inherit")}</g>'
-    else:
-        body += WIRE_LAYER(wire)
-    if dark_letters:
-        light.append(f".letters{{fill:{letters}}}")
-        dark.append(f".letters{{fill:{dark_letters}}}")
-        body += f'<g class="letters" fill="{letters}">{LETTER_LAYER("inherit")}</g>'
-    else:
-        body += LETTER_LAYER(letters)
+def themed(rules, wires, letters):
+    """`rules` then two layers, each given as (colour, colour on a dark page or None, layer as a function of its
+    colour). Given a dark colour, a style inside the SVG switches to it under `prefers-color-scheme: dark`. In an
+    `<img>` that query follows the `color-scheme` of the page showing it, which GitHub sets from its theme. The
+    style wins over each layer's group `stroke` or `fill`, which stays the light colour for viewers that ignore it."""
+    light, dark, body = [], [], rules
+    for name, prop, (colour, dark_colour, layer) in (("wires", "stroke", wires), ("letters", "fill", letters)):
+        if dark_colour:
+            light.append(f".{name}{{{prop}:{colour}}}")
+            dark.append(f".{name}{{{prop}:{dark_colour}}}")
+            body += f'<g class="{name}" {prop}="{colour}">{layer("inherit")}</g>'
+        else:
+            body += layer(colour)
+    if not dark:
+        return body
     return f'<style>{"".join(light)}@media (prefers-color-scheme: dark){{{"".join(dark)}}}</style>' + body
+
+
+def banner_art(wires, letters, dark_wires=None, dark_letters=None):
+    """The banner, each layer switching to its dark colour, if given, on a dark page."""
+    return themed(weave_rules(), (wires, dark_wires, WIRE_LAYER), (letters, dark_letters, LETTER_LAYER))
+
+
+def mark_art(wires, letter, dark_wires=None, dark_letter=None):
+    """The mark, each layer switching to its dark colour, if given, on a dark page."""
+    return themed(MARK_RULES, (wires, dark_wires, MARK_WIRE_LAYER), (letter, dark_letter, MARK_LETTER_LAYER))
 
 
 def svg(body, box, width=None):
@@ -293,8 +299,8 @@ FILES = {
     "banner-orange": (banner_art(ORANGE, INK), BANNER_BOX),
     # For the README: ink letters on GitHub's light theme, and on its dark theme the white of its own text.
     "banner-orange-themed": (banner_art(ORANGE, INK, dark_letters=GITHUB_WHITE), BANNER_BOX),
-    "mark-wires": (MARK_RULES + MARK_WIRES, MARK_BOX),
-    "mark-letter": (MARK_RULES + MARK_LETTER, MARK_BOX),
+    "mark-wires": (MARK_RULES + MARK_WIRE_LAYER("#000"), MARK_BOX),
+    "mark-letter": (MARK_RULES + MARK_LETTER_LAYER("#000"), MARK_BOX),
     "seal-orange": (seal(RUST), LOGO_BOX),
     "seal-org-dark": (seal(ORG_DARK), LOGO_BOX),
     "tile-orange": (tile(INK, ORANGE), LOGO_BOX),
@@ -304,60 +310,40 @@ FILES = {
 }
 
 
+# What each command draws: the art, its viewBox, a summary, and its colours with their defaults. Art on nothing
+# also takes each colour for a dark page.
+COMMANDS = {
+    "banner": (banner_art, BANNER_BOX, "the woven O and r beginning the name", {"wires": "orange", "letters": "ink"}),
+    "mark": (mark_art, MARK_BOX, "the woven O and r at icon weight", {"wires": "orange", "letter": "ink"}),
+    "seal": (seal, LOGO_BOX, "the round logo", {"disc": "rust", "ink": "cream"}),
+    "tile": (tile, LOGO_BOX, "the app icon", {"ground": "ink", "wires": "orange", "letter": "cream"}),
+}
+
+
 def colour(value):
-    """A colour named in `COLOURS`, or a hex colour as is."""
-    if value in COLOURS:
-        return COLOURS[value]
+    """A colour named in `COLOURS`, or a hex colour."""
     if re.fullmatch(r"#(?:[0-9a-fA-F]{3}){1,2}", value):
         return value
+    if value in COLOURS:
+        return COLOURS[value]
     raise argparse.ArgumentTypeError(f"{value!r} is not a hex colour or one of: {', '.join(COLOURS)}")
 
 
 def parse(argv):
-    p = argparse.ArgumentParser(
-        prog="draw.py", description="With no command, draw every file in assets/logo. With one, draw that "
-        "art in the colours given, to -o or to standard output.",
-        epilog="colours are hex, like #d9825b, or one of these names:\n"
-               + "\n".join(f"  {name:<14}{hex}" for name, hex in COLOURS.items()),
-        formatter_class=argparse.RawDescriptionHelpFormatter)
+    names = "colours are hex or one of:\n" + "\n".join(f"  {k:<14}{v}" for k, v in COLOURS.items())
+    p = argparse.ArgumentParser(prog="draw.py", description="Draw every file here, or one piece in any colours.",
+                                epilog=names, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="art")
-
-    def command(name, help):
-        c = sub.add_parser(name, help=help, epilog=p.epilog, formatter_class=p.formatter_class)
-        c.add_argument("-o", "--out", metavar="FILE", help="the file to write; standard output if left out")
-        c.add_argument("--width", type=float, metavar="PX", help="the width in pixels; the height follows")
-        return c
-
-    b = command("banner", "the woven O and r beginning the name")
-    b.add_argument("--wires", type=colour, metavar="COLOUR", default=ORANGE, help="the O's wires (default: orange)")
-    b.add_argument("--letters", type=colour, metavar="COLOUR", default=INK, help="the letters (default: ink)")
-    b.add_argument("--dark-wires", type=colour, metavar="COLOUR", help="the wires on a dark page, if they change")
-    b.add_argument("--dark-letters", type=colour, metavar="COLOUR", help="the letters on a dark page, if they change")
-    s = command("seal", "the round logo")
-    s.add_argument("--disc", type=colour, metavar="COLOUR", default=RUST, help="the disc (default: rust)")
-    s.add_argument("--ink", type=colour, metavar="COLOUR", default=CREAM, help="the O, the r, and the dotted ring (default: cream)")
-    t = command("tile", "the app icon, a rounded square")
-    t.add_argument("--ground", type=colour, metavar="COLOUR", default=INK, help="the square (default: ink)")
-    t.add_argument("--wires", type=colour, metavar="COLOUR", default=ORANGE, help="the O's wires (default: orange)")
-    t.add_argument("--letter", type=colour, metavar="COLOUR", default=CREAM, help="the r (default: cream)")
-    m = command("mark", "the woven O and r at icon weight, on nothing")
-    m.add_argument("--wires", type=colour, metavar="COLOUR", default=ORANGE, help="the ring (default: orange)")
-    m.add_argument("--letter", type=colour, metavar="COLOUR", default=INK, help="the r (default: ink)")
+    for name, (_, _, summary, colours) in COMMANDS.items():
+        c = sub.add_parser(name, help=summary, epilog=names, formatter_class=p.formatter_class)
+        c.add_argument("-o", "--out", metavar="FILE", help="standard output if left out")
+        c.add_argument("--width", type=float, metavar="PX")
+        for key, default in colours.items():
+            c.add_argument(f"--{key}", type=colour, metavar="COLOUR", default=COLOURS[default],
+                           help=f"default: {default}")
+            if name in ("banner", "mark"):
+                c.add_argument(f"--dark-{key}", type=colour, metavar="COLOUR", help="on a dark page")
     return p.parse_args(argv)
-
-
-def art(args):
-    """The body and viewBox the command line asks for."""
-    if args.art == "banner":
-        return banner_art(args.wires, args.letters, args.dark_wires, args.dark_letters), BANNER_BOX
-    if args.art == "seal":
-        return seal(args.disc, args.ink), LOGO_BOX
-    if args.art == "tile":
-        return tile(args.ground, args.wires, args.letter), LOGO_BOX
-    # The mark's layers are drawn in black for the app to fill; here each gets its colour.
-    wires = MARK_WIRES.replace('stroke="#000"', f'stroke="{args.wires}"')
-    letter = MARK_LETTER.replace('fill="#000" mask', f'fill="{args.letter}" mask')
-    return MARK_RULES + wires + letter, MARK_BOX
 
 
 if __name__ == "__main__":
@@ -367,7 +353,9 @@ if __name__ == "__main__":
             with open(os.path.join(HERE, name + ".svg"), "w") as f:
                 f.write(svg(body, box))
     else:
-        out = svg(*art(args), args.width)
+        draw, box, _, _ = COMMANDS[args.art]
+        given = {k: v for k, v in vars(args).items() if k not in ("art", "out", "width")}
+        out = svg(draw(**given), box, args.width)
         if args.out:
             with open(args.out, "w") as f:
                 f.write(out)
