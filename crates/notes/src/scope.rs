@@ -13,11 +13,12 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// The notebook of `file`: the nearest folder in `listed`, else its git repository, else the note alone.
+    /// If a config nests listed folders anyway, the outermost wins.
     pub fn for_note(file: &Path, listed: &[PathBuf]) -> Scope {
         let dir = file.parent().unwrap_or(Path::new(""));
-        let in_list = dir.ancestors().find(|d| listed.iter().any(|l| l == d));
-        match in_list.or_else(|| repository(dir)) {
+        let in_list = dir.ancestors().filter(|d| listed.iter().any(|l| l == d));
+        let repo = || repository(dir).filter(|r| !listed.iter().any(|l| l.starts_with(r)));
+        match in_list.last().or_else(repo) {
             Some(root) => Scope::Folder(root.to_path_buf()),
             None => Scope::Loose(file.to_path_buf()),
         }

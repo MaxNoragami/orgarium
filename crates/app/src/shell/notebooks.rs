@@ -1,8 +1,49 @@
-//! The notebooks `config.toml` lists: listing one more, and taking one off.
-use super::registry::{config_file, read_listed_in, set_listed};
+//! The notebooks `config.toml` lists: reading them, listing one more, and taking one off.
+use super::registry::{config_file, set_listed};
 use gpui::{App, Task};
-use runtime::ListedNotebook;
+use runtime::{ConfigFile, ListedNotebook};
 use std::path::PathBuf;
+
+pub fn read_listed() -> Vec<ListedNotebook> {
+    read_listed_in(ConfigFile::user())
+}
+
+pub(super) fn read_listed_in(file: Option<ConfigFile>) -> Vec<ListedNotebook> {
+    let Some(file) = file else {
+        return Vec::new();
+    };
+    let config = match file.load() {
+        Ok(config) => config,
+        Err(e) => {
+            crate::report(e);
+            return Vec::new();
+        }
+    };
+    let listed: Vec<_> = config
+        .notebooks
+        .into_iter()
+        .filter_map(|n| {
+            if let Some(theme) = &n.theme
+                && note_page::theme::named(theme).is_none()
+            {
+                crate::report(format!(
+                    "config.toml: {}: theme {theme:?} is not one of {}",
+                    n.path.display(),
+                    note_page::theme::names().join(", ")
+                ));
+            }
+            Some(ListedNotebook {
+                path: runtime::canonicalize(&n.path).ok()?,
+                ..n
+            })
+        })
+        .collect();
+    let paths: Vec<_> = listed.iter().map(|n| n.path.clone()).collect();
+    for pair in runtime::nested(&paths) {
+        crate::report(format!("config.toml: {pair}"));
+    }
+    listed
+}
 
 /// List `folder` in `config.toml`, then read the config again. The folder with symbolic links resolved, once done.
 pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf, String>> {

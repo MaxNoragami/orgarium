@@ -147,43 +147,6 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-/// The notebooks `config.toml` lists whose folders exist, with symbolic links resolved. A broken config is reported.
-pub fn read_listed() -> Vec<ListedNotebook> {
-    read_listed_in(runtime::ConfigFile::user())
-}
-
-/// As [`read_listed`], from `file`.
-pub(super) fn read_listed_in(file: Option<ConfigFile>) -> Vec<ListedNotebook> {
-    let Some(file) = file else {
-        return Vec::new();
-    };
-    match file.load() {
-        Ok(config) => config
-            .notebooks
-            .into_iter()
-            .filter_map(|n| {
-                if let Some(theme) = &n.theme
-                    && note_page::theme::named(theme).is_none()
-                {
-                    crate::report(format!(
-                        "config.toml: {}: theme {theme:?} is not one of {}",
-                        n.path.display(),
-                        note_page::theme::names().join(", ")
-                    ));
-                }
-                Some(ListedNotebook {
-                    path: runtime::canonicalize(&n.path).ok()?,
-                    ..n
-                })
-            })
-            .collect(),
-        Err(e) => {
-            crate::report(e);
-            Vec::new()
-        }
-    }
-}
-
 /// Take `listed` as the notebooks the config lists, for the notes opened from now on.
 pub fn set_listed(listed: Vec<ListedNotebook>, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {

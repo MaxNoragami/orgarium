@@ -46,13 +46,37 @@ impl ConfigFile {
     pub fn add_notebook(&self, folder: &Path) -> io::Result<bool> {
         let mut doc = self.read()?;
         let folder = normalize(folder);
-        if self
+        let mut paths: Vec<_> = self
             .config(&doc)?
             .notebooks
-            .iter()
-            .any(|n| n.path == folder)
-        {
+            .into_iter()
+            .map(|n| resolve_folder(&n.path))
+            .collect();
+        let resolved = resolve_folder(&folder);
+        if paths.contains(&resolved) {
             return Ok(false);
+        }
+        paths.push(resolved.clone());
+        let pairs = nested(&paths);
+        if let Some(pair) = pairs
+            .iter()
+            .find(|p| p.inner == resolved || p.outer == resolved)
+        {
+            let msg = if pair.inner == resolved {
+                format!(
+                    "{} is inside the notebook {}",
+                    folder.display(),
+                    pair.outer.display()
+                )
+            } else {
+                format!(
+                    "{} holds the notebook {}",
+                    folder.display(),
+                    pair.inner.display()
+                )
+            };
+            let msg = format!("{msg}, and notebooks do not nest");
+            return Err(io::Error::new(ErrorKind::InvalidInput, msg));
         }
         let mut entry = Table::new();
         entry.insert("path", value(self.shown(&folder)?));
@@ -215,7 +239,62 @@ impl ConfigFile {
     }
 }
 
-/// `.` and `..` resolved without touching the disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Nested {
+    pub outer: PathBuf,
+    pub inner: PathBuf,
+}
+
+impl std::fmt::Display for Nested {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the notebook {} is inside the notebook {}, and notebooks do not nest",
+            self.inner.display(),
+            self.outer.display()
+        )
+    }
+}
+
+pub fn nested(folders: &[PathBuf]) -> Vec<Nested> {
+    let folders: Vec<_> = folders.iter().map(|f| resolve_folder(f)).collect();
+    let mut pairs = Vec::new();
+    for (i, a) in folders.iter().enumerate() {
+        for b in &folders[i + 1..] {
+            let (outer, inner) = if a == b {
+                continue;
+            } else if b.starts_with(a) {
+                (a, b)
+            } else if a.starts_with(b) {
+                (b, a)
+            } else {
+                continue;
+            };
+            pairs.push(Nested {
+                outer: outer.clone(),
+                inner: inner.clone(),
+            });
+        }
+    }
+    pairs
+}
+
+/// Resolves symlinks through the nearest existing ancestor, so a folder not made yet resolves too.
+pub fn resolve_folder(folder: &Path) -> PathBuf {
+    let folder = normalize(&std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()));
+    for base in folder.ancestors() {
+        if let Ok(real) = crate::canonicalize(base) {
+            let rest = folder.strip_prefix(base).expect("an ancestor");
+            return if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            };
+        }
+    }
+    folder
+}
+
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
