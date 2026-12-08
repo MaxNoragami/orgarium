@@ -1,0 +1,53 @@
+# Build the Nix package when something it depends on changes, so the flake
+# keeps working between releases. A full build takes a while, so other
+# changes skip it.
+name: Nix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - flake.nix
+      - flake.lock
+      - packaging/nix/**
+      - packaging/linux/**
+      - packaging/icons.sh
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - crates/*/build.rs
+      - .github/workflows/nix.yml
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - packaging/nix/**
+      - packaging/linux/**
+      - packaging/icons.sh
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - crates/*/build.rs
+      - .github/workflows/nix.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix flake check
+      - run: nix build -L .#orgarium
+      - name: Check that the package runs and carries its menu entry
+        run: |
+          ./result/bin/orgarium --version
+          test -f result/share/applications/orgarium.desktop
+          test -f result/share/icons/hicolor/scalable/apps/orgarium.svg
