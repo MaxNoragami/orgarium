@@ -9,7 +9,7 @@ Orgarium is a desktop app for reading and editing Org-mode files. It renders hea
 - A native app written in Rust on [[https://www.gpui.rs][GPUI]], the GPU-rendered UI framework behind the Zed editor.
 - Graphics come first, not text. Emacs shows Org as a text buffer with faces and overlays; Orgarium draws TODO states, tags, checkboxes and dates as UI controls, with a date picker for timestamps and ranges, while the file underneath stays plain text. The look is inspired by [[https://github.com/minad/org-modern][org-modern]].
 - Not single-threaded like Emacs. Saving, file watching and indexing run on background threads, so the window stays responsive.
-- Folders can be added as notebooks. Each gets a tab and a colour, and the dashboard lists recently opened notes.
+- Folders can be added as notebooks, each with a tab and a colour. More tabs can show a folder or a tag of a notebook, and Home lists recently opened notes.
 
 Orgarium is in early development, and some Org features are not supported yet.
 
@@ -60,7 +60,7 @@ orgarium             # open the app
 orgarium --help
 #+end_src
 
-Notebooks are listed in =~/.config/orgarium/config.toml= (=%APPDATA%\orgarium\config.toml= on Windows), or added with the "+" tab. See [[file:./docs/notebooks.org][Notebooks]].
+Tabs, and so notebooks, are listed in =~/.config/orgarium/config.toml= (=%APPDATA%\orgarium\config.toml= on Windows), or added with the "+" tab. See [[file:./docs/notebooks.org][Notebooks]].
 
 * Documentation
 
