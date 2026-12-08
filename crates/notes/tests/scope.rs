@@ -33,25 +33,44 @@ fn found(scope: &Scope) -> Vec<String> {
         .collect()
 }
 
+/// A note belongs to the listed folder holding it, else to its repository when that holds no listed
+/// folder, else to no notebook. Repositories here are `repo`, `notes/inner`, and `big`.
 #[test]
-fn a_listed_folder_wins_over_the_repository_and_the_nearest_wins() {
+fn a_note_belongs_to_its_listed_folder_else_to_a_repository_with_none_listed() {
+    let cases: [(&str, &[&str], Option<&str>); 9] = [
+        // A plain repository is a git notebook.
+        ("repo/docs/a.org", &[], Some("repo")),
+        // A listed folder inside a repository wins over it.
+        ("repo/docs/a.org", &["repo/docs"], Some("repo/docs")),
+        // A repository holding a listed folder is no notebook: a note outside that folder is loose.
+        ("repo/b.org", &["repo/docs"], None),
+        // A repository inside a listed folder is a folder of it.
+        ("notes/inner/c.org", &["notes"], Some("notes")),
+        // A folder whose name starts with a listed one's is not inside it.
+        ("notes2/d.org", &["notes"], None),
+        ("big/notes2/d.org", &["big/notes"], None),
+        ("big/notes/d.org", &["big/notes"], Some("big/notes")),
+        // A config that nests anyway: the outermost listed folder holding the note.
+        ("repo/docs/a.org", &["repo/docs", "repo"], Some("repo")),
+        ("repo/docs/a.org", &["repo", "repo/docs"], Some("repo")),
+    ];
     let (_dir, root) = tree();
-    fs::create_dir_all(root.join("repo/.git")).unwrap();
-    let docs = write(&root, "repo/docs/deep/a.org", "");
-    let top = write(&root, "repo/b.org", "");
-    let listed = [root.join("repo"), root.join("repo/docs")];
-    assert_eq!(
-        Scope::for_note(&docs, &listed),
-        Scope::Folder(root.join("repo/docs"))
-    );
-    assert_eq!(
-        Scope::for_note(&docs, &[]),
-        Scope::Folder(root.join("repo"))
-    );
-    assert_eq!(
-        Scope::for_note(&top, &listed),
-        Scope::Folder(root.join("repo"))
-    );
+    for repo in ["repo", "notes/inner", "big"] {
+        fs::create_dir_all(root.join(repo).join(".git")).unwrap();
+    }
+    for (note, listed, belongs) in cases {
+        let file = write(&root, note, "");
+        let listed: Vec<_> = listed.iter().map(|l| root.join(l)).collect();
+        let want = match belongs {
+            Some(folder) => Scope::Folder(root.join(folder)),
+            None => Scope::Loose(file.clone()),
+        };
+        assert_eq!(
+            Scope::for_note(&file, &listed),
+            want,
+            "{note} in {listed:?}"
+        );
+    }
 }
 
 #[test]
