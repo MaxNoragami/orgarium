@@ -1,4 +1,4 @@
-#+html: <p align="center"><img src="assets/logo/banner-orange-copper.svg" alt="Orgarium" width="420"></p>
+#+html: <p align="center"><img src="assets/logo/banner-orange-themed.svg" alt="Orgarium" width="420"></p>
 #+html: <p align="center">A native Org-mode notes app for Linux and Windows.</p>
 
 Orgarium is a desktop app for reading and editing Org-mode files. It renders headings, lists, checkboxes, timestamps and links as interactive elements and saves your changes back to the ~.org~ file as plain Org text.

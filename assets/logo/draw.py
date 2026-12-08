@@ -25,8 +25,6 @@ CREAM = "#f3e6c8"
 RUST = "#9b4a2c"
 INK = "#1d1c1a"
 ORANGE = "#d9825b"
-# Contrast about 4 against both GitHub's white and its darkest grey.
-COPPER = "#b5694a"
 # Org mode's logo colours.
 ORG_TEAL = "#77aa99"
 ORG_DARK = "#314b49"
@@ -238,11 +236,14 @@ MARK_RULES, MARK_WIRES, MARK_LETTER, MARK_BOX = mark()
 BANNERS = {
     "banner-wires": weave_rules() + WIRE_LAYER("#000"),
     "banner-letters": weave_rules() + LETTER_LAYER("#000"),
-    # Both at once in fixed colours, to look at and for the README.
+    # Both at once in fixed colours, to look at.
     "banner-orange": weave_rules() + WIRE_LAYER(ORANGE) + LETTER_LAYER(INK),
-    # The same with copper letters, which read on a light or a dark ground, for the README: GitHub's switch between
-    # a light and a dark picture can show the wrong one, so the README shows one picture that suits both.
-    "banner-orange-copper": weave_rules() + WIRE_LAYER(ORANGE) + LETTER_LAYER(COPPER),
+    # The same with letters that follow the page's colour scheme, ink on a light page and cream on a dark one, for
+    # the README. An image's `prefers-color-scheme` follows the `color-scheme` of the page showing it, which GitHub
+    # sets from its theme. The style wins over the group's `fill`, which is ink for viewers that ignore it.
+    "banner-orange-themed": (f'<style>.letters{{fill:{INK}}}@media (prefers-color-scheme: dark)'
+                             f'{{.letters{{fill:{CREAM}}}}}</style>' + weave_rules() + WIRE_LAYER(ORANGE)
+                             + f'<g class="letters" fill="{INK}">{LETTER_LAYER("inherit")}</g>'),
 }
 
 LOGOS = {
