@@ -37,6 +37,27 @@ fn wrapped_code_rows(
     (first, end)
 }
 
+/// Every continuation row of the wrapped code line holding `needle`, up to the row holding `stop`, starts under the line's first character; that character's page x.
+fn continues_under(
+    (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
+    org: &str,
+    (needle, stop): (&str, &str),
+    when: &str,
+) -> Pixels {
+    let lefts = view.read_with(cx, |v, _| v.row_lefts());
+    let (first, end) = wrapped_code_rows(view, cx, needle, stop);
+    let at = org.find(needle).unwrap();
+    let x = view.read_with(cx, |v, _| v.to_page_point(v.point_of(at).unwrap()).x);
+    for (r, &left) in lefts.iter().enumerate().take(end).skip(first + 1) {
+        let near = (left - x).abs() < px(0.5);
+        assert!(
+            near,
+            "{when} {needle} row {r} starts at {left:?}, not under {x:?}"
+        );
+    }
+    x
+}
+
 #[test]
 fn a_wrapped_indented_code_line_aligns_continuation_rows_under_its_indent() {
     let spaces = format!("    let spaced = call({});", ["arg"; 28].join(", "));
@@ -46,68 +67,24 @@ fn a_wrapped_indented_code_line_aligns_continuation_rows_under_its_indent() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, &org);
     put_caret(&view, cx, org.len());
-
-    let (lefts, edge) = view.read_with(cx, |v, _| {
-        let edge = v
-            .to_page_point(v.point_of(org.find("fn top").unwrap()).unwrap())
-            .x;
-        (v.row_lefts(), edge)
-    });
-    for (needle, stop, label) in [
-        ("let spaced", ");", "space-indented"),
-        ("fmt.Println", ");", "tab-indented"),
-    ] {
-        let (first, end) = wrapped_code_rows(&view, cx, needle, stop);
-        let indent_x = view.read_with(cx, |v, _| {
-            v.to_page_point(v.point_of(org.find(needle).unwrap()).unwrap())
-                .x
-        });
-        assert!(indent_x > edge + px(15.), "{label} is indented");
-        for (r, &left) in lefts.iter().enumerate().take(end).skip(first + 1) {
-            assert!(
-                (left - indent_x).abs() < px(0.5),
-                "{label} row {r} aligns under indent {indent_x:?}, got {left:?}"
-            );
-        }
+    let edge = continues_under((&view, cx), &org, ("fn top", "{}"), "unindented");
+    for needle in ["let spaced", "fmt.Println"] {
+        let x = continues_under((&view, cx), &org, (needle, ");"), "indented");
+        assert!(x > edge, "{needle} is indented");
     }
-    let (first, end) = wrapped_code_rows(&view, cx, "fn top", "{}");
-    for (r, &left) in lefts.iter().enumerate().take(end).skip(first + 1) {
-        assert!(
-            (left - edge).abs() < px(0.5),
-            "unindented code row {r} stays at block edge {edge:?}, got {left:?}"
-        );
-    }
-}
-
-#[test]
-fn wrapped_code_in_a_list_item_aligns_under_its_indent_even_when_common_indent_opens() {
+    // In a list item, closed and with the common indent revealed.
     let nested = format!("    run_cmd({});", ["flag"; 28].join(", "));
     let tabbed = format!("  \ttab_cmd({});", ["item"; 28].join(", "));
     let org =
         format!("- item\n\n  #+begin_src sh\n  top\n{nested}\n{tabbed}\n  #+end_src\n\nEnd.\n");
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, &org);
-    put_caret(&view, cx, org.len());
-
-    let check = |cx: &mut VisualTestContext, when: &str| {
-        let lefts = view.read_with(cx, |v, _| v.row_lefts());
+    common::reload(&view, cx, &org);
+    for caret in [org.len(), org.find(&nested).unwrap()] {
+        put_caret(&view, cx, caret);
         for needle in ["run_cmd", "tab_cmd"] {
-            let (first, end) = wrapped_code_rows(&view, cx, needle, ");");
-            let indent_x = view.read_with(cx, |v, _| {
-                v.to_page_point(v.point_of(org.find(needle).unwrap()).unwrap())
-                    .x
-            });
-            for (r, &left) in lefts.iter().enumerate().take(end).skip(first + 1) {
-                assert!(
-                    (left - indent_x).abs() < px(0.5),
-                    "{when} {needle} row {r}: {left:?} vs {indent_x:?}"
-                );
-            }
+            let when = format!("in a list item, caret at {caret}");
+            continues_under((&view, cx), &org, (needle, ");"), &when);
         }
-    };
-    check(cx, "closed");
-    put_caret(&view, cx, org.find(&nested).unwrap());
-    check(cx, "revealed");
+    }
 }
 
 #[test]

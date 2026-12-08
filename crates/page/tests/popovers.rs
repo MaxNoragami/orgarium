@@ -23,32 +23,24 @@ fn holds(outer: Bounds<Pixels>, inner: Bounds<Pixels>) -> bool {
         && inner.bottom() <= outer.bottom() + near
 }
 
-const PAPER: u32 = 0xfdfcfa;
-const EDGE: u32 = 0xe3dfd7;
-const INK: u32 = 0x1d1c1a;
-
-fn soft_shadow() -> Vec<gpui::BoxShadow> {
-    let shade = |a: f32, y: f32, blur: f32, spread: f32| gpui::BoxShadow {
-        color: gpui::Hsla::from(gpui::rgb(INK)).opacity(a),
-        offset: point(px(0.), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
-        inset: false,
-    };
-    vec![shade(0.05, 1., 2., 0.), shade(0.07, 4., 10., -2.)]
-}
-
-/// Check every surface painted in the last frame: the paper, a 1 px edge in the quiet color all round, the one soft shadow, and a 6 px radius, or 8 px for the date picker's card.
+/// Check every surface painted in the last frame: the paper, a 1 px edge in the quiet color all round, the one soft shadow, and the popover's radius, or the card's for the date picker.
 fn check_all(cx: &mut VisualTestContext, what: &str) -> Vec<Surface> {
     let all = surfaces(cx);
     let card = bounds(cx, "picker");
+    let pal = note_page::style::palette();
     for s in &all {
         assert_eq!(s.widths, [1.; 4], "{what}: a 1 px edge all round");
-        let (edge, paper) = (gpui::rgb(EDGE).into(), gpui::rgb(PAPER).into());
-        assert_eq!(s.edge, Some(edge), "{what}: the edge in the quiet color");
-        assert_eq!(s.fill, Some(paper), "{what}: on the paper");
-        assert_eq!(s.shadow, soft_shadow(), "{what}: the one soft shadow");
-        let radius = if card == Some(s.bounds) { 8. } else { 6. };
+        assert_eq!(
+            s.edge,
+            Some(pal.edge),
+            "{what}: the edge in the quiet color"
+        );
+        assert_eq!(s.fill, Some(pal.paper), "{what}: on the paper");
+        assert_eq!(s.shadow, ui_kit::lift(&pal), "{what}: the one soft shadow");
+        let radius = match card == Some(s.bounds) {
+            true => ui_kit::CARD_RADIUS,
+            false => ui_kit::RADIUS,
+        };
         assert_eq!(s.corners, [radius; 4], "{what}: the radius");
     }
     all

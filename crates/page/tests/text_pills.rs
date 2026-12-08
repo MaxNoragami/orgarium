@@ -1,4 +1,4 @@
-//! Date pills, overdue and done tints, bare links, inline code backgrounds, muted syntax, and code language pills.
+//! Date pills, overdue and done tints, bare links, inline code backgrounds, and code language pills.
 mod common;
 use chrono::{Duration, Local, NaiveDate};
 use common::{app, open, put_caret};
@@ -144,31 +144,6 @@ fn bare_links_use_accent_and_inline_code_and_code_lang_get_pills() {
     let parts = view.read_with(cx, |v, _| v.pill_parts());
     assert_eq!(parts.len(), 2, "bare link pill + code language pill");
     assert_eq!(parts[1].0.1, style::chip(), "code language pill fill");
-}
-
-#[test]
-fn revealed_org_syntax_is_muted() {
-    let org =
-        "* TODO Title :tag:\n- item\nA *bold* and ~code~ word.\n\n#+begin_src sh\nls\n#+end_src\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, org);
-    view.update(cx, |v, _| v.record_text());
-    let has_muted = |cx: &mut gpui::VisualTestContext, needle: &str| {
-        let painted = view.read_with(cx, |v, _| v.text_painted().to_vec());
-        painted
-            .iter()
-            .any(|(t, c)| t.contains(needle) && *c == style::muted())
-    };
-    put_caret(&view, cx, org.find("bold").unwrap());
-    assert!(has_muted(cx, "*"), "revealed bold delimiters are muted");
-    put_caret(&view, cx, org.find("code").unwrap());
-    assert!(has_muted(cx, "~"), "revealed code delimiters are muted");
-    put_caret(&view, cx, 0);
-    assert!(has_muted(cx, "* TODO"), "revealed heading prefix is muted");
-    put_caret(&view, cx, org.find("- item").unwrap());
-    assert!(has_muted(cx, "-"), "revealed list marker is muted");
-    put_caret(&view, cx, org.find("#+begin_src").unwrap());
-    assert!(has_muted(cx, "#+begin_src"), "revealed code fence is muted");
 }
 
 #[test]

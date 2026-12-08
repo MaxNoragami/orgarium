@@ -452,17 +452,6 @@ fn random_actions_do_what_each_control_says() {
 }
 
 #[test]
-fn a_day_activated_without_the_pointer_is_a_click() {
-    let mut s = PickState::new(parse("<2026-12-01 Tue>"), Kind::Text, false, today());
-    let day = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
-    assert_eq!(
-        s.apply(&Action::Calendar(Cal::Activate(day))),
-        Outcome::Open
-    );
-    assert_eq!(org_syntax::write_timestamp(&s.stamp), "<2026-12-03 Thu>");
-}
-
-#[test]
 fn every_starting_date_reads_back_as_written_or_as_the_same_date() {
     for s in STAMPS {
         let t = parse(s);

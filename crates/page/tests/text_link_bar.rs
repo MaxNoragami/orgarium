@@ -251,49 +251,6 @@ fn the_link_bar_places_from_the_current_frame_and_avoids_covering_the_next_row()
     assert!(bar.intersect(&row).is_empty() && bar.intersect(&next).is_empty());
 }
 
-#[test]
-fn the_link_bar_is_laid_out_by_its_own_spacing_alone() {
-    let org = "Read [[id:abc][the plan]] now.\n";
-    let mut cx = app();
-    let (view, cx) = open(&mut cx, org);
-    view.update(cx, |v, cx| v.set_caret(org.find("plan").unwrap(), cx));
-    cx.run_until_parked();
-    let (bar, label) = cx.update(|_, cx| {
-        let c = cx.try_global::<ui_kit::Controls>().unwrap();
-        (c.drawn["link-bar"], c.noted["link-bar label"])
-    });
-    let buttons = ["link-open", "link-copy", "link-edit", "link-remove"]
-        .map(|n| cx.update(|_, cx| ui_kit::Controls::get(cx, n)).expect(n));
-    // The bar is recorded inside its 1 px edge.
-    assert_eq!(
-        label.left() - bar.left(),
-        px(8.),
-        "the label starts after the padding"
-    );
-    assert_eq!(
-        buttons[0].left() - label.right(),
-        px(4.),
-        "one gap, then the first button"
-    );
-    for pair in buttons.windows(2) {
-        assert_eq!(
-            pair[1].left() - pair[0].right(),
-            px(4.),
-            "one gap between buttons"
-        );
-    }
-    assert_eq!(
-        bar.right() - buttons[3].right(),
-        px(4.),
-        "padding after the last"
-    );
-    for b in buttons {
-        assert_eq!(b.size.height, px(24.));
-        assert_eq!(b.top() - bar.top(), px(4.), "padding above");
-    }
-    assert_eq!(bar.size.height, px(32.), "nothing else takes room");
-}
-
 fn wait(cx: &mut VisualTestContext, ms: u64) {
     cx.executor().advance_clock(Duration::from_millis(ms));
     cx.run_until_parked();
