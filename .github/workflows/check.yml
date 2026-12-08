@@ -1,4 +1,4 @@
-# Run lines, fmt, Clippy, and tests on Linux and Windows. macOS is wired up
+# Run lines, fmt, Clippy, and tests on Linux and Windows, Clippy and tests as parallel jobs. macOS is wired up
 # but stays off until macOS packaging is wanted; pass macos=true manually to run it.
 name: Check
 
@@ -25,79 +25,55 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
+  check:
+    name: ${{ matrix.os }} ${{ matrix.task }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, windows]
+        task: [clippy, test]
+    runs-on: ${{ matrix.os == 'linux' && 'ubuntu-latest' || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install GPUI build libraries and fonts
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config \
             libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev \
             libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev \
             fonts-noto-cjk fonts-noto-color-emoji
-      - id: rust
+      - name: Install Rust
+        shell: bash
         run: |
           rustup update stable --no-self-update
           rustup default stable
           rustup component add rustfmt clippy
-          echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      # Clippy and tests build different artifacts, so each keeps its own cache. Saved even when a check fails, so
+      # the next run starts warm.
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: check-linux-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: check-linux-${{ steps.rust.outputs.version }}-
-      - run: make lines fmt
-      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo test --workspace --all-features --locked
-
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - id: rust
-        shell: pwsh
-        run: |
-          rustup update stable --no-self-update
-          rustup default stable
-          rustup component add clippy
-          $v = (rustc --version).Split(' ')[1]
-          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: check-windows-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: check-windows-${{ steps.rust.outputs.version }}-
-      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo test --workspace --all-features --locked
+          key: ${{ matrix.task }}
+          cache-on-failure: true
+      - if: matrix.os == 'linux' && matrix.task == 'clippy'
+        run: make lines fmt
+      - if: matrix.task == 'clippy'
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - if: matrix.task == 'test'
+        run: cargo test --workspace --all-features --locked
 
   macos:
     if: github.event_name == 'workflow_dispatch' && inputs.macos
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - id: rust
+      - name: Install Rust
         run: |
           rustup update stable --no-self-update
           rustup default stable
           rustup component add clippy
-          echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: check-macos-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: check-macos-${{ runner.arch }}-${{ steps.rust.outputs.version }}-
+          cache-on-failure: true
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
