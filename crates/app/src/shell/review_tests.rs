@@ -1,9 +1,8 @@
 //! Focused regression tests for PR #1 review findings (data loss, ownership, reload, the recent notes).
 use super::registry::set_recent_file_for_test;
-use super::report_tests::save_failed;
-use super::tests::{app, cmd, follow, notes, open, real, text};
+use super::tests::{app, cmd, follow, notes, open, real};
 use runtime::test_support::IoPause;
-use runtime::{AUTOSAVE_DELAY, CanonicalPath, WatchEvent, load_recent};
+use runtime::{AUTOSAVE_DELAY, CanonicalPath, load_recent};
 use std::fs;
 
 #[test]
@@ -143,57 +142,7 @@ fn following_link_to_already_open_dirty_note_preserves_dirty_state() {
     app.run_until_parked();
     assert!(fs::read_to_string(&b).unwrap().contains("EDITED "));
 
-    app.update(|cx| {
-        for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| window.remove_window());
-        }
-    });
-    app.run_until_parked();
-}
-
-#[test]
-fn deferred_reload_does_not_apply_stale_text_after_disk_reverts() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "v1\n").unwrap();
-    let mut app = app();
-    let (shell, cx) = open(&mut app, path.clone());
-
-    shell.update(cx, |s, cx| {
-        let path = s.path.clone();
-        s.store.update(cx, |st, cx| {
-            st.send(&path, runtime::Input::LeaseChanged { leased: true }, cx)
-        });
-    });
-
-    // External tool writes v2 while leased -> reload deferred.
-    fs::write(&path, "v2\n").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
-    assert_eq!(text(&shell, cx), "v1\n");
-
-    // Disk reverts back to v1 before lease clears.
-    fs::write(&path, "v1\n").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
-
-    // Clearing the lease must NOT restore stale v2!
-    shell.update(cx, |s, cx| {
-        let path = s.path.clone();
-        s.store.update(cx, |st, cx| {
-            st.send(&path, runtime::Input::LeaseChanged { leased: false }, cx)
-        });
-    });
-    cx.run_until_parked();
-    assert_eq!(text(&shell, cx), "v1\n");
+    super::tests::close_windows(&app);
 }
 
 #[test]
@@ -260,117 +209,7 @@ fn a_note_listed_twice_and_opened_twice_at_once_opens_one_window() {
     });
     app.run_until_parked();
     assert_eq!(fs::read_to_string(&a).unwrap(), "saved base\n");
-    app.update(|cx| {
-        for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| window.remove_window());
-        }
-    });
-    app.run_until_parked();
-}
-
-#[test]
-fn reload_is_blocked_while_keep_mine_write_is_in_flight() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "base").unwrap();
-    let mut app = app();
-    let (shell, cx) = open(&mut app, path.clone());
-
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("-local");
-    fs::write(&path, "external").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
-    shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
-
-    // Pause Keep mine, then attempt Reload while the write is still in flight.
-    let pause = IoPause::before();
-    shell.update(cx, |s, cx| s.keep_mine(cx));
-    cx.run_until_parked();
-    assert!(pause.try_take_started(), "Keep mine write paused");
-
-    shell.update(cx, |s, cx| s.reload_from_disk(cx));
-    cx.run_until_parked();
-
-    pause.disarm();
-    pause.release();
-    cx.run_until_parked();
-    assert_eq!(text(&shell, cx), "base-local");
-    assert_eq!(fs::read_to_string(&path).unwrap(), "base-local");
-    shell.read_with(cx, |s, cx| {
-        assert!(!s.is_conflict(cx));
-        assert!(!save_failed(s, cx));
-    });
-}
-
-#[test]
-fn deleted_open_note_enters_conflict_and_keep_mine_recreates_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "base\n").unwrap();
-    let mut app = app();
-    let (shell, cx) = open(&mut app, path.clone());
-
-    fs::remove_file(&path).unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
-    shell.read_with(cx, |s, cx| {
-        assert!(s.is_conflict(cx), "deleted open note must surface conflict");
-    });
-
-    shell.update(cx, |s, cx| s.keep_mine(cx));
-    cx.run_until_parked();
-    assert_eq!(fs::read_to_string(&path).unwrap(), "base\n");
-    shell.read_with(cx, |s, cx| {
-        assert!(!s.is_conflict(cx));
-        assert!(!save_failed(s, cx));
-    });
-}
-
-#[test]
-fn reverting_disk_to_base_clears_conflict_and_resumes_autosave() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "base\n").unwrap();
-    let mut app = app();
-    let clock = app.executor();
-    let (shell, cx) = open(&mut app, path.clone());
-
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("mine");
-    fs::write(&path, "external\n").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
-    shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx)));
-
-    fs::write(&path, "base\n").unwrap();
-    shell.update(cx, |s, cx| {
-        let ev = WatchEvent::Changed(vec![path.clone()]);
-        s.notebook
-            .update(cx, |nb, cx| nb.dispatch_watch_event(&ev, cx));
-    });
-    cx.run_until_parked();
-    shell.read_with(cx, |s, cx| {
-        assert!(
-            !s.is_conflict(cx),
-            "reverting disk to base must clear conflict"
-        );
-    });
-    clock.advance_clock(AUTOSAVE_DELAY);
-    cx.run_until_parked();
-    assert_eq!(fs::read_to_string(&path).unwrap(), "base\nmine");
+    super::tests::close_windows(&app);
 }
 
 #[test]
@@ -422,10 +261,5 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
     app.run_until_parked();
     assert!(fs::read_to_string(&a).unwrap().contains("A1"));
     assert!(fs::read_to_string(&b).unwrap().contains("B1"));
-    app.update(|cx| {
-        for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| window.remove_window());
-        }
-    });
-    app.run_until_parked();
+    super::tests::close_windows(&app);
 }

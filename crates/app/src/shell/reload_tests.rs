@@ -2,48 +2,45 @@
 use super::reload::remap_caret;
 
 #[test]
-fn lines_inserted_above_caret_keep_caret_on_original_text() {
-    let old = "first\nsecond target\nthird\n";
-    let caret = old.find("target").unwrap();
-    let new = "inserted 1\ninserted 2\nfirst\nsecond target\nthird edited\n";
-    let mapped = remap_caret(old, caret, new);
-    assert_eq!(&new[mapped..mapped + "target".len()], "target");
-}
-
-#[test]
-fn lines_deleted_above_caret_keep_caret_on_original_text() {
-    let old = "drop 1\ndrop 2\nkeep anchor here\ntail old\n";
-    let caret = old.find("anchor").unwrap();
-    let new = "keep anchor here\ntail new\n";
-    let mapped = remap_caret(old, caret, new);
-    assert_eq!(&new[mapped..mapped + "anchor".len()], "anchor");
-}
-
-#[test]
-fn multibyte_insert_before_caret_on_same_line_stays_anchored() {
-    let old = "top\nhello world\nbottom\n";
-    let caret = old.find("world").unwrap();
-    let new = "header\ntop\nhello λβγ world\nbottom changed\n";
-    let mapped = remap_caret(old, caret, new);
-    assert_eq!(&new[mapped..mapped + "world".len()], "world");
-}
-
-#[test]
-fn edits_below_caret_leave_caret_unchanged() {
-    let old = "first line\nsecond line\n";
-    let caret = old.find("line").unwrap();
-    let new = "first line\ncompletely rewritten\nextra line\n";
-    assert_eq!(remap_caret(old, caret, new), caret);
-}
-
-#[test]
-fn deleting_caret_line_lands_on_valid_boundary_at_neighbor() {
-    let old = "alpha\ngone line\nomega\n";
-    let caret = old.find("line").unwrap();
-    let new = "alpha\nomega\n";
-    let mapped = remap_caret(old, caret, new);
-    assert!(new.is_char_boundary(mapped));
-    assert_eq!(mapped, new.find("omega").unwrap());
+fn the_caret_stays_on_its_text_across_edits_around_it() {
+    // What the note was, the word the caret was on, what it is now, and the word the caret lands on.
+    let cases = [
+        (
+            "first\nsecond target\nthird\n",
+            "target",
+            "inserted 1\ninserted 2\nfirst\nsecond target\nthird edited\n",
+            "target",
+        ),
+        (
+            "drop 1\ndrop 2\nkeep anchor here\ntail old\n",
+            "anchor",
+            "keep anchor here\ntail new\n",
+            "anchor",
+        ),
+        (
+            "top\nhello world\nbottom\n",
+            "world",
+            "header\ntop\nhello λβγ world\nbottom changed\n",
+            "world",
+        ),
+        (
+            "first line\nsecond line\n",
+            "line",
+            "first line\ncompletely rewritten\nextra line\n",
+            "line",
+        ),
+        // The caret's own line deleted: it lands at the start of the next.
+        (
+            "alpha\ngone line\nomega\n",
+            "line",
+            "alpha\nomega\n",
+            "omega",
+        ),
+    ];
+    for (old, on, new, lands) in cases {
+        let mapped = remap_caret(old, old.find(on).unwrap(), new);
+        assert_eq!(mapped, new.find(lands).unwrap(), "{old:?} -> {new:?}");
+    }
 }
 
 #[test]

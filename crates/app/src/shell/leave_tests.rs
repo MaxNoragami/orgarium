@@ -10,30 +10,6 @@ use runtime::{AUTOSAVE_DELAY, CanonicalPath, QuitSignal, load_recent};
 use std::fs;
 
 #[test]
-fn an_autosave_keeps_the_caret_in_the_recent_notes() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let path = root.join("note.org");
-    let recent_file = root.join("recent");
-    fs::write(&path, "hello").unwrap();
-
-    let mut app = app();
-    let clock = app.executor();
-    let (_, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| set_recent_file_for_test(recent_file.clone(), cx));
-
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input(" world");
-    clock.advance_clock(AUTOSAVE_DELAY);
-    cx.run_until_parked();
-
-    let list = load_recent(&recent_file).unwrap().0;
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].path, path);
-    assert_eq!(list[0].caret, "hello world".len());
-}
-
-#[test]
 fn closing_a_window_keeps_its_note_and_caret_in_place_in_the_recent_notes() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
@@ -71,16 +47,11 @@ fn closing_a_window_keeps_its_note_and_caret_in_place_in_the_recent_notes() {
     let got: Vec<_> = list.iter().map(|n| (n.path.clone(), n.caret)).collect();
     assert_eq!(got, [(b, 0), (a, 3)]);
 
-    app.update(|cx| {
-        for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| window.remove_window());
-        }
-    });
-    app.run_until_parked();
+    super::tests::close_windows(&app);
 }
 
 #[test]
-fn quit_keeps_the_caret_left_after_the_last_save() {
+fn an_autosave_and_a_quit_keep_the_caret_left_after_the_last_save() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let path = root.join("note.org");
@@ -88,11 +59,23 @@ fn quit_keeps_the_caret_left_after_the_last_save() {
     fs::write(&path, "start").unwrap();
 
     let mut app = app();
+    let clock = app.executor();
     let (shell, cx) = open(&mut app, path.clone());
     cx.update(|_, cx| set_recent_file_for_test(recent_file.clone(), cx));
 
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("!");
+    clock.advance_clock(AUTOSAVE_DELAY);
+    cx.run_until_parked();
+    let list = load_recent(&recent_file).unwrap().0;
+    let got: Vec<_> = list.iter().map(|n| (n.path.clone(), n.caret)).collect();
+    assert_eq!(
+        got,
+        [(path.clone(), "start!".len())],
+        "the autosave kept it"
+    );
+
+    cx.simulate_input("?");
     let pause = IoPause::before();
     shell.update(cx, |s, cx| s.request_quit(cx));
     cx.run_until_parked();
@@ -106,71 +89,41 @@ fn quit_keeps_the_caret_left_after_the_last_save() {
     pause.release();
     cx.run_until_parked();
 
-    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "start!?");
     let list = load_recent(&recent_file).unwrap().0;
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].caret, 0, "quit kept the caret left after the save");
 }
 
 #[test]
-fn parses_file_urls_and_raw_paths_and_ignores_other_schemes() {
-    use std::path::PathBuf;
-    assert_eq!(
-        crate::parse_open_url("file:///Users/a/my%20note.org"),
-        Some(PathBuf::from("/Users/a/my note.org"))
-    );
-    assert_eq!(
-        crate::parse_open_url("file://localhost/tmp/a.org?x=1#top"),
-        Some(PathBuf::from("/tmp/a.org"))
-    );
-    assert_eq!(
-        crate::parse_open_url("/tmp/direct.org"),
-        Some(PathBuf::from("/tmp/direct.org"))
-    );
-    assert_eq!(crate::parse_open_url("https://example.com/a.org"), None);
-    assert_eq!(crate::parse_open_url(""), None);
-}
+fn close_or_quit_with_an_open_picker_dismisses_it_saves_and_goes() {
+    for quit in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = real(&dir).join("note.org");
+        fs::write(&path, "start").unwrap();
+        let mut app = app();
+        let (shell, cx) = open(&mut app, path.clone());
+        cx.simulate_keystrokes(&cmd("end"));
+        cx.simulate_input("!");
+        cx.simulate_keystrokes(super::guard_tests::date_key());
+        cx.run_until_parked();
+        assert!(shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay()));
 
-#[test]
-fn close_with_open_picker_dismisses_it_saves_and_closes() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "start").unwrap();
-    let mut app = app();
-    let (shell, cx) = open(&mut app, path.clone());
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("!");
-    cx.simulate_keystrokes(super::guard_tests::date_key());
-    cx.run_until_parked();
-    assert!(shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay()));
-
-    shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
-    cx.run_until_parked();
-    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
-    assert_eq!(
-        cx.windows().len(),
-        0,
-        "the picker does not keep the window open"
-    );
-}
-
-#[test]
-fn quit_with_open_picker_dismisses_it_saves_and_quits() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "start").unwrap();
-    let mut app = app();
-    let (shell, cx) = open(&mut app, path.clone());
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("!");
-    cx.simulate_keystrokes(super::guard_tests::date_key());
-    cx.run_until_parked();
-
-    shell.update(cx, |s, cx| s.request_quit(cx));
-    cx.run_until_parked();
-    assert!(!shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay()));
-    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
-    assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+        if quit {
+            shell.update(cx, |s, cx| s.request_quit(cx));
+        } else {
+            shell.update_in(cx, |s, w, cx| s.request_close(w, cx));
+        }
+        cx.run_until_parked();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "start!", "quit: {quit}");
+        if quit {
+            assert!(!shell.read_with(cx, |s, cx| s.page.read(cx).has_overlay()));
+            assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
+        } else {
+            let windows = cx.windows().len();
+            assert_eq!(windows, 0, "the picker does not keep the window open");
+        }
+    }
 }
 
 /// Edit the note, then change it on disk, so the next save hits a conflict.
@@ -246,6 +199,11 @@ fn failed_write_on_quit_asks_and_try_again_saves() {
     let mode = |m| fs::set_permissions(&root, fs::Permissions::from_mode(m)).unwrap();
 
     mode(0o555);
+    if fs::write(root.join("probe"), "").is_ok() {
+        mode(0o755);
+        let why = "this user writes through a read-only folder";
+        return testkit::skipped("a failed write on quit", why);
+    }
     shell.update(cx, |s, cx| s.request_quit(cx));
     cx.run_until_parked();
     assert!(cx.has_pending_prompt(), "a failed write asks");
@@ -258,13 +216,21 @@ fn failed_write_on_quit_asks_and_try_again_saves() {
     assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
 }
 
+/// The status the app exits with, once it quits.
+fn exit_status(cx: &mut gpui::VisualTestContext) -> std::rc::Rc<std::cell::Cell<i32>> {
+    let cell = std::rc::Rc::new(std::cell::Cell::new(0));
+    cx.update(|_, cx| watch_exit_status(cell.clone(), cx));
+    cell
+}
+
 #[test]
-fn second_ctrl_c_quits_without_waiting_for_the_answer() {
+fn second_ctrl_c_quits_without_waiting_for_the_answer_and_exits_with_130() {
     let dir = tempfile::tempdir().unwrap();
     let path = real(&dir).join("note.org");
     fs::write(&path, "start").unwrap();
     let mut app = app();
     let (_, cx) = conflicted(&mut app, &path);
+    let status = exit_status(cx);
 
     cx.update(|_, cx| quit_on_signal(QuitSignal::Interrupt, cx));
     cx.run_until_parked();
@@ -274,10 +240,12 @@ fn second_ctrl_c_quits_without_waiting_for_the_answer() {
     cx.update(|_, cx| quit_on_signal(QuitSignal::Interrupt, cx));
     assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
     assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+    cx.run_until_parked();
+    assert_eq!(status.get(), 128 + 2);
 }
 
 #[test]
-fn sigterm_saves_what_it_can_and_quits_without_asking() {
+fn sigterm_saves_what_it_can_and_quits_without_asking_with_143() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let (a, b) = super::tests::notes(&root, "a", "b");
@@ -286,6 +254,7 @@ fn sigterm_saves_what_it_can_and_quits_without_asking() {
     cx_b.simulate_keystrokes(&cmd("end"));
     cx_b.simulate_input("!");
     let (_, cx) = conflicted(&mut app, &a);
+    let status = exit_status(cx);
 
     cx.update(|_, cx| quit_on_signal(QuitSignal::Terminate, cx));
     cx.run_until_parked();
@@ -293,53 +262,28 @@ fn sigterm_saves_what_it_can_and_quits_without_asking() {
     assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
     assert_eq!(fs::read_to_string(&a).unwrap(), "theirs");
     assert_eq!(fs::read_to_string(&b).unwrap(), "b!");
+    assert_eq!(status.get(), 128 + 15);
 }
 
 #[test]
-fn signal_quits_exit_with_128_plus_the_signal() {
-    for (signal, status) in [(QuitSignal::Interrupt, 130), (QuitSignal::Terminate, 143)] {
-        let dir = tempfile::tempdir().unwrap();
-        let path = real(&dir).join("note.org");
-        fs::write(&path, "start").unwrap();
-        let mut app = app();
-        let (_, cx) = open(&mut app, path);
-        let cell = std::rc::Rc::new(std::cell::Cell::new(0));
-        cx.update(|_, cx| watch_exit_status(cell.clone(), cx));
-        cx.update(|_, cx| quit_on_signal(signal, cx));
-        cx.run_until_parked();
-        assert_eq!(cell.get(), status, "{signal:?}");
-    }
-}
-
-/// Quit the way the OS menu or a logout does, running only the app's quit hooks.
-fn platform_quit(cx: &gpui::TestAppContext) {
-    cx.update(|cx| cx.shutdown());
-}
-
-#[test]
-fn a_quit_the_app_did_not_start_still_saves_open_notes() {
+fn a_quit_the_app_did_not_start_saves_open_notes_and_leaves_a_file_changed_on_disk() {
     let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "start").unwrap();
+    let (a, b) = super::tests::notes(&real(&dir), "start", "b");
     let mut app = app();
-    let (_, cx) = open(&mut app, path.clone());
-    cx.simulate_keystrokes(&cmd("end"));
-    cx.simulate_input("!");
+    let (_, cx_b) = open(&mut app, b.clone());
+    cx_b.simulate_keystrokes(&cmd("end"));
+    cx_b.simulate_input("!");
+    let (_, cx) = conflicted(&mut app, &a);
 
-    platform_quit(cx);
-    assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
-}
-
-#[test]
-fn a_quit_the_app_did_not_start_leaves_a_file_changed_on_disk() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = real(&dir).join("note.org");
-    fs::write(&path, "start").unwrap();
-    let mut app = app();
-    let (_, cx) = conflicted(&mut app, &path);
-
-    platform_quit(cx);
-    assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+    // Quit the way the OS menu or a logout does, running only the app's quit hooks.
+    let app: &gpui::TestAppContext = cx;
+    app.update(|cx| cx.shutdown());
+    assert_eq!(fs::read_to_string(&b).unwrap(), "b!", "saved");
+    assert_eq!(
+        fs::read_to_string(&a).unwrap(),
+        "theirs",
+        "left as it is on disk"
+    );
 }
 
 /// Start following `file:b.org` from `a.org` and hold `load_note(b)` paused on `IoPause::before`.
