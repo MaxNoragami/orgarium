@@ -136,7 +136,7 @@ place = "~/school/exams"        # with several notebooks, a place is written in 
 theme = "red"                   # else a hue from its name, as it has no one notebook
 #+end_src
 
-A view's ~in~ names one notebook, a list of them, or ="*"=, and each named folder must have its own notebook tab. A ~folder~ or a ~place~ is relative to the notebook when ~in~ names one, and written in full otherwise; either way it is inside a notebook the view reads from. The tabs show in the order they are written. An older config's ~[[notebook]]~ entries, each with a ~path~, are read as notebook tabs ahead of the others; the first change the app makes to the spine writes them as ~[[tab]]~ entries.
+A view's ~in~ names one notebook, a list of them, or ="*"=, and each named folder must have its own notebook tab. A ~folder~ or a ~place~ is relative to the notebook when ~in~ names one, and written in full otherwise; either way it is inside a notebook the view reads from. The tabs show in the order they are written.
 
 The app edits ~config.toml~ with ~toml_edit~, which keeps the user's comments and layout. A config that does not parse is reported, and the app starts without it.
 
