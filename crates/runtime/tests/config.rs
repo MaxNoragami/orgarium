@@ -108,10 +108,19 @@ fn adding_a_listed_folder_by_another_spelling_or_a_nesting_one_changes_nothing()
     assert!(file.add_notebook(&home.join("notes")).unwrap());
     let before = fs::read_to_string(&file.path).unwrap();
     assert!(!file.add_notebook(&home.join("notes/./x/..")).unwrap());
-    for (folder, says) in [
+    let mut cases = vec![
         ("notes/work", "is inside the notebook"),
         ("", "holds the notebook"),
-    ] {
+    ];
+    // A link to a folder inside the notebook is that folder, wherever the link is.
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(home.join("notes/work")).unwrap();
+        std::os::unix::fs::symlink(home.join("notes/work"), home.join("work-link")).unwrap();
+        cases.push(("work-link", "is inside the notebook"));
+        cases.push(("work-link/new", "is inside the notebook"));
+    }
+    for (folder, says) in cases {
         let err = file.add_notebook(&home.join(folder)).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidInput, "{folder}");
         assert!(err.to_string().contains(says), "{folder}: {err}");
@@ -146,8 +155,8 @@ fn nested_notebooks_are_found_by_whole_folders() {
         let want: Vec<_> = pairs
             .iter()
             .map(|(outer, inner)| Nested {
-                outer: home.join(outer),
-                inner: home.join(inner),
+                outer: runtime::resolve_folder(&home.join(outer)),
+                inner: runtime::resolve_folder(&home.join(inner)),
             })
             .collect();
         assert_eq!(runtime::nested(&listed(&file)), want, "{paths}");

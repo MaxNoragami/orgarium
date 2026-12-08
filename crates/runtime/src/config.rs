@@ -51,18 +51,19 @@ impl ConfigFile {
             .config(&doc)?
             .notebooks
             .into_iter()
-            .map(|n| n.path)
+            .map(|n| resolve_folder(&n.path))
             .collect();
-        if paths.contains(&folder) {
+        let resolved = resolve_folder(&folder);
+        if paths.contains(&resolved) {
             return Ok(false);
         }
-        paths.push(folder.clone());
+        paths.push(resolved.clone());
         let pairs = nested(&paths);
         if let Some(pair) = pairs
             .iter()
-            .find(|p| p.inner == folder || p.outer == folder)
+            .find(|p| p.inner == resolved || p.outer == resolved)
         {
-            let msg = if pair.inner == folder {
+            let msg = if pair.inner == resolved {
                 format!(
                     "{} is inside the notebook {}",
                     folder.display(),
@@ -257,9 +258,10 @@ impl std::fmt::Display for Nested {
     }
 }
 
-/// Every pair of `folders` where one is inside the other, in the order listed.
+/// Every pair of `folders` where one is inside the other, in the order listed, as [`resolve_folder`] gives them.
 /// Folders compare by whole components, so `notes2` is not inside `notes`; a folder listed twice does not nest.
 pub fn nested(folders: &[PathBuf]) -> Vec<Nested> {
+    let folders: Vec<_> = folders.iter().map(|f| resolve_folder(f)).collect();
     let mut pairs = Vec::new();
     for (i, a) in folders.iter().enumerate() {
         for b in &folders[i + 1..] {
@@ -279,6 +281,23 @@ pub fn nested(folders: &[PathBuf]) -> Vec<Nested> {
         }
     }
     pairs
+}
+
+/// `folder` with `.` and `..` resolved, then symbolic links: those of its nearest existing ancestor, the rest
+/// appended as written, so a folder not made yet resolves too. Two spellings of one folder resolve alike.
+pub fn resolve_folder(folder: &Path) -> PathBuf {
+    let folder = normalize(&std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()));
+    for base in folder.ancestors() {
+        if let Ok(real) = crate::canonicalize(base) {
+            let rest = folder.strip_prefix(base).expect("an ancestor");
+            return if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            };
+        }
+    }
+    folder
 }
 
 /// `.` and `..` resolved without touching the disk.
