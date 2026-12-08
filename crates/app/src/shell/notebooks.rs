@@ -4,13 +4,10 @@ use gpui::{App, Task};
 use runtime::{ConfigFile, ListedNotebook};
 use std::path::PathBuf;
 
-/// The notebooks `config.toml` lists whose folders exist, with symbolic links resolved.
-/// A broken config, an unknown theme, and notebooks inside one another are reported.
 pub fn read_listed() -> Vec<ListedNotebook> {
     read_listed_in(ConfigFile::user())
 }
 
-/// As [`read_listed`], from `file`.
 pub(super) fn read_listed_in(file: Option<ConfigFile>) -> Vec<ListedNotebook> {
     let Some(file) = file else {
         return Vec::new();

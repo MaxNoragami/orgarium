@@ -43,7 +43,6 @@ impl ConfigFile {
     }
 
     /// List `folder` as a notebook, unless it is listed already. True if the file changed.
-    /// An `InvalidInput` error, writing nothing, if it is inside a listed notebook or holds one.
     pub fn add_notebook(&self, folder: &Path) -> io::Result<bool> {
         let mut doc = self.read()?;
         let folder = normalize(folder);
@@ -240,7 +239,6 @@ impl ConfigFile {
     }
 }
 
-/// Two listed folders, one inside the other. Notebooks do not nest, so the inner one is to become a view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Nested {
     pub outer: PathBuf,
@@ -258,8 +256,6 @@ impl std::fmt::Display for Nested {
     }
 }
 
-/// Every pair of `folders` where one is inside the other, in the order listed, as [`resolve_folder`] gives them.
-/// Folders compare by whole components, so `notes2` is not inside `notes`; a folder listed twice does not nest.
 pub fn nested(folders: &[PathBuf]) -> Vec<Nested> {
     let folders: Vec<_> = folders.iter().map(|f| resolve_folder(f)).collect();
     let mut pairs = Vec::new();
@@ -283,8 +279,7 @@ pub fn nested(folders: &[PathBuf]) -> Vec<Nested> {
     pairs
 }
 
-/// `folder` with `.` and `..` resolved, then symbolic links: those of its nearest existing ancestor, the rest
-/// appended as written, so a folder not made yet resolves too. Two spellings of one folder resolve alike.
+/// Resolves symlinks through the nearest existing ancestor, so a folder not made yet resolves too.
 pub fn resolve_folder(folder: &Path) -> PathBuf {
     let folder = normalize(&std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()));
     for base in folder.ancestors() {
@@ -300,7 +295,6 @@ pub fn resolve_folder(folder: &Path) -> PathBuf {
     folder
 }
 
-/// `.` and `..` resolved without touching the disk.
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {

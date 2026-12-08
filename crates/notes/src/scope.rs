@@ -13,9 +13,7 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// The notebook of `file`: the folder in `listed` that holds it, else its git repository when that holds
-    /// no listed folder, else the note alone. Listed folders do not nest; if a config nests them anyway, the
-    /// outermost holding the note wins, as the inner one is to become a view of it.
+    /// If a config nests listed folders anyway, the outermost wins.
     pub fn for_note(file: &Path, listed: &[PathBuf]) -> Scope {
         let dir = file.parent().unwrap_or(Path::new(""));
         let in_list = dir.ancestors().filter(|d| listed.iter().any(|l| l == d));

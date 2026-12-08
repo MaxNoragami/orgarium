@@ -33,24 +33,17 @@ fn found(scope: &Scope) -> Vec<String> {
         .collect()
 }
 
-/// A note belongs to the listed folder holding it, else to its repository when that holds no listed
-/// folder, else to no notebook. Repositories here are `repo`, `notes/inner`, and `big`.
 #[test]
 fn a_note_belongs_to_its_listed_folder_else_to_a_repository_with_none_listed() {
     let cases: [(&str, &[&str], Option<&str>); 9] = [
-        // A plain repository is a git notebook.
         ("repo/docs/a.org", &[], Some("repo")),
-        // A listed folder inside a repository wins over it.
         ("repo/docs/a.org", &["repo/docs"], Some("repo/docs")),
-        // A repository holding a listed folder is no notebook: a note outside that folder is loose.
         ("repo/b.org", &["repo/docs"], None),
-        // A repository inside a listed folder is a folder of it.
         ("notes/inner/c.org", &["notes"], Some("notes")),
-        // A folder whose name starts with a listed one's is not inside it.
         ("notes2/d.org", &["notes"], None),
         ("big/notes2/d.org", &["big/notes"], None),
         ("big/notes/d.org", &["big/notes"], Some("big/notes")),
-        // A config that nests anyway: the outermost listed folder holding the note.
+        // a config that nests anyway
         ("repo/docs/a.org", &["repo/docs", "repo"], Some("repo")),
         ("repo/docs/a.org", &["repo", "repo/docs"], Some("repo")),
     ];
