@@ -39,7 +39,7 @@ Every tab shows a set of notes in a drawer, and the same set at full width as it
 | Inbox        | the notes in the inbox folder            | the inbox folder              | built in, second          |
 | Notebook     | every note in the notebook               | the notebook's folder         | the user, or a git repo   |
 | Folder view  | the notes under one folder of a notebook | that folder                   | the user                  |
-| Filter view  | the notes a filter keeps, under some folders or in every notebook | a folder in one of their notebooks, if one is set | the user |
+| Filter view  | the notes a filter keeps, under some folders or in every notebook | a folder of any tracked notebook, if one is set | the user |
 
 In types:
 
@@ -49,11 +49,11 @@ enum Tab {
     View { query: Query, place: Option<Place>, look: Look },
 }
 struct Query { sources: Sources, filter: Option<Filter> }
-enum Sources { Folders(Vec<Path>), All } // each folder is in one notebook, perhaps its root
+enum Sources { Folders(Vec<Place>), All }
 struct Place { notebook: Path, dir: RelPath } // the notebook holding the folder; "" is its root
 #+end_src
 
-A place is always a folder inside a tracked notebook; as notebooks never nest, its path alone says which. A view reads from the folders it names, each inside a notebook with a tab of its own, or from every tracked notebook. It has no place or one, and its place is in a notebook it reads from. A filter is the drawer's filter, saved: words match titles and, after a =#=, tags. It is where queries over the index (see [[file:./vision.org][the vision]]) start, and a query later replaces it without changing what a tab is.
+A place is always a folder inside a tracked notebook; as notebooks never nest, its path alone says which. A view reads from the folders it names, each inside a notebook with a tab of its own, or from every tracked notebook. It has no place or one. A filter is the drawer's filter, saved: words match titles and, after a =#=, tags. It is where queries over the index (see [[file:./vision.org][the vision]]) start, and a query later replaces it without changing what a tab is.
 
 A tab is saved in ~config.toml~ or lives for the session. A git notebook's tab is the only session tab: it shows while a note from it is open, and its menu pins it, which saves it.
 
@@ -138,7 +138,7 @@ place = "~/school/exams"
 theme = "red"                   # else a hue from its name, as it has no one notebook
 #+end_src
 
-Every path is written in full. A view's ~in~ names a folder or a list of them, each inside a notebook with its own tab, a notebook's folder included; a list of one is the same as the folder alone. Without ~in~ a view reads every notebook, so it needs a ~filter~. A view of one folder with no filter is a folder view, and that folder is its place; any other view has a place only when ~place~ names one, inside a notebook it reads from. An entry that breaks these rules is reported and left out, and stays in the file as written. The tabs show in the order they are written.
+Every path is written in full. A view's ~in~ names a folder or a list of them, each inside a notebook with its own tab, a notebook's folder included; a list of one is the same as the folder alone. Without ~in~ a view reads every notebook, so it needs a ~filter~. A view of one folder with no filter is a folder view, and that folder is its place unless ~place~ names another; any other view has a place only when ~place~ names one. A ~place~ is any folder inside a tracked notebook. An entry that breaks these rules, or has a key a tab does not take, is reported and left out, and stays in the file as written. The tabs show in the order they are written.
 
 The app edits ~config.toml~ with ~toml_edit~, which keeps the user's comments and layout. A config that does not parse is reported, and the app starts without it.
 
