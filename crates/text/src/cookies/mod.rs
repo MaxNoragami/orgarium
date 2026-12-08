@@ -4,11 +4,12 @@ mod props;
 use crate::Note;
 use crate::checkbox::Edit;
 use crate::edit::TextEditor;
+use crate::entry::{body_bounds, heading_level, parent_heading};
 use crate::lists::List;
 use org_model::{AtomKind, BlockKind, Document, DrawerBody, LiteralKind};
 use org_syntax::TodoKeywords;
 use org_syntax::spans::{Span, SpanKind, spans};
-use props::{has_word, heading_level, inherited_cookie_data, local_cookie_data, parent_heading};
+use props::{has_word, inherited_cookie_data, local_cookie_data};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -31,9 +32,8 @@ impl TextEditor {
         let mut edits = Vec::new();
         let count = scan_container(&self.note, body, 0, boxes, recursive, &mut edits);
         if let Some(h) = heading {
-            for (r, pct) in self.heading_cookies(h) {
-                push_cookie_edit(self.text(), r, count, pct, Some(h), &mut edits);
-            }
+            let cookies = self.heading_cookies(h);
+            push_cookies_at(self.text(), 0, cookies, count, Some(h), &mut edits);
         }
         edits
     }
@@ -155,7 +155,7 @@ fn scan_container(
                 if let Some((l, k)) = holder {
                     if !cookies.is_empty() {
                         let c = count_list(note, &direct.lists[l], Some(k), overrides, recursive);
-                        push_cookies_at(note.text(), base, cookies, c, edits);
+                        push_cookies_at(note.text(), base, cookies, c, None, edits);
                     }
                 } else {
                     own_cookies.extend(cookies);
@@ -164,7 +164,7 @@ fn scan_container(
         }
         j += 1;
     }
-    push_cookies_at(note.text(), base, own_cookies, total, edits);
+    push_cookies_at(note.text(), base, own_cookies, total, None, edits);
     total
 }
 
@@ -198,7 +198,7 @@ fn scan_verse_cookies(note: &Note, j: usize, base: usize, edits: &mut Vec<Edit>)
     };
     let mut found = Vec::new();
     scan_text_cookies(note.text(), body_start..close_start, base, &mut found);
-    push_cookies_at(note.text(), base, found, (0, 0), edits);
+    push_cookies_at(note.text(), base, found, (0, 0), None, edits);
 }
 
 fn block_cookies(note: &Note, j: usize, limit: usize, base: usize) -> Vec<(Range<usize>, bool)> {
@@ -341,13 +341,6 @@ fn matching_end(doc: &Document, open: usize, limit: usize) -> usize {
     limit
 }
 
-fn body_bounds(text: &str, range: Range<usize>) -> Option<(usize, usize)> {
-    let slice = &text[range.clone()];
-    let open_nl = slice.find('\n')?;
-    let close_nl = slice.rfind('\n')?;
-    Some((range.start + open_nl + 1, range.start + close_nl + 1))
-}
-
 fn format_cookie(on: usize, all: usize, percent: bool) -> String {
     match percent {
         true => format!("[{}%]", 100 * on / all.max(1)),
@@ -355,32 +348,19 @@ fn format_cookie(on: usize, all: usize, percent: bool) -> String {
     }
 }
 
-fn push_cookie_edit(
-    text: &str,
-    range: Range<usize>,
-    count: (usize, usize),
-    percent: bool,
-    heading: Option<usize>,
-    edits: &mut Vec<Edit>,
-) {
-    let new = format_cookie(count.0, count.1, percent);
-    if text[range.clone()] != new {
-        edits.push((range, new, heading));
-    }
-}
-
+/// Give each of `cookies`, at offsets `base` past the start of `text`, the count `count` where it differs; `heading` is the heading whose tags keep their column.
 fn push_cookies_at(
     text: &str,
     base: usize,
     cookies: Vec<(Range<usize>, bool)>,
     count: (usize, usize),
+    heading: Option<usize>,
     edits: &mut Vec<Edit>,
 ) {
     for (r, pct) in cookies {
-        let local = r.start - base..r.end - base;
         let new = format_cookie(count.0, count.1, pct);
-        if text[local] != new {
-            edits.push((r, new, None));
+        if text[r.start - base..r.end - base] != new {
+            edits.push((r, new, heading));
         }
     }
 }

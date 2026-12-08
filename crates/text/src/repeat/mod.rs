@@ -2,11 +2,14 @@
 mod scan;
 
 use crate::edit::TextEditor;
+use crate::entry::{
+    body_bounds, entry_end, inherited_prop, last_meta_block, local_prop, property_drawer,
+};
 use org_model::{
     BlockKind, Document, DrawerBody, LiteralKind, Moment, PlanningKind, Timestamp, When,
 };
 use org_syntax::TodoKeywords;
-use scan::{collect_entry_repeats, drawer_body_bounds, has_active_repeater};
+use scan::{collect_entry_repeats, has_active_repeater};
 use std::ops::Range;
 
 struct RepeatConfig {
@@ -72,11 +75,11 @@ impl TextEditor {
 
     fn write_last_repeat(&mut self, h: usize, stamp: &str) {
         let doc = self.note.doc();
-        if let Some(prop_idx) = property_drawer(doc, h) {
+        if let Some(prop_idx) = property_drawer(doc, Some(h)) {
             let Some((_, range)) = self.note.block(prop_idx) else {
                 return;
             };
-            let Some((body_start, close_start)) = drawer_body_bounds(self.text(), range) else {
+            let Some((body_start, close_start)) = body_bounds(self.text(), range) else {
                 return;
             };
             let entry = format!(":LAST_REPEAT: {stamp}");
@@ -121,7 +124,7 @@ impl TextEditor {
             let Some((_, range)) = self.note.block(idx) else {
                 return;
             };
-            let Some((body_start, close_start)) = drawer_body_bounds(self.text(), range) else {
+            let Some((body_start, close_start)) = body_bounds(self.text(), range) else {
                 return;
             };
             let at = if reversed { body_start } else { close_start };
@@ -200,7 +203,7 @@ impl RepeatConfig {
                 _ => {}
             }
         }
-        if let Some(logging) = local_prop(doc, h, "LOGGING") {
+        if let Some(logging) = local_prop(doc, Some(h), "LOGGING") {
             cfg.log_repeat = false;
             for tok in logging.split_whitespace() {
                 match tok.to_ascii_lowercase().as_str() {
@@ -212,94 +215,6 @@ impl RepeatConfig {
         }
         cfg
     }
-}
-
-fn entry_end(doc: &Document, h: usize) -> usize {
-    ((h + 1)..doc.blocks.len())
-        .find(|&i| matches!(doc.blocks[i].kind, BlockKind::Heading(_)))
-        .unwrap_or(doc.blocks.len())
-}
-
-fn planning_block(doc: &Document, h: usize) -> Option<usize> {
-    (h + 1 < doc.blocks.len() && matches!(doc.blocks[h + 1].kind, BlockKind::Planning(_)))
-        .then_some(h + 1)
-}
-
-fn property_drawer(doc: &Document, h: usize) -> Option<usize> {
-    let after = planning_block(doc, h).unwrap_or(h);
-    if !doc.blocks[after].trailing.is_empty() || after + 1 >= doc.blocks.len() {
-        return None;
-    }
-    matches!(&doc.blocks[after + 1].kind, BlockKind::Drawer(d) if d.is_properties())
-        .then_some(after + 1)
-}
-
-fn last_meta_block(doc: &Document, h: usize) -> usize {
-    property_drawer(doc, h)
-        .or_else(|| planning_block(doc, h))
-        .unwrap_or(h)
-}
-
-fn drawer_prop<'a>(doc: &'a Document, idx: usize, key: &str) -> Option<&'a str> {
-    let BlockKind::Drawer(d) = &doc.blocks.get(idx)?.kind else {
-        return None;
-    };
-    let DrawerBody::Properties(props) = &d.body else {
-        return None;
-    };
-    props
-        .iter()
-        .find(|p| p.key.eq_ignore_ascii_case(key))
-        .map(|p| p.value.as_str())
-}
-
-fn local_prop<'a>(doc: &'a Document, h: usize, key: &str) -> Option<&'a str> {
-    property_drawer(doc, h).and_then(|i| drawer_prop(doc, i, key))
-}
-
-fn inherited_prop<'a>(doc: &'a Document, h: usize, key: &str) -> Option<&'a str> {
-    if let Some(v) = local_prop(doc, h, key) {
-        return Some(v);
-    }
-    let BlockKind::Heading(head) = &doc.blocks.get(h)?.kind else {
-        return None;
-    };
-    let mut level = head.level;
-    for i in (0..h).rev() {
-        if level <= 1 {
-            break;
-        }
-        if let BlockKind::Heading(anc) = &doc.blocks[i].kind
-            && anc.level < level
-        {
-            level = anc.level;
-            if let Some(v) = local_prop(doc, i, key) {
-                return Some(v);
-            }
-        }
-    }
-    for (i, b) in doc.blocks.iter().enumerate() {
-        match &b.kind {
-            BlockKind::Literal(l) if l.kind == LiteralKind::Comment => continue,
-            BlockKind::Drawer(d) if d.is_properties() => {
-                if let Some(v) = drawer_prop(doc, i, key) {
-                    return Some(v);
-                }
-                break;
-            }
-            _ => break,
-        }
-    }
-    doc.blocks
-        .iter()
-        .filter_map(|b| match &b.kind {
-            BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("property") => {
-                let (name, rest) = k.value.text.trim().split_once(char::is_whitespace)?;
-                name.eq_ignore_ascii_case(key).then_some(rest.trim())
-            }
-            _ => None,
-        })
-        .next_back()
 }
 
 fn entry_has_clock(doc: &Document, h: usize, end: usize) -> bool {
@@ -321,7 +236,7 @@ fn repeat_target_state(
     prev: Option<&str>,
     words: &TodoKeywords,
 ) -> Option<String> {
-    if let Some(prop) = local_prop(doc, h, "REPEAT_TO_STATE")
+    if let Some(prop) = local_prop(doc, Some(h), "REPEAT_TO_STATE")
         && words.order.iter().any(|w| w == prop)
     {
         return Some(prop.to_owned());
