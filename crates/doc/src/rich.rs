@@ -59,7 +59,6 @@ impl MarkKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Atom {
     pub kind: AtomKind,
-    /// Exact source.
     pub source: String,
 }
 

@@ -29,7 +29,9 @@ pub enum BlockKind {
 pub struct Priority(pub u8);
 
 impl Priority {
-    /// The priority `[#text]` holds: a letter in either case, or a number from 0 to 64 without a leading zero, as `org-priority-value-regexp` reads it with case folding.
+    /// What `[#text]` holds: a letter in either case, or a number from 0 to 64
+    /// without a leading zero. Org's `org-priority-value-regexp` reads it the
+    /// same way, ignoring case.
     pub fn parse(text: &str) -> Option<Self> {
         let b = text.as_bytes();
         match b {
@@ -46,7 +48,6 @@ impl Priority {
         }
     }
 
-    /// A number, not a letter.
     pub fn is_number(self) -> bool {
         self.0 <= 64
     }
@@ -73,7 +74,6 @@ pub struct Heading {
     pub priority: Option<Priority>,
     pub title: Rich,
     pub tags: Vec<String>,
-    /// Whitespace between the title and the tags.
     pub tags_gap: String,
     /// Whitespace at the end of the line.
     pub tail: String,
@@ -92,7 +92,6 @@ pub struct PlanningItem {
     pub stamp: Timestamp,
     /// The item in its line, from its keyword to the end of its date.
     pub range: std::ops::Range<usize>,
-    /// Its date in its line.
     pub date: std::ops::Range<usize>,
 }
 
@@ -259,7 +258,6 @@ impl Verbatim {
         block_name(&self.open)
     }
 
-    /// Language of a source block.
     pub fn language(&self) -> Option<&str> {
         let rest = self.open.trim_start().get(8..)?;
         rest.split_whitespace().nth(1)
