@@ -4,7 +4,7 @@ use note_page::theme::{self, Theme};
 use runtime::{Look, Sources};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Key {
     Home,
     Notebook(PathBuf),

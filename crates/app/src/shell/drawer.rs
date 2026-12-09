@@ -11,7 +11,7 @@ use gpui::{
 };
 use notebook::Scope;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -28,6 +28,7 @@ pub(super) struct Drawer {
     home: Option<Entity<Dashboard>>,
     pub chosen: Key,
     pub from: Option<(PathBuf, Key)>,
+    left_on_note: HashSet<Key>,
     pub open: bool,
     pub peeking: bool,
     pub stay: bool,
@@ -43,6 +44,7 @@ pub(super) struct Drawer {
     pub button: Area,
     pub(super) hover: Option<Task<()>>,
     pub rise: f32,
+    pub drawn: Cell<bool>,
     pub focus: FocusHandle,
     _events: Vec<Subscription>,
 }
@@ -55,6 +57,7 @@ impl Drawer {
             home: None,
             chosen: Key::Home,
             from: None,
+            left_on_note: HashSet::new(),
             open: false,
             peeking: false,
             stay: false,
@@ -69,6 +72,7 @@ impl Drawer {
             button: Rc::default(),
             hover: None,
             rise: RISE,
+            drawn: Cell::new(false),
             focus: cx.focus_handle(),
             _events: Vec::new(),
         }
@@ -133,6 +137,11 @@ impl Frame {
             ui_state::update(|s| s.pinned = true, cx);
         }
         let tab = self.lit(cx);
+        if self.on_page() {
+            self.drawer.left_on_note.remove(&tab);
+        } else if tab.root().is_some() {
+            self.drawer.left_on_note.insert(tab.clone());
+        }
         self.choose(&tab, window, cx);
         if let (Some(tree), Shown::Note(shell)) = (self.drawer.tree(), &self.shown) {
             let path = shell.read(cx).path.as_path().to_path_buf();
@@ -168,6 +177,8 @@ impl Frame {
             let at = |k: &Key| spine.iter().position(|t| t.key() == k).unwrap_or(0);
             let below = at(tab) >= at(&self.drawer.chosen);
             self.drawer.rise = if below { RISE } else { -RISE };
+        } else if !self.drawer.drawn.get() {
+            self.drawer.rise = 0.;
         }
         self.drawer.chosen = tab.clone();
     }
@@ -182,7 +193,8 @@ impl Frame {
         match event {
             DashboardEvent::Open(paths) => {
                 if let Some(path) = paths.first() {
-                    self.open_here_from_drawer(path.clone(), window, cx);
+                    let tab = self.drawer.chosen.clone();
+                    self.open_here_from(path.clone(), tab, window, cx);
                 }
             }
             DashboardEvent::Lock(true) => self.lock_drawer(),
@@ -190,13 +202,14 @@ impl Frame {
         }
     }
 
-    fn open_here_from_drawer(
+    fn open_here_from(
         &mut self,
         path: PathBuf,
+        tab: Key,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.drawer.from = Some((path.clone(), self.drawer.chosen.clone()));
+        self.drawer.from = Some((path.clone(), tab));
         match self.shell().cloned() {
             Some(shell) => shell.update(cx, |s, cx| s.open(path, window, cx)),
             None => self.open_note(path, window, cx),
@@ -224,7 +237,10 @@ impl Frame {
             let there = there.await;
             let _ = this.update_in(cx, |f, window, cx| match (there, f.shell().cloned()) {
                 (false, _) => _ = tree.update(cx, |t, cx| t.gone(&path, cx)),
-                (true, _) => f.open_here_from_drawer(path, window, cx),
+                (true, _) => {
+                    let tab = f.drawer.chosen.clone();
+                    f.open_here_from(path, tab, window, cx)
+                }
             });
         })
         .detach();
@@ -281,6 +297,14 @@ impl Frame {
     }
 
     pub(super) fn toggle_tab(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
+        let lit = self.lit(cx) == *tab;
+        if lit && self.docks(window) {
+            return;
+        }
+        let left_on_note = self.drawer.pinned && !lit && self.drawer.left_on_note.contains(tab);
+        if let Some(note) = left_on_note.then(|| self.latest_note(tab, cx)).flatten() {
+            return self.open_here_from(note, tab.clone(), window, cx);
+        }
         let showing = self.drawer_shown(window) && self.drawer.chosen == *tab;
         if self.drawer.pinned || self.on_page() || showing {
             return self.show_page(tab.clone(), window, cx);
