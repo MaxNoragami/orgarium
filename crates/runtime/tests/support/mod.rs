@@ -95,3 +95,14 @@ pub(crate) async fn run_io<T: Send + 'static>(
     wait_at(hook.as_ref(), true).await;
     res
 }
+
+/// Asks the running app to show itself and never reads the reply. On Windows the reply then keeps the
+/// server's end of the pipe open until this stream closes, as a launch that quits mid-hand-off does.
+pub fn unread_request(dir: &std::path::Path) -> interprocess::local_socket::Stream {
+    use interprocess::local_socket::prelude::*;
+    use std::io::Write;
+    let (name, _) = crate::instance::socket_name(dir).unwrap();
+    let mut stream = interprocess::local_socket::Stream::connect(name).unwrap();
+    stream.write_all(b"open\n").unwrap();
+    stream
+}

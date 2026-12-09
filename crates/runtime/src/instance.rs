@@ -309,7 +309,7 @@ fn read_line_until(stream: &mut LocalSocketStream, deadline: Instant) -> io::Res
 }
 
 #[cfg(unix)]
-fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
+pub(crate) fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
     use interprocess::local_socket::GenericFilePath;
     let path = dir.join("orgarium.sock");
     Ok((
@@ -319,7 +319,7 @@ fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
 }
 
 #[cfg(windows)]
-fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
+pub(crate) fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
     use interprocess::local_socket::GenericNamespaced;
     let pipe = format!(
         "orgarium-{:x?}",
