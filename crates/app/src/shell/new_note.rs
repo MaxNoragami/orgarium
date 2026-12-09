@@ -1,5 +1,4 @@
 use super::frame::{Frame, Shown};
-use super::history::Step;
 use super::notebook_tree::NotebookTree;
 use super::tabs::{self, Key};
 use gpui::{Context, Entity, Window};
@@ -20,20 +19,13 @@ impl Frame {
             Some(tree) => Some(tree),
             None if self.on_page() => {
                 self.show_page(into.clone(), window, cx);
-                self.passing = true;
+                self.history.pass();
                 self.page_tree(&into, cx)
             }
             None => self.drawer_on(&into, window, cx),
         };
         if let Some(tree) = tree {
             tree.update(cx, |t, cx| t.new_note(dir, window, cx));
-        }
-    }
-
-    pub(super) fn step_back_from_passing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.passing) {
-            self.step(Step::Back, window, cx);
-            self.history.forget(Step::Forward);
         }
     }
 
