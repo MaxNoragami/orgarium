@@ -1,4 +1,3 @@
-//! The trail of screens on its own: what each move keeps behind and ahead.
 use super::history::{Screen, Step, Trail, Visit};
 use runtime::CanonicalPath;
 
@@ -26,7 +25,6 @@ fn names(trail: &Trail) -> (Vec<String>, Vec<String>) {
     )
 }
 
-/// a, b, c, d followed in turn, then Back twice: b shows, a is behind, and c then d are ahead.
 fn walked() -> Trail {
     let mut t = Trail::new(at("a", 0));
     t.followed(at("a", 1), at("b", 0));

@@ -1,4 +1,3 @@
-//! The dashboard: the notes opened lately, newest first, and a way to open others. Notebooks are the spine's tabs.
 use super::registry::{indexed_note, names, recent, roots};
 use super::shown;
 use crate::banner::Banner;
@@ -13,26 +12,19 @@ use std::time::SystemTime;
 use ui_kit::Probed;
 use ui_kit::{Cell, Column, ListEvent, ListState, Row, list};
 
-/// Probe name and maximum width of the dashboard banner.
 pub(super) const BANNER: &str = "banner";
 const BANNER_WIDTH: f32 = 360.;
 
-/// What the person asks of the dashboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DashboardEvent {
-    /// Open these notes: the first in this window, the others in their own.
     Open(Vec<PathBuf>),
-    /// A row's menu opened (`true`) or closed (`false`), locking or unlocking a floating drawer.
     Lock(bool),
 }
 
-/// A recent note as the dashboard lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Entry {
     pub path: PathBuf,
-    /// Its title once read, else its file name.
     pub title: String,
-    /// Its notebook's name, or nothing for a note in no notebook.
     pub notebook: String,
     pub tags: Vec<String>,
     pub modified: Option<SystemTime>,
@@ -48,12 +40,10 @@ const NOTEBOOK: usize = 1;
 const TAGS: usize = 2;
 const MODIFIED: usize = 3;
 
-/// How wide Home's drawer is before it shows each column beyond the title.
 const MODIFIED_FROM: f32 = 380.;
 const NOTEBOOK_FROM: f32 = 540.;
 const TAGS_FROM: f32 = 700.;
 
-/// The columns, by key: the title, the notebook, the tags, and when the note changed.
 fn column(key: usize) -> Column {
     match key {
         TITLE => Column::fill("Title"),
@@ -63,7 +53,6 @@ fn column(key: usize) -> Column {
     }
 }
 
-/// The columns Home's drawer `width` px wide has room for, by key.
 fn keys_for(width: f32) -> Vec<usize> {
     let mut keys = vec![TITLE];
     keys.extend((width >= NOTEBOOK_FROM).then_some(NOTEBOOK));
@@ -74,17 +63,11 @@ fn keys_for(width: f32) -> Vec<usize> {
 
 pub struct Dashboard {
     pub(super) recent: Entity<ListState>,
-    /// In Home's drawer: notes open on one click, and the columns follow its width.
     side: bool,
-    /// The columns shown, by key.
     keys: Vec<usize>,
-    /// The recent notes, newest first until sorted, as listed.
     pub(super) entries: Vec<Entry>,
-    /// The column the rows are sorted by, last first when true. None keeps them newest first.
     pub(super) sort: Option<(usize, bool)>,
-    /// The commands shown for a row, and the row they are for.
     pub(super) menu: Option<super::dashboard_commands::Open>,
-    /// Drawn on the full page only, not in Home's drawer.
     banner: Banner,
     _events: Subscription,
     pub(super) _work: Option<Task<()>>,
@@ -98,7 +81,6 @@ impl Dashboard {
         Self::with_keys(vec![TITLE, NOTEBOOK, TAGS, MODIFIED], window, cx)
     }
 
-    /// Home's drawer: the recent notes, by title, more columns as it widens.
     pub fn side(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut home = Self::with_keys(keys_for(super::drawer::WIDTH), window, cx);
         home.side = true;
@@ -130,7 +112,6 @@ impl Dashboard {
         dashboard
     }
 
-    /// Reload the recent list from the registry so Home's drawer and the dashboard stay live.
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         let paths: Vec<PathBuf> = recent(cx).0.into_iter().map(|n| n.path).collect();
         self.entries = paths.iter().map(|p| initial_entry(p, cx)).collect();
@@ -138,7 +119,6 @@ impl Dashboard {
         self.read_entries(cx);
     }
 
-    /// Read each recent note's metadata (and parse unindexed notes) off the main thread, then list them.
     pub(super) fn read_entries(&mut self, cx: &mut Context<Self>) {
         let items: Vec<(PathBuf, Option<CachedSummary>)> = self
             .entries
@@ -168,13 +148,11 @@ impl Dashboard {
         }));
     }
 
-    /// Give the keys to the recent notes.
     pub fn focus(dashboard: &Entity<Self>, window: &mut Window, cx: &mut gpui::App) {
         let list = dashboard.read(cx).recent.clone();
         list.update(cx, |l, cx| l.focus(window, cx));
     }
 
-    /// Show the columns Home's drawer `width` px wide has room for.
     pub(super) fn fit(&mut self, width: f32, cx: &mut Context<Self>) {
         let keys = keys_for(width);
         if keys != self.keys {
@@ -189,7 +167,6 @@ impl Dashboard {
         self.keys.get(at).copied().unwrap_or(TITLE)
     }
 
-    /// Sort by `column`, or the other way if it is the sorted one. Modified sorts newest first at first.
     pub(super) fn sort_by(&mut self, column: usize, cx: &mut Context<Self>) {
         self.sort = match self.sort {
             Some((at, last_first)) if at == column => Some((column, !last_first)),
@@ -198,7 +175,6 @@ impl Dashboard {
         self.show(cx);
     }
 
-    /// Sort the notes as asked, and list them so.
     pub(super) fn show(&mut self, cx: &mut Context<Self>) {
         if let Some((column, last_first)) = self.sort {
             self.entries.sort_by(|a, b| {
@@ -223,7 +199,6 @@ impl Dashboard {
         });
     }
 
-    /// Ask the OS for notes to open.
     fn open_files(&mut self, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -284,7 +259,6 @@ impl Render for Dashboard {
     }
 }
 
-/// A section's title, with its button at the right.
 fn bar(title: &'static str, button: ui_kit::Button) -> impl IntoElement {
     div()
         .flex_none()
@@ -301,7 +275,6 @@ fn bar(title: &'static str, button: ui_kit::Button) -> impl IntoElement {
         .child(button)
 }
 
-/// A note seeded from the live index when available, else its file name until read.
 fn initial_entry(path: &Path, cx: &gpui::App) -> Entry {
     let mut e = unread(path);
     if let Some(note) = indexed_note(path, cx) {
@@ -310,7 +283,6 @@ fn initial_entry(path: &Path, cx: &gpui::App) -> Entry {
     e
 }
 
-/// A note before its file is read: its file name and nothing else.
 fn unread(path: &Path) -> Entry {
     Entry {
         path: path.to_path_buf(),
@@ -321,7 +293,6 @@ fn unread(path: &Path) -> Entry {
     }
 }
 
-/// A note with its file metadata read: reuses indexed title/tags when available, else parses disk.
 fn entry(
     path: &Path,
     cached: Option<CachedSummary>,
@@ -345,7 +316,6 @@ fn entry(
     e
 }
 
-/// One row a note, with the cells of the columns `keys`: its title, notebook, tags, and when it changed.
 fn rows(entries: &[Entry], keys: &[usize]) -> Vec<Row> {
     let now = chrono::Local::now();
     let cell = |e: &Entry, key: usize| match key {

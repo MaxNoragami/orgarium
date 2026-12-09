@@ -1,4 +1,3 @@
-//! The recent notes: a note opens again where it was left, and only opening one moves it first.
 use super::Shell;
 use super::nav_tests::{B, chain};
 use super::registry::set_recent_file_for_test;

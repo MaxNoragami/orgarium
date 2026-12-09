@@ -1,5 +1,3 @@
-//! The About card, opened by the mark in the spine: the banner, the version, the license, and the licenses and
-//! notices of everything bundled, one at a time.
 use super::frame::Frame;
 use crate::banner::Banner;
 use crate::licenses::LICENSES;
@@ -10,10 +8,8 @@ use gpui::{
 use note_page::style;
 use ui_kit::{Button, Dropdown, Item, Probed};
 
-/// Element ids, for tests.
 pub(super) const ABOUT: &str = "about";
 pub(super) const TOGGLE: &str = "about-licenses";
-/// The × the kit modal draws in the card's corner.
 #[cfg(test)]
 pub(super) const CLOSE: &str = "about-close";
 pub(super) const PICK: &str = "about-license";
@@ -23,7 +19,6 @@ pub struct Closed;
 
 pub struct About {
     banner: Banner,
-    /// The license shown, by index into `LICENSES`, or `None` for the summary.
     pub(super) license: Option<usize>,
     toggle: FocusHandle,
     close: FocusHandle,
@@ -35,7 +30,6 @@ fn version_line() -> String {
     format!("Version {}", env!("CARGO_PKG_VERSION"))
 }
 
-/// The build line: the UTC date of the build at `built` (Unix seconds), and the short `commit` when known.
 pub(super) fn build_line(built: i64, commit: &str) -> String {
     let date = chrono::DateTime::from_timestamp(built, 0)
         .map(|t| t.format("%-d %B %Y").to_string())
@@ -152,7 +146,6 @@ impl Render for About {
 }
 
 impl Frame {
-    /// Show the About card over the window, with the keys on its Close button.
     pub(super) fn open_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let about = cx.new(About::new);
         let events = cx.subscribe_in(&about, window, |f, _, _: &Closed, window, cx| {
@@ -164,11 +157,9 @@ impl Frame {
         cx.notify();
     }
 
-    /// The About card, if open, to lie over the window's columns.
     pub(super) fn about_card(&self) -> Option<Entity<About>> {
         self.about.as_ref().map(|(a, _)| a.clone())
     }
 }
 
-/// The About card's state while open: its view and the subscription to its closing.
 pub(super) type Open = (Entity<About>, Subscription);

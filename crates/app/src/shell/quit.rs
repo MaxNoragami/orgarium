@@ -1,11 +1,9 @@
-//! Saving, asking about notes that do not save, and quitting.
 use super::registry::{Notebooks, left, live_shells, notebooks_mut, store};
 use gpui::{App, AsyncApp, Global, PromptLevel, Task};
 use runtime::{CanonicalPath, QuitSignal, SaveError};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Records each open note's caret in the recent notes and writes the list; the task ends once it is on disk.
 fn flush_recent(cx: &mut App) -> Option<Task<()>> {
     for (_, shell) in live_shells(None, cx) {
         let (path, caret) = (shell.read(cx).path.clone(), shell.read(cx).caret(cx));
@@ -20,7 +18,6 @@ fn flush_recent(cx: &mut App) -> Option<Task<()>> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Ask {
     Window,
-    /// Also a line in the terminal that sent Ctrl-C.
     WindowAndTerminal,
     Nobody,
 }
@@ -32,7 +29,6 @@ enum Choice {
     Cancel,
 }
 
-/// Save `paths`, asking about each note that does not save. Returns the notes left unsaved, or `None` if the user cancels.
 pub(super) async fn save_or_ask(
     paths: Vec<CanonicalPath>,
     ask: Ask,
@@ -108,7 +104,6 @@ async fn choose(path: &CanonicalPath, err: &SaveError, ask: Ask, cx: &mut AsyncA
     }
 }
 
-/// Where a quit leaves the status to exit with: 128 plus the signal that quit the app, else 0.
 struct ExitStatus(Rc<Cell<i32>>);
 impl Global for ExitStatus {}
 
@@ -136,7 +131,6 @@ pub fn request_quit(cx: &mut App) {
     start_quit(Ask::Window, 0, cx);
 }
 
-/// Quit for a signal. Ctrl-C asks like Quit and a second Ctrl-C exits at once. SIGTERM never asks.
 pub fn quit_on_signal(signal: QuitSignal, cx: &mut App) {
     let status = signal.exit_status();
     match signal {
@@ -184,7 +178,7 @@ fn start_quit(ask: Ask, status: i32, cx: &mut App) {
     }
 }
 
-/// The last save, whatever quits the app: the OS menu, logout, or a forced quit. It cannot ask or cancel, and GPUI gives it 200 ms.
+/// GPUI gives this 200 ms, and it cannot ask or cancel.
 pub(super) fn save_on_exit(cx: &mut App) -> impl Future<Output = ()> + use<> {
     store(cx).read(cx).write_on_exit(cx)
 }

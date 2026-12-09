@@ -1,4 +1,3 @@
-//! A notebook's page: reached from the dashboard, its notes by folder and tag, the filter, the tree, and Back to it.
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_tree::{Note, matches};
@@ -8,7 +7,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use ui_kit::Controls;
 
-/// A notebook in `root` named Work: a note at its top, two in `meetings`, and one in `hiring/2025`.
 pub(super) fn notebook(root: &Path) -> PathBuf {
     let work = root.join("work");
     let write = |rel: &str, text: &str| {
@@ -32,7 +30,6 @@ pub(super) fn notebook(root: &Path) -> PathBuf {
     work
 }
 
-/// A dashboard window, with `work` listed in the config as Work.
 pub(super) fn dashboard<'a>(
     app: &'a mut TestAppContext,
     work: &Path,
@@ -55,7 +52,6 @@ pub(super) fn dashboard<'a>(
     (frame, cx)
 }
 
-/// The page the window shows: its notes, sorted as listed, by title, folder, and tags.
 pub(super) fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<String>)> {
     let frame = frame(cx);
     cx.update(|_, cx| {
@@ -82,7 +78,6 @@ pub(super) fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
     cx.update(|_, cx| Controls::get(cx, name)).is_some()
 }
 
-/// Open the first listed notebook's page.
 pub(super) fn open_first_notebook(cx: &mut VisualTestContext) {
     let frame = frame(cx);
     cx.update(|window, cx| {

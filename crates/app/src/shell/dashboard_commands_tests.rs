@@ -1,4 +1,3 @@
-//! The dashboard's recent notes' commands, and a notebook's tab's.
 use super::frame::Frame;
 use super::registry::{recent, set_config_file_for_test, set_recent_file_for_test};
 use super::tests::{app, real, under};
@@ -8,7 +7,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use ui_kit::Controls;
 
-/// A dashboard with two recent notes and a `work` notebook in a test config.
 fn dashboard<'a>(
     app: &'a mut TestAppContext,
     root: &Path,

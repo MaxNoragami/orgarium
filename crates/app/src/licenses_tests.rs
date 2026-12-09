@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-/// License and notice files in the sources, outside build output.
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();

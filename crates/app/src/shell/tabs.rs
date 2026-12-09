@@ -1,11 +1,9 @@
-//! The spine's tabs: Home, built in, then the config's, and which one a note lights.
 use super::registry::config_tabs;
 use gpui::App;
 use note_page::theme::{self, Theme};
 use runtime::{Look, Sources};
 use std::path::{Path, PathBuf};
 
-/// A view is known by its place in the config until it has an identity of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Key {
     Home,
@@ -62,8 +60,6 @@ impl Tab {
         self.key.root()
     }
 
-    /// Home lights only the notes no other tab shows, so it shows none. A saved filter keeps nothing until filters
-    /// have a meaning.
     pub(super) fn shows(&self, note: Note, spine: &[Tab]) -> bool {
         let (Some(tab), Some(notebook)) = (&self.user, note.notebook) else {
             return false;
@@ -80,7 +76,6 @@ impl Tab {
         }
     }
 
-    /// A view without a theme draws in its notebook's.
     pub(super) fn theme(&self, spine: &[Tab]) -> Theme {
         let Some(tab) = &self.user else {
             return Theme::warm();
@@ -119,8 +114,6 @@ impl Key {
     }
 }
 
-/// The tab `note` lights: the one it was opened from when that shows it, else the first down `spine` that does, else
-/// its own notebook's (the tab a git notebook gets for the session), else Home.
 pub(super) fn lit(note: Note, from: Option<&Tab>, spine: &[Tab]) -> Tab {
     from.into_iter()
         .chain(spine)
@@ -130,7 +123,6 @@ pub(super) fn lit(note: Note, from: Option<&Tab>, spine: &[Tab]) -> Tab {
         .unwrap_or(Tab::HOME)
 }
 
-/// A notebook off the spine, removed or a session's, still has its own tab; a view off it falls back to Home.
 pub(super) fn find(key: &Key, spine: &[Tab]) -> Tab {
     let on_spine = spine.iter().find(|t| t.key == *key).cloned();
     on_spine.unwrap_or_else(|| match key.root() {
@@ -139,7 +131,6 @@ pub(super) fn find(key: &Key, spine: &[Tab]) -> Tab {
     })
 }
 
-/// Views are held but not shown yet.
 pub(super) fn spine(cx: &App) -> Vec<Tab> {
     let config = config_tabs(cx);
     let tabs = config.iter().cloned().enumerate();

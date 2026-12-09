@@ -1,10 +1,8 @@
-//! A symbolic link to a note and the note are one note: saving writes the note, and the history knows them as one.
 use super::history::Step;
 use super::nav_tests::{path, stacks};
 use super::tests::{app, caret, cmd, follow, open, real, step_key, text};
 use std::{fs, path::Path, path::PathBuf};
 
-/// Notes a and b in `dir` with the texts given, and `alias.org` linking to a; `None` where symbolic links cannot be made.
 fn with_alias(dir: &Path, a_text: &str, b_text: &str) -> Option<(PathBuf, PathBuf, PathBuf)> {
     let (a, b, alias) = (dir.join("a.org"), dir.join("b.org"), dir.join("alias.org"));
     fs::write(&a, a_text).unwrap();
