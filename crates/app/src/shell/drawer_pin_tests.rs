@@ -6,6 +6,7 @@ use super::history::Step;
 use super::notebook_page_tests::drawn;
 use super::tests::{app, frame, real, step_key, under};
 use gpui::{Modifiers, VisualTestContext, px};
+use std::cmp::Ordering;
 use ui_kit::Controls;
 
 /// The drawer's edge dragged to `x` across the window, without letting go.
@@ -157,4 +158,32 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
         !drawn(cx, "contract"),
         "Home's page has no notes of its own to contract to"
     );
+}
+
+/// Which way the drawer's list comes in: from below, from above, or in place.
+fn rise(cx: &mut VisualTestContext) -> Ordering {
+    frame(cx).read_with(cx, |f: &Frame, _| f.drawer.rise.total_cmp(&0.))
+}
+
+#[test]
+fn the_drawer_s_list_comes_from_the_side_of_the_tab_clicked_and_back_on_its_notebook_only_fades_in()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let personal = root_of(&work).join("personal");
+    cx.simulate_keystrokes(key());
+    click(cx, &tab(&personal));
+    assert_eq!(
+        rise(cx),
+        Ordering::Greater,
+        "personal is below work: from below"
+    );
+    click(cx, &tab(&work));
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
+    assert_eq!(rise(cx), Ordering::Less, "work is above: from above");
+    click(cx, "contract");
+    assert_eq!(drawer(cx), (true, true), "docked beside work's note");
+    let back = "back on the notebook it showed, no tab between: in place";
+    assert_eq!(rise(cx), Ordering::Equal, "{back}");
 }
