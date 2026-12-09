@@ -1,9 +1,10 @@
 //! The drawer's edge dragged, floating or docked, and the drawer pinned: beside a note, or as the notebook's page.
 use super::drawer_drag::Zone;
 use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, rest, root_of, tab};
-use super::frame::Frame;
+use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_page_tests::drawn;
+use super::tabs::Key;
 use super::tests::{app, frame, real, step_key, under};
 use gpui::{Modifiers, VisualTestContext, px};
 use std::cmp::Ordering;
@@ -176,37 +177,54 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
 }
 
 #[test]
-fn pinned_tabs_move_between_the_notes_their_notebooks_were_left_on_and_the_lit_tab_opens_its_page()
-{
+fn pinned_tabs_open_the_notes_they_were_left_on_and_the_lit_tab_opens_its_page() {
     let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let call = under(&root, "work/inbox/call.org");
+    std::fs::create_dir_all(call.parent().unwrap()).unwrap();
+    std::fs::write(&call, "#+title: Call\n").unwrap();
     let mut app = app();
-    let (_, work, cx) = plan(&mut app, &real(&dir));
-    let (plan, personal) = (
+    let (_, work, cx) = plan(&mut app, &root);
+    let personal = root_of(&work).join("personal");
+    let (plan, ideas) = (
         under(&work, "meetings/plan.org"),
-        root_of(&work).join("personal"),
+        under(&personal, "ideas.org"),
     );
-    let ideas = under(&personal, "ideas.org");
     cx.simulate_keystrokes(key());
-    click(cx, &tab(&personal));
-    let row = format!("row-{}", runtime::encode_path(&ideas));
-    let at = cx.update(|_, cx| Controls::get(cx, &row)).unwrap();
-    cx.simulate_click(at.center(), Modifiers::none());
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert_eq!(note(cx).as_ref(), Some(&ideas));
-    click(cx, &tab(&work));
-    assert_eq!(
-        note(cx),
-        Some(plan),
-        "from a note, another notebook's tab shows its note"
-    );
-    assert_eq!(drawer(cx), (true, true));
-    click(cx, &tab(&personal));
-    assert_eq!(note(cx).as_ref(), Some(&ideas), "and back");
-    click(cx, &tab(&personal));
-    assert_eq!(note(cx), None);
-    assert_eq!(page_of(cx).as_deref(), Some("personal"));
-    assert_eq!(drawer(cx), (false, false));
+    for (id, note_of) in [(tab(&personal), &ideas), ("tab-inbox".to_owned(), &call)] {
+        click(cx, &id);
+        let row = format!("row-{}", runtime::encode_path(note_of));
+        let at = cx.update(|_, cx| Controls::get(cx, &row)).unwrap();
+        cx.simulate_click(at.center(), Modifiers::none());
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(note(cx).as_ref(), Some(note_of));
+    }
+    let personal_page = Key::Notebook(personal.clone());
+    let cases = [
+        (tab(&work), Ok(&plan)),
+        ("tab-inbox".to_owned(), Ok(&call)),
+        (tab(&personal), Ok(&ideas)),
+        ("tab-inbox".to_owned(), Ok(&call)),
+        ("tab-inbox".to_owned(), Err(Key::Inbox)),
+        (tab(&work), Ok(&plan)),
+        (tab(&personal), Ok(&ideas)),
+        (tab(&personal), Err(personal_page)),
+    ];
+    for (n, (id, want)) in cases.into_iter().enumerate() {
+        click(cx, &id);
+        let page = frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
+            Shown::Notebook(p) => Some(p.read(cx).tab.clone()),
+            _ => None,
+        });
+        let got = note(cx).ok_or_else(|| page.unwrap());
+        assert_eq!(got.as_ref(), want.as_ref().map(|p| *p), "click {n} on {id}");
+        assert_eq!(
+            drawer(cx),
+            (want.is_ok(), want.is_ok()),
+            "click {n} on {id}"
+        );
+    }
 }
 
 fn rise(cx: &mut VisualTestContext) -> Ordering {

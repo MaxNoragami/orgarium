@@ -382,6 +382,11 @@ impl Frame {
         for tree in self.drawer.all_trees() {
             tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
         }
+        for note in self.drawer.left_on_note.values_mut() {
+            if let Some(next) = notebook::remap_path(note, from, to) {
+                *note = next;
+            }
+        }
         cx.notify();
     }
 
@@ -393,6 +398,7 @@ impl Frame {
         cx: &mut Context<Self>,
     ) {
         self.history.forget_under(path);
+        self.drawer.left_on_note.retain(|_, n| !n.starts_with(path));
         let affected = matches!(
             &self.shown,
             Shown::Note(shell) if shell.read(cx).path.as_path().starts_with(path)

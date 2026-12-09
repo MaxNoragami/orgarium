@@ -21,7 +21,7 @@ use gpui::{
 };
 use notebook::Scope;
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -47,7 +47,7 @@ pub(super) struct Drawer {
     pub chosen: Key,
     /// The note opened from the drawer last, and the tab it was opened from.
     pub from: Option<(PathBuf, Key)>,
-    left_on_note: HashSet<Key>,
+    pub left_on_note: HashMap<Key, PathBuf>,
     /// Shown floating over the page.
     pub open: bool,
     /// Opened by the pointer or a tab: it goes once the pointer is away from the spine and the drawer.
@@ -86,7 +86,7 @@ impl Drawer {
             home: None,
             chosen: Key::Home,
             from: None,
-            left_on_note: HashSet::new(),
+            left_on_note: HashMap::new(),
             open: false,
             peeking: false,
             stay: false,
@@ -175,10 +175,12 @@ impl Frame {
             ui_state::update(|s| s.pinned = true, cx);
         }
         let tab = self.lit(cx);
-        if self.on_page() {
-            self.drawer.left_on_note.remove(&tab);
-        } else if tab.root().is_some() {
-            self.drawer.left_on_note.insert(tab.clone());
+        match &self.shown {
+            Shown::Note(shell) if tab != Key::Home => {
+                let note = shell.read(cx).path.as_path().to_path_buf();
+                self.drawer.left_on_note.insert(tab.clone(), note);
+            }
+            _ => _ = self.drawer.left_on_note.remove(&tab),
         }
         self.choose(&tab, window, cx);
         if let (Some(tree), Shown::Note(shell)) = (self.drawer.tree(), &self.shown) {
@@ -363,8 +365,8 @@ impl Frame {
     /// if it shows that tab already, its page opens.
     pub(super) fn toggle_tab(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         let lit = self.lit(cx) == *tab;
-        let left_on_note = self.drawer.pinned && !lit && self.drawer.left_on_note.contains(tab);
-        if let Some(note) = left_on_note.then(|| self.latest_note(tab, cx)).flatten() {
+        let left_on = (self.drawer.pinned && !lit).then(|| self.drawer.left_on_note.get(tab));
+        if let Some(note) = left_on.flatten().cloned() {
             return self.open_here_from(note, tab.clone(), window, cx);
         }
         let showing = self.drawer_shown(window) && self.drawer.chosen == *tab;
