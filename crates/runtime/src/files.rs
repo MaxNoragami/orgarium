@@ -23,10 +23,11 @@ pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Creates a note named `raw` (adding `.org` if missing) in `dir` with a matching `#+title:` line.
-/// Fails without overwriting if a file of that name already exists.
+/// Creates a note named `raw` (adding `.org` if missing) in `dir`, made if it is not there, with a matching
+/// `#+title:` line. Fails without overwriting if a file of that name already exists.
 pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), String> {
     let path = notebook::renamed_path(&dir.join("_"), raw, true)?;
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let title = notebook::stem(&path);
     let content = notebook::new_note_content(&title);
     let mut file = OpenOptions::new()
