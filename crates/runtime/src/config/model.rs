@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 /// Paths have `~` expanded, start from the config's folder, and have `.` and `..` resolved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
-    /// The `notebooks` key: where New notebook makes folders.
-    pub notebooks_folder: Option<PathBuf>,
+    /// Where New notebook makes folders.
+    pub new_notebooks: Option<PathBuf>,
     pub inbox: Option<PathBuf>,
     pub tabs: Vec<Tab>,
     pub problems: Vec<Problem>,
@@ -20,7 +20,7 @@ pub enum Tab {
     },
     View {
         query: Query,
-        place: Option<Place>,
+        inbox: Option<Inbox>,
         look: Look,
     },
 }
@@ -39,12 +39,12 @@ pub struct Query {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sources {
-    Folders(Vec<Place>),
+    Folders(Vec<Inbox>),
     All,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Place {
+pub struct Inbox {
     pub notebook: PathBuf,
     pub dir: PathBuf,
 }
@@ -80,9 +80,22 @@ pub struct Removal {
     pub inbox_moves: bool,
 }
 
-impl Place {
+impl Inbox {
     pub fn path(&self) -> PathBuf {
         self.notebook.join(&self.dir)
+    }
+}
+
+impl Tab {
+    /// None: the tab writes into the app's Inbox.
+    pub fn own_inbox(&self) -> Option<Inbox> {
+        match self {
+            Tab::Notebook { root, .. } => Some(Inbox {
+                notebook: root.clone(),
+                dir: PathBuf::new(),
+            }),
+            Tab::View { inbox, .. } => inbox.clone(),
+        }
     }
 }
 

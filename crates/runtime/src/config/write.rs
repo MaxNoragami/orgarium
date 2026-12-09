@@ -1,4 +1,4 @@
-use super::model::{Config, Look, Place, Problem, Query, Removal, Sources, Tab, inside};
+use super::model::{Config, Inbox, Look, Problem, Query, Removal, Sources, Tab, inside};
 use super::nest::{nested, resolve_folder};
 use super::{ConfigFile, normalize};
 use std::io::{self, ErrorKind};
@@ -48,10 +48,10 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
-    pub fn add_view(&self, query: &Query, place: Option<&Place>, look: &Look) -> io::Result<()> {
+    pub fn add_view(&self, query: &Query, inbox: Option<&Inbox>, look: &Look) -> io::Result<()> {
         let mut doc = self.read()?;
         self.parse(&doc)?;
-        let entry = self.view_entry(query, place, look)?;
+        let entry = self.view_entry(query, inbox, look)?;
         let list = tabs(&mut doc);
         list.push(entry);
         let n = list.len();
@@ -177,7 +177,7 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
-    fn view_entry(&self, query: &Query, place: Option<&Place>, look: &Look) -> io::Result<Table> {
+    fn view_entry(&self, query: &Query, inbox: Option<&Inbox>, look: &Look) -> io::Result<Table> {
         let mut t = Table::new();
         let mut default = None;
         match &query.sources {
@@ -197,8 +197,8 @@ impl ConfigFile {
         if let Some(filter) = &query.filter {
             t.insert("filter", value(filter));
         }
-        if let Some(place) = place.filter(|p| Some(*p) != default) {
-            t.insert("place", value(self.shown(&place.path())?));
+        if let Some(inbox) = inbox.filter(|p| Some(*p) != default) {
+            t.insert("inbox", value(self.shown(&inbox.path())?));
         }
         for (key, text) in [("name", &look.name), ("theme", &look.theme)] {
             if let Some(text) = text {
@@ -211,7 +211,7 @@ impl ConfigFile {
 
 /// None when nothing the view reads is left; else whether it changed.
 fn narrow(table: &mut Table, view: &Tab, root: &Path) -> Option<bool> {
-    let Tab::View { query, place, .. } = view else {
+    let Tab::View { query, inbox, .. } = view else {
         return Some(false);
     };
     let mut changed = false;
@@ -230,8 +230,8 @@ fn narrow(table: &mut Table, view: &Tab, root: &Path) -> Option<bool> {
         }
         changed = !gone.is_empty();
     }
-    if table.contains_key("place") && place.as_ref().is_some_and(|p| p.notebook == root) {
-        table.remove("place");
+    if table.contains_key("inbox") && inbox.as_ref().is_some_and(|p| p.notebook == root) {
+        table.remove("inbox");
         changed = true;
     }
     Some(changed)

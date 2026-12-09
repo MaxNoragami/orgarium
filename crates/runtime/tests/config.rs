@@ -62,8 +62,13 @@ fn a_broken_file_is_an_error_that_says_where_and_is_never_rewritten() {
     let cases = [
         ("[[tab]\n", "line 1"),
         ("tab = 1\n", "write each tab as a [[tab]] table"),
-        ("notebooks = 1\n", "expected a string\nin `notebooks`"),
+        (
+            "new_notebooks = 1\n",
+            "expected a string\nin `new_notebooks`",
+        ),
         ("inbox = [\"a\"]\n", "inbox"),
+        ("inbox = \"\"\n", "inbox is an empty path"),
+        ("new_notebooks = \"\"\n", "new_notebooks is an empty path"),
     ];
     let (dir, file) = setup();
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();

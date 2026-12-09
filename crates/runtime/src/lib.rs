@@ -17,7 +17,7 @@ pub mod test_support;
 mod watch;
 
 pub use config::{
-    Config, ConfigFile, ListedNotebook, Look, Nested, Place, Problem, Query, Removal, Sources, Tab,
+    Config, ConfigFile, Inbox, ListedNotebook, Look, Nested, Problem, Query, Removal, Sources, Tab,
     nested, resolve_folder,
 };
 pub use files::{

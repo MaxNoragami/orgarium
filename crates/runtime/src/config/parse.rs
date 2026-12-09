@@ -1,5 +1,5 @@
 use super::ConfigFile;
-use super::model::{Config, Look, Place, Problem, Query, Sources, Tab};
+use super::model::{Config, Inbox, Look, Problem, Query, Sources, Tab};
 use super::nest::{left_out, resolve_folder};
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
@@ -14,14 +14,14 @@ pub(super) struct Loaded {
 
 #[derive(Deserialize)]
 struct Top {
-    notebooks: Option<String>,
+    new_notebooks: Option<String>,
     inbox: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(
     untagged,
-    expecting = "a tab is a notebook (notebook, name, theme) or a view (in, filter, place, name, theme)"
+    expecting = "a tab is a notebook (notebook, name, theme) or a view (in, filter, inbox, name, theme)"
 )]
 enum RawTab {
     Notebook(RawNotebook),
@@ -42,7 +42,7 @@ struct RawView {
     #[serde(rename = "in")]
     sources: Option<Folders>,
     filter: Option<String>,
-    place: Option<String>,
+    inbox: Option<String>,
     name: Option<String>,
     theme: Option<String>,
 }
@@ -60,6 +60,12 @@ type Root = (PathBuf, PathBuf);
 impl ConfigFile {
     pub(super) fn parse(&self, doc: &DocumentMut) -> io::Result<Loaded> {
         let top: Top = toml_edit::de::from_document(doc.clone()).map_err(|e| self.invalid(e))?;
+        let path = |key: &str, written: Option<String>| match written {
+            Some(w) if w.is_empty() => Err(self.invalid(format!("{key} is an empty path"))),
+            w => Ok(w.map(|w| self.expand(&w))),
+        };
+        let new_notebooks = path("new_notebooks", top.new_notebooks)?;
+        let inbox = path("inbox", top.inbox)?;
         let entries = self.decode(doc)?;
         let (roots, mut out) = self.nesting(&entries);
         let (mut tabs, mut at) = (Vec::new(), Vec::new());
@@ -77,8 +83,8 @@ impl ConfigFile {
         }
         out.sort_by_key(|(i, _)| *i);
         let config = Config {
-            notebooks_folder: top.notebooks.map(|p| self.expand(&p)),
-            inbox: top.inbox.map(|p| self.expand(&p)),
+            new_notebooks,
+            inbox,
             tabs,
             problems: out.into_iter().map(|(_, p)| p).collect(),
         };
@@ -93,7 +99,9 @@ impl ConfigFile {
         };
         let decode = |t: &toml_edit::Table| {
             let value = Value::InlineTable(t.clone().into_inline_table());
-            RawTab::deserialize(value.into_deserializer()).map_err(|e| e.message().to_owned())
+            let raw = RawTab::deserialize(value.into_deserializer());
+            raw.map_err(|e| e.message().to_owned())
+                .and_then(no_empty_path)
         };
         Ok(list.iter().map(decode).collect())
     }
@@ -147,7 +155,7 @@ impl ConfigFile {
             (None, Some(_)) => Sources::All,
             _ => return Err("a view needs in or filter".into()),
         };
-        let place = match (&view.place, &sources) {
+        let inbox = match (&view.inbox, &sources) {
             (Some(written), _) => Some(resolve(written)?),
             (None, Sources::Folders(one)) if one.len() == 1 && view.filter.is_none() => {
                 Some(one[0].clone())
@@ -162,14 +170,33 @@ impl ConfigFile {
             name: view.name,
             theme: view.theme,
         };
-        Ok(Tab::View { query, place, look })
+        Ok(Tab::View { query, inbox, look })
     }
 }
 
-fn locate(folder: &Path, roots: &[Root]) -> Option<Place> {
+fn no_empty_path(raw: RawTab) -> Result<RawTab, String> {
+    let empty = match &raw {
+        RawTab::Notebook(n) => n.notebook.is_empty().then_some("notebook"),
+        RawTab::View(v) => match &v.sources {
+            Some(Folders::One(f)) if f.is_empty() => Some("in"),
+            Some(Folders::Many(list)) if list.iter().any(String::is_empty) => Some("in"),
+            _ => v
+                .inbox
+                .as_ref()
+                .is_some_and(String::is_empty)
+                .then_some("inbox"),
+        },
+    };
+    match empty {
+        Some(key) => Err(format!("{key} names an empty path")),
+        None => Ok(raw),
+    }
+}
+
+fn locate(folder: &Path, roots: &[Root]) -> Option<Inbox> {
     let resolved = resolve_folder(folder);
     roots.iter().find_map(|(root, real)| {
-        Some(Place {
+        Some(Inbox {
             notebook: root.clone(),
             dir: resolved.strip_prefix(real).ok()?.to_path_buf(),
         })
