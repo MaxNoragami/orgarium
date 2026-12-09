@@ -72,8 +72,11 @@ pub(super) struct Drawer {
     pub spine: Area,
     pub button: Area,
     pub(super) hover: Option<Task<()>>,
-    /// Which way the tree comes in when the book shown changes: from below, or from above if negative.
+    /// Which way the tree comes in when the book shown changes: from below, or from above if negative; in place,
+    /// fading, when it comes back on the same book.
     pub rise: f32,
+    /// Whether the drawer was drawn last frame.
+    pub drawn: Cell<bool>,
     pub focus: FocusHandle,
     _events: Vec<Subscription>,
 }
@@ -101,6 +104,7 @@ impl Drawer {
             button: Rc::default(),
             hover: None,
             rise: RISE,
+            drawn: Cell::new(false),
             focus: cx.focus_handle(),
             _events: Vec::new(),
         }
@@ -217,6 +221,8 @@ impl Frame {
             let at = |k: &Key| spine.iter().position(|t| t.key() == k).unwrap_or(0);
             let below = at(tab) >= at(&self.drawer.chosen);
             self.drawer.rise = if below { RISE } else { -RISE };
+        } else if !self.drawer.drawn.get() {
+            self.drawer.rise = 0.;
         }
         self.drawer.chosen = tab.clone();
     }
