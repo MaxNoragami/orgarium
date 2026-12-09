@@ -1,10 +1,12 @@
 mod support;
 use gpui::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,
-    Window, div, px, size,
+    AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Render, Styled, TestAppContext, VisualTestContext, Window, div, px, size,
 };
-use support::palette;
-use ui_kit::{InputEvent, InputState, field};
+use support::{drawn, palette};
+use ui_kit::{
+    Controls, Hint, InputEvent, InputState, PromptEvent, PromptField, field, prompt_field,
+};
 
 struct Harness {
     input: Entity<InputState>,
@@ -19,12 +21,16 @@ impl Render for Harness {
     }
 }
 
-#[gpui::test]
-fn typing_in_the_field_changes_its_value_and_says_so(cx: &mut TestAppContext) {
+fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_base::init(cx);
         ui_kit::bind_keys(cx);
     });
+}
+
+#[gpui::test]
+fn typing_in_the_field_changes_its_value_and_says_so(cx: &mut TestAppContext) {
+    init(cx);
     let (h, cx) = cx.add_window_view(|window, cx| {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
         cx.subscribe(&input, |h: &mut Harness, _, e: &InputEvent, _| {
@@ -42,4 +48,139 @@ fn typing_in_the_field_changes_its_value_and_says_so(cx: &mut TestAppContext) {
     let (value, changes) = h.read_with(cx, |h, cx| (h.input.read(cx).value(), h.changes));
     assert_eq!(value.as_ref(), "oat");
     assert_eq!(changes, 3);
+}
+
+struct Asking {
+    field: Entity<PromptField>,
+    elsewhere: FocusHandle,
+    events: Vec<PromptEvent>,
+}
+
+impl Render for Asking {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        Controls::clear(cx);
+        div()
+            .size_full()
+            .flex()
+            .child(prompt_field(&self.field, &palette()))
+            .child(div().track_focus(&self.elsewhere))
+    }
+}
+
+fn ask<'a>(cx: &'a mut TestAppContext, text: &str) -> (Entity<Asking>, &'a mut VisualTestContext) {
+    init(cx);
+    let (h, cx) = cx.add_window_view(|window, cx| {
+        let hint = Hint::new("Note title", "create", "discard");
+        let field = cx.new(|cx| PromptField::new(text, hint, window, cx));
+        cx.subscribe(&field, |h: &mut Asking, _, e: &PromptEvent, _| {
+            h.events.push(e.clone())
+        })
+        .detach();
+        let elsewhere = cx.focus_handle();
+        Asking {
+            field,
+            elsewhere,
+            events: Vec::new(),
+        }
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(400.), px(100.)));
+    cx.run_until_parked();
+    (h, cx)
+}
+
+fn text(cx: &mut VisualTestContext, name: &str) -> Option<String> {
+    drawn(cx, name);
+    cx.update(|_, cx| {
+        let c = cx.global::<Controls>();
+        c.texts
+            .get(name)
+            .filter(|_| c.drawn.contains_key(name))
+            .map(|t| t.to_string())
+    })
+}
+
+fn blur(h: &Entity<Asking>, cx: &mut VisualTestContext) {
+    h.update_in(cx, |h, window, cx| window.focus(&h.elsewhere, cx));
+    cx.update(|window, _| window.refresh());
+}
+
+#[gpui::test]
+fn a_prompt_gives_its_trimmed_value_on_enter_or_blur_cancels_on_escape_and_ends_once(
+    cx: &mut TestAppContext,
+) {
+    type Act = fn(&Entity<Asking>, &mut VisualTestContext);
+    let cases: [(&str, &str, Act, &[PromptEvent]); 6] = [
+        (
+            "Enter",
+            "Old",
+            |_, cx| cx.simulate_keystrokes("N e w enter"),
+            &[PromptEvent::Commit("New".into())],
+        ),
+        (
+            "trimmed",
+            "",
+            |_, cx| {
+                cx.simulate_input("  Oat  ");
+                cx.simulate_keystrokes("enter");
+            },
+            &[PromptEvent::Commit("Oat".into())],
+        ),
+        (
+            "empty",
+            "Old",
+            |_, cx| cx.simulate_keystrokes("backspace enter"),
+            &[PromptEvent::Commit(String::new())],
+        ),
+        (
+            "Escape",
+            "Old",
+            |_, cx| cx.simulate_keystrokes("N escape"),
+            &[PromptEvent::Cancel],
+        ),
+        ("blur", "Old", blur, &[PromptEvent::Commit("Old".into())]),
+        (
+            "once",
+            "Old",
+            |h, cx| {
+                cx.simulate_keystrokes("O a t enter escape enter");
+                blur(h, cx);
+            },
+            &[PromptEvent::Commit("Oat".into())],
+        ),
+    ];
+    for (what, start, act, want) in cases {
+        let (h, cx) = ask(cx, start);
+        act(&h, cx);
+        cx.run_until_parked();
+        assert_eq!(h.read_with(cx, |h, _| h.events.clone()), want, "{what}");
+    }
+}
+
+#[gpui::test]
+fn a_prompt_shows_its_keys_and_an_error_until_typing_and_commits_again(cx: &mut TestAppContext) {
+    let (h, cx) = ask(cx, "");
+    assert_eq!(
+        text(cx, "prompt-field-keys").as_deref(),
+        Some("Enter create, Escape discard")
+    );
+    assert_eq!(text(cx, "prompt-field-error"), None);
+    cx.simulate_input("Oat");
+    cx.simulate_keystrokes("enter");
+    let taken = "a note with that name exists";
+    h.update(cx, |h, cx| {
+        h.field
+            .update(cx, |f, cx| f.set_error(Some(taken.into()), cx))
+    });
+    assert_eq!(text(cx, "prompt-field-error").as_deref(), Some(taken));
+    cx.simulate_keystrokes("s enter");
+    assert_eq!(text(cx, "prompt-field-error"), None, "typing clears it");
+    let events = h.read_with(cx, |h, _| h.events.clone());
+    assert_eq!(
+        events,
+        [
+            PromptEvent::Commit("Oat".into()),
+            PromptEvent::Commit("Oats".into())
+        ]
+    );
 }

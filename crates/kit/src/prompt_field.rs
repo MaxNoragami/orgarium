@@ -1,0 +1,188 @@
+use crate::field::apply_style;
+use crate::{Icon, InputEvent, InputState, Palette, Probed};
+use gpui::{
+    App, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, SharedString, Styled, Subscription, Window, div, prelude::FluentBuilder, px,
+};
+use gpui_base::input::{Escape, Input};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PromptEvent {
+    Commit(String),
+    Cancel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub what: SharedString,
+    pub commit: SharedString,
+    pub cancel: SharedString,
+}
+
+impl Hint {
+    pub fn new(
+        what: impl Into<SharedString>,
+        commit: impl Into<SharedString>,
+        cancel: impl Into<SharedString>,
+    ) -> Self {
+        Hint {
+            what: what.into(),
+            commit: commit.into(),
+            cancel: cancel.into(),
+        }
+    }
+
+    pub fn keys(&self) -> SharedString {
+        format!("Enter {}, Escape {}", self.commit, self.cancel).into()
+    }
+}
+
+pub struct PromptField {
+    input: Entity<InputState>,
+    hint: Hint,
+    error: Option<SharedString>,
+    done: bool,
+    _events: Subscription,
+}
+
+impl EventEmitter<PromptEvent> for PromptField {}
+
+impl PromptField {
+    pub fn new(text: &str, hint: Hint, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let what = hint.what.clone();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(what));
+        input.update(cx, |f, cx| {
+            f.set_value(text.to_owned(), window, cx);
+            f.focus(window, cx);
+            f.select_all(window, cx);
+        });
+        let _events = cx.subscribe(&input, |f, input, e: &InputEvent, cx| match e {
+            InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                let value = input.read(cx).value().trim().to_owned();
+                f.end(PromptEvent::Commit(value), cx);
+            }
+            InputEvent::Change if f.error.is_some() => {
+                f.error = None;
+                cx.notify();
+            }
+            _ => {}
+        });
+        PromptField {
+            input,
+            hint,
+            error: None,
+            done: false,
+            _events,
+        }
+    }
+
+    pub fn input(&self) -> &Entity<InputState> {
+        &self.input
+    }
+
+    pub fn error(&self) -> Option<&SharedString> {
+        self.error.as_ref()
+    }
+
+    pub fn set_error(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
+        self.error = error;
+        self.done = false;
+        cx.notify();
+    }
+
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.end(PromptEvent::Cancel, cx);
+    }
+
+    fn end(&mut self, event: PromptEvent, cx: &mut Context<Self>) {
+        if !std::mem::replace(&mut self.done, true) {
+            cx.emit(event);
+        }
+    }
+}
+
+const PAD: f32 = 3.;
+
+pub fn prompt_field(state: &Entity<PromptField>, p: &Palette) -> PromptView {
+    PromptView {
+        state: state.clone(),
+        p: *p,
+    }
+}
+
+#[derive(IntoElement)]
+pub struct PromptView {
+    state: Entity<PromptField>,
+    p: Palette,
+}
+
+impl RenderOnce for PromptView {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (p, f) = (&self.p, self.state.read(cx));
+        let (input, hint, error) = (f.input.clone(), f.hint.clone(), f.error.clone());
+        let empty = input.read(cx).value().is_empty();
+        apply_style(&input, p, cx);
+        let weak = self.state.downgrade();
+        div()
+            .relative()
+            .flex_1()
+            .min_w(px(80.))
+            .max_w(px(420.))
+            .h(px(22.))
+            .ml(px(-(PAD + 1.)))
+            .px(px(PAD))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(p.ring)
+            .bg(p.paper)
+            .font_family(p.font)
+            .text_size(px(13.))
+            .text_color(p.ink)
+            .on_action(move |_: &Escape, _, cx| _ = weak.update(cx, |f, cx| f.cancel(cx)))
+            .child(div().flex_1().min_w_0().child(Input::new(&input)))
+            .child(keys(&hint, empty, p))
+            .children(error.map(|e| error_line(e, p)))
+            .probe("prompt-field")
+    }
+}
+
+fn keys(hint: &Hint, words: bool, p: &Palette) -> impl IntoElement {
+    let key = |icon: Icon, what: &SharedString| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(3.))
+            .child(icon.draw(11., p.muted))
+            .when(words, |d| d.child(what.clone()))
+    };
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(if words { 8. } else { 6. }))
+        .text_size(px(11.))
+        .text_color(p.muted)
+        .whitespace_nowrap()
+        .child(key(Icon::CornerDownLeft, &hint.commit))
+        .child(key(Icon::CircleArrowOutUpLeft, &hint.cancel))
+        .texted("prompt-field-keys", hint.keys())
+}
+
+fn error_line(error: SharedString, p: &Palette) -> impl IntoElement {
+    div()
+        .absolute()
+        .top_full()
+        .left(px(-1.))
+        .mt(px(2.))
+        .px(px(PAD))
+        .rounded(px(4.))
+        .bg(p.paper)
+        .text_size(px(11.))
+        .text_color(p.warn)
+        .whitespace_nowrap()
+        .child(error.clone())
+        .texted("prompt-field-error", error)
+}
