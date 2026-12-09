@@ -6,7 +6,7 @@ This page lists the features planned for a complete product that are not built y
 
 * Notebooks and storage
 
-- Notebooks and tabs as [[file:./notebooks.org][About notebooks]] describes: a notebook is a folder with a tab, notebooks never nest, and other tabs are views into them, some with a place for new notes; the Inbox takes the notes no tab has a place for. Nothing is written into a notebook.
+- Notebooks and tabs as [[file:./notebooks.org][About notebooks]] describes: a notebook is a folder with a tab, notebooks never nest, and other tabs are views into them, each with an inbox for new notes: its own, or else the app's Inbox. Nothing is written into a notebook.
 - Views whose query is any query over the index, not only a folder or a filter, and Home itself as a view the user can edit. A view could later read from outside the notes too, as a browser's tab folder can follow a feed.
 - Open a folder of ~.org~ files or a ~.orgarium~ ZIP archive (notes, boards, and assets) through one storage interface.
 - Keep file formats behind a trait so Markdown support can come later.
