@@ -1,4 +1,4 @@
-use super::tabs::{Key, Note, Tab, inbox_folder, lit};
+use super::tabs::{Key, Note, Tab, lit};
 use runtime::{Folder, Look, Query, Sources};
 use std::path::{Path, PathBuf};
 
@@ -39,7 +39,11 @@ fn spine(config: Vec<runtime::Tab>) -> (Vec<Tab>, Vec<String>) {
     });
     let built_in = ["Home".to_owned(), "Inbox".to_owned()].into_iter();
     let labels = built_in.chain(labels).collect();
-    let inbox = Tab::inbox(inbox_folder(None, &config));
+    let inbox = runtime::Config {
+        tabs: config.clone(),
+        ..Default::default()
+    };
+    let inbox = Tab::inbox(inbox.inbox_folder());
     let tabs = config.into_iter().enumerate();
     let tabs = tabs.map(|(at, t)| Tab::of_config(at, t));
     ([Tab::HOME, inbox].into_iter().chain(tabs).collect(), labels)
@@ -105,27 +109,6 @@ fn with_notebook_tabs_alone_a_note_lights_its_notebook_s_tab() {
         for from in [None, Some(&spine[0]), Some(&spine[1]), Some(&spine[2])] {
             assert_eq!(*lit(note, from, &spine).key(), want, "{notebook:?}");
         }
-    }
-}
-
-#[test]
-fn the_inbox_is_the_config_s_when_a_notebook_holds_it_else_inbox_in_the_first_notebook() {
-    let two = [notebook("/a"), notebook("/b")];
-    let (two, none): (&[runtime::Tab], &[runtime::Tab]) = (&two, &[]);
-    let cases = [
-        (None, two, Some(("/a", "inbox"))),
-        (Some("/b/new"), two, Some(("/b", "new"))),
-        (Some("/c/new"), two, Some(("/a", "inbox"))),
-        (None, none, None),
-        (Some("/c/new"), none, None),
-    ];
-    for (written, tabs, want) in cases {
-        let got = inbox_folder(written.map(Path::new), tabs);
-        let want = want.map(|(notebook, dir)| Folder {
-            notebook: PathBuf::from(notebook),
-            dir: PathBuf::from(dir),
-        });
-        assert_eq!(got, want, "{written:?} with {} notebooks", tabs.len());
     }
 }
 

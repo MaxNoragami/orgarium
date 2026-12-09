@@ -246,7 +246,7 @@ fn order(list: &mut ArrayOfTables) {
 fn move_inbox(doc: &mut DocumentMut, config: &Config, root: &Path) -> bool {
     let first = config.notebooks().next();
     let moves = match &config.inbox {
-        Some(inbox) => inside(inbox, root),
+        Some(inbox) => inside(&inbox.path(), root),
         None => first == Some(root),
     };
     if moves && config.inbox.is_some() {

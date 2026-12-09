@@ -68,6 +68,10 @@ impl ConfigFile {
         let inbox = path("inbox", top.inbox)?;
         let entries = self.decode(doc)?;
         let (roots, mut out) = self.nesting(&entries);
+        let inbox = inbox.map(|w| locate(&w, &roots).ok_or(w));
+        if let Some(Err(outside)) = &inbox {
+            out.push((usize::MAX, Problem::Inbox(outside.clone())));
+        }
         let (mut tabs, mut at) = (Vec::new(), Vec::new());
         for (i, entry) in entries.into_iter().enumerate() {
             if out.iter().any(|(j, _)| *j == i) {
@@ -84,7 +88,7 @@ impl ConfigFile {
         out.sort_by_key(|(i, _)| *i);
         let config = Config {
             new_notebooks,
-            inbox,
+            inbox: inbox.and_then(Result::ok),
             tabs,
             problems: out.into_iter().map(|(_, p)| p).collect(),
         };

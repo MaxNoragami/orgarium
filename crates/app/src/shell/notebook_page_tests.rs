@@ -44,7 +44,13 @@ pub(super) fn dashboard<'a>(
     };
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_tabs(vec![listed], None, cx);
+        super::registry::set_config(
+            runtime::Config {
+                tabs: vec![listed],
+                ..Default::default()
+            },
+            cx,
+        );
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.simulate_resize(size(px(980.), px(760.)));

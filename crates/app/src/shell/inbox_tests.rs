@@ -20,7 +20,13 @@ fn dashboard(
 ) -> (Entity<Frame>, &mut VisualTestContext) {
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_tabs(tabs, None, cx);
+        super::registry::set_config(
+            runtime::Config {
+                tabs,
+                ..Default::default()
+            },
+            cx,
+        );
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.simulate_resize(size(px(980.), px(760.)));

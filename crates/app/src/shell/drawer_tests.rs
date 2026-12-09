@@ -18,7 +18,13 @@ pub(super) fn plan<'a>(
     app.update(|cx| {
         crate::init(cx);
         let listed = vec![folder(work.clone()), folder(personal)];
-        super::registry::set_tabs(listed, None, cx);
+        super::registry::set_config(
+            runtime::Config {
+                tabs: listed,
+                ..Default::default()
+            },
+            cx,
+        );
     });
     let (shell, cx) = open(app, under(&work, "meetings/plan.org"));
     cx.simulate_resize(size(px(980.), px(760.)));
@@ -303,7 +309,13 @@ fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_tabs(vec![folder(work.clone())], None, cx);
+        super::registry::set_config(
+            runtime::Config {
+                tabs: vec![folder(work.clone())],
+                ..Default::default()
+            },
+            cx,
+        );
     });
     let fresh = under(&work, "drafts/fresh.org");
     let canon = runtime::CanonicalPath::resolve(&fresh).unwrap();

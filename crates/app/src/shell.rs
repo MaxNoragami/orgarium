@@ -84,8 +84,8 @@ pub use notebooks::read_config;
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{
-    caret_of, focus_existing, init_store, quit_on_signal, read_recent, request_quit, set_recent,
-    set_tabs, watch_exit_status,
+    caret_of, focus_existing, init_store, quit_on_signal, read_recent, request_quit, set_config,
+    set_recent, watch_exit_status,
 };
 
 pub use frame::{open_dashboard_window, open_note_window, show_dashboard};

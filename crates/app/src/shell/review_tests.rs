@@ -211,7 +211,13 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_tabs(vec![super::tests::folder(real(&dir))], None, cx);
+        super::registry::set_config(
+            runtime::Config {
+                tabs: vec![super::tests::folder(real(&dir))],
+                ..Default::default()
+            },
+            cx,
+        );
         crate::open_or_focus(ca.clone(), cx);
         crate::open_or_focus(cb.clone(), cx);
     });

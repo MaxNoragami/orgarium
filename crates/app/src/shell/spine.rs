@@ -1,6 +1,5 @@
 use super::chrome;
 use super::frame::Frame;
-use super::registry::names;
 use super::shown;
 use super::tabs;
 use gpui::{
@@ -22,35 +21,32 @@ impl Frame {
             .then(|| self.drawer.chosen.clone());
         let page = self.lit(cx);
         let hovered = self.drawer.hovered.clone();
-        let (names, home_dir) = (names(cx), shown::home());
+        let home_dir = shown::home();
         let spine = tabs::spine(cx);
         let mut drawn: Vec<ui_kit::Tab> = spine
             .iter()
             .map(|tab| {
-                let quiet = (style::muted(), style::chip());
-                let (name, tint, id, icon) = match tab.key() {
+                let (tint, id, icon) = match tab.key() {
                     tabs::Key::Home => (
-                        "Home".to_owned(),
-                        quiet,
+                        (style::muted(), style::chip()),
                         "tab-home".to_owned(),
                         Some(Icon::House),
                     ),
                     tabs::Key::Inbox => (
-                        "Inbox".to_owned(),
-                        quiet,
+                        tab.theme(&spine).tab(),
                         "tab-inbox".to_owned(),
                         Some(Icon::Inbox),
                     ),
-                    key => {
-                        let root = key.root().unwrap_or_else(|| std::path::Path::new(""));
-                        (
-                            shown::notebook(root, &names, home_dir.as_deref()),
-                            tab.theme(&spine).tab(),
-                            format!("tab-{}", runtime::encode_path(root)),
-                            None,
-                        )
-                    }
+                    key => (
+                        tab.theme(&spine).tab(),
+                        format!(
+                            "tab-{}",
+                            runtime::encode_path(key.root().unwrap_or(std::path::Path::new("")))
+                        ),
+                        None,
+                    ),
                 };
+                let name = tab.name(home_dir.as_deref());
                 let key = tab.key();
                 let (click, hover, weak) = (key.clone(), key.clone(), cx.weak_entity());
                 let mut drawn = ui_kit::Tab::new(

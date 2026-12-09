@@ -98,7 +98,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         init(cx);
         ui_kit::prompt::install(|_| note_page::style::palette(), cx);
-        shell::set_tabs(config.tabs, config.inbox, cx);
+        shell::set_config(config, cx);
         shell::set_recent(recent, cx);
         shell::ui_state::load(cx);
         shell::watch_exit_status(watched, cx);

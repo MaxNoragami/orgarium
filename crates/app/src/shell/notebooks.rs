@@ -1,4 +1,4 @@
-use super::registry::{config_file, set_tabs};
+use super::registry::{config_file, set_config};
 use gpui::{App, Task};
 use runtime::{Config, ConfigFile, Folder, Query, Sources, Tab};
 use std::path::PathBuf;
@@ -21,30 +21,12 @@ pub(super) fn read_config_in(file: Option<ConfigFile>) -> Config {
     for problem in &config.problems {
         crate::report(format!("config.toml: {problem}"));
     }
-    let tabs: Vec<Tab> = config.tabs.into_iter().filter_map(checked).collect();
-    let inbox = config.inbox.map(|w| inside_a_notebook(w, &tabs));
     Config {
-        tabs,
-        inbox: inbox.flatten(),
+        tabs: config.tabs.into_iter().filter_map(checked).collect(),
+        inbox: config.inbox.map(canonical),
         problems: Vec::new(),
         ..config
     }
-}
-
-fn inside_a_notebook(written: PathBuf, tabs: &[Tab]) -> Option<PathBuf> {
-    let inbox = runtime::canonicalize(&written).unwrap_or(written);
-    if tabs
-        .iter()
-        .filter_map(Tab::root)
-        .any(|r| inbox.starts_with(r))
-    {
-        return Some(inbox);
-    }
-    crate::report(format!(
-        "config.toml: inbox {} is not inside a notebook with a tab, so the Inbox is inbox/ in the first one",
-        inbox.display()
-    ));
-    None
 }
 
 fn checked(tab: Tab) -> Option<Tab> {
@@ -69,28 +51,31 @@ fn label(tab: &Tab) -> String {
 }
 
 fn resolved(tab: Tab) -> Option<Tab> {
-    let folder = |f: Folder| Folder {
-        notebook: runtime::canonicalize(&f.notebook).unwrap_or(f.notebook),
-        ..f
-    };
     Some(match tab {
         Tab::Notebook { root, inbox, look } => Tab::Notebook {
             root: runtime::canonicalize(&root).ok()?,
-            inbox: inbox.map(folder),
+            inbox: inbox.map(canonical),
             look,
         },
         Tab::View { query, inbox, look } => Tab::View {
             query: Query {
                 sources: match query.sources {
-                    Sources::Folders(f) => Sources::Folders(f.into_iter().map(folder).collect()),
+                    Sources::Folders(f) => Sources::Folders(f.into_iter().map(canonical).collect()),
                     Sources::All => Sources::All,
                 },
                 ..query
             },
-            inbox: inbox.map(folder),
+            inbox: inbox.map(canonical),
             look,
         },
     })
+}
+
+fn canonical(f: Folder) -> Folder {
+    Folder {
+        notebook: runtime::canonicalize(&f.notebook).unwrap_or(f.notebook),
+        ..f
+    }
 }
 
 pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf, String>> {
@@ -103,7 +88,7 @@ pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf,
     });
     cx.spawn(async move |cx| {
         let (root, config) = added.await?;
-        cx.update(|cx| set_tabs(config.tabs, config.inbox, cx));
+        cx.update(|cx| set_config(config, cx));
         Ok(root)
     })
 }
@@ -124,7 +109,7 @@ fn edit_config(
     });
     cx.spawn(async move |cx| {
         let config = edited.await?;
-        cx.update(|cx| set_tabs(config.tabs, config.inbox, cx));
+        cx.update(|cx| set_config(config, cx));
         Ok(())
     })
 }

@@ -351,7 +351,13 @@ fn navigation_focuses_other_window_when_target_opens_while_loading() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_tabs(vec![super::tests::folder(root)], None, cx);
+        super::registry::set_config(
+            runtime::Config {
+                tabs: vec![super::tests::folder(root)],
+                ..Default::default()
+            },
+            cx,
+        );
         crate::open_or_focus(ca.clone(), cx);
     });
     app.run_until_parked();
