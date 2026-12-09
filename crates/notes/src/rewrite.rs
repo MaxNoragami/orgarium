@@ -13,6 +13,27 @@ pub fn remap_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     })
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum PathChange<'a> {
+    Moved { from: &'a Path, to: &'a Path },
+    Removed(&'a Path),
+}
+
+impl PathChange<'_> {
+    pub fn apply(self, path: &Path) -> Option<PathBuf> {
+        match self {
+            PathChange::Moved { from, to } => {
+                Some(remap_path(path, from, to).unwrap_or_else(|| path.to_path_buf()))
+            }
+            PathChange::Removed(gone) => (!path.starts_with(gone)).then(|| path.to_path_buf()),
+        }
+    }
+
+    pub fn follow(self, path: &mut PathBuf) -> bool {
+        self.apply(path).map(|next| *path = next).is_some()
+    }
+}
+
 pub fn file_target(path: &Path, home: Option<&Path>) -> String {
     let body = match home.and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),

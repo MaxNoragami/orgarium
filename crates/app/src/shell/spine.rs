@@ -1,6 +1,5 @@
 use super::chrome;
 use super::frame::Frame;
-use super::registry::names;
 use super::shown;
 use super::tabs;
 use gpui::{
@@ -22,23 +21,32 @@ impl Frame {
             .then(|| self.drawer.chosen.clone());
         let page = self.lit(cx);
         let hovered = self.drawer.hovered.clone();
-        let (names, home_dir) = (names(cx), shown::home());
+        let home_dir = shown::home();
         let spine = tabs::spine(cx);
         let mut drawn: Vec<ui_kit::Tab> = spine
             .iter()
             .map(|tab| {
-                let (name, tint, id) = match tab.root() {
-                    None => (
-                        "Home".to_owned(),
+                let (tint, id, icon) = match tab.key() {
+                    tabs::Key::Home => (
                         (style::muted(), style::chip()),
                         "tab-home".to_owned(),
+                        Some(Icon::House),
                     ),
-                    Some(root) => (
-                        shown::notebook(root, &names, home_dir.as_deref()),
+                    tabs::Key::Inbox => (
                         tab.theme(&spine).tab(),
-                        format!("tab-{}", runtime::encode_path(root)),
+                        "tab-inbox".to_owned(),
+                        Some(Icon::Inbox),
+                    ),
+                    key => (
+                        tab.theme(&spine).tab(),
+                        format!(
+                            "tab-{}",
+                            runtime::encode_path(key.root().unwrap_or(std::path::Path::new("")))
+                        ),
+                        None,
                     ),
                 };
+                let name = tab.name(home_dir.as_deref());
                 let key = tab.key();
                 let (click, hover, weak) = (key.clone(), key.clone(), cx.weak_entity());
                 let mut drawn = ui_kit::Tab::new(
@@ -51,14 +59,13 @@ impl Frame {
                         _ = weak.update(cx, |f, cx| f.hover_tab(tab, over, cx));
                     },
                 );
-                if let Some(root) = tab.root() {
-                    let (menu, weak) = (root.to_path_buf(), cx.weak_entity());
+                drawn.icon = icon;
+                if *key != tabs::Key::Home {
+                    let (menu, weak) = (key.clone(), cx.weak_entity());
                     drawn.on_menu = Some(std::rc::Rc::new(move |at, window, cx| {
-                        let root = menu.clone();
-                        _ = weak.update(cx, |f, cx| f.tab_menu(root, at, window, cx));
+                        let tab = menu.clone();
+                        _ = weak.update(cx, |f, cx| f.tab_menu(tab, at, window, cx));
                     }));
-                } else {
-                    drawn.icon = Some(Icon::House);
                 }
                 drawn.front = hovered.as_ref() == Some(key);
                 drawn.joined = shown.as_ref() == Some(key);

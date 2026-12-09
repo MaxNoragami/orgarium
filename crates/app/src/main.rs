@@ -85,7 +85,7 @@ fn main() {
             InstanceRole::Standalone => None,
         }
     };
-    let tabs = shell::read_tabs();
+    let config = shell::read_config();
     let (url_tx, url_rx) = async_channel::unbounded::<PathBuf>();
     let status = std::rc::Rc::new(std::cell::Cell::new(0));
     let app = gpui_platform::application();
@@ -98,7 +98,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         init(cx);
         ui_kit::prompt::install(|_| note_page::style::palette(), cx);
-        shell::set_tabs(tabs, cx);
+        shell::set_config(config, cx);
         shell::set_recent(recent, cx);
         shell::ui_state::load(cx);
         shell::watch_exit_status(watched, cx);

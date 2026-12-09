@@ -4,6 +4,7 @@ use super::notebook_rows::{
     View, columns, compare, folders, inside, modified, note_row, relative, row_shown,
 };
 use super::registry::acquire_notebook;
+use super::tabs::{Key as Tab, Reach};
 use gpui::{
     AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement,
     Render, SharedString, Styled, Subscription, Task, Window, div,
@@ -23,6 +24,7 @@ const SETTLE: Duration = Duration::from_millis(250);
 pub enum NotebookEvent {
     Open(PathBuf),
     Lock(bool),
+    Unnamed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +47,9 @@ pub struct Note {
 
 pub struct NotebookTree {
     pub(super) root: PathBuf,
+    pub(super) folder: PathBuf,
+    pub(super) inbox: PathBuf,
+    pub(super) tab: Tab,
     pub(super) filter: Entity<InputState>,
     pub(super) view: View,
     current: Option<PathBuf>,
@@ -73,8 +78,13 @@ pub struct NotebookTree {
 impl EventEmitter<NotebookEvent> for NotebookTree {}
 
 impl NotebookTree {
-    pub fn new(listing: Listing, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let notebook = acquire_notebook(Scope::Folder(listing.root.clone()), cx);
+    pub fn new(
+        listing: Listing,
+        reach: Reach,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let notebook = acquire_notebook(Scope::Folder(reach.root.clone()), cx);
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter by title or #tag"));
         filter.update(cx, |f, cx| f.set_value(listing.filter.clone(), window, cx));
@@ -98,7 +108,10 @@ impl NotebookTree {
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
         ];
         let mut page = NotebookTree {
-            root: listing.root,
+            root: reach.root,
+            folder: reach.folder,
+            inbox: reach.inbox,
+            tab: listing.tab,
             filter,
             view,
             current: None,
@@ -127,13 +140,8 @@ impl NotebookTree {
         page
     }
 
-    pub fn side(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let listing = Listing {
-            root,
-            tree: true,
-            ..Listing::default()
-        };
-        let mut page = Self::new(listing, window, cx);
+    pub fn side(tab: Tab, reach: Reach, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut page = Self::new(Listing::of(tab), reach, window, cx);
         let view = View {
             tree: true,
             side: true,
@@ -174,23 +182,6 @@ impl NotebookTree {
         self.view.tree
     }
 
-    pub(super) fn target_dir(&self, cx: &App) -> PathBuf {
-        let Some(selected) = self.list.read(cx).selected(cx) else {
-            return self.root.clone();
-        };
-        if let Some(rel) = selected.strip_prefix(super::notebook_commands::FOLDER_ID) {
-            return self.root.join(rel);
-        }
-        if self.view.tree
-            && let Some(path) = runtime::decode_path(&selected)
-            && let Some(parent) = path.parent()
-            && parent.starts_with(&self.root)
-        {
-            return parent.to_path_buf();
-        }
-        self.root.clone()
-    }
-
     pub(super) fn on_path_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         if let Some(cur) = &self.current
             && let Some(next) = notebook::remap_path(cur, from, to)
@@ -199,8 +190,8 @@ impl NotebookTree {
             self.current = Some(next);
             self.list.update(cx, |l, cx| l.set_current(Some(id), cx));
         }
-        let rel_from = relative(&self.root, from);
-        let rel_to = relative(&self.root, to);
+        let rel_from = relative(&self.folder, from);
+        let rel_to = relative(&self.folder, to);
         if !rel_from.is_empty() && !rel_to.is_empty() {
             let from_id = format!("{}{rel_from}", super::notebook_commands::FOLDER_ID);
             let to_id = format!("{}{rel_to}", super::notebook_commands::FOLDER_ID);
@@ -234,7 +225,7 @@ impl NotebookTree {
 
     pub fn listing(&self, cx: &App) -> Listing {
         Listing {
-            root: self.root.clone(),
+            tab: self.tab.clone(),
             filter: self.filter.read(cx).value().to_string(),
             tree: self.tree(),
             selected: self.list.read(cx).selected(cx),
@@ -281,8 +272,12 @@ impl NotebookTree {
                 cx.emit(NotebookEvent::Lock(false));
             }
             ListEvent::EditCancelled => {
+                let naming = self.pending_new_note.is_some();
                 self.cancel_pending_new_note(cx);
                 cx.emit(NotebookEvent::Lock(false));
+                if naming {
+                    cx.emit(NotebookEvent::Unnamed);
+                }
             }
             ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), cx),
         }
@@ -298,22 +293,23 @@ impl NotebookTree {
     }
 
     fn load(&mut self, index: &Index, cx: &mut Context<Self>) {
-        let root = self.root.clone();
+        let folder = self.folder.clone();
         let note = |n: &notebook::Note| Note {
             path: n.path.clone(),
             title: n.title.clone(),
             titled: n.titled,
-            folder: inside(&root, &n.path),
+            folder: inside(&folder, &n.path),
             tags: n.tags.clone(),
             id: n.id.clone(),
         };
         self.notes = index
             .notes()
             .iter()
-            .filter(|n| !n.heading)
+            .filter(|n| !n.heading && n.path.starts_with(&folder))
             .map(note)
             .collect();
-        self.folders = index.folders().iter().map(|f| relative(&root, f)).collect();
+        let under = index.folders().iter().filter(|f| f.starts_with(&folder));
+        self.folders = under.map(|f| relative(&folder, f)).collect();
         self.ready = index.is_ready();
         self.show(cx);
         if self.ready

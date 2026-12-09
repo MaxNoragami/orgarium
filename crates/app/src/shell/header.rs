@@ -139,6 +139,7 @@ impl Frame {
             Shown::Note(shell) => window.focus(&shell.read(cx).page.focus_handle(cx), cx),
             Shown::Dashboard(d) => Dashboard::focus(d, window, cx),
             Shown::Notebook(p) => NotebookPage::focus(p, window, cx),
+            Shown::Empty(_) => {}
         }
         cx.notify();
     }
@@ -245,8 +246,8 @@ impl Frame {
                 let s = shell.read(cx);
                 let title = s.title(cx);
                 let stem = s.name();
-                let file =
-                    (show_file && !notebook::stem_matches_title(&stem, &title)).then_some(stem);
+                let file = (show_file && !notebook::stem_matches_title(&stem, &title))
+                    .then(|| format!("· {stem}.org"));
                 (Some(title), file)
             }
             _ => (None, None),
@@ -273,7 +274,7 @@ impl Frame {
                     .flex_none()
                     .whitespace_nowrap()
                     .text_color(style::muted())
-                    .child(format!("· {f}.org"))
+                    .child(f)
             }))
     }
 

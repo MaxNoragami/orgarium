@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
     pub new_notebooks: Option<PathBuf>,
-    pub inbox: Option<PathBuf>,
+    pub inbox: Option<Folder>,
     pub tabs: Vec<Tab>,
     pub problems: Vec<Problem>,
 }
@@ -52,6 +52,7 @@ pub struct Folder {
 pub enum Problem {
     Nested(Nested),
     Tab { n: usize, why: String },
+    Inbox(PathBuf),
 }
 
 impl fmt::Display for Problem {
@@ -59,6 +60,7 @@ impl fmt::Display for Problem {
         match self {
             Problem::Nested(pair) => pair.fmt(f),
             Problem::Tab { n, why } => write!(f, "tab {n}: {why}"),
+            Problem::Inbox(path) => write!(f, "inbox {path:?} is not inside any notebook"),
         }
     }
 }
@@ -107,6 +109,16 @@ impl Tab {
 impl Config {
     pub fn notebooks(&self) -> impl Iterator<Item = &Path> {
         self.tabs.iter().filter_map(Tab::root)
+    }
+
+    pub fn inbox_folder(&self) -> Option<Folder> {
+        let tracked = |f: &Folder| self.notebooks().any(|r| r == f.notebook);
+        self.inbox.clone().filter(tracked).or_else(|| {
+            Some(Folder {
+                notebook: self.notebooks().next()?.to_path_buf(),
+                dir: PathBuf::from("inbox"),
+            })
+        })
     }
 }
 

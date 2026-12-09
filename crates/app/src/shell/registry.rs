@@ -4,7 +4,7 @@ pub use super::quit::{quit_on_signal, request_quit, watch_exit_status};
 #[cfg(test)]
 pub(super) use super::recent_notes::set_recent_file_for_test;
 pub use super::recent_notes::{caret_of, read_recent, set_recent};
-pub(super) use super::recent_notes::{forget, forget_under, left, moved, opened, recent};
+pub(super) use super::recent_notes::{changed, forget, left, opened, recent};
 use super::{Arrival, Shell, doc::find};
 use gpui::{AnyWindowHandle, App, AppContext, Entity, EntityId, Global, Task, WeakEntity};
 use notebook::Scope;
@@ -19,7 +19,7 @@ impl Global for Store {}
 #[derive(Default)]
 pub(super) struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
-    tabs: Arc<Vec<runtime::Tab>>,
+    settings: Arc<runtime::Config>,
     config: Option<ConfigFile>,
     bin: Option<PathBuf>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
@@ -133,21 +133,22 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-pub fn set_tabs(tabs: Vec<runtime::Tab>, cx: &mut App) {
+pub fn set_config(config: runtime::Config, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
-        n.tabs = Arc::new(tabs);
+        n.settings = Arc::new(config);
     }
 }
 
-pub(super) fn config_tabs(cx: &App) -> Arc<Vec<runtime::Tab>> {
+pub(super) fn config(cx: &App) -> Arc<runtime::Config> {
     cx.try_global::<Notebooks>()
-        .map(|n| Arc::clone(&n.tabs))
+        .map(|n| Arc::clone(&n.settings))
         .unwrap_or_default()
 }
 
 pub(super) fn roots(cx: &App) -> Vec<PathBuf> {
-    let tabs = config_tabs(cx);
-    tabs.iter()
+    config(cx)
+        .tabs
+        .iter()
         .filter_map(|t| t.root())
         .map(PathBuf::from)
         .collect()
@@ -166,7 +167,8 @@ pub(super) fn set_config_file_for_test(file: ConfigFile, cx: &mut App) {
 }
 
 pub(super) fn names(cx: &App) -> HashMap<PathBuf, String> {
-    let tabs = config_tabs(cx);
+    let config = config(cx);
+    let tabs = &config.tabs;
     let named = tabs
         .iter()
         .filter_map(|t| Some((t.root()?.to_path_buf(), t.look().name.clone()?)));

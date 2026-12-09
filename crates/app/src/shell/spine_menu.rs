@@ -1,4 +1,5 @@
 use super::frame::Frame;
+use super::tabs::{self, Key};
 use gpui::{
     AppContext, Context, Entity, PathPromptOptions, Pixels, Point, SharedString, Subscription,
     Window,
@@ -7,49 +8,97 @@ use note_page::style;
 use std::path::PathBuf;
 use ui_kit::menu::{Commands, MenuEvent};
 
-const ITEMS: [&str; 3] = ["Open page", "Show in file manager", "Remove from notebooks"];
+#[derive(Clone, Copy)]
+enum Command {
+    Open,
+    Reveal,
+    Remove,
+}
 
 pub(super) struct TabMenu {
     pub menu: Entity<Commands>,
-    root: PathBuf,
+    tab: Key,
+    folder: PathBuf,
+    commands: Vec<Command>,
     _events: Subscription,
 }
 
 impl Frame {
     pub(super) fn tab_menu(
         &mut self,
-        root: PathBuf,
+        tab: Key,
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let items = ITEMS
+        let spine = tabs::spine(cx);
+        let folder = tabs::find(&tab, &spine).reach(&spine).map(|r| r.folder);
+        let there = runtime::spawn_io(cx, move || folder.filter(|f| f.is_dir()));
+        cx.spawn_in(window, async move |this, cx| {
+            let folder = there.await;
+            let _ = this.update_in(cx, |f, window, cx| {
+                f.open_tab_menu(tab, folder, at, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn open_tab_menu(
+        &mut self,
+        tab: Key,
+        folder: Option<PathBuf>,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut commands = vec![Command::Open];
+        commands.extend(folder.as_ref().map(|_| Command::Reveal));
+        commands.extend(tab.root().map(|_| Command::Remove));
+        let label = |c: &Command| match c {
+            Command::Open => "Open page",
+            Command::Reveal => "Show in file manager",
+            Command::Remove => "Remove from notebooks",
+        };
+        let items = commands
             .iter()
-            .map(|l| (SharedString::from(*l), true))
+            .map(|c| (SharedString::from(label(c)), true))
             .collect();
         let p = style::palette();
-        let menu = cx.new(|cx| Commands::new("Notebook", items, at, p, window, cx));
+        let menu = cx.new(|cx| Commands::new("Tab", items, at, p, window, cx));
         let _events = cx.subscribe_in(&menu, window, |f, _, e: &MenuEvent, w, cx| {
             f.on_tab_menu(e, w, cx)
         });
         self.tab_menu = Some(TabMenu {
             menu,
-            root,
+            tab,
+            folder: folder.unwrap_or_default(),
+            commands,
             _events,
         });
         self.lock_drawer();
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub(super) fn tab_menu_reveals(&self) -> Option<bool> {
+        let menu = self.tab_menu.as_ref()?;
+        Some(menu.commands.iter().any(|c| matches!(c, Command::Reveal)))
+    }
+
     fn on_tab_menu(&mut self, event: &MenuEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.tab_menu.take() else {
             return;
         };
-        match event {
-            MenuEvent::Picked(0) => self.show_notebook_page(open.root, window, cx),
-            MenuEvent::Picked(1) => cx.reveal_path(&open.root),
-            MenuEvent::Picked(_) => self.unlist(open.root, window, cx),
-            MenuEvent::Closed => self.focus_page(window, cx),
+        let picked = match event {
+            MenuEvent::Picked(n) => open.commands.get(*n).copied(),
+            MenuEvent::Closed => None,
+        };
+        match (picked, open.tab.root()) {
+            (Some(Command::Open), _) => self.show_page(open.tab, window, cx),
+            (Some(Command::Reveal), _) => cx.reveal_path(&open.folder),
+            (Some(Command::Remove), Some(root)) => self.unlist(root.to_path_buf(), window, cx),
+            (Some(Command::Remove), None) => {}
+            (None, _) => self.focus_page(window, cx),
         }
         self.unlock_drawer(window, cx);
         cx.notify();

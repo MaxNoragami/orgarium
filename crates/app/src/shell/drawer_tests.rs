@@ -18,7 +18,13 @@ pub(super) fn plan<'a>(
     app.update(|cx| {
         crate::init(cx);
         let listed = vec![folder(work.clone()), folder(personal)];
-        super::registry::set_tabs(listed, cx);
+        super::registry::set_config(
+            runtime::Config {
+                tabs: listed,
+                ..Default::default()
+            },
+            cx,
+        );
     });
     let (shell, cx) = open(app, under(&work, "meetings/plan.org"));
     cx.simulate_resize(size(px(980.), px(760.)));
@@ -89,7 +95,14 @@ pub(super) fn click(cx: &mut VisualTestContext, name: &str) {
 
 pub(super) fn page_of(cx: &mut VisualTestContext) -> Option<String> {
     frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
-        Shown::Notebook(p) => Some(p.read(cx).root.file_name()?.to_string_lossy().into_owned()),
+        Shown::Notebook(p) => Some(
+            p.read(cx)
+                .tab
+                .root()?
+                .file_name()?
+                .to_string_lossy()
+                .into_owned(),
+        ),
         _ => None,
     })
 }
@@ -208,6 +221,8 @@ fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_
     assert_eq!(showing(cx).as_deref(), Some("Home"));
     let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
     assert!(drawn(cx, &format!("home-row-{plan}")), "the recent notes");
+    let tools = (drawn(cx, "drawer-new-note"), drawn(cx, "drawer-new-folder"));
+    assert_eq!(tools, (true, false));
     let pins = frame(cx).read_with(cx, |f: &Frame, _| f.enabled(super::header::Control::Drawer));
     assert!(
         !pins,
@@ -225,8 +240,8 @@ fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_
     assert_eq!(page_of(cx), None, "{from_home}");
     assert_eq!(drawer(cx), (true, true), "with the drawer docked beside it");
     click(cx, &tab(&work));
-    assert_eq!(page_of(cx), None, "its tab again keeps the note");
-    assert_eq!(drawer(cx), (true, true));
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
+    assert_eq!(drawer(cx), (false, false));
 }
 
 #[test]
@@ -294,7 +309,13 @@ fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_tabs(vec![folder(work.clone())], cx);
+        super::registry::set_config(
+            runtime::Config {
+                tabs: vec![folder(work.clone())],
+                ..Default::default()
+            },
+            cx,
+        );
     });
     let fresh = under(&work, "drafts/fresh.org");
     let canon = runtime::CanonicalPath::resolve(&fresh).unwrap();

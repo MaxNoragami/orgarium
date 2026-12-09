@@ -1,40 +1,45 @@
-use super::registry::{config_file, set_tabs};
+use super::registry::{config_file, set_config};
 use gpui::{App, Task};
-use runtime::{ConfigFile, Folder, Query, Sources, Tab};
+use runtime::{Config, ConfigFile, Folder, Query, Sources, Tab};
 use std::path::PathBuf;
 
-pub fn read_tabs() -> Vec<Tab> {
-    read_tabs_in(ConfigFile::user())
+pub fn read_config() -> Config {
+    read_config_in(ConfigFile::user())
 }
 
-pub(super) fn read_tabs_in(file: Option<ConfigFile>) -> Vec<Tab> {
+pub(super) fn read_config_in(file: Option<ConfigFile>) -> Config {
     let Some(file) = file else {
-        return Vec::new();
+        return Config::default();
     };
     let config = match file.load() {
         Ok(config) => config,
         Err(e) => {
             crate::report(e);
-            return Vec::new();
+            return Config::default();
         }
     };
     for problem in &config.problems {
         crate::report(format!("config.toml: {problem}"));
     }
-    let tabs = config.tabs.into_iter();
-    tabs.filter_map(|tab| {
-        if let Some(theme) = &tab.look().theme
-            && note_page::theme::named(theme).is_none()
-        {
-            crate::report(format!(
-                "config.toml: {}: theme {theme:?} is not one of {}",
-                label(&tab),
-                note_page::theme::names().join(", ")
-            ));
-        }
-        resolved(tab)
-    })
-    .collect()
+    Config {
+        tabs: config.tabs.into_iter().filter_map(checked).collect(),
+        inbox: config.inbox.map(canonical),
+        problems: Vec::new(),
+        ..config
+    }
+}
+
+fn checked(tab: Tab) -> Option<Tab> {
+    if let Some(theme) = &tab.look().theme
+        && note_page::theme::named(theme).is_none()
+    {
+        crate::report(format!(
+            "config.toml: {}: theme {theme:?} is not one of {}",
+            label(&tab),
+            note_page::theme::names().join(", ")
+        ));
+    }
+    resolved(tab)
 }
 
 fn label(tab: &Tab) -> String {
@@ -46,28 +51,31 @@ fn label(tab: &Tab) -> String {
 }
 
 fn resolved(tab: Tab) -> Option<Tab> {
-    let folder = |f: Folder| Folder {
-        notebook: runtime::canonicalize(&f.notebook).unwrap_or(f.notebook),
-        ..f
-    };
     Some(match tab {
         Tab::Notebook { root, inbox, look } => Tab::Notebook {
             root: runtime::canonicalize(&root).ok()?,
-            inbox: inbox.map(folder),
+            inbox: inbox.map(canonical),
             look,
         },
         Tab::View { query, inbox, look } => Tab::View {
             query: Query {
                 sources: match query.sources {
-                    Sources::Folders(f) => Sources::Folders(f.into_iter().map(folder).collect()),
+                    Sources::Folders(f) => Sources::Folders(f.into_iter().map(canonical).collect()),
                     Sources::All => Sources::All,
                 },
                 ..query
             },
-            inbox: inbox.map(folder),
+            inbox: inbox.map(canonical),
             look,
         },
     })
+}
+
+fn canonical(f: Folder) -> Folder {
+    Folder {
+        notebook: runtime::canonicalize(&f.notebook).unwrap_or(f.notebook),
+        ..f
+    }
 }
 
 pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf, String>> {
@@ -76,11 +84,11 @@ pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf,
         let file = file.ok_or("no folder for config.toml")?;
         file.add_notebook(&folder).map_err(|e| e.to_string())?;
         let root = runtime::canonicalize(&folder).map_err(|e| e.to_string())?;
-        Ok::<(PathBuf, Vec<Tab>), String>((root, read_tabs_in(Some(file))))
+        Ok::<(PathBuf, Config), String>((root, read_config_in(Some(file))))
     });
     cx.spawn(async move |cx| {
-        let (root, tabs) = added.await?;
-        cx.update(|cx| set_tabs(tabs, cx));
+        let (root, config) = added.await?;
+        cx.update(|cx| set_config(config, cx));
         Ok(root)
     })
 }
@@ -97,11 +105,11 @@ fn edit_config(
     let edited = runtime::spawn_io(cx, move || {
         let file = file.ok_or("no folder for config.toml")?;
         edit(&file).map_err(|e| e.to_string())?;
-        Ok::<_, String>(read_tabs_in(Some(file)))
+        Ok::<_, String>(read_config_in(Some(file)))
     });
     cx.spawn(async move |cx| {
-        let tabs = edited.await?;
-        cx.update(|cx| set_tabs(tabs, cx));
+        let config = edited.await?;
+        cx.update(|cx| set_config(config, cx));
         Ok(())
     })
 }

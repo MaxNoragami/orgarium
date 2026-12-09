@@ -1,5 +1,5 @@
 use super::setup;
-use runtime::{Config, ConfigFile, Folder, Look, Query, Removal, Sources, Tab};
+use runtime::{Config, ConfigFile, Folder, Look, Problem, Query, Removal, Sources, Tab};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -73,7 +73,7 @@ fn the_tabs_read_as_written_and_views_written_by_the_app_read_back_the_same() {
     };
     let want = Config {
         new_notebooks: Some(home.join("Notes")),
-        inbox: Some(home.join("notes/inbox")),
+        inbox: inbox(&notes, "inbox"),
         tabs: vec![
             Tab::Notebook {
                 root: notes.clone(),
@@ -347,6 +347,46 @@ fn removing_a_notebook_s_tab_drops_what_its_views_read_there_and_rewrites_no_pat
         assert!(
             before_text.contains(&format!("\"{path}\"")),
             "{path} was rewritten:\n{after}"
+        );
+    }
+}
+
+#[test]
+fn the_inbox_is_the_written_folder_inside_a_notebook_else_inbox_in_the_first() {
+    let (_dir, file) = setup();
+    let home = file.home.clone().unwrap();
+    let (a, b) = (home.join("a"), home.join("b"));
+    let two = "[[tab]]\nnotebook = \"~/a\"\n\n[[tab]]\nnotebook = \"~/b\"\n";
+    let cases = [
+        ("", two, None, inbox(&a, "inbox"), None),
+        (
+            "inbox = \"~/b/new\"\n",
+            two,
+            inbox(&b, "new"),
+            inbox(&b, "new"),
+            None,
+        ),
+        ("inbox = \"~/b\"\n", two, inbox(&b, ""), inbox(&b, ""), None),
+        (
+            "inbox = \"~/c/new\"\n",
+            two,
+            None,
+            inbox(&a, "inbox"),
+            Some("~/c/new"),
+        ),
+        ("", "", None, None, None),
+        ("inbox = \"~/c/new\"\n", "", None, None, Some("~/c/new")),
+    ];
+    for (top, tabs, written, default, outside) in cases {
+        put(&file, &format!("{top}{tabs}"));
+        let config = file.load().unwrap();
+        let problems = outside.map(|w| Problem::Inbox(home.join(&w[2..])));
+        assert_eq!(config.inbox, written, "{top}{tabs}");
+        assert_eq!(config.inbox_folder(), default, "{top}{tabs}");
+        assert_eq!(
+            config.problems,
+            problems.into_iter().collect::<Vec<_>>(),
+            "{top}{tabs}"
         );
     }
 }

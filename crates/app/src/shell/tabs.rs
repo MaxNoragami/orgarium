@@ -1,12 +1,14 @@
-use super::registry::config_tabs;
+use super::registry::config;
+use super::shown;
 use gpui::App;
 use note_page::theme::{self, Theme};
-use runtime::{Look, Sources};
+use runtime::{Folder, Look, Query, Sources};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Key {
+pub enum Key {
     Home,
+    Inbox,
     Notebook(PathBuf),
     View(usize),
 }
@@ -23,6 +25,13 @@ pub(super) struct Note<'a> {
     pub notebook: Option<&'a Path>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Reach {
+    pub root: PathBuf,
+    pub folder: PathBuf,
+    pub inbox: PathBuf,
+}
+
 impl Tab {
     pub(super) const HOME: Tab = Tab {
         key: Key::Home,
@@ -37,6 +46,24 @@ impl Tab {
         };
         Tab {
             key: Key::Notebook(root),
+            user: Some(user),
+        }
+    }
+
+    pub(super) fn inbox(folder: Option<Folder>) -> Tab {
+        let user = runtime::Tab::View {
+            query: Query {
+                sources: Sources::Folders(folder.iter().cloned().collect()),
+                filter: None,
+            },
+            inbox: folder,
+            look: Look {
+                name: Some("Inbox".to_owned()),
+                theme: Some("warm".to_owned()),
+            },
+        };
+        Tab {
+            key: Key::Inbox,
             user: Some(user),
         }
     }
@@ -76,6 +103,44 @@ impl Tab {
         }
     }
 
+    pub(super) fn inbox_in(&self, spine: &[Tab]) -> Option<Folder> {
+        let own = self.user.as_ref().and_then(runtime::Tab::own_inbox);
+        own.or_else(|| {
+            let inbox = spine.iter().find(|t| t.key == Key::Inbox)?;
+            inbox.user.as_ref()?.own_inbox()
+        })
+    }
+
+    pub(super) fn reach(&self, spine: &[Tab]) -> Option<Reach> {
+        let folder = match self.user.as_ref()? {
+            runtime::Tab::Notebook { root, .. } => Folder {
+                notebook: root.clone(),
+                dir: PathBuf::new(),
+            },
+            runtime::Tab::View { query, .. } => match (&query.sources, &query.filter) {
+                (Sources::Folders(one), None) if one.len() == 1 => one[0].clone(),
+                _ => return None,
+            },
+        };
+        let inbox = self.inbox_in(spine)?;
+        Some(Reach {
+            root: folder.notebook.clone(),
+            folder: folder.path(),
+            inbox: inbox.path(),
+        })
+    }
+
+    pub(super) fn name(&self, home: Option<&Path>) -> String {
+        let Some(tab) = &self.user else {
+            return "Home".to_owned();
+        };
+        let named = tab.look().name.clone();
+        named.unwrap_or_else(|| match tab {
+            runtime::Tab::Notebook { root, .. } => shown::notebook(root, &Default::default(), home),
+            runtime::Tab::View { query, .. } => query.filter.clone().unwrap_or_default(),
+        })
+    }
+
     pub(super) fn theme(&self, spine: &[Tab]) -> Theme {
         let Some(tab) = &self.user else {
             return Theme::warm();
@@ -109,7 +174,7 @@ impl Key {
     pub(super) fn root(&self) -> Option<&Path> {
         match self {
             Key::Notebook(root) => Some(root),
-            Key::Home | Key::View(_) => None,
+            Key::Home | Key::Inbox | Key::View(_) => None,
         }
     }
 }
@@ -132,10 +197,11 @@ pub(super) fn find(key: &Key, spine: &[Tab]) -> Tab {
 }
 
 pub(super) fn spine(cx: &App) -> Vec<Tab> {
-    let config = config_tabs(cx);
-    let tabs = config.iter().cloned().enumerate();
+    let config = config(cx);
+    let inbox = Tab::inbox(config.inbox_folder());
+    let tabs = config.tabs.iter().cloned().enumerate();
     let notebooks = tabs
         .map(|(at, t)| Tab::of_config(at, t))
         .filter(|t| t.root().is_some());
-    std::iter::once(Tab::HOME).chain(notebooks).collect()
+    [Tab::HOME, inbox].into_iter().chain(notebooks).collect()
 }

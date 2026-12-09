@@ -32,11 +32,14 @@ mod history;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]
+mod inbox_tests;
+#[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
 mod leave_tests;
 #[cfg(test)]
 mod nav_tests;
+mod new_note;
 mod notebook_commands;
 #[cfg(test)]
 mod notebook_commands_tests;
@@ -77,12 +80,12 @@ pub mod ui_state;
 mod ui_state_tests;
 
 pub(crate) use doc::load_note;
-pub use notebooks::read_tabs;
+pub use notebooks::read_config;
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{
-    caret_of, focus_existing, init_store, quit_on_signal, read_recent, request_quit, set_recent,
-    set_tabs, watch_exit_status,
+    caret_of, focus_existing, init_store, quit_on_signal, read_recent, request_quit, set_config,
+    set_recent, watch_exit_status,
 };
 
 pub use frame::{open_dashboard_window, open_note_window, show_dashboard};
@@ -102,7 +105,8 @@ actions!(
         GoForward,
         GoHome,
         ToggleDrawer,
-        CloseDrawer
+        CloseDrawer,
+        NewNote
     ]
 );
 
@@ -150,9 +154,13 @@ impl Render for Shell {
 
 pub fn bind_keys(cx: &mut gpui::App) {
     header::bind_keys(cx);
-    cx.bind_keys([gpui::KeyBinding::new(
-        "escape",
-        CloseDrawer,
-        Some(drawer::DRAWER),
-    )]);
+    let new_note = if cfg!(target_os = "macos") {
+        "cmd-n"
+    } else {
+        "ctrl-n"
+    };
+    cx.bind_keys([
+        gpui::KeyBinding::new("escape", CloseDrawer, Some(drawer::DRAWER)),
+        gpui::KeyBinding::new(new_note, NewNote, None),
+    ]);
 }

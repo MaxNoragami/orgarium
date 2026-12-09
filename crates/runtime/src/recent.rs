@@ -38,22 +38,8 @@ impl RecentNotes {
         self.0.len() != before
     }
 
-    pub fn moved(&mut self, from: &Path, to: &Path) {
-        for note in &mut self.0 {
-            if let Ok(rest) = note.path.strip_prefix(from) {
-                note.path = if rest.as_os_str().is_empty() {
-                    to.to_path_buf()
-                } else {
-                    to.join(rest)
-                };
-            }
-        }
-    }
-
-    pub fn remove_under(&mut self, path: &Path) -> bool {
-        let before = self.0.len();
-        self.0.retain(|n| !n.path.starts_with(path));
-        self.0.len() != before
+    pub fn changed(&mut self, change: notebook::PathChange) {
+        self.0.retain_mut(|n| change.follow(&mut n.path));
     }
 
     pub fn caret_of(&self, path: &Path) -> Option<usize> {

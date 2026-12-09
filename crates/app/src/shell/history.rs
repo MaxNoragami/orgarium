@@ -1,11 +1,12 @@
 use super::doc::{LoadedNote, load_note};
 use super::registry::focus_open_note;
+use super::tabs::Key;
 use super::{Arrival, Shell};
 use gpui::{App, AsyncWindowContext, Context, EventEmitter, WeakEntity, Window};
 use gpui_base::History;
-use notebook::{LinkTarget, parse_link};
+use notebook::{LinkTarget, PathChange, parse_link};
 use runtime::{CanonicalPath, SaveError};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Visit {
@@ -26,12 +27,23 @@ pub enum Screen {
     Notebook(Listing),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listing {
-    pub root: PathBuf,
+    pub tab: Key,
     pub filter: String,
     pub tree: bool,
     pub selected: Option<gpui::SharedString>,
+}
+
+impl Listing {
+    pub fn of(tab: Key) -> Listing {
+        Listing {
+            tab,
+            filter: String::new(),
+            tree: true,
+            selected: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,103 +59,117 @@ pub enum Moved {
     },
 }
 
-pub struct Trail(History<Screen>);
+pub struct Trail {
+    screens: History<Screen>,
+    passing: bool,
+}
 
 impl Trail {
     pub fn new(here: Screen) -> Self {
         let mut history = History::new();
         history.push(here);
-        Trail(history)
+        Trail {
+            screens: history,
+            passing: false,
+        }
     }
 
     pub fn can(&self, step: Step) -> bool {
         match step {
-            Step::Back => self.0.can_back(),
-            Step::Forward => self.0.can_forward(),
+            Step::Back => self.screens.can_back(),
+            Step::Forward => self.screens.can_forward(),
         }
     }
 
     pub fn next(&self, step: Step) -> Option<&Screen> {
         match step {
-            Step::Back => self.0.entries().rev().nth(1),
-            Step::Forward => self.0.forward_entries().next(),
+            Step::Back => self.screens.entries().rev().nth(1),
+            Step::Forward => self.screens.forward_entries().next(),
         }
     }
 
     pub fn replace_current(&mut self, screen: Screen) {
-        self.0.replace_current(screen);
+        self.passing = false;
+        self.screens.replace_current(screen);
+    }
+
+    pub fn pass(&mut self) {
+        self.passing = true;
+    }
+
+    pub fn passing(&self) -> bool {
+        self.passing
     }
 
     pub fn followed(&mut self, from: Screen, to: Screen) {
-        self.0.replace_current(from);
-        self.0.push(to);
+        if std::mem::take(&mut self.passing) {
+            return self.screens.replace_current(to);
+        }
+        self.screens.replace_current(from);
+        self.screens.push(to);
     }
 
     pub fn stepped(&mut self, step: Step, from: Screen) {
-        self.0.replace_current(from);
+        let passing = std::mem::take(&mut self.passing);
+        self.screens.replace_current(from);
         match step {
-            Step::Back => _ = self.0.back(),
-            Step::Forward => _ = self.0.forward(),
+            Step::Back => _ = self.screens.back(),
+            Step::Forward => _ = self.screens.forward(),
+        }
+        if passing {
+            self.forget(Step::Forward);
         }
     }
 
     pub fn forget(&mut self, step: Step) {
-        let (behind, ahead) = (self.0.entries().len(), self.0.forward_entries().len());
+        let (behind, ahead) = (
+            self.screens.entries().len(),
+            self.screens.forward_entries().len(),
+        );
         let gone = match step {
             Step::Back if behind > 1 => behind - 2,
             Step::Forward if ahead > 0 => behind + ahead - 1,
             _ => return,
         };
         let mut n = 0;
-        self.0.retain(|_| {
+        self.screens.retain(|_| {
             n += 1;
             n - 1 != gone
         });
     }
 
-    pub fn moved(&mut self, from: &Path, to: &Path) {
-        let remap_screen = |s: &Screen| match s {
-            Screen::Note(v) => match notebook::remap_path(v.path.as_path(), from, to) {
-                Some(next) => Screen::Note(Visit {
-                    path: CanonicalPath::from_resolved(next),
-                    caret: v.caret,
-                }),
-                None => s.clone(),
-            },
-            Screen::Notebook(l) => match notebook::remap_path(&l.root, from, to) {
-                Some(next) => Screen::Notebook(Listing {
-                    root: next,
+    pub fn changed(&mut self, change: PathChange) {
+        let screen = |s: &Screen| match s {
+            Screen::Note(v) => Some(Screen::Note(Visit {
+                path: CanonicalPath::from_resolved(change.apply(v.path.as_path())?),
+                caret: v.caret,
+            })),
+            Screen::Notebook(l) => Some(Screen::Notebook(match l.tab.root() {
+                Some(root) => Listing {
+                    tab: Key::Notebook(change.apply(root).unwrap_or_else(|| root.to_path_buf())),
                     ..l.clone()
-                }),
-                None => s.clone(),
-            },
-            Screen::Dashboard => Screen::Dashboard,
+                },
+                None => l.clone(),
+            })),
+            Screen::Dashboard => Some(Screen::Dashboard),
         };
-        let back: Vec<Screen> = self.0.entries().map(remap_screen).collect();
-        let fwd: Vec<Screen> = self.0.forward_entries().map(remap_screen).collect();
+        let back: Vec<Screen> = self.screens.entries().filter_map(screen).collect();
+        let ahead: Vec<Screen> = self.screens.forward_entries().filter_map(screen).collect();
         let mut next = History::new();
-        for s in back {
+        for s in back.into_iter().chain(ahead.iter().cloned()) {
             next.push(s);
         }
-        for s in &fwd {
-            next.push(s.clone());
-        }
-        for _ in 0..fwd.len() {
+        for _ in 0..ahead.len() {
             let _ = next.back();
         }
-        self.0 = next;
-    }
-
-    pub fn forget_under(&mut self, path: &Path) {
-        self.0
-            .retain(|s| !matches!(s, Screen::Note(v) if v.path.as_path().starts_with(path)));
+        self.screens = next;
     }
 
     #[cfg(test)]
     pub fn stacks(&self) -> (Vec<&Screen>, Vec<&Screen>) {
-        let behind = self.0.entries().len().saturating_sub(1);
-        let back = self.0.entries().take(behind).collect();
-        (back, self.0.forward_entries().rev().collect())
+        let behind = self.screens.entries().len().saturating_sub(1);
+        let back = self.screens.entries().take(behind).collect();
+        (back, self.screens.forward_entries().rev().collect())
     }
 }
 

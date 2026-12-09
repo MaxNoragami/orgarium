@@ -1,4 +1,5 @@
 use gpui::TestAppContext;
+use notebook::PathChange;
 use runtime::test_support::IoPause;
 use runtime::{RECENT_LIMIT, RecentNote, RecentNotes, RecentWriter, load_recent, save_recent};
 use std::fs;
@@ -194,20 +195,27 @@ async fn two_concurrent_flushes_both_wait_for_in_flight_write(cx: &mut TestAppCo
     assert_eq!(load_recent(&file).unwrap().0, mk(2));
 }
 
+fn moved<'a>(from: &'a str, to: &'a str) -> PathChange<'a> {
+    PathChange::Moved {
+        from: Path::new(from),
+        to: Path::new(to),
+    }
+}
+
 #[test]
 fn a_moved_note_or_folder_keeps_its_notes_in_place_under_their_new_paths() {
     let mut list = RecentNotes::default();
     for (path, caret) in [("/w/a.org", 1), ("/w/m/b.org", 2), ("/w/mm/c.org", 3)] {
         list.opened(Path::new(path), caret);
     }
-    list.moved(Path::new("/w/m"), Path::new("/w/meetings"));
+    list.changed(moved("/w/m", "/w/meetings"));
     assert_eq!(
         paths(&list),
         ["/w/mm/c.org", "/w/meetings/b.org", "/w/a.org"].map(Path::new),
         "m/ only, not mm/"
     );
-    list.moved(Path::new("/w/a.org"), Path::new("/w/alpha.org"));
+    list.changed(moved("/w/a.org", "/w/alpha.org"));
     assert_eq!(list.caret_of(Path::new("/w/alpha.org")), Some(1));
-    assert!(list.remove_under(Path::new("/w/meetings")));
+    list.changed(PathChange::Removed(Path::new("/w/meetings")));
     assert_eq!(paths(&list), ["/w/mm/c.org", "/w/alpha.org"].map(Path::new));
 }

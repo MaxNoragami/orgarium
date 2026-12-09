@@ -1,28 +1,40 @@
 use super::dashboard::Dashboard;
 use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
-use super::notebook_page::NotebookPage;
-use super::registry::{
-    all_live_shells, bin, forget_under, live_notebooks, live_shell_at, moved, roots, store,
-};
+use super::registry::{all_live_shells, bin, changed, live_notebooks, live_shell_at, roots, store};
 use super::shown;
+use super::tabs::Key;
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Task, Window};
+use notebook::PathChange;
 use runtime::CanonicalPath;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-pub(super) fn create_named_note(
+pub(super) fn name_new_note(
+    root: PathBuf,
+    dir: PathBuf,
+    raw: &str,
+    cx: &mut App,
+) -> Option<Task<Result<PathBuf, String>>> {
+    let name = raw.trim();
+    (!name.is_empty()).then(|| create_named_note(root, dir, name.to_owned(), cx))
+}
+
+fn create_named_note(
     root: PathBuf,
     dir: PathBuf,
     name: String,
     cx: &mut App,
 ) -> Task<Result<PathBuf, String>> {
     let made = runtime::spawn_io(cx, move || {
-        let (path, _) = runtime::create_named_note(&dir, &name)?;
-        CanonicalPath::resolve(&path).map_err(|e| e.to_string())
+        let (path, text) = runtime::create_named_note(&dir, &name)?;
+        let below_title = text.find('\n').map_or(text.len(), |at| at + 1);
+        let canon = CanonicalPath::resolve(&path).map_err(|e| e.to_string())?;
+        Ok::<_, String>((canon, below_title))
     });
     cx.spawn(async move |cx| {
-        let canon = made.await?;
+        let (canon, caret) = made.await?;
+        cx.update(|cx| super::registry::opened(&canon, caret, cx));
         let path = canon.into_path_buf();
         refresh_indexed(Some(&root), vec![path.clone()], cx).await;
         Ok(path)
@@ -180,8 +192,11 @@ async fn move_path_async(
         for nb in live_notebooks(cx) {
             nb.update(cx, |n, cx| _ = n.record_moved(&from, &to, cx));
         }
-        moved(&from, &to, cx);
-        notify_path_moved(&from, &to, cx);
+        let change = PathChange::Moved {
+            from: &from,
+            to: &to,
+        };
+        paths_changed(change, &root, cx);
         rewrite_open_links(&open_shells, &from, &to, home.as_deref(), cx);
         refresh_dashboards(cx);
     });
@@ -302,27 +317,19 @@ pub(super) fn trash_path(root: PathBuf, path: PathBuf, cx: &mut App) -> Task<Res
             for nb in live_notebooks(cx) {
                 nb.update(cx, |n, cx| _ = n.record_removed(&path, cx));
             }
-            forget_under(&path, cx);
-            notify_path_removed(&path, &root, cx);
+            paths_changed(PathChange::Removed(&path), &root, cx);
             refresh_dashboards(cx);
         });
         Ok(())
     })
 }
 
-fn notify_path_moved(from: &Path, to: &Path, cx: &mut App) {
-    for w in cx.windows() {
-        if let Some(frame) = w.downcast::<Frame>() {
-            let _ = frame.update(cx, |f, window, cx| f.on_path_moved(from, to, window, cx));
-        }
-    }
-}
-
-fn notify_path_removed(path: &Path, root: &Path, cx: &mut App) {
+fn paths_changed(change: PathChange, root: &Path, cx: &mut App) {
+    changed(change, cx);
     for w in cx.windows() {
         if let Some(frame) = w.downcast::<Frame>() {
             let _ = frame.update(cx, |f, window, cx| {
-                f.on_path_removed(path, root, window, cx)
+                f.on_path_changed(change, root, window, cx)
             });
         }
     }
@@ -337,21 +344,31 @@ pub(super) fn refresh_dashboards(cx: &mut App) {
 }
 
 impl Frame {
-    pub(super) fn on_path_moved(
+    fn on_path_changed(
         &mut self,
-        from: &Path,
-        to: &Path,
-        _: &mut Window,
+        change: PathChange,
+        root: &Path,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.history.moved(from, to);
+        self.history.changed(change);
+        self.drawer
+            .left_on_note
+            .retain(|_, note| change.follow(note));
+        match change {
+            PathChange::Moved { from, to } => self.follow_move(from, to, cx),
+            PathChange::Removed(path) => self.leave_removed(path, root, window, cx),
+        }
+    }
+
+    fn follow_move(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         match &self.shown {
             Shown::Note(shell) => shell.update(cx, |s, cx| s.on_path_moved(from, to, cx)),
             Shown::Notebook(page) => {
                 let tree = page.read(cx).tree.clone();
                 tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
             }
-            Shown::Dashboard(_) => {}
+            Shown::Dashboard(_) | Shown::Empty(_) => {}
         }
         for tree in self.drawer.all_trees() {
             tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
@@ -359,14 +376,13 @@ impl Frame {
         cx.notify();
     }
 
-    pub(super) fn on_path_removed(
+    fn leave_removed(
         &mut self,
         path: &Path,
         root: &Path,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.history.forget_under(path);
         let affected = matches!(
             &self.shown,
             Shown::Note(shell) if shell.read(cx).path.as_path().starts_with(path)
@@ -374,13 +390,11 @@ impl Frame {
         if affected {
             let is_listed = roots(cx).iter().any(|r| r == root);
             let (shown, screen) = if is_listed {
-                let listing = Listing {
-                    root: root.to_path_buf(),
-                    tree: true,
-                    ..Listing::default()
-                };
-                let page = cx.new(|cx| NotebookPage::new(listing.clone(), window, cx));
-                (Shown::Notebook(page), Screen::Notebook(listing))
+                let listing = Listing::of(Key::Notebook(root.to_path_buf()));
+                (
+                    self.page_of(listing.clone(), window, cx),
+                    Screen::Notebook(listing),
+                )
             } else {
                 let dash = cx.new(|cx| Dashboard::new(window, cx));
                 (Shown::Dashboard(dash), Screen::Dashboard)

@@ -5,7 +5,8 @@ use super::header::{Control, SwitchFocus};
 use super::history::{Failed, Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
-use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleDrawer, chrome};
+use super::tabs::Key;
+use super::{GoBack, GoForward, GoHome, NewNote, Quit, SaveNow, Shell, ToggleDrawer, chrome};
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds,
@@ -19,6 +20,7 @@ pub(super) enum Shown {
     Note(Entity<Shell>),
     Dashboard(Entity<Dashboard>),
     Notebook(Entity<NotebookPage>),
+    Empty(Key),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -88,6 +90,7 @@ impl Frame {
             ],
             Shown::Dashboard(d) => vec![cx.subscribe_in(d, window, Self::on_dashboard)],
             Shown::Notebook(p) => vec![cx.subscribe_in(p, window, Self::on_notebook)],
+            Shown::Empty(_) => Vec::new(),
         }
     }
 
@@ -176,11 +179,17 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let NotebookEvent::Open(path) = event else {
+        if *event == NotebookEvent::Unnamed {
+            if self.history.passing() {
+                self.step(Step::Back, window, cx);
+            }
+            return;
+        }
+        let (NotebookEvent::Open(path), Shown::Notebook(page)) = (event, &self.shown) else {
             return;
         };
-        let here = self.here(cx);
-        self.open_here(path.clone(), Move::New, None, here, window, cx);
+        let tab = page.read(cx).tab.clone();
+        self.open_here_from(path.clone(), tab, window, cx);
     }
 
     pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
@@ -235,10 +244,7 @@ impl Frame {
                 return self.open_here(path, how, Some(v.caret), here, window, cx);
             }
             Screen::Dashboard => Shown::Dashboard(cx.new(|cx| Dashboard::new(window, cx))),
-            Screen::Notebook(listing) => {
-                let listing = listing.clone();
-                Shown::Notebook(cx.new(|cx| NotebookPage::new(listing, window, cx)))
-            }
+            Screen::Notebook(listing) => self.page_of(listing.clone(), window, cx),
         };
         self.show(shown, window, cx);
         self.record(how, here, to);
@@ -328,6 +334,7 @@ impl Frame {
             Shown::Note(shell) => Screen::Note(shell.read(cx).here(cx)),
             Shown::Dashboard(_) => Screen::Dashboard,
             Shown::Notebook(page) => Screen::Notebook(page.read(cx).listing(cx)),
+            Shown::Empty(tab) => Screen::Notebook(super::history::Listing::of(tab.clone())),
         }
     }
 
@@ -349,6 +356,7 @@ impl Render for Frame {
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
+            Shown::Empty(tab) => super::notebook_page::empty(tab, cx),
         };
         let below = div()
             .relative()
@@ -368,6 +376,7 @@ impl Render for Frame {
             .on_action(cx.listener(|f, _: &GoForward, w, cx| f.step(Step::Forward, w, cx)))
             .on_action(cx.listener(|f, _: &GoHome, w, cx| f.go_home(w, cx)))
             .on_action(cx.listener(|f, _: &ToggleDrawer, w, cx| f.toggle_drawer(w, cx)))
+            .on_action(cx.listener(|f, _: &NewNote, w, cx| f.new_note(f.lit(cx), w, cx)))
             .on_action(cx.listener(|f, _: &SwitchFocus, w, cx| f.switch_focus(w, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.defer(super::registry::request_quit)))
             .child(page);

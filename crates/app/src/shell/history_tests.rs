@@ -16,7 +16,7 @@ fn names(trail: &Trail) -> (Vec<String>, Vec<String>) {
     let name = |s: &&Screen| match s {
         Screen::Note(v) => v.path.file_stem(),
         Screen::Dashboard => "dashboard".to_owned(),
-        Screen::Notebook(l) => l.root.display().to_string(),
+        Screen::Notebook(l) => l.tab.root().unwrap().display().to_string(),
     };
     let (back, ahead) = trail.stacks();
     (
@@ -71,11 +71,14 @@ fn moved_rewrites_history_paths_and_forget_under_drops_trashed_entries() {
     let mut t = walked();
     let from = note_path("a");
     let to = note_path("renamed");
-    t.moved(from.as_path(), to.as_path());
+    t.changed(notebook::PathChange::Moved {
+        from: from.as_path(),
+        to: to.as_path(),
+    });
     assert_eq!(
         names(&t),
         (vec!["renamed".into()], vec!["d".into(), "c".into()])
     );
-    t.forget_under(note_path("c").as_path());
+    t.changed(notebook::PathChange::Removed(note_path("c").as_path()));
     assert_eq!(names(&t), (vec!["renamed".into()], vec!["d".into()]));
 }

@@ -3,6 +3,7 @@ use super::drawer_drag::{MIN, PAGE_ROOM, Zone};
 use super::frame::Frame;
 use super::notebook_tree::NotebookTree;
 use super::spine::{FONT, TOP, WIDTH};
+use super::tabs::Key;
 use gpui::{
     AnyElement, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled, Window,
     canvas, div, px,
@@ -144,6 +145,21 @@ impl Frame {
             ))
     }
 
+    fn home_tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let new = Button::new("drawer-new-note", "", style::palette())
+            .icon(Icon::Plus)
+            .label("New note")
+            .on_click(cx.listener(|f, _, window, cx| f.new_note(Key::Home, window, cx)));
+        div()
+            .flex_none()
+            .h(px(32.))
+            .px(px(4.))
+            .pb(px(4.))
+            .flex()
+            .justify_end()
+            .child(new)
+    }
+
     pub(super) fn drawer_panel(
         &self,
         floating: bool,
@@ -168,7 +184,7 @@ impl Frame {
             }
             (None, Some(home)) => (
                 "drawer-home".to_owned(),
-                None,
+                Some(self.home_tools(cx).into_any_element()),
                 None,
                 home.into_any_element(),
             ),
@@ -231,7 +247,7 @@ impl Frame {
         let floats = self.drawer_shown(window) && !docks;
         self.drawer.drawn.set(self.drawer_shown(window));
         let presence = ui_kit::motion::presence("drawer", floats, window, cx);
-        let card = !docks && presence > 0.001;
+        let card = !docks && (floats || presence > 0.001);
         let tabs = self.tabs(window, cx);
         let places = ui_kit::binder::layout(&tabs, FONT, TOP);
         let joined = tabs.iter().zip(&places).find(|(t, _)| t.joined);
