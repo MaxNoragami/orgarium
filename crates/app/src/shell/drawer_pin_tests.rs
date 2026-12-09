@@ -99,12 +99,13 @@ fn the_drawer_s_edge_dragged_holds_it_and_far_enough_unpins_it_or_opens_the_page
 }
 
 #[test]
-fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_its_notebook_s_last_note()
- {
+fn a_page_keeps_the_drawer_as_pinned_as_it_was_and_contracts_to_its_notebook_s_last_note() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (shell, work, cx) = plan(&mut app, &real(&dir));
     let personal = root_of(&work).join("personal");
+    let pinned =
+        |cx: &mut VisualTestContext| frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned);
     click(cx, &tab(&work));
     click(cx, &tab(&work));
     assert_eq!(
@@ -112,10 +113,7 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
         Some("work"),
         "its tab again: the page"
     );
-    assert!(
-        frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned),
-        "which pins"
-    );
+    assert!(!pinned(cx), "which leaves the drawer unpinned");
     on_spine(cx);
     assert_eq!(
         drawer(cx),
@@ -140,7 +138,12 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(page_of(cx), None, "a note opened from the page");
-    assert_eq!(drawer(cx), (true, true), "shows with the drawer beside it");
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "shows with the drawer still unpinned"
+    );
+    click(cx, &tab(&work));
     click(cx, &tab(&work));
     assert_eq!(page_of(cx).as_deref(), Some("work"));
     let sidebar = frame(cx).read_with(cx, |f: &Frame, _| f.enabled(super::header::Control::Drawer));
@@ -152,7 +155,17 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
         plan,
         "contracted, the page goes back to the notebook's note opened last"
     );
-    assert_eq!(drawer(cx), (true, true), "with the drawer docked beside it");
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "with the drawer unpinned, as it was"
+    );
+    cx.simulate_keystrokes(key());
+    assert_eq!(drawer(cx), (true, true), "pinned beside the note");
+    click(cx, "drawer-notebook");
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
+    click(cx, "contract");
+    assert_eq!(drawer(cx), (true, true), "contracted, it docks again");
     click(cx, "tab-home");
     assert!(drawn(cx, "tab-home"));
     let home = frame(cx).read_with(cx, |f: &Frame, _| {
@@ -254,32 +267,37 @@ fn the_drawer_s_list_comes_from_the_side_of_the_tab_clicked_and_back_on_its_note
 }
 
 #[test]
-fn a_window_launched_on_home_s_page_pins_the_drawer_so_a_recent_note_opens_with_it_docked() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let work = super::notebook_page_tests::notebook(&root);
-    let plan = under(&work, "meetings/plan.org");
-    let recent = root.join("recent");
-    std::fs::write(&recent, format!("0\t{}\n", plan.display())).unwrap();
-    let mut app = app();
-    app.update(|cx| {
-        crate::init(cx);
-        super::registry::set_recent_file_for_test(recent, cx);
-        let config = runtime::Config {
-            tabs: vec![super::tests::folder(work.clone())],
-            ..Default::default()
-        };
-        super::registry::set_config(config, cx);
-    });
-    let (_, cx) = app.add_window_view(Frame::dashboard);
-    cx.simulate_resize(gpui::size(px(980.), px(760.)));
-    cx.update(|window, cx| {
-        window.activate_window();
-        cx.set_reduce_motion(true);
-    });
-    cx.run_until_parked();
-    cx.simulate_keystrokes("down enter");
-    cx.run_until_parked();
-    assert_eq!(note(cx), Some(plan), "the recent note opens");
-    assert_eq!(drawer(cx), (true, true), "with the drawer docked beside it");
+fn a_window_launched_on_home_s_page_opens_a_recent_note_with_the_drawer_as_it_was_kept() {
+    for (kept, want) in [("pinned", (true, true)), ("floating", (false, false))] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = real(&dir);
+        let work = super::notebook_page_tests::notebook(&root);
+        let plan = under(&work, "meetings/plan.org");
+        let recent = root.join("recent");
+        std::fs::write(&recent, format!("0\t{}\n", plan.display())).unwrap();
+        let ui = root.join("ui");
+        std::fs::write(&ui, format!("drawer = {kept}\n")).unwrap();
+        let mut app = app();
+        app.update(|cx| {
+            crate::init(cx);
+            super::registry::set_recent_file_for_test(recent, cx);
+            super::ui_state::load_for_test(ui, cx);
+            let config = runtime::Config {
+                tabs: vec![super::tests::folder(work.clone())],
+                ..Default::default()
+            };
+            super::registry::set_config(config, cx);
+        });
+        let (_, cx) = app.add_window_view(Frame::dashboard);
+        cx.simulate_resize(gpui::size(px(980.), px(760.)));
+        cx.update(|window, cx| {
+            window.activate_window();
+            cx.set_reduce_motion(true);
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down enter");
+        cx.run_until_parked();
+        assert_eq!(note(cx), Some(plan), "{kept}: the recent note opens");
+        assert_eq!(drawer(cx), want, "{kept}: with the drawer as it was kept");
+    }
 }
