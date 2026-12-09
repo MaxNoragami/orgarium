@@ -1,4 +1,4 @@
-use super::tabs::{Key, Note, Tab, lit};
+use runtime::spine::{Key, Note, Tab, lit};
 use runtime::{Folder, Look, Query, Sources};
 use std::path::{Path, PathBuf};
 

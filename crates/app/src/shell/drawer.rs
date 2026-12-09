@@ -4,12 +4,13 @@ use super::frame::{Frame, Move, Shown};
 use super::history::{Listing, Screen};
 use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::registry::recent;
-use super::tabs::{self, Key, Note};
+use super::spine_tabs;
 use super::ui_state;
 use gpui::{
     AppContext, Bounds, Context, Entity, FocusHandle, Pixels, Subscription, Task, Window, px,
 };
 use notebook::Scope;
+use runtime::spine::{Key, Note};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -103,7 +104,7 @@ impl Drawer {
 
 impl Frame {
     pub(super) fn lit(&self, cx: &gpui::App) -> Key {
-        let spine = tabs::spine(cx);
+        let spine = spine_tabs::spine(cx);
         let tab = match &self.shown {
             Shown::Note(shell) => {
                 let shell = shell.read(cx);
@@ -116,7 +117,7 @@ impl Frame {
                 };
                 let from = self.drawer.from.as_ref().filter(|(p, _)| p == note.path);
                 let from = from.and_then(|(_, key)| spine.iter().find(|t| t.key() == key));
-                tabs::lit(note, from, &spine)
+                runtime::spine::lit(note, from, &spine)
             }
             Shown::Notebook(page) => return page.read(cx).tab.clone(),
             Shown::Dashboard(_) => return Key::Home,
@@ -170,8 +171,8 @@ impl Frame {
             return;
         }
         self.drawer.trees.remove(tab);
-        let spine = tabs::spine(cx);
-        if let Some(reach) = tabs::find(tab, &spine).reach(&spine) {
+        let spine = spine_tabs::spine(cx);
+        if let Some(reach) = runtime::spine::find(tab, &spine).reach(&spine) {
             let tree = cx.new(|cx| NotebookTree::side(tab.clone(), reach, window, cx));
             let events = cx.subscribe_in(&tree, window, Self::on_drawer);
             self.drawer._events.push(events);
@@ -182,7 +183,7 @@ impl Frame {
     pub(super) fn choose(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         self.view_of(tab, window, cx);
         if self.drawer.chosen != *tab {
-            let spine = tabs::spine(cx);
+            let spine = spine_tabs::spine(cx);
             let at = |k: &Key| spine.iter().position(|t| t.key() == k).unwrap_or(0);
             let below = at(tab) >= at(&self.drawer.chosen);
             self.drawer.rise = if below { RISE } else { -RISE };
@@ -350,8 +351,8 @@ impl Frame {
     pub(super) fn latest_note(&self, tab: &Key, cx: &gpui::App) -> Option<PathBuf> {
         let recent = recent(cx).0;
         let mut notes = recent.into_iter().map(|n| n.path);
-        let spine = tabs::spine(cx);
-        match (tab, tabs::find(tab, &spine).reach(&spine)) {
+        let spine = spine_tabs::spine(cx);
+        match (tab, runtime::spine::find(tab, &spine).reach(&spine)) {
             (Key::Home, _) => notes.next(),
             (_, Some(reach)) => notes.find(|p| p.starts_with(&reach.folder)),
             (_, None) => None,

@@ -8,6 +8,7 @@ mod notebook;
 mod path;
 mod recent;
 mod signals;
+pub mod spine;
 mod state;
 mod store;
 #[cfg(any(test, feature = "test-support"))]

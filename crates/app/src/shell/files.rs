@@ -3,10 +3,10 @@ use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
 use super::registry::{all_live_shells, bin, changed, live_notebooks, live_shell_at, roots, store};
 use super::shown;
-use super::tabs::Key;
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Task, Window};
 use notebook::PathChange;
 use runtime::CanonicalPath;
+use runtime::spine::Key;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 

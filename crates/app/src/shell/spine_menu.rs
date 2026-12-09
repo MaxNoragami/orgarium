@@ -1,10 +1,11 @@
 use super::frame::Frame;
-use super::tabs::{self, Key};
+use super::spine_tabs;
 use gpui::{
     AppContext, Context, Entity, PathPromptOptions, Pixels, Point, SharedString, Subscription,
     Window,
 };
 use note_page::style;
+use runtime::spine::Key;
 use std::path::PathBuf;
 use ui_kit::menu::{Commands, MenuEvent};
 
@@ -31,8 +32,10 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let spine = tabs::spine(cx);
-        let folder = tabs::find(&tab, &spine).reach(&spine).map(|r| r.folder);
+        let spine = spine_tabs::spine(cx);
+        let folder = runtime::spine::find(&tab, &spine)
+            .reach(&spine)
+            .map(|r| r.folder);
         let there = runtime::spawn_io(cx, move || folder.filter(|f| f.is_dir()));
         cx.spawn_in(window, async move |this, cx| {
             let folder = there.await;
@@ -110,12 +113,12 @@ impl Frame {
             let done = task.await;
             let _ = this.update_in(cx, |f, window, cx| match done {
                 Ok(()) => {
-                    let gone = super::tabs::Key::Notebook(root);
+                    let gone = Key::Notebook(root);
                     if f.on_page() && f.lit(cx) == gone {
                         f.go_home(window, cx);
                     }
                     if f.drawer.chosen == gone {
-                        f.drawer.chosen = super::tabs::Key::Home;
+                        f.drawer.chosen = Key::Home;
                     }
                     cx.notify();
                 }

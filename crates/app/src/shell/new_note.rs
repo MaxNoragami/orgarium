@@ -1,12 +1,13 @@
 use super::frame::{Frame, Shown};
 use super::notebook_tree::NotebookTree;
-use super::tabs::{self, Key};
+use super::spine_tabs;
 use gpui::{Context, Entity, Window};
+use runtime::spine::Key;
 
 impl Frame {
     pub(super) fn new_note(&mut self, tab: Key, window: &mut Window, cx: &mut Context<Self>) {
-        let spine = tabs::spine(cx);
-        let from = tabs::find(&tab, &spine);
+        let spine = spine_tabs::spine(cx);
+        let from = runtime::spine::find(&tab, &spine);
         let Some(inbox) = from.inbox_in(&spine) else {
             return self.show_page(Key::Inbox, window, cx);
         };

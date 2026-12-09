@@ -3,12 +3,12 @@ use super::drawer_drag::{MIN, PAGE_ROOM, Zone};
 use super::frame::Frame;
 use super::notebook_tree::NotebookTree;
 use super::spine::{FONT, TOP, WIDTH};
-use super::tabs::Key;
 use gpui::{
     AnyElement, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled, Window,
     canvas, div, px,
 };
 use note_page::style;
+use runtime::spine::Key;
 use ui_kit::{Button, Card, Icon};
 
 impl Frame {

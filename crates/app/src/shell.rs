@@ -68,11 +68,9 @@ mod shown;
 mod shown_tests;
 mod spine;
 mod spine_menu;
+mod spine_tabs;
 #[cfg(test)]
 mod spine_tests;
-mod tabs;
-#[cfg(test)]
-mod tabs_tests;
 #[cfg(test)]
 mod tests;
 pub mod ui_state;

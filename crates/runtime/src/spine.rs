@@ -1,8 +1,4 @@
-use super::registry::config;
-use super::shown;
-use gpui::App;
-use note_page::theme::{self, Theme};
-use runtime::{Folder, Look, Query, Sources};
+use crate::{Config, Folder, Look, Query, Sources};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -14,32 +10,39 @@ pub enum Key {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Tab {
+pub struct Tab {
     key: Key,
-    user: Option<runtime::Tab>,
+    user: Option<crate::Tab>,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Note<'a> {
+pub struct Note<'a> {
     pub path: &'a Path,
     pub notebook: Option<&'a Path>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Reach {
+pub struct Reach {
     pub root: PathBuf,
     pub folder: PathBuf,
     pub inbox: PathBuf,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Name<'a> {
+    Home,
+    Text(String),
+    Notebook(&'a Path),
+}
+
 impl Tab {
-    pub(super) const HOME: Tab = Tab {
+    pub const HOME: Tab = Tab {
         key: Key::Home,
         user: None,
     };
 
     fn notebook(root: PathBuf) -> Tab {
-        let user = runtime::Tab::Notebook {
+        let user = crate::Tab::Notebook {
             root: root.clone(),
             inbox: None,
             look: Look::default(),
@@ -50,8 +53,8 @@ impl Tab {
         }
     }
 
-    pub(super) fn inbox(folder: Option<Folder>) -> Tab {
-        let user = runtime::Tab::View {
+    pub fn inbox(folder: Option<Folder>) -> Tab {
+        let user = crate::Tab::View {
             query: Query {
                 sources: Sources::Folders(folder.iter().cloned().collect()),
                 filter: None,
@@ -68,7 +71,7 @@ impl Tab {
         }
     }
 
-    pub(super) fn of_config(at: usize, tab: runtime::Tab) -> Tab {
+    pub fn of_config(at: usize, tab: crate::Tab) -> Tab {
         let key = match tab.root() {
             Some(root) => Key::Notebook(root.to_path_buf()),
             None => Key::View(at),
@@ -79,22 +82,26 @@ impl Tab {
         }
     }
 
-    pub(super) fn key(&self) -> &Key {
+    pub fn key(&self) -> &Key {
         &self.key
     }
 
-    pub(super) fn root(&self) -> Option<&Path> {
+    pub fn root(&self) -> Option<&Path> {
         self.key.root()
     }
 
-    pub(super) fn shows(&self, note: Note, spine: &[Tab]) -> bool {
+    pub fn user(&self) -> Option<&crate::Tab> {
+        self.user.as_ref()
+    }
+
+    pub fn shows(&self, note: Note, spine: &[Tab]) -> bool {
         let (Some(tab), Some(notebook)) = (&self.user, note.notebook) else {
             return false;
         };
         match tab {
-            runtime::Tab::Notebook { root, .. } => root == notebook,
-            runtime::Tab::View { query, .. } if query.filter.is_some() => false,
-            runtime::Tab::View { query, .. } => match &query.sources {
+            crate::Tab::Notebook { root, .. } => root == notebook,
+            crate::Tab::View { query, .. } if query.filter.is_some() => false,
+            crate::Tab::View { query, .. } => match &query.sources {
                 Sources::Folders(folders) => folders
                     .iter()
                     .any(|f| f.notebook == notebook && note.path.starts_with(f.path())),
@@ -103,21 +110,21 @@ impl Tab {
         }
     }
 
-    pub(super) fn inbox_in(&self, spine: &[Tab]) -> Option<Folder> {
-        let own = self.user.as_ref().and_then(runtime::Tab::own_inbox);
+    pub fn inbox_in(&self, spine: &[Tab]) -> Option<Folder> {
+        let own = self.user.as_ref().and_then(crate::Tab::own_inbox);
         own.or_else(|| {
             let inbox = spine.iter().find(|t| t.key == Key::Inbox)?;
             inbox.user.as_ref()?.own_inbox()
         })
     }
 
-    pub(super) fn reach(&self, spine: &[Tab]) -> Option<Reach> {
+    pub fn reach(&self, spine: &[Tab]) -> Option<Reach> {
         let folder = match self.user.as_ref()? {
-            runtime::Tab::Notebook { root, .. } => Folder {
+            crate::Tab::Notebook { root, .. } => Folder {
                 notebook: root.clone(),
                 dir: PathBuf::new(),
             },
-            runtime::Tab::View { query, .. } => match (&query.sources, &query.filter) {
+            crate::Tab::View { query, .. } => match (&query.sources, &query.filter) {
                 (Sources::Folders(one), None) if one.len() == 1 => one[0].clone(),
                 _ => return None,
             },
@@ -130,48 +137,35 @@ impl Tab {
         })
     }
 
-    pub(super) fn name(&self, home: Option<&Path>) -> String {
+    pub fn name(&self) -> Name<'_> {
         let Some(tab) = &self.user else {
-            return "Home".to_owned();
+            return Name::Home;
         };
-        let named = tab.look().name.clone();
-        named.unwrap_or_else(|| match tab {
-            runtime::Tab::Notebook { root, .. } => shown::notebook(root, &Default::default(), home),
-            runtime::Tab::View { query, .. } => query.filter.clone().unwrap_or_default(),
-        })
+        match (&tab.look().name, tab) {
+            (Some(name), _) => Name::Text(name.clone()),
+            (None, crate::Tab::Notebook { root, .. }) => Name::Notebook(root),
+            (None, crate::Tab::View { query, .. }) => {
+                Name::Text(query.filter.clone().unwrap_or_default())
+            }
+        }
     }
 
-    pub(super) fn theme(&self, spine: &[Tab]) -> Theme {
-        let Some(tab) = &self.user else {
-            return Theme::warm();
+    pub fn borrows(&self, spine: &[Tab]) -> Option<Tab> {
+        let Some(crate::Tab::View { query, .. }) = &self.user else {
+            return None;
         };
-        let named = tab.look().theme.as_deref().and_then(theme::named);
-        named.unwrap_or_else(|| match tab {
-            runtime::Tab::Notebook { root, .. } => {
-                let folder = root.file_name().map(|n| n.to_string_lossy());
-                theme::for_folder(&folder.unwrap_or_default())
-            }
-            runtime::Tab::View { query, look, .. } => {
-                let one = match &query.sources {
-                    Sources::Folders(f) => f
-                        .first()
-                        .filter(|a| f.iter().all(|b| b.notebook == a.notebook)),
-                    Sources::All => None,
-                };
-                match one {
-                    Some(folder) => {
-                        let key = Key::Notebook(folder.notebook.clone());
-                        find(&key, spine).theme(spine)
-                    }
-                    None => theme::for_folder(look.name.as_deref().unwrap_or_default()),
-                }
-            }
-        })
+        let one = match &query.sources {
+            Sources::Folders(f) => f
+                .first()
+                .filter(|a| f.iter().all(|b| b.notebook == a.notebook)),
+            Sources::All => None,
+        };
+        one.map(|folder| find(&Key::Notebook(folder.notebook.clone()), spine))
     }
 }
 
 impl Key {
-    pub(super) fn root(&self) -> Option<&Path> {
+    pub fn root(&self) -> Option<&Path> {
         match self {
             Key::Notebook(root) => Some(root),
             Key::Home | Key::Inbox | Key::View(_) => None,
@@ -179,7 +173,7 @@ impl Key {
     }
 }
 
-pub(super) fn lit(note: Note, from: Option<&Tab>, spine: &[Tab]) -> Tab {
+pub fn lit(note: Note, from: Option<&Tab>, spine: &[Tab]) -> Tab {
     from.into_iter()
         .chain(spine)
         .find(|t| t.shows(note, spine))
@@ -188,7 +182,7 @@ pub(super) fn lit(note: Note, from: Option<&Tab>, spine: &[Tab]) -> Tab {
         .unwrap_or(Tab::HOME)
 }
 
-pub(super) fn find(key: &Key, spine: &[Tab]) -> Tab {
+pub fn find(key: &Key, spine: &[Tab]) -> Tab {
     let on_spine = spine.iter().find(|t| t.key == *key).cloned();
     on_spine.unwrap_or_else(|| match key.root() {
         Some(root) => Tab::notebook(root.to_path_buf()),
@@ -196,8 +190,7 @@ pub(super) fn find(key: &Key, spine: &[Tab]) -> Tab {
     })
 }
 
-pub(super) fn spine(cx: &App) -> Vec<Tab> {
-    let config = config(cx);
+pub fn spine(config: &Config) -> Vec<Tab> {
     let inbox = Tab::inbox(config.inbox_folder());
     let tabs = config.tabs.iter().cloned().enumerate();
     let notebooks = tabs
