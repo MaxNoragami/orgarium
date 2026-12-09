@@ -1,11 +1,9 @@
-//! Rewriting `file:` links when a note or folder is moved or renamed.
 use crate::{normalize, relative};
 use org_model::{AtomKind, BlockKind, MarkKind};
 use org_syntax::spans::{Span, SpanKind, cell_spans, spans};
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
-/// If `path` is `from` or inside `from`, return its location under `to`.
 pub fn remap_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     let rest = path.strip_prefix(from).ok()?;
     Some(if rest.as_os_str().is_empty() {
@@ -15,7 +13,6 @@ pub fn remap_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     })
 }
 
-/// Format `path` as an Org `file:` link target, using `~/` when under `home` and always `/` separators.
 pub fn file_target(path: &Path, home: Option<&Path>) -> String {
     let body = match home.and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
@@ -25,9 +22,6 @@ pub fn file_target(path: &Path, home: Option<&Path>) -> String {
     format!("file:{body}")
 }
 
-/// Byte-range edits to rewrite `file:` (and bare `.org`) links in `src` (living at `old_note`)
-/// when `from` moves to `to`. Leaves `id:`, external URLs, code/literal blocks, and unaffected
-/// links completely untouched.
 pub fn rewrite_links_edits(
     src: &str,
     old_note: &Path,

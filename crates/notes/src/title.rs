@@ -1,4 +1,3 @@
-//! Note titles (`#+title:` with filename fallback), filename validation, and title/filename syncing.
 use org_model::{BlockKind, Document};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -8,7 +7,7 @@ const RESERVED_WIN_NAMES: [&str; 22] = [
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
-/// The explicit `#+title:` of `doc` (all `#+title:` lines joined with a space), or `None` if absent/empty.
+/// Org joins every `#+title:` line with a space.
 pub fn explicit_title(doc: &Document) -> Option<String> {
     let titles: Vec<String> = doc
         .blocks
@@ -27,12 +26,10 @@ pub fn explicit_title_in(src: &str) -> Option<String> {
     explicit_title(&org_syntax::parse(src))
 }
 
-/// Note title: its explicit `#+title:`, else the file's stem.
 pub fn title(doc: &Document, path: &Path) -> String {
     explicit_title(doc).unwrap_or_else(|| stem(path))
 }
 
-/// The file name of `path` without its extension, or empty if it has none.
 pub fn stem(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -47,7 +44,7 @@ pub fn new_note_content(title: &str) -> String {
     format!("#+title: {title}\n\n")
 }
 
-/// Errors if `name` is not a valid file or folder name on Windows, macOS, or Linux.
+/// Valid on Windows, macOS and Linux.
 pub fn check_name(name: &str) -> Result<&str, String> {
     let name = name.trim();
     let stem = name.split('.').next().unwrap_or("").to_ascii_lowercase();
@@ -67,7 +64,6 @@ pub fn check_name(name: &str) -> Result<&str, String> {
     }
 }
 
-/// Turn an arbitrary title into a portable filename stem, or `None` if nothing usable remains.
 pub fn sanitize_filename(title: &str) -> Option<String> {
     let mut clean = String::with_capacity(title.len());
     let mut space = false;
@@ -95,7 +91,6 @@ pub fn sanitize_filename(title: &str) -> Option<String> {
     Some(clean.to_owned())
 }
 
-/// Whether a file's stem matches `title` (verbatim or via [`sanitize_filename`], case-insensitively).
 pub fn stem_matches_title(stem: &str, title: &str) -> bool {
     let (stem, title) = (stem.trim(), title.trim());
     if stem.is_empty() || title.is_empty() {
@@ -105,7 +100,6 @@ pub fn stem_matches_title(stem: &str, title: &str) -> bool {
         || sanitize_filename(title).is_some_and(|s| stem.eq_ignore_ascii_case(&s))
 }
 
-/// The path after renaming `path` to `name`. Notes get `.org` added if missing.
 pub fn renamed_path(path: &Path, name: &str, note: bool) -> Result<PathBuf, String> {
     let name = check_name(name)?;
     let org = name.to_ascii_lowercase().ends_with(".org");
@@ -117,7 +111,6 @@ pub fn renamed_path(path: &Path, name: &str, note: bool) -> Result<PathBuf, Stri
     Ok(path.with_file_name(name))
 }
 
-/// Byte-range edits to set `src`'s `#+title:` to `new_title` without touching unrelated lines.
 pub fn set_title_edits(src: &str, new_title: &str) -> Vec<(Range<usize>, String)> {
     let new_title = new_title.trim();
     if new_title.is_empty() || new_title.contains(['\n', '\r']) {
@@ -168,7 +161,6 @@ pub fn set_title_edits(src: &str, new_title: &str) -> Vec<(Range<usize>, String)
     edits
 }
 
-/// Apply sorted, non-overlapping byte-range `edits` to `src`.
 pub fn apply_edits(src: &str, edits: &[(Range<usize>, String)]) -> String {
     if edits.is_empty() {
         return src.to_owned();
