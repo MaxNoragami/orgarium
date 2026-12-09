@@ -66,12 +66,12 @@ impl Frame {
             let done = task.await;
             let _ = this.update_in(cx, |f, window, cx| match done {
                 Ok(()) => {
-                    let gone = super::drawer::Book::Folder(root);
-                    if f.on_page() && f.context_book(cx) == gone {
+                    let gone = super::tabs::Tab::notebook(root);
+                    if f.on_page() && f.lit(cx) == gone {
                         f.go_home(window, cx);
                     }
                     if f.drawer.chosen == gone {
-                        f.drawer.chosen = super::drawer::Book::Home;
+                        f.drawer.chosen = super::tabs::Tab::Home;
                     }
                     cx.notify();
                 }

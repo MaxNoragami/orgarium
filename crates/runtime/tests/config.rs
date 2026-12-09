@@ -2,7 +2,7 @@
 #[path = "config/tabs.rs"]
 mod tabs;
 
-use runtime::{Config, ConfigFile, ListedNotebook, Nested, Problem};
+use runtime::{Config, ConfigFile, Look, Nested, Problem, Tab};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ fn setup() -> (tempfile::TempDir, ConfigFile) {
 
 fn listed(file: &ConfigFile) -> Vec<PathBuf> {
     let config = file.load().unwrap();
-    config.notebooks().into_iter().map(|n| n.path).collect()
+    config.notebooks().map(Path::to_path_buf).collect()
 }
 
 #[test]
@@ -42,19 +42,19 @@ fn paths_expand_the_home_and_start_from_the_config_folder() {
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
     fs::write(&file.path, text).unwrap();
     let home = dir.path().join("home");
-    let notebooks = vec![
-        ListedNotebook {
-            path: home.clone(),
-            name: Some("Home".into()),
-            theme: Some("orange".into()),
+    let tab = |root: PathBuf, name: Option<&str>, theme: Option<&str>| Tab::Notebook {
+        root,
+        inbox: None,
+        look: Look {
+            name: name.map(str::to_owned),
+            theme: theme.map(str::to_owned),
         },
-        ListedNotebook {
-            path: dir.path().join("config/orgarium/wiki"),
-            name: None,
-            theme: None,
-        },
+    };
+    let tabs = vec![
+        tab(home.clone(), Some("Home"), Some("orange")),
+        tab(dir.path().join("config/orgarium/wiki"), None, None),
     ];
-    assert_eq!(file.load().unwrap().notebooks(), notebooks);
+    assert_eq!(file.load().unwrap().tabs, tabs);
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn a_name_is_set_changed_and_taken_away_and_the_rest_of_the_file_stays() {
     fs::create_dir_all(file.path.parent().unwrap()).unwrap();
     fs::write(&file.path, text).unwrap();
     let work = home.join("work");
-    let name = |file: &ConfigFile| file.load().unwrap().notebooks()[0].name.clone();
+    let name = |file: &ConfigFile| file.load().unwrap().tabs[0].look().name.clone();
     assert!(file.set_name(&work, Some("Work notes")).unwrap());
     assert_eq!(name(&file).as_deref(), Some("Work notes"));
     assert!(

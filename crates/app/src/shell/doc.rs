@@ -1,7 +1,7 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::history::Visit;
 use super::registry::{
-    Ask, acquire_notebook, caret_of, is_open_elsewhere, left, listed, opened, register_shell,
+    Ask, acquire_notebook, caret_of, is_open_elsewhere, left, opened, register_shell, roots,
     save_or_ask, store as global_store,
 };
 use super::reload::remap_caret;
@@ -49,7 +49,7 @@ pub(crate) fn load_note(
     require_existing: bool,
     cx: &mut App,
 ) -> Task<std::io::Result<LoadedNote>> {
-    let listed = listed(cx);
+    let roots = roots(cx);
     runtime::spawn_io(cx, move || {
         let base = if require_existing {
             runtime::read_existing(&path)?
@@ -59,7 +59,7 @@ pub(crate) fn load_note(
             create_empty(path.as_path());
             runtime::read_note(&path)?
         };
-        let scope = Scope::for_note(path.as_path(), &listed);
+        let scope = Scope::for_note(path.as_path(), &roots);
         Ok(LoadedNote { path, scope, base })
     })
 }
@@ -211,7 +211,7 @@ impl Shell {
             return;
         };
         self.path = CanonicalPath::from_resolved(next);
-        let scope = Scope::for_note(self.path.as_path(), &listed(cx));
+        let scope = Scope::for_note(self.path.as_path(), &roots(cx));
         if *self.notebook.read(cx).scope() != scope {
             self.notebook = acquire_notebook(scope, cx);
             self._notebook_events = cx.subscribe(&self.notebook, Self::on_index);

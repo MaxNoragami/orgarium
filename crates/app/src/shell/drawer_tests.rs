@@ -20,7 +20,7 @@ pub(super) fn plan<'a>(
     app.update(|cx| {
         crate::init(cx);
         let listed = vec![folder(work.clone()), folder(personal)];
-        super::registry::set_listed(listed, cx);
+        super::registry::set_tabs(listed, cx);
     });
     let (shell, cx) = open(app, under(&work, "meetings/plan.org"));
     cx.simulate_resize(size(px(980.), px(760.)));
@@ -106,8 +106,8 @@ pub(super) fn showing(cx: &mut VisualTestContext) -> Option<String> {
     let frame = frame(cx);
     cx.update(|_, cx| {
         let root = match &frame.read(cx).drawer.chosen {
-            super::drawer::Book::Home => return Some("Home".to_owned()),
-            super::drawer::Book::Folder(root) => root.clone(),
+            super::tabs::Tab::Home => return Some("Home".to_owned()),
+            tab => tab.root()?.to_path_buf(),
         };
         Some(root.file_name()?.to_string_lossy().into_owned())
     })
@@ -302,7 +302,7 @@ fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_listed(vec![folder(work.clone())], cx);
+        super::registry::set_tabs(vec![folder(work.clone())], cx);
     });
     let fresh = under(&work, "drafts/fresh.org");
     let canon = runtime::CanonicalPath::resolve(&fresh).unwrap();

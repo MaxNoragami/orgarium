@@ -34,8 +34,8 @@ impl Frame {
                 (self.drawer.open, self.drawer.peeking) = (false, false);
                 self.focus_page(window, cx);
             }
-            let book = self.context_book(cx);
-            self.choose(&book, window, cx);
+            let tab = self.lit(cx);
+            self.choose(&tab, window, cx);
         }
         cx.notify();
     }
@@ -90,8 +90,8 @@ impl Frame {
         let shown = self.drawer_shown(window);
         let on_drawer = shown && Self::pointer_on(&self.drawer.area, window);
         if on_opener && !shown && !self.pinned_view(window) {
-            let book = self.context_book(cx);
-            self.choose(&book, window, cx);
+            let tab = self.lit(cx);
+            self.choose(&tab, window, cx);
             (self.drawer.open, self.drawer.peeking) = (true, true);
         } else if on_opener || on_drawer {
             self.drawer.stay = false;
@@ -99,8 +99,8 @@ impl Frame {
             if self.drawer.peeking {
                 (self.drawer.open, self.drawer.peeking) = (false, false);
             }
-            let book = self.context_book(cx);
-            self.choose(&book, window, cx);
+            let tab = self.lit(cx);
+            self.choose(&tab, window, cx);
         }
         cx.notify();
     }

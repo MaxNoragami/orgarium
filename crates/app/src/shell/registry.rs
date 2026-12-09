@@ -9,9 +9,7 @@ pub(super) use super::recent_notes::{forget, forget_under, left, moved, opened, 
 use super::{Arrival, Shell, doc::find};
 use gpui::{AnyWindowHandle, App, AppContext, Entity, EntityId, Global, Task, WeakEntity};
 use notebook::Scope;
-use runtime::{
-    CanonicalPath, ConfigFile, DocumentStore, ListedNotebook, Notebook, RecentNotes, RecentWriter,
-};
+use runtime::{CanonicalPath, ConfigFile, DocumentStore, Notebook, RecentNotes, RecentWriter};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,12 +20,8 @@ impl Global for Store {}
 #[derive(Default)]
 pub(super) struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
-    /// The folders `config.toml` lists, with symbolic links resolved.
-    listed: Arc<Vec<PathBuf>>,
-    /// The names `config.toml` gives some of them.
-    names: Arc<HashMap<PathBuf, String>>,
-    /// The colours `config.toml` names for some of them.
-    themes: Arc<HashMap<PathBuf, String>>,
+    /// The tabs `config.toml` lists, with symbolic links resolved.
+    tabs: Arc<Vec<runtime::Tab>>,
     /// The config the app edits: the user's, unless a test gives another.
     config: Option<ConfigFile>,
     /// Trash folder that tests use in place of the OS trash.
@@ -144,19 +138,26 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-/// Take `listed` as the notebooks the config lists, for the notes opened from now on.
-pub fn set_listed(listed: Vec<ListedNotebook>, cx: &mut App) {
+/// Take `tabs` as the config's, for the notes opened from now on.
+pub fn set_tabs(tabs: Vec<runtime::Tab>, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
-        let named = listed
-            .iter()
-            .filter_map(|l| Some((l.path.clone(), l.name.clone()?)));
-        n.names = Arc::new(named.collect());
-        let themed = listed
-            .iter()
-            .filter_map(|l| Some((l.path.clone(), l.theme.clone()?)));
-        n.themes = Arc::new(themed.collect());
-        n.listed = Arc::new(listed.into_iter().map(|l| l.path).collect());
+        n.tabs = Arc::new(tabs);
     }
+}
+
+pub(super) fn config_tabs(cx: &App) -> Arc<Vec<runtime::Tab>> {
+    cx.try_global::<Notebooks>()
+        .map(|n| Arc::clone(&n.tabs))
+        .unwrap_or_default()
+}
+
+/// The notebooks the app tracks: the roots of the notebook tabs.
+pub(super) fn roots(cx: &App) -> Vec<PathBuf> {
+    let tabs = config_tabs(cx);
+    tabs.iter()
+        .filter_map(|t| t.root())
+        .map(PathBuf::from)
+        .collect()
 }
 
 /// The config the app edits.
@@ -172,33 +173,13 @@ pub(super) fn set_config_file_for_test(file: ConfigFile, cx: &mut App) {
     }
 }
 
-/// The names the config gives listed notebooks, by folder.
-pub(super) fn names(cx: &App) -> Arc<HashMap<PathBuf, String>> {
-    cx.try_global::<Notebooks>()
-        .map(|n| Arc::clone(&n.names))
-        .unwrap_or_default()
-}
-
-/// The colour of the notebook at `root`'s tab: its theme's.
-pub(super) fn notebook_color(root: &std::path::Path, cx: &App) -> (gpui::Hsla, gpui::Hsla) {
-    notebook_theme(root, cx).tab()
-}
-
-/// The theme of the notebook at `root`: the one the config names, else one picked by its folder's name.
-pub(super) fn notebook_theme(root: &std::path::Path, cx: &App) -> note_page::theme::Theme {
-    let named = cx
-        .try_global::<Notebooks>()
-        .and_then(|n| n.themes.get(root).cloned());
-    let folder = root.file_name().map(|n| n.to_string_lossy().into_owned());
-    named
-        .and_then(|name| note_page::theme::named(&name))
-        .unwrap_or_else(|| note_page::theme::for_folder(&folder.unwrap_or_default()))
-}
-
-pub(super) fn listed(cx: &App) -> Arc<Vec<PathBuf>> {
-    cx.try_global::<Notebooks>()
-        .map(|n| Arc::clone(&n.listed))
-        .unwrap_or_default()
+/// The names the config gives notebooks, by folder.
+pub(super) fn names(cx: &App) -> HashMap<PathBuf, String> {
+    let tabs = config_tabs(cx);
+    let named = tabs
+        .iter()
+        .filter_map(|t| Some((t.root()?.to_path_buf(), t.look().name.clone()?)));
+    named.collect()
 }
 
 pub(super) fn register_shell(handle: AnyWindowHandle, weak: WeakEntity<Shell>, cx: &mut App) {

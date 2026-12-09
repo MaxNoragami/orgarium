@@ -52,13 +52,13 @@ pub(super) fn open(
     // A note in no notebook gets its folder listed, as a user would, so links between the test's notes resolve.
     let canon = runtime::CanonicalPath::resolve(&path).unwrap();
     app.update(|cx| {
-        let mut listed = super::registry::listed(cx).to_vec();
+        let mut listed = super::registry::roots(cx);
         if let notebook::Scope::Loose(_) = notebook::Scope::for_note(canon.as_path(), &listed) {
             listed.push(canon.as_path().parent().unwrap().to_path_buf());
-            super::registry::set_listed(listed.into_iter().map(folder).collect(), cx);
+            super::registry::set_tabs(listed.into_iter().map(folder).collect(), cx);
         }
     });
-    let listed = app.update(|cx| super::registry::listed(cx));
+    let listed = app.update(|cx| super::registry::roots(cx));
     let (frame, cx) = app.add_window_view(move |window, cx| {
         let scope = notebook::Scope::for_note(canon.as_path(), &listed);
         let base = runtime::read_note(&canon).unwrap();
@@ -85,12 +85,12 @@ pub(super) fn close_windows(app: &TestAppContext) {
     app.run_until_parked();
 }
 
-/// `path` as a notebook the config lists, with no name or colour.
-pub(super) fn folder(path: PathBuf) -> runtime::ListedNotebook {
-    runtime::ListedNotebook {
-        path,
-        name: None,
-        theme: None,
+/// The tab of the notebook at `path`, with no name or colour.
+pub(super) fn folder(path: PathBuf) -> runtime::Tab {
+    runtime::Tab::Notebook {
+        root: path,
+        inbox: None,
+        look: runtime::Look::default(),
     }
 }
 
