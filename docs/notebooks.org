@@ -71,9 +71,9 @@ The window draws in the theme of the lit tab. So following a link out of a view 
 
 New note in a drawer makes the note in the tab's inbox, inside the folder selected in its tree if it shows one. Every tab has New note; New folder shows only where the drawer shows a tree.
 
-Ctrl+N makes a note in the lit tab's inbox, which for Home, or a view with none of its own, is the Inbox. Without a tree to name it in, the note opens at once with its title ready to type, and the header says where it is, as "in Inbox". Escape on a note still empty leaves no file.
+Ctrl+N makes a note in the lit tab's inbox, which for Home, or a view with none of its own, is the Inbox. When the window shows the lit tab's tree, as its page or in the drawer, and the tree holds that folder, the note is named in it as New note names one. Without a tree to name it in, the note opens at once with its title ready to type, and the header says where it is, as "in Inbox". Either way the file is made on Enter, so Escape on a note still empty leaves no file, and the inbox's folder is made with its first note.
 
-The Inbox is every tab's inbox unless it has its own, as ~org-default-notes-file~ is in Org: a folder of notes, =inbox/= inside the first notebook added unless its menu sets another. It is built in and cannot be removed, since Ctrl+N always needs somewhere to go. It has no count of what is in it; it is there to be emptied. Until a notebook exists, the Inbox page offers to make one.
+The Inbox is every tab's inbox unless it has its own, as ~org-default-notes-file~ is in Org: a folder of notes, =inbox/= inside the first notebook added unless its menu sets another. It is built in and cannot be removed, since Ctrl+N always needs somewhere to go, so its menu has no Remove. It has no count of what is in it; it is there to be emptied. Until a notebook exists, the Inbox page offers to make one.
 
 * Tabs move by dragging
 
@@ -136,7 +136,7 @@ inbox = "~/school/exams"
 theme = "red"                   # else a hue from its name, as it has no one notebook
 #+end_src
 
-Every path is written in full. A view's ~in~ names a folder or a list of them, each inside a notebook with its own tab, a notebook's folder included; a list of one is the same as the folder alone. Without ~in~ a view reads every notebook, so it needs a ~filter~. A view of one folder with no filter is a folder view, and that folder is its inbox unless ~inbox~ names another; any other view writes into the Inbox unless ~inbox~ names a folder. A view's ~inbox~ is any folder inside a tracked notebook, and a notebook's is a folder inside that notebook; the top-level ~inbox~ is the Inbox itself. An entry that breaks these rules, or has a key a tab does not take, is reported and left out, and stays in the file as written. The tabs show in the order they are written.
+Every path is written in full. A view's ~in~ names a folder or a list of them, each inside a notebook with its own tab, a notebook's folder included; a list of one is the same as the folder alone. Without ~in~ a view reads every notebook, so it needs a ~filter~. A view of one folder with no filter is a folder view, and that folder is its inbox unless ~inbox~ names another; any other view writes into the Inbox unless ~inbox~ names a folder. A view's ~inbox~ is any folder inside a tracked notebook, and a notebook's is a folder inside that notebook; the top-level ~inbox~ is the Inbox itself, and one outside every tracked notebook is reported, and the Inbox stays at =inbox/= in the first. An entry that breaks these rules, or has a key a tab does not take, is reported and left out, and stays in the file as written. The tabs show in the order they are written.
 
 The app edits ~config.toml~ with ~toml_edit~, which keeps the user's comments and layout. A config that does not parse is reported, and the app starts without it.
 
