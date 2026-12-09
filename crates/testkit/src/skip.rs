@@ -1,4 +1,3 @@
-//! A test that cannot run reports the reason outside the test harness capture.
 use std::io::Write;
 
 pub fn skipped(what: &str, why: &str) {
