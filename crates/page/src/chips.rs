@@ -9,7 +9,6 @@ use gpui::{
 pub enum ChipKind {
     Todo,
     Priority,
-    /// The `n`th tag.
     Tags(usize),
     /// A setting's key: a click puts the caret on it.
     Key,

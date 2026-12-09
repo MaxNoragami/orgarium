@@ -197,7 +197,6 @@ pub fn for_folder(folder: &str) -> Theme {
     Theme::of_hue(HUES[(fnv1a(folder) % 12) as usize].1)
 }
 
-/// The 32-bit FNV-1a hash of `text`.
 pub fn fnv1a(text: &str) -> u32 {
     text.bytes()
         .fold(0x811c_9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
@@ -212,7 +211,6 @@ pub fn set(theme: Theme) {
     CURRENT.with(|c| c.set(theme));
 }
 
-/// The theme being drawn in.
 pub fn current() -> Theme {
     CURRENT.with(Cell::get)
 }
@@ -238,7 +236,6 @@ fn text_in(hue: f32, s: f32, from: f32, ground: Hsla) -> Hsla {
     hsla(hue, s, l, 1.)
 }
 
-/// The WCAG contrast of `a` on `b`.
 fn contrast(a: Hsla, b: Hsla) -> f32 {
     ui_kit::look::contrast(a, b)
 }

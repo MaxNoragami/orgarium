@@ -174,7 +174,6 @@ pub fn shape(text: &str, runs: &[TextRun], wrap: &Wrap, window: &Window) -> (Vec
     (lines, top)
 }
 
-/// The rows of one line.
 fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     let part = line.part;
     let drawn = part.strip_suffix('\r').unwrap_or(part);

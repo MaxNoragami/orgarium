@@ -1,4 +1,4 @@
-//! Places down the page as whole sixteenths of a pixel. A layout adds each block's height and space, each rounded to sixteenths once, as integers, so moving a place by the difference of two places is exact, and a page laid out again puts every row where a page opened fresh puts it.
+//! Positions down the page, in whole sixteenths of a pixel. Each block's height and spacing is rounded once and then added as integers, so moving a block by a difference of two positions is exact, and a page laid out again puts every row exactly where a freshly opened page would.
 use gpui::{Pixels, px};
 use std::ops::{Add, Sub};
 

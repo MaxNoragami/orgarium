@@ -25,7 +25,6 @@ pub fn below(b: &Block) -> Down {
     }
 }
 
-/// Where row `row` of `line` of block `b` starts down the page.
 pub fn row_top(b: &Block, line: usize, row: usize) -> Pixels {
     b.top + b.lines[line].top + b.style.line_height * row as f32
 }

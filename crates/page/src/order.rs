@@ -57,7 +57,6 @@ impl TextLayout {
         }
     }
 
-    /// The row below `row`.
     pub fn next_row(&self, row: Row) -> Option<Row> {
         let (block, gap) = match row {
             Row::Text { block, line, row } => {
@@ -92,7 +91,6 @@ impl TextLayout {
         self.pick(block, gap, false)
     }
 
-    /// The row above `row`.
     pub fn prev_row(&self, row: Row) -> Option<Row> {
         let (block, gap) = match row {
             Row::Text { block, line, row } => {
@@ -192,7 +190,6 @@ impl TextLayout {
         })
     }
 
-    /// The last row of the page.
     pub fn last_row(&self) -> Option<Row> {
         let block = self
             .blocks

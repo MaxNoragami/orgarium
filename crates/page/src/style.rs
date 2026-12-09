@@ -128,7 +128,6 @@ pub const SETTING_KEYS: f32 = 104.;
 /// The height of a setting's row: at least 28 px, so the pointer finds it.
 pub const SETTING_ROW: f32 = 28.;
 
-/// How a block of `look` is set.
 pub fn block_style(look: Look) -> BlockStyle {
     let body = BlockStyle {
         size: px(BODY),
@@ -202,7 +201,6 @@ pub fn block_style(look: Look) -> BlockStyle {
     }
 }
 
-/// Style of a heading of `level`.
 pub fn heading(level: usize) -> BlockStyle {
     let (size, above) = match level {
         1 => (29., 30.),

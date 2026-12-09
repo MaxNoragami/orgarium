@@ -15,7 +15,6 @@ impl TextPage {
         }
     }
 
-    /// The setting block under the pointer.
     fn hovered_block(&self) -> Option<usize> {
         let p = self.to_page(self.pointer?);
         let blocks = &self.layout.blocks;
@@ -25,7 +24,7 @@ impl TextPage {
         (inside && b.place.look == Look::Setting).then_some(k)
     }
 
-    /// The tint to paint behind the setting under the pointer, in the page. What a frame paints is the one record of what is tinted, so a scroll or an edit that moves a setting under a still pointer, or away from it, is what the next move compares with.
+    /// The tint behind the setting under the pointer, in page coordinates. What a frame paints is the only record of what is tinted, so the next pointer move compares against what was painted, even after a scroll or an edit moved a setting under a still pointer.
     pub(crate) fn paint_hover(&mut self) -> Option<Bounds<Pixels>> {
         self.hovered = self.hovered_block();
         let b = self.layout.blocks.get(self.hovered?)?;

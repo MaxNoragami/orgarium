@@ -339,7 +339,6 @@ const FAMILIES: [&str; 12] = [
     "close",
 ];
 
-/// Run one random sequence.
 fn run(seed: u64, n: &mut Tally) {
     let mut r = Rng::new(seed);
     let new = r.one_in(6);

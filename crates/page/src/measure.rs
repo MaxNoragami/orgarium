@@ -60,7 +60,6 @@ pub struct Caches {
 }
 
 impl Caches {
-    /// Start a layout.
     pub fn next_round(&self) {
         self.widths.next_round();
         self.shapes.next_round();
@@ -166,7 +165,6 @@ impl Measure {
         Self { starts, before }
     }
 
-    /// Whether `i` is a grapheme boundary.
     pub(super) fn is_boundary(&self, i: usize) -> bool {
         self.starts.binary_search(&i).is_ok()
     }
@@ -181,7 +179,6 @@ impl Measure {
         self.before[self.boundary(i)]
     }
 
-    /// The width of the graphemes from `a` to `b`.
     pub(super) fn width(&self, a: usize, b: usize) -> Pixels {
         self.at(b) - self.at(a)
     }

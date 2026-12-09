@@ -50,7 +50,6 @@ pub use view::TextPage;
 pub enum PageEvent {
     /// The note changed; carries the source revision.
     Changed(u64),
-    /// Follow a link target.
     Open(String),
     /// An overlay (menu, picker, or context menu) opened or closed.
     OverlayChanged(bool),

@@ -208,13 +208,11 @@ impl Block {
         }
     }
 
-    /// Put the block at `down` on the page.
     pub(crate) fn set_down(&mut self, down: super::down::Down) {
         self.down = down;
         self.top = down.px();
     }
 
-    /// How many quote cards its text sits inside: those around it, and a fence's own.
     pub fn cards(&self) -> usize {
         self.place.cards()
     }
