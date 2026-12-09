@@ -68,7 +68,7 @@ pub fn unread(level: usize) -> Heading {
         title: org_model::Rich::default(),
         tags: Vec::new(),
         tags_gap: String::new(),
-        tail: String::new(),
+        trailing_space: String::new(),
     }
 }
 
@@ -90,6 +90,6 @@ pub fn heading(line: &str, level: usize, todo: &[String]) -> Heading {
         title: crate::inline::parse(&line[parts.title.clone()]),
         tags,
         tags_gap: line[parts.title.end..gap_end].to_owned(),
-        tail: line[parts.tail..].to_owned(),
+        trailing_space: line[parts.tail..].to_owned(),
     }
 }

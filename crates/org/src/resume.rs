@@ -13,7 +13,7 @@ pub fn open_ended(block: &Block) -> bool {
         _ => false,
     };
     let first = block.source.split('\n').next().unwrap_or("");
-    let (_, rest) = crate::lines::split_indent(crate::lines::content(first));
+    let (_, rest) = crate::lines::split_indent(crate::lines::without_newline(first));
     crate::lines::opener(rest).is_some() && !closed
 }
 

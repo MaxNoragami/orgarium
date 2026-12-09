@@ -66,7 +66,7 @@ pub struct Heading {
     pub title: Rich,
     pub tags: Vec<String>,
     pub tags_gap: String,
-    pub tail: String,
+    pub trailing_space: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +88,7 @@ pub struct PlanningItem {
 pub struct Planning {
     pub indent: String,
     pub items: Vec<PlanningItem>,
-    pub tail: String,
+    pub trailing_space: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,7 +147,7 @@ pub struct ListItem {
     pub marker: String,
     pub checkbox: Option<usize>,
     pub text: Rich,
-    pub hang: String,
+    pub continuation_indent: String,
 }
 
 impl ListItem {
@@ -170,7 +170,7 @@ pub struct Footnote {
     pub label: String,
     pub gap: String,
     pub text: Rich,
-    pub hang: String,
+    pub continuation_indent: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]

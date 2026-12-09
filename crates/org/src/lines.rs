@@ -1,4 +1,4 @@
-pub fn content(line: &str) -> &str {
+pub fn without_newline(line: &str) -> &str {
     line.strip_suffix('\n').unwrap_or(line)
 }
 
@@ -7,7 +7,7 @@ pub fn blank(line: &str) -> bool {
 }
 
 pub fn split_indent(line: &str) -> (&str, &str) {
-    let line = content(line);
+    let line = without_newline(line);
     let n = line.len() - line.trim_start_matches([' ', '\t']).len();
     (&line[..n], &line[n..])
 }
@@ -105,7 +105,7 @@ pub fn opener(rest: &str) -> Option<Opener<'_>> {
 }
 
 pub fn drawer_end(line: &str) -> bool {
-    content(line).trim().eq_ignore_ascii_case(":end:")
+    without_newline(line).trim().eq_ignore_ascii_case(":end:")
 }
 
 /// `org-element-dual-keywords`.

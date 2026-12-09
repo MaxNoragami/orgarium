@@ -24,7 +24,7 @@ impl Context {
 pub fn interpret_headings(doc: &mut Document, todo: &[String]) {
     for b in &mut doc.blocks {
         if let BlockKind::Heading(h) = &mut b.kind {
-            *h = crate::heading::heading(content(&b.source), h.level, todo);
+            *h = crate::heading::heading(without_newline(&b.source), h.level, todo);
         }
     }
 }
@@ -61,7 +61,7 @@ pub fn blocks_until(
             };
             let body = blocks(&lines[i + 1..end], &inner);
             doc.blocks.push(Block {
-                kind: BlockKind::Begin(Fence::new(content(lines[i]))),
+                kind: BlockKind::Begin(Fence::new(without_newline(lines[i]))),
                 source: lines[i].to_owned(),
                 trailing: body.leading,
             });
@@ -73,7 +73,7 @@ pub fn blocks_until(
                 i += 1;
             }
             doc.blocks.push(Block {
-                kind: BlockKind::End(Fence::new(content(lines[end]))),
+                kind: BlockKind::End(Fence::new(without_newline(lines[end]))),
                 source: lines[end].to_owned(),
                 trailing,
             });
@@ -145,7 +145,7 @@ fn run(lines: &[&str], i: usize, test: impl Fn(&str) -> bool) -> usize {
 }
 
 fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, usize) {
-    let line = content(lines[i]);
+    let line = without_newline(lines[i]);
     let (indent, rest) = split_indent(line);
     if let Some(level) = heading(line) {
         return (
@@ -184,7 +184,7 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
                         .strip_suffix('\n')
                         .unwrap_or_default(),
                 ),
-                close: content(lines[end]).to_owned(),
+                close: without_newline(lines[end]).to_owned(),
             };
             return (BlockKind::Verbatim(v), end - i + 1);
         }
@@ -245,7 +245,7 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
 fn find(lines: &[&str], from: usize, test: impl Fn(&str) -> bool) -> Option<usize> {
     (from..lines.len())
         .take_while(|&j| heading(lines[j]).is_none())
-        .find(|&j| test(content(lines[j]).trim_start()))
+        .find(|&j| test(without_newline(lines[j]).trim_start()))
 }
 
 fn planning(indent: &str, rest: &str) -> Option<Planning> {
@@ -278,7 +278,7 @@ fn planning(indent: &str, rest: &str) -> Option<Planning> {
     (!items.is_empty()).then(|| Planning {
         indent: indent.into(),
         items,
-        tail: rest[body.len()..].into(),
+        trailing_space: rest[body.len()..].into(),
     })
 }
 
@@ -303,14 +303,14 @@ fn drawer(lines: &[&str], i: usize, properties_here: bool) -> Option<(BlockKind,
         indent: indent.into(),
         name: name.into(),
         body,
-        close: content(lines[end]).into(),
+        close: without_newline(lines[end]).into(),
     };
     Some((BlockKind::Drawer(d), end - i + 1))
 }
 
 /// As `org-property-drawer-re`; the shortest key that fits, as `org-property-re` takes it.
 fn property(line: &str) -> Option<Property> {
-    let (_, rest) = split_indent(content(line));
+    let (_, rest) = split_indent(without_newline(line));
     let rest = rest.strip_suffix('\r').unwrap_or(rest);
     let inner = rest.strip_prefix(':')?;
     let blank = |c: char| c == ' ' || c == '\t';
@@ -337,7 +337,7 @@ fn table(lines: &[&str], i: usize, indent: &str) -> (BlockKind, usize) {
                 .to_ascii_lowercase()
                 .starts_with("#+tblfm:")
         })
-        .map(|l| content(l).to_owned())
+        .map(|l| without_newline(l).to_owned())
         .collect::<Vec<_>>();
     let table_rows: Vec<_> = lines[i..i + rows]
         .iter()
@@ -381,7 +381,7 @@ fn join(first: &str, rest: &[&str], hang: &str) -> String {
     let mut text = first.to_owned();
     for l in rest {
         text.push('\n');
-        text.push_str(&content(l)[hang.len()..]);
+        text.push_str(&without_newline(l)[hang.len()..]);
     }
     text
 }
@@ -406,13 +406,13 @@ fn list_item(
         marker: rest[..len].into(),
         checkbox: marker.checkbox,
         text: crate::inline::parse(&join(&rest[len..], more, &hang)),
-        hang,
+        continuation_indent: hang,
     };
     (BlockKind::ListItem(item), cont + 1)
 }
 
 fn footnote(lines: &[&str], i: usize) -> Option<(BlockKind, usize)> {
-    let line = content(lines[i]);
+    let line = without_newline(lines[i]);
     let label = footnote_label(line)?;
     let after = &line[4 + label.len() + 1..];
     let text = after.trim_start_matches([' ', '\t']);
@@ -426,7 +426,7 @@ fn footnote(lines: &[&str], i: usize) -> Option<(BlockKind, usize)> {
         label: label.into(),
         gap: after[..after.len() - text.len()].into(),
         text: crate::inline::parse(&join(text, more, &hang)),
-        hang,
+        continuation_indent: hang,
     };
     Some((BlockKind::Footnote(f), n))
 }
@@ -438,7 +438,7 @@ fn paragraph(lines: &[&str], i: usize) -> (BlockKind, usize) {
         .count();
     let all = &lines[i..i + n];
     let indent = common_indent(all.iter().copied());
-    let first = &content(all[0])[indent.len()..];
+    let first = &without_newline(all[0])[indent.len()..];
     let p = Paragraph {
         text: crate::inline::parse(&join(first, &all[1..], &indent)),
         indent,
