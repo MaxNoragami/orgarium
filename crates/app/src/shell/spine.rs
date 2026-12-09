@@ -1,12 +1,13 @@
 use super::chrome;
 use super::frame::Frame;
 use super::shown;
-use super::tabs;
+use super::spine_tabs;
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Styled, Window, div,
     prelude::FluentBuilder, px,
 };
 use note_page::style;
+use runtime::spine::Key;
 use ui_kit::Icon;
 
 pub(super) const WIDTH: f32 = 40.;
@@ -22,23 +23,23 @@ impl Frame {
         let page = self.lit(cx);
         let hovered = self.drawer.hovered.clone();
         let home_dir = shown::home();
-        let spine = tabs::spine(cx);
+        let spine = spine_tabs::spine(cx);
         let mut drawn: Vec<ui_kit::Tab> = spine
             .iter()
             .map(|tab| {
                 let (tint, id, icon) = match tab.key() {
-                    tabs::Key::Home => (
+                    Key::Home => (
                         (style::muted(), style::chip()),
                         "tab-home".to_owned(),
                         Some(Icon::House),
                     ),
-                    tabs::Key::Inbox => (
-                        tab.theme(&spine).tab(),
+                    Key::Inbox => (
+                        spine_tabs::theme(tab, &spine).tab(),
                         "tab-inbox".to_owned(),
                         Some(Icon::Inbox),
                     ),
                     key => (
-                        tab.theme(&spine).tab(),
+                        spine_tabs::theme(tab, &spine).tab(),
                         format!(
                             "tab-{}",
                             runtime::encode_path(key.root().unwrap_or(std::path::Path::new("")))
@@ -46,7 +47,7 @@ impl Frame {
                         None,
                     ),
                 };
-                let name = tab.name(home_dir.as_deref());
+                let name = spine_tabs::name(tab, home_dir.as_deref());
                 let key = tab.key();
                 let (click, hover, weak) = (key.clone(), key.clone(), cx.weak_entity());
                 let mut drawn = ui_kit::Tab::new(
@@ -60,7 +61,7 @@ impl Frame {
                     },
                 );
                 drawn.icon = icon;
-                if *key != tabs::Key::Home {
+                if *key != Key::Home {
                     let (menu, weak) = (key.clone(), cx.weak_entity());
                     drawn.on_menu = Some(std::rc::Rc::new(move |at, window, cx| {
                         let tab = menu.clone();

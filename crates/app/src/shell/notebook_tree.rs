@@ -4,7 +4,6 @@ use super::notebook_rows::{
     View, columns, compare, folders, inside, modified, note_row, relative, row_shown,
 };
 use super::registry::acquire_notebook;
-use super::tabs::{Key as Tab, Reach};
 use gpui::{
     AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement,
     Render, SharedString, Styled, Subscription, Task, Window, div,
@@ -12,6 +11,7 @@ use gpui::{
 use note_page::style;
 use notebook::{Index, Scope};
 use runtime::Notebook;
+use runtime::spine::{Key as Tab, Reach};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

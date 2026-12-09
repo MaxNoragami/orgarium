@@ -5,7 +5,6 @@ use super::header::{Control, SwitchFocus};
 use super::history::{Failed, Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
-use super::tabs::Key;
 use super::{GoBack, GoForward, GoHome, NewNote, Quit, SaveNow, Shell, ToggleDrawer, chrome};
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
@@ -13,6 +12,7 @@ use gpui::{
     WindowDecorations, WindowOptions, div, px, size,
 };
 use runtime::CanonicalPath;
+use runtime::spine::Key;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
@@ -205,7 +205,7 @@ impl Frame {
     }
 
     pub fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_page(super::tabs::Key::Home, window, cx);
+        self.show_page(Key::Home, window, cx);
     }
 
     pub(super) fn go(
@@ -349,8 +349,9 @@ impl Frame {
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
-        let spine = super::tabs::spine(cx);
-        note_page::theme::set(super::tabs::find(&self.lit(cx), &spine).theme(&spine));
+        let spine = super::spine_tabs::spine(cx);
+        let lit = runtime::spine::find(&self.lit(cx), &spine);
+        note_page::theme::set(super::spine_tabs::theme(&lit, &spine));
         self.sidebar_works = self.sidebar_works(window, cx);
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),

@@ -1,6 +1,6 @@
 use super::files;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
-use super::tabs;
+use super::spine_tabs;
 use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
     SharedString, Styled, Subscription, Task, Window, div,
@@ -298,8 +298,8 @@ impl NotebookTree {
     }
 
     pub(super) fn current(&self, cx: &App) -> bool {
-        let spine = tabs::spine(cx);
-        let reach = tabs::find(&self.tab, &spine).reach(&spine);
+        let spine = spine_tabs::spine(cx);
+        let reach = runtime::spine::find(&self.tab, &spine).reach(&spine);
         reach.is_some_and(|r| {
             r.root == self.root && r.folder == self.folder && r.inbox == self.inbox
         })

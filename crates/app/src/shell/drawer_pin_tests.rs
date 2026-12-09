@@ -3,9 +3,9 @@ use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, res
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_page_tests::drawn;
-use super::tabs::Key;
 use super::tests::{app, frame, real, step_key, under};
 use gpui::{Modifiers, VisualTestContext, px};
+use runtime::spine::Key;
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use ui_kit::Controls;

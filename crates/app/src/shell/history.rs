@@ -1,10 +1,10 @@
 use super::doc::{LoadedNote, load_note};
 use super::registry::focus_open_note;
-use super::tabs::Key;
 use super::{Arrival, Shell};
 use gpui::{App, AsyncWindowContext, Context, EventEmitter, WeakEntity, Window};
 use gpui_base::History;
 use notebook::{LinkTarget, PathChange, parse_link};
+use runtime::spine::Key;
 use runtime::{CanonicalPath, SaveError};
 use std::path::PathBuf;
 

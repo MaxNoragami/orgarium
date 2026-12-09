@@ -3,12 +3,13 @@ use super::history::Listing;
 pub(super) use super::notebook_tree::NotebookEvent;
 use super::notebook_tree::NotebookTree;
 use super::shown;
-use super::tabs::{self, Key, Reach};
+use super::spine_tabs;
 use gpui::{
     AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, IntoElement, ParentElement,
     Render, Styled, Subscription, Window, div, px,
 };
 use note_page::style;
+use runtime::spine::{Key, Reach};
 use std::path::PathBuf;
 use ui_kit::{Button, Icon, Segmented, field};
 
@@ -86,8 +87,8 @@ impl NotebookPage {
 pub(super) const NO_NOTEBOOK: &str = "Add a notebook with + to start.";
 
 fn name_of(tab: &Key, cx: &App) -> String {
-    let spine = tabs::spine(cx);
-    tabs::find(tab, &spine).name(shown::home().as_deref())
+    let spine = spine_tabs::spine(cx);
+    spine_tabs::name(&runtime::spine::find(tab, &spine), shown::home().as_deref())
 }
 
 fn page() -> Div {
@@ -154,8 +155,8 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Shown {
-        let spine = tabs::spine(cx);
-        match tabs::find(&listing.tab, &spine).reach(&spine) {
+        let spine = spine_tabs::spine(cx);
+        match runtime::spine::find(&listing.tab, &spine).reach(&spine) {
             Some(reach) => {
                 Shown::Notebook(cx.new(|cx| NotebookPage::new(listing, reach, window, cx)))
             }
