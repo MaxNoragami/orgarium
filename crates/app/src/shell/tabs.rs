@@ -6,7 +6,7 @@ use runtime::{Look, Sources};
 use std::path::{Path, PathBuf};
 
 /// A view is known by its place in the config until it has an identity of its own.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Key {
     Home,
     Notebook(PathBuf),
