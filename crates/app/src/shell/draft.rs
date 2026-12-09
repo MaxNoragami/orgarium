@@ -16,7 +16,7 @@ pub(super) struct Draft {
     root: PathBuf,
     dir: PathBuf,
     pub place: String,
-    tab: Key,
+    pub tab: Key,
     error: Option<String>,
     _events: Subscription,
 }
@@ -125,12 +125,6 @@ impl Frame {
             .gap(px(8.))
             .on_action(cx.listener(|f, _: &ui_kit::field::Escape, w, cx| f.cancel_draft(w, cx)))
             .child(ui_kit::title_field(&draft.title, &p, 24., cx))
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(style::muted())
-                    .child("Enter makes the note. Escape leaves no file."),
-            )
             .children(error)
             .into_any_element()
     }

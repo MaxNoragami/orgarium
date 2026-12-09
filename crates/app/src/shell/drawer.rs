@@ -133,6 +133,9 @@ impl Drawer {
 
 impl Frame {
     pub(super) fn lit(&self, cx: &gpui::App) -> Key {
+        if let Some(draft) = &self.draft {
+            return draft.tab.clone();
+        }
         let spine = tabs::spine(cx);
         let tab = match &self.shown {
             Shown::Note(shell) => {
