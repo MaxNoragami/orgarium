@@ -31,7 +31,9 @@ fn bracket(src: &mut Source, i: usize, close: usize) -> Option<Found> {
     })
 }
 
-/// Ends of the backslash run at `i` as one path element, in `org-link-bracket-re`'s order. Shorter splits of the run reach no new end.
+/// Where a path piece can end when a run of backslashes starts at `i`, in the
+/// order `org-link-bracket-re` tries them. Splitting the run into shorter
+/// pieces reaches no other end.
 fn escapes(s: &str, i: usize) -> Vec<usize> {
     let b = s.as_bytes();
     if b.get(i) != Some(&b'\\') {
@@ -57,7 +59,10 @@ fn escapes(s: &str, i: usize) -> Vec<usize> {
     out
 }
 
-/// The first `]` closing a path of `s` that `close` accepts, depth first, as `org-link-bracket-re` backtracks. Whether a place can finish a path is path-independent, so failures are kept.
+/// The first `]` that ends a path of `s` and that `close` accepts, tried depth
+/// first in the order `org-link-bracket-re` backtracks. Whether a `]` can end a
+/// path doesn't depend on the path before it, so a place that failed once is
+/// not tried again.
 fn first_close<T>(s: &str, mut close: impl FnMut(usize) -> Option<T>) -> Option<T> {
     let plain = |i: usize| {
         let n = (s.as_bytes()[i..].iter())
@@ -266,7 +271,9 @@ fn plain_path_char(c: char) -> bool {
 
 const PATH_STOP: &[u8] = b" \t\n[]()<>";
 
-/// As `org-link-plain-re`: after the last piece but the first that may end a path. Runs are read once for all paths.
+/// Where a plain link's path ends, as `org-link-plain-re` reads it: after the
+/// last piece that may end a path, not counting the first piece. Each run of
+/// path characters is scanned once for every path that starts in it.
 fn plain_path_end(src: &mut Source, p: usize) -> Option<usize> {
     let s = src.s;
     let run = src.find_any(p, PATH_STOP).unwrap_or(s.len());

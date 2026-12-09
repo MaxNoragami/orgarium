@@ -367,7 +367,6 @@ fn table(lines: &[&str], i: usize, indent: &str) -> (BlockKind, usize) {
     (BlockKind::Table(t), used)
 }
 
-/// Common leading whitespace of the given lines.
 fn common_indent<'a>(lines: impl Iterator<Item = &'a str>) -> String {
     let mut common: Option<&str> = None;
     for l in lines {

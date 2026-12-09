@@ -1,4 +1,6 @@
-//! Each closer is looked for once and shared by every opener and nested object before it, so look-ahead stays linear.
+//! Finding the closing delimiters of inline objects. Each search is remembered
+//! and reused by every opener before the closer, so a long line is scanned in
+//! linear time, not quadratic.
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -7,7 +9,8 @@ pub(crate) const MAX_DEPTH: usize = 100;
 
 pub(crate) struct Text<'a> {
     root: &'a str,
-    /// Each closer's last search: from this offset, found here or nowhere after it.
+    /// For each closer, its last search: where it started, and where it found
+    /// the closer, or `None` if nowhere after.
     found: Vec<(Closer, usize, Option<usize>)>,
     /// Per opening bracket kind, open offset to its paired close.
     pairs: Vec<(u8, HashMap<usize, usize>)>,

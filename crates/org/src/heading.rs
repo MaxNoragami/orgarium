@@ -80,7 +80,6 @@ pub fn unread(level: usize) -> Heading {
     }
 }
 
-/// The heading on `line`, with `level` stars.
 pub fn heading(line: &str, level: usize, todo: &[String]) -> Heading {
     let parts = heading_parts(line, level, |w| todo.iter().any(|k| k == w));
     let tags = parts.tags.clone().map_or_else(Vec::new, |t| {
