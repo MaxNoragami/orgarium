@@ -1,6 +1,3 @@
-//! Emphasis mark edges: typing at outer edges stays inside when Org border
-//! rules would break the mark outside, and deleting the last character inside
-//! a mark or empty delimiter pair removes the delimiters cleanly.
 use org_syntax::spans::{Span, SpanKind, spans};
 use org_text::{Dir, Selection, TextEditor, Unit};
 
@@ -69,7 +66,6 @@ fn typing_at_outer_edges_extends_all_mark_kinds_as_one_undo_step() {
     }
 }
 
-/// Type `s` at the closing edge of `A {d}bold{d} word` or at its opening one: it goes inside the mark when `inside`, else outside, and Org reads the mark around what is inside.
 fn typed_at_an_edge(d: char, closing: bool, s: &str, inside: bool) {
     let org = format!("A {d}bold{d} word\n");
     let mut e = TextEditor::new(&org);

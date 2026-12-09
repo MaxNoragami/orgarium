@@ -1,4 +1,3 @@
-//! The settings block: the `#+key:` lines at the top of a note, drawn as a page title and rows of settings, that open as Org text together. `docs/rendering.org` says which lines belong to it.
 use crate::deco::{conceal, hang, revealed, style};
 use crate::{Deco, DecoKind, Face, Note, Widget};
 use org_model::{Block, BlockKind, DrawerBody, LiteralKind};
@@ -6,16 +5,16 @@ use org_syntax::spans::{Span, SpanKind};
 use org_syntax::tags::{ORG_SPACE, tag_pieces};
 use std::ops::Range;
 
-/// Keys Org reads as affiliated keywords, which belong to the element below them: `org-element-affiliated-keywords`, and any `ATTR_` key.
+/// `org-element-affiliated-keywords`, and any `ATTR_` key.
 const AFFILIATED: [&str; 13] = [
     "caption", "data", "header", "headers", "label", "name", "plot", "resname", "result",
     "results", "source", "srcname", "tblname",
 ];
 
-/// The affiliated keywords that may carry a second value in brackets, `org-element-dual-keywords`; any other key with a bracket is a plain keyword's.
+/// `org-element-dual-keywords`.
 const DUAL: [&str; 2] = ["caption", "results"];
 
-/// Keys whose values Org reads as Org text, `org-element-document-properties`: their links, emphasis, and dates are drawn.
+/// `org-element-document-properties`.
 const PARSED: [&str; 3] = ["title", "author", "date"];
 
 #[cfg(feature = "probes")]
@@ -23,7 +22,6 @@ thread_local! {
     static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many blocks this thread has looked at to find a settings block so far (for tests and tools).
 #[cfg(feature = "probes")]
 pub fn settings_visits() -> usize {
     VISITS.with(std::cell::Cell::get)
@@ -37,23 +35,18 @@ fn visit() {
 #[cfg(not(feature = "probes"))]
 fn visit() {}
 
-/// What a block is to the settings block, as `org-element` reads the top of a note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
     Comment,
     Properties,
-    /// A keyword line Org reads as a keyword.
     Keyword,
     Title,
-    /// An affiliated keyword, such as `#+name:`, which belongs to the element below it, and whether it can stand alone as a keyword: not a dual keyword whose bracketed value holds a space, as `#+caption[a b]:`, which Org reads as a paragraph when nothing takes it.
+    /// Org reads a dual keyword with a space in its brackets as a paragraph when nothing takes it.
     Affiliated(bool),
-    /// A clock line or a heading: affiliated keywords right above it are keywords of their own.
     Orphans,
-    /// Anything else, `#+call:` and an unclosed `#+begin:` included.
     Other,
 }
 
-/// The role of block `b`, and whether blank lines follow it.
 pub(crate) fn role(b: &Block) -> (Role, bool) {
     visit();
     let role = match &b.kind {
@@ -68,7 +61,7 @@ pub(crate) fn role(b: &Block) -> (Role, bool) {
     (role, !b.trailing.is_empty())
 }
 
-/// A keyword line's role by its key. Org reads `#+call:` as a Babel call, and `#+begin:` and `#+begin_NAME:` as the start of a block, which the parser leaves a keyword when no closer follows and Org reads as a paragraph.
+/// Org reads `#+call:` as a Babel call, and an unclosed `#+begin:` as a paragraph.
 fn keyword_role(key: &str) -> Role {
     let lower = key.to_ascii_lowercase();
     let name = match lower.split_once('[') {
@@ -85,16 +78,13 @@ fn keyword_role(key: &str) -> Role {
     }
 }
 
-/// The settings block and how far finding it read.
 pub(crate) struct Found {
     pub run: Range<usize>,
-    /// The last block it looked at, or the number of blocks when it read to the end.
     pub reach: usize,
-    /// Its first `#+title:` line, the page title.
     pub title: Option<usize>,
 }
 
-/// The blocks of the settings block, in one pass: after any comments and the file's property drawer, the keyword elements up to the first other element. A run of affiliated keywords belongs to the element right below it, and ends the settings block there. When a blank line, a comment, a clock line, a heading, or the end of the note follows the run, Org reads each of its lines as a keyword, and when a keyword follows, they are that keyword's; either way they stay.
+/// As `org-element` reads the top of a note: affiliated keywords belong to the element below, or stand alone before a blank line, comment, clock line, heading or the end.
 pub(crate) fn run(blocks: &[Block]) -> Found {
     let n = blocks.len();
     let mut i = 0;
@@ -160,12 +150,10 @@ impl Note {
         self.settings.contains(&i)
     }
 
-    /// Whether block `i` is the page title: the settings block's first `#+title:` line. A later one is a setting row.
     pub(crate) fn is_page_title(&self, i: usize) -> bool {
         self.settings_title == Some(i)
     }
 
-    /// The text the settings block covers, from its first line to the end of its last.
     pub fn settings_text(&self) -> Option<Range<usize>> {
         let s = &self.settings;
         let first = self.block(s.start).filter(|_| !s.is_empty())?.1;
@@ -173,7 +161,6 @@ impl Note {
         Some(first.start..last.end)
     }
 
-    /// The decorations of block `i` of the settings block, `text` at `at`: each opens as Org text while the caret is anywhere in the block.
     pub(crate) fn setting(&self, i: usize, text: &str, at: usize, out: &mut Vec<Deco>) {
         let Some(all) = self.settings_text() else {
             return;
@@ -227,7 +214,6 @@ impl Note {
         }
     }
 
-    /// The text of a setting's value or the title, where `inline` ones read as Org text: links, emphasis, and dates.
     pub(crate) fn setting_source(&self, i: usize) -> Option<Range<usize>> {
         let (block, lines) = self.block(i).filter(|_| self.in_settings(i))?;
         let start = lines.start;
@@ -242,7 +228,6 @@ impl Note {
     }
 }
 
-/// A value at `range` of `text`: read as Org text when `parsed`, and otherwise a date pill when it is one date alone.
 fn value(range: Range<usize>, text: &str, parsed: bool, out: &mut Vec<Deco>) {
     let spans = org_syntax::spans::spans(&text[range.clone()]);
     if parsed {
@@ -265,7 +250,7 @@ fn value(range: Range<usize>, text: &str, parsed: bool, out: &mut Vec<Deco>) {
     }
 }
 
-/// `#+filetags:` as Org reads it: words split at spaces, each split at colons, every piece a tag. Org also reads the empty pieces of `::` as empty tags, which draw nothing. Each tag is a chip over its text and the colons before it; the last in a word takes the colons after it too. The spaces between words are hidden.
+/// Org reads `::` as an empty tag, which draws nothing.
 fn tags(range: Range<usize>, text: &str, out: &mut Vec<Deco>) {
     let value = &text[range.clone()];
     let mut at = 0;
@@ -349,7 +334,6 @@ mod tests {
         assert_eq!(settings(begin), ["#+title: T"], "an unclosed dynamic block");
     }
 
-    /// The tag chips of a note's first line: each tag's name and the text it covers.
     fn tag_chips(text: &str) -> Vec<(String, String)> {
         let note = Note::new(text);
         (note.decorations(0).into_iter())
@@ -363,7 +347,6 @@ mod tests {
             .collect()
     }
 
-    /// Filetags split at colons and spaces as Org splits them, not at a non-breaking or em space, and empty tags are not drawn.
     #[test]
     fn filetags_are_chips_as_org_splits_them() {
         let cases: [(&str, &[(&str, &str)]); 4] = [

@@ -1,18 +1,13 @@
-//! Checkboxes toggled as `org-toggle-checkbox` toggles them: parent boxes
-//! follow their children, `:ORDERED:` holds a box until the ones before it are
-//! ticked, and the section's statistics cookies count again. Only the marks and
-//! cookies that change are written, in one undo step.
+//! As `org-toggle-checkbox`.
 use crate::edit::TextEditor;
 use crate::lists::List;
 use org_model::{BlockKind, DrawerBody, ListItem};
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// A range to replace, its new text, and the heading whose tags keep their column.
 pub(crate) type Edit = (Range<usize>, String, Option<usize>);
 
 impl TextEditor {
-    /// Tick or untick the checkbox of the list item the caret is in; false when it has none or `:ORDERED:` holds it.
     pub fn toggle_checkbox_at_caret(&mut self) -> bool {
         let Some(i) = self.note.block_holding(self.sel.head) else {
             return false;
@@ -20,7 +15,6 @@ impl TextEditor {
         self.item(i).is_some_and(|it| it.checkbox.is_some()) && self.toggle_checkbox(i)
     }
 
-    /// Tick or untick the checkbox of list item `i`, as Org does; false when it has none or `:ORDERED:` holds it, and then nothing changes.
     pub fn toggle_checkbox(&mut self, i: usize) -> bool {
         let Some(c) = self.item(i).and_then(ListItem::checkbox) else {
             return false;
@@ -60,7 +54,6 @@ impl TextEditor {
         }
     }
 
-    /// The section around block `i`: its heading, if any, and the blocks below it up to the next heading.
     fn section(&self, i: usize) -> (Option<usize>, Range<usize>) {
         let blocks = &self.note.doc().blocks;
         let heading = |j: &usize| matches!(blocks[*j].kind, BlockKind::Heading(_));
@@ -69,7 +62,6 @@ impl TextEditor {
         (start, start.map_or(0, |h| h + 1)..end)
     }
 
-    /// Whether the entry of heading `h`, or the top of the note, has an `:ORDERED:` property that is not `nil`.
     fn ordered(&self, h: Option<usize>) -> bool {
         let blocks = &self.note.doc().blocks;
         blocks
@@ -95,7 +87,6 @@ impl TextEditor {
             .collect()
     }
 
-    /// The edits that give each item its box in `boxes`, where it differs.
     fn box_edits(&self, boxes: &HashMap<usize, char>) -> Vec<Edit> {
         let mut out = Vec::new();
         for (&b, &mark) in boxes {
@@ -113,7 +104,7 @@ impl TextEditor {
     }
 }
 
-/// Every item with a box and boxed children gets the box its children give, deepest first, as `org-list-struct-fix-box` does.
+/// As `org-list-struct-fix-box`.
 fn fix_parents(list: &List, boxes: &mut HashMap<usize, char>) {
     let mut parents: Vec<usize> = (0..list.items.len())
         .filter(|&p| {
@@ -137,10 +128,7 @@ fn fix_parents(list: &List, boxes: &mut HashMap<usize, char>) {
     }
 }
 
-/// With `:ORDERED:`, no box may be ticked after an unticked one, so every box
-/// after the first unticked one is cleared and the parents follow. Returns
-/// false when this would clear the box of item `toggled` (an index), since Org
-/// refuses that toggle.
+/// Org refuses a toggle that `:ORDERED:` holds back.
 fn hold_order(list: &List, boxes: &mut HashMap<usize, char>, toggled: usize) -> bool {
     let order: Vec<(usize, usize)> = list
         .items

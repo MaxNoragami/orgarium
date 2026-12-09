@@ -1,4 +1,3 @@
-//! Random edits to a note: no panic, blocks where a fresh read puts them, and every block drawable.
 use org_model::{BlockKind, Moment};
 use org_text::{Dir, Note, Selection, TextEditor, Unit};
 use std::ops::Range;
@@ -11,14 +10,12 @@ fn ranges(note: &Note) -> Vec<Option<Range<usize>>> {
         .collect()
 }
 
-/// Each block's block decorations: where it sits among the lists.
 fn placed(note: &Note) -> Vec<Vec<org_text::Deco>> {
     (0..note.doc().blocks.len())
         .map(|i| note.block_decorations(i))
         .collect()
 }
 
-/// Why the note disagrees with a note read fresh from its text, or `None`.
 fn mismatch(note: &Note) -> Option<String> {
     let text = note.text();
     let fresh = Note::new(text);
@@ -48,7 +45,6 @@ fn mismatch(note: &Note) -> Option<String> {
     drawn(note)
 }
 
-/// Each block's id with what it stands for: the block, the blank lines after it, and where it sits among the lists.
 fn identities(note: &Note) -> Vec<(u64, org_model::Block, Vec<org_text::Deco>)> {
     let placed = placed(note);
     let blocks = note.doc().blocks.iter().cloned();
@@ -57,7 +53,6 @@ fn identities(note: &Note) -> Vec<(u64, org_model::Block, Vec<org_text::Deco>)> 
         .collect()
 }
 
-/// Why a block that kept its id across an edit is not the block it was, or `None`. The decorations count from the block's start.
 fn same_ids_same_blocks(
     kept: &[(u64, org_model::Block, Vec<org_text::Deco>)],
     note: &Note,
@@ -76,7 +71,6 @@ fn same_ids_same_blocks(
     None
 }
 
-/// What the page does with each block: decorations, what it shows opened and closed, offsets mapped.
 fn drawn(note: &Note) -> Option<String> {
     let text = note.text();
     for (i, _, lines) in note.blocks() {
@@ -98,7 +92,6 @@ fn drawn(note: &Note) -> Option<String> {
     None
 }
 
-/// A command the page sends: a replacement, typing at a caret, a heading's state, priority or tags.
 fn command(rng: &mut Rng, e: &mut TextEditor, seeds: &[String]) -> String {
     let text = e.text().to_owned();
     let heading = e

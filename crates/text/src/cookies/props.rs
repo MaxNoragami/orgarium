@@ -1,9 +1,7 @@
-//! `:COOKIE_DATA:` as statistics cookies read it, with `:COOKIE_DATA+:` adding to it.
 use crate::entry::{drawer_props, file_properties, parent_heading, property_drawer};
 use org_model::Document;
 
-/// Whether `haystack` contains `needle` as a whole word (alphanumeric boundaries, matching Org's
-/// `\<word\>`).
+/// As Org's `\<word\>`.
 pub(super) fn has_word(haystack: &str, needle: &str, case_sensitive: bool) -> bool {
     haystack
         .split(|c: char| !c.is_alphanumeric())
@@ -13,16 +11,12 @@ pub(super) fn has_word(haystack: &str, needle: &str, case_sensitive: bool) -> bo
         })
 }
 
-/// Local (non-inherited) `:COOKIE_DATA:` of heading `h`, or the file-level `:PROPERTIES:` drawer
-/// when `h` is `None`.
 pub(super) fn local_cookie_data(doc: &Document, h: Option<usize>) -> Option<String> {
     let idx = property_drawer(doc, h)?;
     let (base, plus) = drawer_cookie_data(doc, idx);
     combine_prop(base, &plus)
 }
 
-/// Inherited `:COOKIE_DATA:` starting at heading `h`, plus the heading block index that provided
-/// the base property (`None` if provided at file level).
 pub(super) fn inherited_cookie_data(doc: &Document, h: usize) -> Option<(String, Option<usize>)> {
     let mut suffixes: Vec<Vec<String>> = Vec::new();
     let mut cur = Some(h);

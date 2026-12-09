@@ -1,4 +1,3 @@
-//! Statistics cookies for checkboxes and TODO headings: inline and in elements, in containers, and under COOKIE_DATA.
 use super::{Case, aligned, ok};
 
 fn map(cmd: &'static str, at: &'static str, texts: &[&str]) -> Vec<Case> {

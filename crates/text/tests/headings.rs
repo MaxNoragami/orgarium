@@ -1,7 +1,5 @@
-//! Decorations of headings with no title, which end in their keyword or priority.
 use org_text::{DecoKind, Note, Widget};
 
-/// The chips of the first block, not the bullet its stars are drawn as, with the text each covers.
 fn widgets(text: &str) -> Vec<(String, Widget)> {
     let note = Note::new(text);
     note.decorations(0)
@@ -17,7 +15,6 @@ fn widgets(text: &str) -> Vec<(String, Widget)> {
         .collect()
 }
 
-/// Each heading, with no title or with odd spaces, and the text of each chip it shows.
 const CHIPS: [(&str, &[&str]); 17] = [
     ("* TODO", &["TODO"]),
     ("* TODO ", &["TODO"]),

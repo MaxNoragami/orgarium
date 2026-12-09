@@ -1,4 +1,3 @@
-//! The heading, priority, level, checkbox and tag cases, and where the app writes other text than Org on purpose.
 use super::{Case, aligned, case};
 
 fn heading_cases() -> Vec<Case> {
@@ -313,7 +312,6 @@ fn tag_cases() -> Vec<Case> {
     ]
 }
 
-/// Every case where the app writes what Org writes.
 pub fn cases() -> Vec<Case> {
     let mut cases = heading_cases();
     cases.extend(priority_cases());
@@ -324,7 +322,6 @@ pub fn cases() -> Vec<Case> {
     cases
 }
 
-/// Where the app writes other text than Org, on purpose: the case, what the app writes, and why.
 pub fn exceptions() -> Vec<(Case, &'static str, &'static str)> {
     let tags = "Org aligns tags to its tags column; the app keeps them in the column they were in";
     vec![

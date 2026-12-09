@@ -1,9 +1,7 @@
-//! Selecting by unit, as repeated clicks do: a word (a closed widget or a date whole, or a run of letters, of spaces or of punctuation), a paragraph (a line in code and tables), a whole block; and extending by the same unit.
 use crate::{DecoKind, Selection, TextEditor, Widget};
 use org_model::BlockKind;
 use std::ops::Range;
 
-/// What a press selects, by how many clicks it took.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Granularity {
     #[default]
@@ -44,7 +42,6 @@ fn class(c: char) -> Class {
     }
 }
 
-/// From the unit first selected to the unit at the pointer, whichever side of it that is; inside it, the unit itself.
 pub fn spanning(origin: Range<usize>, unit: Range<usize>) -> Selection {
     if unit.start < origin.start {
         Selection {
@@ -65,7 +62,6 @@ pub fn spanning(origin: Range<usize>, unit: Range<usize>) -> Selection {
 }
 
 impl TextEditor {
-    /// The word around `hit`, the text under the pointer: a closed widget, or a date open or closed, is a word whole; otherwise the run of characters of the same kind, not reaching into a widget or hidden syntax it did not start in.
     pub fn word_around(&self, hit: Range<usize>) -> Range<usize> {
         let text = self.text();
         let at = hit.start.min(text.len());
@@ -101,13 +97,11 @@ impl TextEditor {
         start..end
     }
 
-    /// The date or planning item over `at`, open or not: a date is one word.
     fn date_around(&self, at: usize) -> Option<Range<usize>> {
         let dates = self.dates(at).into_iter().map(|(r, _)| r);
         dates.into_iter().find(|r| r.start <= at && at < r.end)
     }
 
-    /// Between two dates, the one that starts at `at` wins.
     pub fn date_at(&self, at: usize) -> Option<(Range<usize>, Widget)> {
         let mut dates = self.dates(at);
         if at > 0 {
@@ -125,7 +119,6 @@ impl TextEditor {
             .map(|(_, r, w)| (r, w))
     }
 
-    /// The dates and planning items in the block at `at`.
     pub(crate) fn dates(&self, at: usize) -> Vec<(Range<usize>, Widget)> {
         let Some(i) = self.note.block_holding(at) else {
             return Vec::new();
@@ -141,7 +134,6 @@ impl TextEditor {
             .collect()
     }
 
-    /// Widgets and hidden syntax in the block at `at`.
     fn zones(&self, at: usize) -> Vec<Range<usize>> {
         let Some(i) = self.note.block_holding(at) else {
             return Vec::new();
@@ -154,7 +146,6 @@ impl TextEditor {
             .collect()
     }
 
-    /// The paragraph, or the line in code and tables, or the block at `at`; on a blank line, just `at`.
     pub fn unit_at(&self, at: usize, g: Granularity) -> Range<usize> {
         let Some((block, lines)) = self.note.block_holding(at).and_then(|i| self.note.block(i))
         else {

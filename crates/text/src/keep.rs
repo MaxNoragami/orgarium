@@ -1,4 +1,3 @@
-//! Backspace and Delete that never change where a link starts or ends.
 use crate::links::{Link, collect};
 use crate::{Dir, TextEditor, Unit};
 use std::ops::Range;
@@ -8,7 +7,6 @@ thread_local! {
     static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many times this thread has read the links of the text around a cut (for tests and tools).
 #[cfg(feature = "probes")]
 pub fn link_scans() -> usize {
     SCANS.with(std::cell::Cell::get)
@@ -34,7 +32,6 @@ impl Cut {
 
 const REACH: usize = 8;
 
-/// The blocks a cut touches and one on either side, with what Org reads no links in blanked out.
 pub(crate) struct Around {
     start: usize,
     text: String,
@@ -71,7 +68,6 @@ fn links_in(text: &str, base: usize) -> Vec<Link> {
     out
 }
 
-/// Cutting into `[[`, `][`, or `]]` changes what a link reads as, even when it still ends where it did.
 fn cuts_syntax(link: &Link, cut: &Range<usize>) -> bool {
     let r = &link.range;
     if cut.start <= r.start && r.end <= cut.end {
@@ -113,7 +109,7 @@ impl Around {
         moved(&before, &local, with.len()) == Some(got)
     }
 
-    /// Some label cuts no plain cut can make, such as `y` from `x]]y`: write the label again as `org-link-make-string` would.
+    /// As `org-link-make-string` would.
     fn relabel(&self, cut: &Range<usize>) -> Option<Cut> {
         let label = (self.links.iter())
             .filter_map(|l| l.label.clone())
@@ -248,7 +244,6 @@ impl TextEditor {
         Some(Around { start, text, links })
     }
 
-    /// None when no cut within reach keeps every link; the caret then moves on.
     pub(crate) fn cut_for(&self, at: usize, dir: Dir, unit: Unit) -> Option<Cut> {
         let to = self.step(at, dir, unit);
         let plain = at.min(to)..at.max(to);

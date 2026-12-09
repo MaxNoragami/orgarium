@@ -1,4 +1,3 @@
-//! Repeating tasks marked done: how each repeater steps, which timestamps it moves, and the state and log it leaves.
 use super::{Case, aligned, ok};
 
 fn r(text: &str) -> Case {

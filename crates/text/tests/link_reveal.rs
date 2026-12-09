@@ -1,4 +1,3 @@
-//! Links and dates open as their Org text while the caret is in them: the caret moves through them like text, and Backspace and Delete at their edges never leave half a link.
 use org_text::{Dir, Note, Reveal, Selection, TextEditor, Unit, Widget};
 use std::ops::Range;
 
@@ -7,7 +6,6 @@ fn at(text: &str, needle: &str) -> usize {
         .unwrap_or_else(|| panic!("{needle:?} in {text:?}"))
 }
 
-/// Every offset Right stops on from 0 to the end of `text`.
 fn stops(text: &str) -> Vec<usize> {
     let mut e = TextEditor::new(text);
     let mut out = vec![0];
@@ -83,7 +81,6 @@ fn a_closed_link_without_a_label_maps_its_shown_target_to_its_text() {
     assert_eq!(shown.to_source(2), 2, "the start is the link's start");
 }
 
-/// `keys` Backspace (`<`) or Delete (`>`) presses from `from` in `text`.
 fn deleting(text: &str, from: usize, keys: &str) -> (String, usize) {
     let mut e = TextEditor::new(text);
     e.set_selection(Selection::caret(from));
@@ -169,7 +166,6 @@ fn a_double_click_on_an_open_link_takes_a_word_of_it() {
     assert_eq!(e.word_around(whole.clone()), whole, "a closed one whole");
 }
 
-/// Each link's range in `e`'s text, plain addresses left out.
 fn extents(e: &TextEditor) -> Vec<Range<usize>> {
     let text = e.text();
     let mut out: Vec<_> = (0..=text.len())
@@ -194,7 +190,6 @@ fn backspace_after_an_escaped_bracket_keeps_the_link_whole() {
     assert_eq!(extents(&e), vec![2..t.len() - 3]);
 }
 
-/// The links of `before` as they should stand after `removed` is cut out of the text: those inside it gone whole, the others moved; none when a link would lose a start or an end.
 fn moved(
     before: &[Range<usize>],
     removed: Range<usize>,
@@ -252,7 +247,6 @@ fn replaced_keeping(
     })
 }
 
-/// A line of one to three links, with labels and targets that need escapes, and brackets around them.
 fn linked_line(rng: &mut testkit::Rng) -> String {
     let labels = [
         "a]b",
@@ -286,7 +280,6 @@ fn linked_line(rng: &mut testkit::Rng) -> String {
     text + " end\n"
 }
 
-/// `keys` from `from` in `text`: `<` and `>` Backspace and Delete, `{` and `}` by a word.
 fn pressing(text: &str, from: usize, keys: &str) -> String {
     let mut e = TextEditor::new(text);
     e.set_selection(Selection::caret(from));

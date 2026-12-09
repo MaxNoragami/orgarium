@@ -1,4 +1,3 @@
-//! Decorations: what the page draws over the note's text. Every one says which range of text it covers and how the caret treats it; the page has no other rules for any kind of block.
 use crate::{Indent, Look, Note};
 use org_model::{AtomKind, BlockKind, MarkKind, PlanningKind, Timestamp};
 use std::collections::BTreeSet;
@@ -9,13 +8,11 @@ thread_local! {
     static REVEAL_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many times this thread has read decorations to find what a selection reveals (for tests and tools).
 #[cfg(feature = "probes")]
 pub fn reveal_scans() -> usize {
     REVEAL_SCANS.with(std::cell::Cell::get)
 }
 
-/// Inclusive source ranges whose underlying Org is shown.
 pub type Reveal = BTreeSet<(usize, usize)>;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,21 +24,16 @@ pub struct Deco {
 #[derive(Clone, Debug, PartialEq)]
 pub enum DecoKind {
     Style(Face),
-    /// Hidden while the caret is outside `element`; shown as text (or as `label`, until the caret comes) otherwise.
     Conceal {
         element: Range<usize>,
         label: Option<String>,
     },
-    /// Drawn as one thing; the caret steps over it, a click opens it. With `reveal`, it shows as its text while the caret is in that range (a heading's prefix, its tags, a date, a link), where the caret can edit it.
     Widget {
         widget: Widget,
         reveal: Option<Range<usize>>,
     },
-    /// Drawn left of the text that follows it when shown, so showing or hiding it moves nothing after it.
     Hang,
-    /// Over a whole block: where it sits among the lists above it.
     Indent(Indent),
-    /// Over a whole block: how the page sets it.
     Look(Look),
 }
 
@@ -74,27 +66,19 @@ pub enum Widget {
     Tag(String),
     Date(Timestamp),
     Planning(PlanningKind, Timestamp, bool),
-    /// A heading's stars or a list item's marker, drawn in the margin.
     Bullet(Bullet),
-    /// A setting's key as written, drawn as a label in the settings' key column.
     Key(String),
-    /// A property drawer, collapsed: how many properties it holds.
     Properties(usize),
-    /// A link without a description, a footnote reference, an entity, math, a statistics cookie: drawn from their text.
     Object(AtomKind),
-    /// A line break in a link's target with its spaces, which Org reads as one space.
+    /// Org reads it as one space.
     Space,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Bullet {
-    /// A heading's stars, by level.
     Heading(usize),
-    /// A list item's `-`, `+` or `*`, by how many items hold it.
     Item(usize),
-    /// An ordered item's counter as written, such as `1.` or `3)`.
     Number(String),
-    /// A checkbox: `' '`, `'X'` or `'-'`.
     Check(char),
 }
 
@@ -103,7 +87,6 @@ impl Note {
         self.reveal_in(at..at)
     }
 
-    /// Reveal every element touching the selection, including its endpoints.
     pub fn reveal_in(&self, range: Range<usize>) -> Reveal {
         #[cfg(feature = "probes")]
         REVEAL_SCANS.with(|n| n.set(n.get() + 1));
@@ -117,7 +100,6 @@ impl Note {
             .collect()
     }
 
-    /// Decorations of block `i`, in text order: its block decorations, then those over its text.
     pub fn decorations(&self, i: usize) -> Vec<Deco> {
         let Some((block, lines)) = self.block(i) else {
             return Vec::new();
@@ -221,7 +203,6 @@ impl Note {
     }
 }
 
-/// Org text in the code face, its common indent hidden: a table, a drawer, a literal line.
 fn literal(text: &str, at: usize, out: &mut Vec<Deco>) {
     out.push(style(at..at + text.len(), Face::Code));
     let common = text.len() - text.trim_start_matches([' ', '\t']).len();
@@ -242,7 +223,6 @@ pub(crate) fn hang(range: Range<usize>) -> Deco {
     }
 }
 
-/// A list item: its indent and marker one bullet, shown as text while the caret is on it, then its text, then its continuation lines.
 fn list_item(at: usize, item: &org_model::ListItem, indent: Indent, out: &mut Vec<Deco>) {
     let end = item.indent.len() + item.marker.len();
     let bullet = match item.checkbox() {
@@ -260,7 +240,6 @@ fn list_item(at: usize, item: &org_model::ListItem, indent: Indent, out: &mut Ve
     out.push(style(marker, Face::Muted));
 }
 
-/// The leading spaces and tabs, at most `limit` bytes, of each line in `lines`: layout, not text. Hidden until the caret is on them, and then hanging left of the line.
 fn indents(text: &str, at: usize, lines: Range<usize>, limit: usize, out: &mut Vec<Deco>) {
     let mut start = 0;
     for (n, line) in text.split('\n').enumerate() {
@@ -301,12 +280,10 @@ pub(crate) fn revealed(range: Range<usize>, w: Widget, reveal: Range<usize>) -> 
     }
 }
 
-/// Where the parts of heading `h` are in its `line`, as the parser found them.
 pub(crate) fn parts(line: &str, h: &org_model::Heading) -> org_syntax::HeadingParts {
     org_syntax::heading_parts(line, h.level, |w| h.keyword.as_deref() == Some(w))
 }
 
-/// `** TODO [#A] Title :a:b:`: stars hidden until the caret is in them, state, priority and tags as chips, the title as text.
 fn heading(
     text: &str,
     at: usize,
@@ -346,7 +323,6 @@ fn heading(
     out.push(style(at + i..at + p.title.end, Face::Heading(h.level)));
 }
 
-/// `:a:b:` at `start`: each tag a chip with its leading colon, the last with both.
 fn tag_chips(start: usize, tags: &[String], out: &mut Vec<Deco>) {
     let all = start..start + 2 + tags.iter().map(|t| t.len() + 1).sum::<usize>() - 1;
     let mut t = start + 1;
@@ -357,7 +333,6 @@ fn tag_chips(start: usize, tags: &[String], out: &mut Vec<Deco>) {
     }
 }
 
-/// `SCHEDULED: <…> DEADLINE: <…>`: each item a pill that opens as its text while the caret is in it.
 fn planning(at: usize, items: &[org_model::PlanningItem], done: bool, out: &mut Vec<Deco>) {
     for item in items {
         let range = at + item.range.start..at + item.range.end;

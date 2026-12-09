@@ -1,29 +1,29 @@
-//! Lists as `org-list-struct` reads them in a section: where each list starts and ends, and each item's parent. Read once a command, over the section's lines.
+//! As `org-list-struct`.
 use crate::Note;
 use org_model::BlockKind;
 use std::ops::Range;
 
-/// A line of the section as a list reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Row {
-    /// The first line of list item `block`, indented `ind` columns.
-    Item { block: usize, ind: usize },
-    /// Any other line of `block` that is not blank, indented `ind` columns.
-    Text { block: usize, ind: usize },
+    Item {
+        block: usize,
+        ind: usize,
+    },
+    Text {
+        block: usize,
+        ind: usize,
+    },
     /// Two blank lines, which end every list.
     End,
 }
 
-/// One list: its items in order, each with its indentation and the index of its parent among them, and the children of each.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct List {
     pub items: Vec<(usize, usize, Option<usize>)>,
-    /// The children of each item, by index, and then the top items.
     kids: Vec<Vec<usize>>,
 }
 
 impl List {
-    /// The item blocks of `parent`, by index, or the top items with none.
     pub fn children(&self, parent: Option<usize>) -> impl Iterator<Item = usize> + '_ {
         let n = parent.unwrap_or(self.items.len());
         self.kids
@@ -33,7 +33,6 @@ impl List {
             .map(|&k| self.items[k].0)
     }
 
-    /// Every descendant item block under item `parent`, excluding `parent` itself.
     pub fn descendants(&self, parent: usize) -> Vec<usize> {
         let mut out = Vec::new();
         let mut stack = vec![parent];
@@ -53,7 +52,6 @@ impl List {
         self.kids.push(Vec::new());
     }
 
-    /// The children of each item, once every item is in.
     fn link(&mut self) {
         let mut tops = Vec::new();
         for (k, (_, _, p)) in self.items.iter().enumerate() {
@@ -66,15 +64,12 @@ impl List {
     }
 }
 
-/// The lists of a section, each found once.
 pub(crate) struct Lists {
     pub lists: Vec<List>,
-    /// For each item block, its list and its index there.
     of: Vec<(usize, usize, usize)>,
 }
 
 impl Lists {
-    /// The list of item `block`, its number, and the item's index in it.
     pub fn of(&self, block: usize) -> Option<(&List, usize, usize)> {
         let n = self.of.binary_search_by_key(&block, |(b, _, _)| *b).ok()?;
         let (_, l, k) = self.of[n];
@@ -82,15 +77,12 @@ impl Lists {
     }
 }
 
-/// Direct lists of one container (excluding nested quotes) and the innermost list item holding each direct block.
 pub(crate) struct DirectLists {
     pub lists: Vec<List>,
-    /// For each block `j` in the container (`j - start`), its holding `(list_idx, item_idx)`.
     pub holder: Vec<Option<(usize, usize)>>,
 }
 
 impl Note {
-    /// Direct lists among `blocks` (without recursing into quotes) and the innermost `(list_idx, item_idx)` holding each block.
     pub(crate) fn direct_lists(&self, blocks: Range<usize>) -> DirectLists {
         let mut lists = Vec::new();
         let mut holder = vec![None; blocks.len()];
@@ -107,7 +99,6 @@ impl Note {
         DirectLists { lists, holder }
     }
 
-    /// The lists among `blocks`, a section's blocks below its heading.
     pub(crate) fn lists(&self, blocks: Range<usize>) -> Lists {
         let mut all = Lists {
             lists: Vec::new(),
@@ -118,7 +109,7 @@ impl Note {
         all
     }
 
-    /// The lists among `blocks` into `all`: those outside any quote, then those each quote holds, as Org reads a quote's lists on their own.
+    /// Org reads a quote's lists on their own.
     fn read_lists(&self, blocks: Range<usize>, all: &mut Lists) {
         let rows = self.rows(blocks.clone());
         let Lists { lists, of } = all;
@@ -144,14 +135,12 @@ impl Note {
         }
     }
 
-    /// How many list items hold each of `blocks`, with lists read as [`Self::lists`] reads them: a quote's lists on their own, under the items that hold the quote.
     pub(crate) fn holders(&self, blocks: Range<usize>) -> Vec<usize> {
         let mut out = vec![0; blocks.len()];
         self.hold(blocks.clone(), 0, blocks.start, &mut out);
         out
     }
 
-    /// The holders of `blocks` into `out`, which starts at block `base`, each under `outer` items more.
     fn hold(&self, blocks: Range<usize>, outer: usize, base: usize, out: &mut [usize]) {
         out[blocks.start - base..blocks.end - base].fill(outer);
         let mut done = None;
@@ -172,7 +161,6 @@ impl Note {
         }
     }
 
-    /// The blocks each outermost quote, center, or special block among `blocks` holds.
     pub(crate) fn quotes(&self, blocks: Range<usize>) -> Vec<Range<usize>> {
         let mut out = Vec::new();
         let (mut depth, mut start) = (0usize, 0);
@@ -196,7 +184,6 @@ impl Note {
         out
     }
 
-    /// The section's lines as a list reads them. A block or a drawer counts by its first line only, and what a quote holds is skipped.
     fn rows(&self, blocks: Range<usize>) -> Vec<Row> {
         let mut rows = Vec::new();
         let mut depth = 0usize;
@@ -257,10 +244,6 @@ impl Note {
     }
 }
 
-/// What the lists read from a block: its kind (only as far as lists tell kinds
-/// apart), the indent of each line they count, and whether the blank lines
-/// after it end every list. If the blocks an edit reads again have the same
-/// shapes as those they replace, every block sits among the lists as before.
 pub(crate) fn shape(b: &org_model::Block) -> (u8, Vec<usize>, bool) {
     let ind = |line: &str| {
         org_syntax::columns(&line[..line.len() - line.trim_start_matches([' ', '\t']).len()])
@@ -285,12 +268,10 @@ pub(crate) fn shape(b: &org_model::Block) -> (u8, Vec<usize>, bool) {
     (kind, inds, ends_lists(&format!("\n{}", b.trailing)))
 }
 
-/// Whether the blank lines between two blocks end every list: two or more.
 pub(crate) fn ends_lists(gap: &str) -> bool {
     gap.matches('\n').count() >= 3
 }
 
-/// What each list among `rows` is, from its first item, and what it holds, as [`held`] says; a list found again from a later item is not visited twice.
 fn each_list(rows: &[Row], mut visit: impl FnMut(List, Vec<(usize, usize, Option<usize>)>)) {
     let mut r = 0;
     while r < rows.len() {
@@ -309,11 +290,6 @@ fn each_list(rows: &[Row], mut visit: impl FnMut(List, Vec<(usize, usize, Option
     }
 }
 
-/// For the rows from `top`, the first item of `list`, until the list ends: how
-/// many of its items hold each block, and the innermost item holding it. Also
-/// returns the row where the list ends. An item is held by itself and its
-/// parents; other text by the items it is indented under, each item ending at
-/// the first line no deeper than it.
 fn held(rows: &[Row], top: usize, list: &List) -> (Vec<(usize, usize, Option<usize>)>, usize) {
     let top_ind = list.items.first().map_or(0, |i| i.1);
     let chain = |k: usize| {
@@ -352,7 +328,7 @@ fn held(rows: &[Row], top: usize, list: &List) -> (Vec<(usize, usize, Option<usi
     (out, r)
 }
 
-/// The list holding the item at row `at`, read up and down from it as `org-list-struct` reads it, and the row of its last item.
+/// As `org-list-struct`.
 fn list_at(rows: &[Row], at: usize) -> (List, usize) {
     let Row::Item { ind, .. } = rows[at] else {
         return (List::default(), at);

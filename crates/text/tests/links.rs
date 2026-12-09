@@ -1,4 +1,3 @@
-//! Ctrl+K in-place editing and link completion write links that Org reads as the links they mean.
 use org_text::{LinkEdit, LinkQueryKind, Selection, TextEditor};
 use std::path::Path;
 
@@ -199,7 +198,6 @@ fn emacs_a_label_is_written_as_org_link_make_string_writes_it() {
     }
 }
 
-/// The link at `needle` in `e`'s text: its source and its target as read.
 fn link_at(e: &TextEditor, needle: &str) -> (String, String) {
     let link = e
         .link_at(e.text().find(needle).unwrap() + 1)
