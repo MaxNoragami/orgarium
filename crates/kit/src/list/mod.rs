@@ -3,8 +3,8 @@ mod row;
 mod view;
 use crate::{Hint, Icon, PromptEvent, PromptField};
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, ScrollStrategy,
-    SharedString, Subscription, Window, actions,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point,
+    ScrollStrategy, SharedString, Subscription, Window, actions,
 };
 use gpui_base::actions::Confirm;
 use gpui_base::{TreeEvent, TreeItem, TreeState};
@@ -274,7 +274,16 @@ impl ListState {
     }
 
     pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
-        self.within.contains_focused(window, cx)
+        // The containment check reads the last frame, which a field just made lacks.
+        let naming = self.editing.borrow().as_ref().is_some_and(|e| {
+            e.field
+                .read(cx)
+                .input()
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        });
+        naming || self.within.contains_focused(window, cx)
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
