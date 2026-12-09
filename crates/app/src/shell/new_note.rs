@@ -1,8 +1,10 @@
 use super::frame::{Frame, Shown};
+use super::notebook_commands::NEW_NOTE_ID;
 use super::notebook_tree::NotebookTree;
 use super::spine_tabs;
-use gpui::{Context, Entity, Window};
+use gpui::{App, Context, Entity, Window};
 use runtime::spine::Key;
+use std::path::Path;
 
 impl Frame {
     pub(super) fn new_note(&mut self, tab: Key, window: &mut Window, cx: &mut Context<Self>) {
@@ -16,6 +18,9 @@ impl Frame {
             .reach(&spine)
             .is_some_and(|r| dir.starts_with(&r.folder));
         let into = if reaches { tab } else { Key::Inbox };
+        if self.naming_in(&into, &dir, window, cx) {
+            return;
+        }
         let tree = match self.page_tree(&into, cx) {
             Some(tree) => Some(tree),
             None if self.on_page() => {
@@ -28,6 +33,17 @@ impl Frame {
         if let Some(tree) = tree {
             tree.update(cx, |t, cx| t.new_note(dir, window, cx));
         }
+    }
+
+    fn naming_in(&self, tab: &Key, dir: &Path, window: &Window, cx: &App) -> bool {
+        let drawer = (self.drawer_shown(window) && self.drawer.chosen == *tab)
+            .then(|| self.drawer.tree())
+            .flatten();
+        self.page_tree(tab, cx).or(drawer).is_some_and(|tree| {
+            let tree = tree.read(cx);
+            tree.pending_new_note.as_deref() == Some(dir)
+                && tree.list.read(cx).editing().as_deref() == Some(NEW_NOTE_ID)
+        })
     }
 
     fn page_tree(&self, tab: &Key, cx: &gpui::App) -> Option<Entity<NotebookTree>> {
