@@ -1,4 +1,3 @@
-//! The drawer's edge dragged, floating or docked, and the drawer pinned: beside a note, or as the notebook's page.
 use super::drawer_drag::Zone;
 use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, rest, root_of, tab};
 use super::frame::{Frame, Shown};
@@ -11,7 +10,6 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use ui_kit::Controls;
 
-/// The drawer's edge dragged to `x` across the window, without letting go.
 fn drag_to(cx: &mut VisualTestContext, x: f32) {
     let frame = frame(cx);
     cx.update(|window, cx| frame.update(cx, |f, cx| f.drag_edge(px(x), window, cx)));
@@ -32,7 +30,6 @@ fn note(cx: &mut VisualTestContext) -> Option<PathBuf> {
     })
 }
 
-/// What letting go would do now, as the drawer says it.
 fn zone(cx: &mut VisualTestContext) -> Option<super::drawer_drag::Zone> {
     frame(cx).read_with(cx, |f: &Frame, _| f.drawer.drag.and_then(|d| d.zone))
 }

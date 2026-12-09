@@ -1,4 +1,3 @@
-//! The link bar: while the caret is in a link, or after resting the pointer on a closed link, a bar names where it leads and opens, copies, changes, or removes it.
 use super::link_bar_place::Placed;
 use super::links::Names;
 use super::view::TextPage;
@@ -14,11 +13,9 @@ use std::rc::Rc;
 use std::time::Duration;
 use ui_kit::{Button, Icon, Probed};
 
-/// How long the pointer rests on a closed link before the bar opens, and how long it may be away before it closes.
 const HOVER_OPEN: Duration = Duration::from_millis(250);
 const HOVER_CLOSE: Duration = Duration::from_millis(200);
 
-/// Hover state for opening the link bar on a closed link without taking focus.
 #[derive(Default)]
 pub(crate) struct HoverBar {
     shown: Option<(Range<usize>, u64)>,
@@ -30,7 +27,6 @@ pub(crate) struct HoverBar {
 }
 
 impl HoverBar {
-    /// Cancel a pending open or close.
     fn stop(&mut self) {
         self.pending = None;
         self.closing = false;
@@ -38,7 +34,6 @@ impl HoverBar {
     }
 }
 
-/// Where `target` leads, as a person reads it: the title `names` gives the note it leads to, a file's name, a web address without its scheme, or the target as written.
 pub fn destination(target: &str, names: Option<&Names>) -> String {
     if let Some(title) = names.and_then(|n| n(target)) {
         return title;
@@ -62,7 +57,6 @@ pub fn destination(target: &str, names: Option<&Names>) -> String {
     target.strip_prefix("mailto:").unwrap_or(target).to_owned()
 }
 
-/// What Copy link puts on the clipboard: a web address as it is, any other link as its Org text, which pastes back as the same link.
 fn copied(link: &Link, text: &str) -> String {
     if link.target.starts_with("https://") || link.target.starts_with("http://") {
         link.target.clone()
@@ -72,7 +66,6 @@ fn copied(link: &Link, text: &str) -> String {
 }
 
 impl TextPage {
-    /// The link at the caret, while nothing is selected, dragged, or completing.
     fn caret_bar_link(&self) -> Option<Link> {
         let dragging = (self.mouse_selection.as_ref()).is_some_and(|m| m.last.is_some());
         if !self.editor.sel.is_empty() || dragging || self.links.completion.is_some() {
@@ -81,7 +74,6 @@ impl TextPage {
         self.editor.link_at(self.editor.sel.head)
     }
 
-    /// The closed link currently held open by hover, if still valid in the current revision.
     fn hover_bar_link(&self) -> Option<Link> {
         if self.has_overlay() || self.links.completion.is_some() {
             return None;
@@ -95,12 +87,10 @@ impl TextPage {
             .filter(|l| l.range == *range)
     }
 
-    /// The link the bar is for: the hovered link while hover holds it open, else the caret's link.
     fn bar_link(&self) -> Option<Link> {
         self.hover_bar_link().or_else(|| self.caret_bar_link())
     }
 
-    /// The active link for drawing the bar, and whether it comes from the caret (as opposed to hover).
     fn active_bar_link(&self, focused: bool) -> Option<(Link, bool)> {
         if self.has_overlay() {
             return None;
@@ -114,7 +104,6 @@ impl TextPage {
             .map(|l| (l, true))
     }
 
-    /// Keep the cached destination in sync with the active bar link's target so render and blink frames do not re-query `names`.
     pub(crate) fn sync_bar_name(&mut self) {
         match self.bar_link() {
             Some(link) => {
@@ -124,13 +113,11 @@ impl TextPage {
         }
     }
 
-    /// The destination cached for `link`'s target, if it is the one cached.
     fn cached_destination(&self, link: &Link) -> Option<String> {
         let (target, shown) = self.links.bar_name.as_ref()?;
         (*target == link.target).then(|| shown.clone())
     }
 
-    /// The resolved destination for `link`, reusing the cached lookup while its target and `names` stay unchanged.
     fn bar_destination(&mut self, link: &Link) -> String {
         if let Some(shown) = self.cached_destination(link) {
             return shown;
@@ -140,7 +127,6 @@ impl TextPage {
         shown
     }
 
-    /// What the link bar says its link leads to, if it shows (for tests and tools).
     pub fn link_destination(&self) -> Option<String> {
         let link = self.bar_link()?;
         let cached = self.cached_destination(&link);
@@ -186,14 +172,12 @@ impl TextPage {
         }
     }
 
-    /// Drop any hover-opened link bar and pending hover timers.
     pub(crate) fn clear_hover_bar(&mut self) {
         self.links.hover.shown = None;
         self.links.hover.over_bar = false;
         self.links.hover.stop();
     }
 
-    /// The closed link directly under window point `p`, if any: neither revealed nor already the caret's link.
     fn closed_link_under(&self, p: Point<Pixels>) -> Option<Link> {
         let hit = self.layout.text_char_at(self.to_page(p), false)?;
         let link = self
@@ -208,7 +192,6 @@ impl TextPage {
         (!revealed && !at_caret).then_some(link)
     }
 
-    /// Whether the pointer rests on the link hover holds open.
     fn pointer_on_shown(&self) -> bool {
         self.hover_bar_link().is_some_and(|shown| {
             let under = self.pointer.and_then(|p| self.closed_link_under(p));
@@ -216,7 +199,6 @@ impl TextPage {
         })
     }
 
-    /// Track pointer movement over closed links and the hover bar.
     pub(crate) fn hover_link(
         &mut self,
         page_point: Option<Point<Pixels>>,
@@ -266,7 +248,6 @@ impl TextPage {
         }
     }
 
-    /// Called by the bar's `HoverZone` when the pointer enters or leaves the bar.
     fn bar_hover(&mut self, over: bool, cx: &mut Context<Self>) {
         self.links.hover.over_bar = over;
         if over {
@@ -344,7 +325,6 @@ impl TextPage {
         }
     }
 
-    /// The bar, placed in deferred `prepaint` from the current frame's layout. Its buttons take no focus, so a press leaves the caret and focus where they are.
     pub(crate) fn link_bar(&mut self, focused: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (link, from_caret) = self.active_bar_link(focused)?;
         let m = if cfg!(target_os = "macos") {

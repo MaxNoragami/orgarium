@@ -1,4 +1,3 @@
-//! Each notebook's theme reads as well as the warm one: text at 4.5:1 on the paper and on a chip, the ring at 3:1.
 use note_page::theme::{HUES, Theme};
 use ui_kit::look::contrast;
 
@@ -38,7 +37,6 @@ fn a_notebook_s_paper_and_accent_take_its_hue() {
     }
 }
 
-/// The distance between two hues, the shorter way round.
 fn apart(a: f32, b: f32) -> f32 {
     let d = (a - b).rem_euclid(1.);
     d.min(1. - d)

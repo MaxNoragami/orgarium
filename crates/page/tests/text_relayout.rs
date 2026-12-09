@@ -1,4 +1,3 @@
-//! A page laid out again after each edit draws what a page opened fresh on the same text draws: random keys, typing, undo and redo, each made on the editor alone too, whose text and selection the fresh page opens with.
 mod common;
 #[path = "relayout/moves.rs"]
 mod moves;
@@ -13,7 +12,6 @@ use note_page::TextPage;
 use org_text::{Dir, Selection, TextEditor, Unit};
 use testkit::{Rng, random};
 
-/// What a page draws: rows, their texts, blocks, quote cards, pastels, the selection and where the caret's offset is.
 #[derive(Debug)]
 struct Drawn {
     rows: Vec<(Pixels, Pixels)>,
@@ -22,10 +20,8 @@ struct Drawn {
     blocks: Vec<(Pixels, Pixels)>,
     quotes: Vec<[Pixels; 4]>,
     pills: Vec<Near>,
-    /// Chips in the page: states, tags in their column, settings' keys.
     chips: Vec<Bounds<Pixels>>,
     selection: Vec<[Pixels; 4]>,
-    /// Where the caret's offset is drawn, at the start of a row where a wrap gives it two.
     caret: Vec<Near>,
 }
 
@@ -50,7 +46,6 @@ fn drawn(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Drawn {
     })
 }
 
-/// A box drawn in the window, moved into the page: equal to another within a hundredth of a pixel, the rounding that moving it through the scroll brings.
 #[derive(Debug)]
 struct Near([f32; 4]);
 
@@ -63,7 +58,6 @@ impl PartialEq for Near {
     }
 }
 
-/// `drawn` moved from the window into the page, wherever the page is scrolled.
 fn in_page(v: &TextPage, drawn: Vec<Bounds<Pixels>>) -> Vec<Near> {
     let (top, h) = v.rows()[0];
     let origin = v.row_point(0, px(0.)).expect("a row") - point(px(0.), top + h / 2.);
@@ -86,7 +80,6 @@ impl PartialEq for Drawn {
     }
 }
 
-/// The first thing two pages draw differently.
 fn difference(a: &Drawn, b: &Drawn) -> String {
     fn first<T: PartialEq + std::fmt::Debug>(what: &str, a: &[T], b: &[T]) -> Option<String> {
         let n = a.iter().zip(b).take_while(|(x, y)| x == y).count();
@@ -120,7 +113,6 @@ fn difference(a: &Drawn, b: &Drawn) -> String {
         .unwrap_or_else(|| format!("caret {:?} against fresh {:?}", a.caret, b.caret))
 }
 
-/// A new page on `text` in the window of `view`, with the selection `sel` as it is.
 fn reopen(view: &Entity<TextPage>, cx: &mut VisualTestContext, text: &str, sel: Selection) {
     view.update(cx, |v, cx| {
         *v = TextPage::new(text, cx);
@@ -130,7 +122,6 @@ fn reopen(view: &Entity<TextPage>, cx: &mut VisualTestContext, text: &str, sel: 
     cx.update(|window, cx| window.focus(&view.focus_handle(cx), cx));
 }
 
-/// Text that moves blocks into and out of lists, opens and closes quotes, adds blank lines, and adds settings, TODO keywords, tags, and drawer fences.
 const INSERTIONS: [&str; 18] = [
     "#+author: x\n",
     "#+TODO: NEXT | DONE\n",
@@ -152,14 +143,12 @@ const INSERTIONS: [&str; 18] = [
     "  - item\n",
 ];
 
-/// Settings blocks to start a note with: a title, keys, a date, file tags, and the file's property drawer.
 const SETTINGS: [&str; 3] = [
     "#+title: Trip\n#+author: me\n#+date: <2026-11-28 Sat>\n#+filetags: :a:bb:\n\n",
     ":PROPERTIES:\n:ID: 1\n:END:\n#+title: A title long enough to wrap onto a second row of the column when it opens\n",
     "#+author: me\n\n#+filetags: :one:two:three:four:five:six:seven:eight:nine:ten:eleven:twelve:\n",
 ];
 
-/// A note of pieces that put the page to work: a settings block, links and date pills, lists with blank lines in them, nested quotes, long code blocks with rows of their own height, runs of short paragraphs that take a long code block thousands of pixels down, headings with tags and property drawers, wrapping paragraphs, and excerpts of real Org.
 fn document(rng: &mut Rng, seeds: &[String]) -> String {
     let mut out = String::new();
     if rng.one_in(2) {
@@ -189,14 +178,12 @@ fn document(rng: &mut Rng, seeds: &[String]) -> String {
     out
 }
 
-/// `s` typed on `model` a character at a time, as input reaches the page.
 fn typed(model: &mut TextEditor, s: &str) {
     for c in s.chars() {
         model.type_text(c.encode_utf8(&mut [0; 4]));
     }
 }
 
-/// Backspace or Delete on the page and on `model`, half the time at the start of a line, where it takes indentation, markers, and blank lines.
 fn delete(
     rng: &mut Rng,
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
@@ -222,7 +209,6 @@ fn delete(
     format!("{key} at {}", model.sel.head)
 }
 
-/// One random action on the page, as a person makes it, and the same on `model`, the editor alone.
 fn act(
     rng: &mut Rng,
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
@@ -298,7 +284,6 @@ fn act(
     }
 }
 
-/// What is wrong with the page's layout whatever a fresh page draws: a setting's value outside the value column, or heading tags that do not end at the column's edge.
 fn misplaced(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Option<String> {
     let (values, tags, width) = view.read_with(cx, |v, _| {
         (v.setting_value_xs(), v.heading_tag_ends(), v.column_width())
@@ -356,7 +341,6 @@ fn a_page_laid_out_again_draws_what_a_fresh_page_draws() {
     }
 }
 
-/// `text` typed into at `at`, or Backspace, Left, or Right pressed, against a fresh page on the text and selection the editor alone leaves, after each of `keys`.
 fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
     let (mut a, mut b) = (app(), app());
     let (view, cx) = open(&mut a, text);

@@ -1,4 +1,3 @@
-//! A tab's page: its name, a filter, the list or the tree, and New note and New folder, above its notes.
 use super::history::Listing;
 pub(super) use super::notebook_tree::NotebookEvent;
 use super::notebook_tree::NotebookTree;
@@ -24,7 +23,6 @@ pub struct NotebookPage {
 impl EventEmitter<NotebookEvent> for NotebookPage {}
 
 impl NotebookPage {
-    /// The page as `listing` left it: its filter, the tree or the list, and the row selected.
     pub fn new(listing: Listing, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let spine = tabs::spine(cx);
         let reach = tabs::find(&listing.tab, &spine).reach(&spine);
@@ -47,7 +45,6 @@ impl NotebookPage {
         }
     }
 
-    /// The page as it is now, for the trail to put back.
     pub fn listing(&self, cx: &App) -> Listing {
         match &self.tree {
             Some(tree) => tree.read(cx).listing(cx),
@@ -55,7 +52,6 @@ impl NotebookPage {
         }
     }
 
-    /// Give the keys to the list, or to the filter while the list is empty.
     pub fn focus(page: &Entity<Self>, window: &mut Window, cx: &mut App) {
         if let Some(tree) = page.read(cx).tree.clone() {
             NotebookTree::focus(&tree, window, cx);

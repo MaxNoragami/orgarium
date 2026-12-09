@@ -1,4 +1,3 @@
-//! The dashboard: a window shows it, opens a recent note in its place, and Back, Forward, and Home move between them.
 use super::frame::{Frame, Shown};
 use super::header::Control;
 use super::registry::set_recent_file_for_test;
@@ -9,7 +8,6 @@ use runtime::CanonicalPath;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// A dashboard window, with the recent notes `notes` lists, newest first, each at its caret.
 fn dashboard<'a>(
     app: &'a mut TestAppContext,
     root: &Path,
@@ -31,7 +29,6 @@ fn dashboard<'a>(
     (frame, cx)
 }
 
-/// What the window shows: a note's path, or none for the dashboard.
 fn shown(cx: &mut VisualTestContext) -> Option<PathBuf> {
     let frame = frame(cx);
     cx.update(|_, cx| {
@@ -40,7 +37,6 @@ fn shown(cx: &mut VisualTestContext) -> Option<PathBuf> {
     })
 }
 
-/// The dashboard's rows, by title, and the selected one's id.
 fn rows(cx: &mut VisualTestContext) -> (Vec<SharedString>, Option<SharedString>) {
     let frame = frame(cx);
     cx.update(|_, cx| {
@@ -190,7 +186,6 @@ fn showing_the_dashboard_brings_forward_a_window_that_shows_it_or_opens_one() {
     assert_eq!(count(cx), 2, "and then that one comes forward");
 }
 
-/// The title of the recent note selected.
 fn selected_row(cx: &mut VisualTestContext) -> Option<String> {
     let frame = frame(cx);
     cx.update(|_, cx| {

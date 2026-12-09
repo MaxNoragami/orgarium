@@ -1,4 +1,3 @@
-//! An anchored list of choices, the chosen one in its tint as a fill, and a menu of commands at a point.
 use crate::{Close, Down, Palette, Pick, Probed, Up, button::Button, raised};
 use gpui::{
     AnyElement, Context, Div, EventEmitter, FocusHandle, Hsla, InteractiveElement, IntoElement,
@@ -6,7 +5,6 @@ use gpui::{
     Styled, Window, anchored, deferred, px,
 };
 
-/// A popover at `at` holding `list`, the caller's focused list of choices.
 pub fn popover(
     list: Stateful<Div>,
     at: Point<Pixels>,
@@ -33,7 +31,6 @@ pub fn popover(
     .into_any_element()
 }
 
-/// A row of a menu: `on` is the current value, `pointed` the keyboard's.
 pub fn choice(
     label: SharedString,
     tint: (Hsla, Hsla),
@@ -51,8 +48,6 @@ pub fn choice(
         .justify_start()
 }
 
-/// A command in a menu, named `menu-{label}`. A disabled one is drawn
-/// muted and takes no click.
 pub fn command(label: SharedString, enabled: bool, pointed: bool, palette: Palette) -> Button {
     let id = SharedString::from(format!("menu-{label}"));
     Button::new(id, label, palette)
@@ -63,16 +58,12 @@ pub fn command(label: SharedString, enabled: bool, pointed: bool, palette: Palet
         .justify_start()
 }
 
-/// What the person did with a [`Commands`] menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuEvent {
-    /// The command at this index, by click, Enter, or Space.
     Picked(usize),
-    /// Escape, or a press outside the menu.
     Closed,
 }
 
-/// A menu of commands at a point, with the keys while it is open: Up and Down point, Enter picks, Escape closes.
 pub struct Commands {
     name: &'static str,
     items: Vec<(SharedString, bool)>,
@@ -85,7 +76,6 @@ pub struct Commands {
 impl EventEmitter<MenuEvent> for Commands {}
 
 impl Commands {
-    /// A menu named `name` of `items`, each a label and whether it can be picked, opened at `at` with the keys.
     pub fn new(
         name: &'static str,
         items: Vec<(SharedString, bool)>,
@@ -113,7 +103,6 @@ impl Commands {
         }
     }
 
-    /// Point at the next command that can be picked, `by` one either way, wrapping.
     fn point(&mut self, by: isize, cx: &mut Context<Self>) {
         let n = self.items.len() as isize;
         let mut at = self

@@ -1,9 +1,8 @@
-//! What we read in a document, printed as `element.el` prints what Emacs's `org-element` reads.
 use org_model::{AtomKind, Block, BlockKind, LiteralKind, MarkKind};
 use org_syntax::spans::{Opaque, Span, SpanKind};
 use std::ops::Range;
 
-/// Whitespace runs as one space, trimmed, and U+200B made visible, as `element-show` does.
+/// As `element-show`.
 fn show(s: &str) -> String {
     let mut out = String::new();
     for (n, part) in s
@@ -49,7 +48,7 @@ fn type_name(kind: &SpanKind) -> &'static str {
     }
 }
 
-/// A document's places as Emacs counts them: from 1, in characters.
+/// Emacs counts places from 1, in characters.
 pub struct Places(Vec<usize>);
 
 impl Places {
@@ -117,7 +116,6 @@ fn objects(
     plain(from, range.end, out);
 }
 
-/// Objects in `s[range]`, found as the page finds them.
 fn objects_in(s: &str, at: At, range: Range<usize>, text: bool, out: &mut Vec<String>) {
     let at = at.plus(range.start);
     let part = &s[range];
@@ -131,7 +129,6 @@ fn objects_in(s: &str, at: At, range: Range<usize>, text: bool, out: &mut Vec<St
     );
 }
 
-/// The element `block` is, in `org-element` terms, or `None` for one Emacs reads as no element we print.
 fn element(block: &Block) -> Option<&'static str> {
     Some(match &block.kind {
         BlockKind::Heading(_) => "headline",
@@ -168,7 +165,6 @@ fn element(block: &Block) -> Option<&'static str> {
     })
 }
 
-/// Lines for one block: its element, then its objects.
 fn block(b: &Block, at: At, out: &mut Vec<String>) {
     let src = b.source.as_str();
     match &b.kind {
@@ -218,7 +214,6 @@ fn block(b: &Block, at: At, out: &mut Vec<String>) {
     }
 }
 
-/// The tag of a description item whose text starts at `start`, as `term :: `, and where the rest starts.
 fn item_tag(src: &str, start: usize) -> (Option<Range<usize>>, usize) {
     let line_end = src[start..].find('\n').map_or(src.len(), |n| start + n);
     let line = &src[start..line_end];
@@ -238,7 +233,6 @@ fn item_tag(src: &str, start: usize) -> (Option<Range<usize>>, usize) {
     (Some(start..tag_end), text)
 }
 
-/// Objects in each cell of a table line; a rule or a formula line has none.
 fn table_row(line: &str, at: At, out: &mut Vec<String>) {
     let row = line.trim_start();
     if !row.starts_with('|') || row.starts_with("|-") {
@@ -260,7 +254,6 @@ fn table_row(line: &str, at: At, out: &mut Vec<String>) {
     }
 }
 
-/// What `element.el` prints for `src`, from our parse.
 pub fn ours(src: &str) -> String {
     let mut out = Vec::new();
     let places = Places::of(src);

@@ -1,4 +1,3 @@
-//! A page in a test window, with the platform's real text shaping.
 #![allow(dead_code)]
 pub mod pick;
 pub mod speed;
@@ -19,7 +18,6 @@ pub fn open<'a>(
     open_with(cx, org, cfg!(target_os = "macos"))
 }
 
-/// A page with the key bindings of macOS, or of Linux.
 pub fn open_with<'a>(
     cx: &'a mut TestAppContext,
     org: &str,
@@ -34,7 +32,6 @@ pub fn open_with<'a>(
     (view, vcx)
 }
 
-/// A new page on `org` in the window of `view`, focused and laid out: one window for many cases.
 pub fn reload(view: &Entity<note_page::TextPage>, cx: &mut VisualTestContext, org: &str) {
     view.update(cx, |v, cx| {
         *v = note_page::TextPage::new(org.to_owned(), cx);
@@ -44,7 +41,6 @@ pub fn reload(view: &Entity<note_page::TextPage>, cx: &mut VisualTestContext, or
     cx.run_until_parked();
 }
 
-/// What breaks the controls rule in the last frame: a control outside the window, under 24 px, covering another beside it, or showing a character as an icon.
 pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
     cx.run_until_parked();
     let window = cx.update(|window, _| window.viewport_size());
@@ -91,7 +87,6 @@ pub fn control_problems(cx: &mut VisualTestContext) -> Vec<String> {
     out
 }
 
-/// WCAG contrast of `fg`, laid over `bg` by its alpha, against `bg` (taken as opaque).
 pub fn contrast(fg: gpui::Hsla, bg: gpui::Hsla) -> f32 {
     let (f, b) = (gpui::Rgba::from(fg), gpui::Rgba::from(bg));
     let lin = |c: f32| {
@@ -108,7 +103,6 @@ pub fn contrast(fg: gpui::Hsla, bg: gpui::Hsla) -> f32 {
     (a.max(c) + 0.05) / (a.min(c) + 0.05)
 }
 
-/// The marks painted in the last frame, in painting order: the item's name and the mark. A mark painted twice is there twice.
 pub fn drawn_marks(cx: &mut VisualTestContext) -> Vec<(gpui::SharedString, ui_kit::probe::Mark)> {
     cx.run_until_parked();
     cx.update(|_, cx| {
@@ -118,13 +112,11 @@ pub fn drawn_marks(cx: &mut VisualTestContext) -> Vec<(gpui::SharedString, ui_ki
     })
 }
 
-/// Put the caret at `at` and lay the page out.
 pub fn put_caret(view: &Entity<note_page::TextPage>, cx: &mut VisualTestContext, at: usize) {
     view.update(cx, |v, cx| v.set_caret(at, cx));
     cx.run_until_parked();
 }
 
-/// Each block's height, top to bottom.
 pub fn block_heights(
     view: &Entity<note_page::TextPage>,
     cx: &mut VisualTestContext,
@@ -132,7 +124,6 @@ pub fn block_heights(
     view.read_with(cx, |v, _| v.block_boxes().iter().map(|b| b.1).collect())
 }
 
-/// The line of `org` that holds the caret.
 pub fn caret_line(
     view: &Entity<note_page::TextPage>,
     cx: &mut VisualTestContext,
@@ -142,7 +133,6 @@ pub fn caret_line(
     org[..head].matches('\n').count()
 }
 
-/// The bars of the calendar's band painted in the last frame.
 pub fn drawn_band(cx: &mut VisualTestContext) -> Vec<ui_kit::probe::Bar> {
     cx.run_until_parked();
     cx.update(|_, cx| {
@@ -152,7 +142,6 @@ pub fn drawn_band(cx: &mut VisualTestContext) -> Vec<ui_kit::probe::Bar> {
     })
 }
 
-/// Relative luminance, as WCAG defines it.
 pub fn luminance(c: gpui::Hsla) -> f32 {
     let c = gpui::Rgba::from(c);
     let lin = |c: f32| {
@@ -165,17 +154,11 @@ pub fn luminance(c: gpui::Hsla) -> f32 {
     0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
 }
 
-/// The least a keyboard fill stands off what it sits on: the step from the
-/// paper to the calendar's band, the faintest fill that already says something.
 pub fn keyboard_step() -> f32 {
     let p = note_page::style::palette();
     contrast(ui_kit::calendar::shades(&p).band, p.paper)
 }
 
-/// What breaks the rules for marks in the last frame: text under 4.5:1 on
-/// its fill, a ring under 3:1, a keyboard fill under the band's step, a
-/// chosen fill that is not darker than its ground or has a border, or an
-/// item with two marks of any kind, rings included.
 pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
     use ui_kit::probe::Why;
     let marks = drawn_marks(cx);
@@ -221,7 +204,6 @@ pub fn mark_problems(cx: &mut VisualTestContext) -> Vec<String> {
     out
 }
 
-/// The marks on `name` in the last frame, after checking every mark drawn.
 pub fn marks_on(cx: &mut VisualTestContext, name: &str) -> Vec<ui_kit::probe::Mark> {
     let problems = mark_problems(cx);
     assert!(problems.is_empty(), "{problems:#?}");
@@ -232,7 +214,6 @@ pub fn marks_on(cx: &mut VisualTestContext, name: &str) -> Vec<ui_kit::probe::Ma
         .collect()
 }
 
-/// The targets the page asks to open.
 pub fn events(
     view: &Entity<note_page::TextPage>,
     cx: &mut VisualTestContext,

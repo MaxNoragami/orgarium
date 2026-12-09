@@ -1,4 +1,3 @@
-//! The spine's commands: a tab's menu, on a right click, and the "+" tab that lists one more notebook.
 use super::frame::Frame;
 use super::tabs::{self, Key};
 use gpui::{
@@ -16,7 +15,6 @@ enum Command {
     Remove,
 }
 
-/// A tab's menu, open, and the tab it is for with its folder.
 pub(super) struct TabMenu {
     pub menu: Entity<Commands>,
     tab: Key,
@@ -26,7 +24,6 @@ pub(super) struct TabMenu {
 }
 
 impl Frame {
-    /// Show the commands of `tab`, at `at`.
     pub(super) fn tab_menu(
         &mut self,
         tab: Key,
@@ -107,7 +104,6 @@ impl Frame {
         cx.notify();
     }
 
-    /// Take the notebook at `root` off the list; its folder stays. If the window shows its page, Home shows instead.
     fn unlist(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let task = super::notebooks::unlist(root.clone(), cx);
         self.work = Some(cx.spawn_in(window, async move |this, cx| {
@@ -128,7 +124,6 @@ impl Frame {
         }));
     }
 
-    /// The "+" tab: ask the OS for a folder, list it as a notebook, and show its page.
     pub(super) fn add_notebook(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -146,7 +141,6 @@ impl Frame {
         }));
     }
 
-    /// List `folder` as a notebook and show its page.
     pub(super) fn list_folder(
         &mut self,
         folder: PathBuf,

@@ -1,4 +1,3 @@
-//! Back and forward through the screens a window showed, as in a browser.
 use super::doc::{LoadedNote, load_note};
 use super::registry::focus_open_note;
 use super::tabs::Key;
@@ -9,21 +8,18 @@ use notebook::{LinkTarget, parse_link};
 use runtime::{CanonicalPath, SaveError};
 use std::path::{Path, PathBuf};
 
-/// A note left, and the caret to put back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Visit {
     pub path: CanonicalPath,
     pub caret: usize,
 }
 
-/// Which way to move through the history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Back,
     Forward,
 }
 
-/// What a window shows, and what to put back on returning to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
     Note(Visit),
@@ -31,7 +27,6 @@ pub enum Screen {
     Notebook(Listing),
 }
 
-/// A tab's page as it was left: the tab, the filter typed, the tree or the list, and the row selected.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listing {
     pub tab: Key,
@@ -51,12 +46,12 @@ impl Listing {
     }
 }
 
-/// A move a note's view made on its own, which the window's trail records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Moved {
-    /// A link opened `to` in place of `from`.
-    Followed { from: Visit, to: Visit },
-    /// Back or Forward ended: it left `from` if it moved, and found the note gone if `gone`.
+    Followed {
+        from: Visit,
+        to: Visit,
+    },
     Stepped {
         step: Step,
         from: Option<Visit>,
@@ -64,7 +59,6 @@ pub enum Moved {
     },
 }
 
-/// What a window has shown, on GPUI Kit's browser-style history, whose last entry is what it shows now.
 pub struct Trail(History<Screen>);
 
 impl Trail {
@@ -81,7 +75,6 @@ impl Trail {
         }
     }
 
-    /// The screen one step away, without going there.
     pub fn next(&self, step: Step) -> Option<&Screen> {
         match step {
             Step::Back => self.0.entries().rev().nth(1),
@@ -89,18 +82,15 @@ impl Trail {
         }
     }
 
-    /// Replace the current screen in place (e.g. after trashing the open note).
     pub fn replace_current(&mut self, screen: Screen) {
         self.0.replace_current(screen);
     }
 
-    /// Left `from`, as it was then, for `to`: what was ahead is dropped.
     pub fn followed(&mut self, from: Screen, to: Screen) {
         self.0.replace_current(from);
         self.0.push(to);
     }
 
-    /// Left `from`, as it was then, one step either way.
     pub fn stepped(&mut self, step: Step, from: Screen) {
         self.0.replace_current(from);
         match step {
@@ -109,10 +99,8 @@ impl Trail {
         }
     }
 
-    /// Drop the screen one step away, which is gone.
     pub fn forget(&mut self, step: Step) {
         let (behind, ahead) = (self.0.entries().len(), self.0.forward_entries().len());
-        // `retain` sees the screens from the first to the current, then those ahead from the furthest to the nearest.
         let gone = match step {
             Step::Back if behind > 1 => behind - 2,
             Step::Forward if ahead > 0 => behind + ahead - 1,
@@ -125,7 +113,6 @@ impl Trail {
         });
     }
 
-    /// Rewrite any note/notebook paths in the history when `from` moves to `to`.
     pub fn moved(&mut self, from: &Path, to: &Path) {
         let remap_screen = |s: &Screen| match s {
             Screen::Note(v) => match notebook::remap_path(v.path.as_path(), from, to) {
@@ -161,13 +148,11 @@ impl Trail {
         self.0 = next;
     }
 
-    /// Drop every note entry at or under `path` (e.g. after moving it to the trash).
     pub fn forget_under(&mut self, path: &Path) {
         self.0
             .retain(|s| !matches!(s, Screen::Note(v) if v.path.as_path().starts_with(path)));
     }
 
-    /// The screens behind and ahead, the nearest last in each.
     #[cfg(test)]
     pub fn stacks(&self) -> (Vec<&Screen>, Vec<&Screen>) {
         let behind = self.0.entries().len().saturating_sub(1);
@@ -184,7 +169,6 @@ enum NavKind {
 
 impl EventEmitter<Moved> for Shell {}
 
-/// A failure the note's view reports, such as a link with no note or a note that could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failed(pub String);
 
@@ -228,17 +212,14 @@ impl Shell {
         }
     }
 
-    /// Follow a link: notes open here asynchronously (or focus the window that already owns them).
     pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(NavKind::Follow(target.to_owned()), window, cx);
     }
 
-    /// Open the note at `path` here, as a link to it would.
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(NavKind::Open(path), window, cx);
     }
 
-    /// Go back or forward to the note `to`, for the window, which hears how it went as [`Moved::Stepped`].
     pub fn step_to(&mut self, step: Step, to: Visit, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(NavKind::Step(step, to), window, cx);
     }
@@ -278,7 +259,6 @@ impl Shell {
         }));
     }
 
-    /// Focus the window that shows `to` by now, or else open it here unless this window can no longer leave `from`.
     fn finish_nav(
         &mut self,
         from: Leaving,
@@ -295,7 +275,6 @@ impl Shell {
         }
         let (mut moved, mut gone) = (false, false);
         match read {
-            // `still_at` and the focus above leave only a missing ID to fail on, which `commit_open` reports.
             Ok(loaded) => moved = self.commit_open(loaded, to.arrival, window, cx).is_ok(),
             Err(e) => {
                 self.fail(super::shown::open_error(to.path.as_path(), &e), cx);
@@ -319,14 +298,12 @@ impl Shell {
     }
 }
 
-/// Where a navigation leaves: the note, the page revision flushed before leaving, and the visit to return to.
 struct Leaving {
     path: CanonicalPath,
     rev: u64,
     here: Visit,
 }
 
-/// Where a navigation goes: the note, where its caret lands, and the history step it takes, if any.
 struct Going {
     path: CanonicalPath,
     arrival: Arrival,

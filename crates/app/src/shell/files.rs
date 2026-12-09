@@ -1,4 +1,3 @@
-//! Coordinated file operations across disk, DocumentStore, live Notebooks, open windows, and links.
 use super::dashboard::Dashboard;
 use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
@@ -23,7 +22,6 @@ pub(super) fn name_new_note(
     (!name.is_empty()).then(|| create_named_note(root, dir, name.to_owned(), cx))
 }
 
-/// Create a new note named `name` in `dir` (with a matching `#+title:` line) and record it in the live index.
 fn create_named_note(
     root: PathBuf,
     dir: PathBuf,
@@ -45,7 +43,6 @@ fn create_named_note(
     })
 }
 
-/// Create a new folder in `dir` and record it in the live index immediately.
 pub(super) fn create_folder(
     root: PathBuf,
     dir: PathBuf,
@@ -67,7 +64,6 @@ pub(super) fn create_folder(
     })
 }
 
-/// Set or insert `#+title:` for a note without renaming its file on disk. Works on open and closed notes.
 pub(super) fn rename_title(
     root: PathBuf,
     path: PathBuf,
@@ -139,7 +135,6 @@ async fn apply_title_update(
     Ok(())
 }
 
-/// Rename a file or folder on disk without changing `#+title:`, rewriting `file:` links and rebinding open windows.
 pub(super) fn rename_file(
     root: PathBuf,
     path: PathBuf,
@@ -158,7 +153,6 @@ pub(super) fn rename_file(
     })
 }
 
-/// Move a note or folder from `from` to `to`, handling open notes, index, history, recent notes, and `file:` links.
 pub(super) fn move_path(
     root: PathBuf,
     from: PathBuf,
@@ -222,7 +216,6 @@ async fn move_path_async(
     Ok(())
 }
 
-/// Queue disk-written `paths` through the serialized refresh pipeline of every covering live notebook.
 async fn refresh_indexed(root: Option<&Path>, paths: Vec<PathBuf>, cx: &mut AsyncApp) {
     let waiters: Vec<_> = cx.update(|cx| {
         live_notebooks(cx)
@@ -298,7 +291,6 @@ fn rewrite_open_links(
     }
 }
 
-/// Move a note or folder to the trash, even if open: navigates affected windows away and cleans up store/index/recent.
 pub(super) fn trash_path(root: PathBuf, path: PathBuf, cx: &mut App) -> Task<Result<(), String>> {
     cx.spawn(async move |cx| {
         let open_under = cx.update(|cx| store(cx).read(cx).open_paths_under(&path));
@@ -332,7 +324,6 @@ pub(super) fn trash_path(root: PathBuf, path: PathBuf, cx: &mut App) -> Task<Res
     })
 }
 
-/// Broadcast a moved path to every open window (history, open note, notebook pages, drawers).
 fn notify_path_moved(from: &Path, to: &Path, cx: &mut App) {
     for w in cx.windows() {
         if let Some(frame) = w.downcast::<Frame>() {
@@ -341,7 +332,6 @@ fn notify_path_moved(from: &Path, to: &Path, cx: &mut App) {
     }
 }
 
-/// Broadcast a trashed path to every open window, navigating affected windows cleanly away.
 fn notify_path_removed(path: &Path, root: &Path, cx: &mut App) {
     for w in cx.windows() {
         if let Some(frame) = w.downcast::<Frame>() {
@@ -352,7 +342,6 @@ fn notify_path_removed(path: &Path, root: &Path, cx: &mut App) {
     }
 }
 
-/// Refresh every open Dashboard screen and Home drawer so recent notes stay live.
 pub(super) fn refresh_dashboards(cx: &mut App) {
     for w in cx.windows() {
         if let Some(frame) = w.downcast::<Frame>() {

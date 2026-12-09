@@ -1,9 +1,7 @@
-//! Pure synchronous per-note sync state machine with one serialized I/O slot and monotonic op IDs.
 use crate::io::ContentHash;
 use std::fmt;
 use std::sync::Arc;
 
-/// Snapshot of a note's state on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiskState {
     Present { text: Arc<str>, hash: ContentHash },
@@ -19,14 +17,12 @@ impl DiskState {
     }
 }
 
-/// Write mode: normal hash-checked save or forced overwrite ("Keep mine").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveMode {
     Normal,
     Force,
 }
 
-/// High-level synchronization phase of an open note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
     Synced,
@@ -35,7 +31,6 @@ pub enum Phase {
     Error(String),
 }
 
-/// Why a save or leave operation failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {
     Leased,
@@ -53,7 +48,6 @@ impl fmt::Display for SaveError {
     }
 }
 
-/// Active disk operation slot; at most one read or write runs at a time per note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IoSlot {
     Idle,
@@ -68,7 +62,6 @@ pub enum IoSlot {
     },
 }
 
-/// Events fed into [`NoteState::apply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     Edited { rev: u64 },
@@ -80,7 +73,6 @@ pub enum Input {
     IoDone { op_id: u64, outcome: IoOutcome },
 }
 
-/// Result returned from a disk read or write operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IoOutcome {
     WriteOk {
@@ -95,7 +87,6 @@ pub enum IoOutcome {
     Aborted,
 }
 
-/// Side effects requested by [`NoteState::apply`] and executed by the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     ArmDebounce,
@@ -127,7 +118,6 @@ pub enum Effect {
     NotifyPhase,
 }
 
-/// Pure per-note synchronization state machine.
 #[derive(Clone, Debug)]
 pub struct NoteState {
     pub epoch: u64,
@@ -158,7 +148,6 @@ impl NoteState {
         }
     }
 
-    /// Re-initialize on reopen while keeping `op_seq` so stale completions stay rejected.
     pub fn reset(&mut self, base: DiskState, rev: u64) {
         self.epoch += 1;
         (self.base, self.live_rev, self.saved_rev, self.leased) = (base, rev, rev, false);
@@ -166,8 +155,6 @@ impl NoteState {
             (Phase::Synced, IoSlot::Idle, None, false);
     }
 
-    /// Clear any in-flight read after this note's file moved to a new path, bumping `op_seq`
-    /// so stale completions for the old path are ignored.
     pub fn rebound(&mut self) {
         self.op_seq += 1;
         if matches!(self.io, IoSlot::Reading { .. }) {
@@ -187,7 +174,6 @@ impl NoteState {
             && self.pending_save.is_none()
     }
 
-    /// Advance the state machine by one `input` and return the effects to execute.
     pub fn apply(&mut self, input: Input) -> Vec<Effect> {
         let mut out = Vec::new();
         match input {

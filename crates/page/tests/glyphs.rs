@@ -1,13 +1,5 @@
-//! No control shows a character as an icon (docs/rendering.org). The
-//! check reads the string and char literals of the kit, page and app
-//! sources, escapes decoded. A literal passed to a kit control, such as a
-//! button's text, label or detail, fails on a lone mark or one at its
-//! start or end, such as `×`, `+ Add` or `Type ▾`. Any other literal fails
-//! on an arrow, shape or sign at its start or end, such as `↻ weekly`;
-//! prose such as `2 × 3` passes.
 use std::path::{Path, PathBuf};
 
-/// Calls whose text is a control's content.
 const CONTROL_CALLS: [&str; 7] = [
     "Button::new",
     "label",
@@ -18,7 +10,6 @@ const CONTROL_CALLS: [&str; 7] = [
     "Dropdown::new",
 ];
 
-/// Literals allowed to use a character as an icon: the file, the literal, and why.
 const EXCEPTIONS: [(&str, &str, &str); 2] = [
     (
         "page/src/dates.rs",
@@ -32,7 +23,6 @@ const EXCEPTIONS: [(&str, &str, &str); 2] = [
     ),
 ];
 
-/// A literal: its line, whether it is inside a call to a kit control, and its text.
 #[derive(Debug)]
 struct Literal {
     line: usize,
@@ -40,7 +30,6 @@ struct Literal {
     text: String,
 }
 
-/// The value of the escape after a backslash at `chars[i]`, and the index after it.
 fn escape(chars: &[char], i: usize) -> (Option<char>, usize) {
     match chars.get(i) {
         Some('n') => (Some('\n'), i + 1),
@@ -74,7 +63,6 @@ fn escape(chars: &[char], i: usize) -> (Option<char>, usize) {
     }
 }
 
-/// The name called by a `(` at `chars[i]`: the path just before it, such as `ui_kit::Button::new`.
 fn callee(chars: &[char], i: usize) -> String {
     let mut k = i;
     while k > 0 && (chars[k - 1].is_alphanumeric() || "_:!".contains(chars[k - 1])) {
@@ -83,14 +71,12 @@ fn callee(chars: &[char], i: usize) -> String {
     chars[k..i].iter().collect()
 }
 
-/// Whether a call to `name` makes a control's content.
 fn is_control(name: &str) -> bool {
     CONTROL_CALLS
         .iter()
         .any(|c| name == *c || name.ends_with(&format!("::{c}")))
 }
 
-/// A quoted string whose opening `"` is at `chars[i]`: its text, escapes decoded, and the index of its closing `"`.
 fn string_at(chars: &[char], mut i: usize) -> (String, usize) {
     let mut text = String::new();
     i += 1;
@@ -107,7 +93,6 @@ fn string_at(chars: &[char], mut i: usize) -> (String, usize) {
     (text, i)
 }
 
-/// A raw string whose `r` is at `chars[i]`: its text and the index of its last character, if it is one.
 fn raw_at(chars: &[char], i: usize) -> Option<(String, usize)> {
     let hashes = chars[i + 1..].iter().take_while(|c| **c == '#').count();
     if chars.get(i + 1 + hashes) != Some(&'"') {
@@ -123,7 +108,6 @@ fn raw_at(chars: &[char], i: usize) -> Option<(String, usize)> {
     Some((chars[start..end].iter().collect(), end + close.len() - 1))
 }
 
-/// A char literal whose `'` is at `chars[i]`: its character and the index of its closing `'`; a lifetime is none.
 fn char_at(chars: &[char], i: usize) -> Option<(String, usize)> {
     let (ch, end) = match chars.get(i + 1) {
         Some('\\') => escape(chars, i + 2),
@@ -133,7 +117,6 @@ fn char_at(chars: &[char], i: usize) -> Option<(String, usize)> {
     (chars.get(end) == Some(&'\'')).then(|| (ch.map(String::from).unwrap_or_default(), end))
 }
 
-/// The string and char literals of Rust source `src`, outside comments.
 fn literals(src: &str) -> Vec<Literal> {
     let chars: Vec<char> = src.chars().collect();
     let (mut out, mut calls, mut i) = (Vec::new(), Vec::<String>::new(), 0);
@@ -181,7 +164,6 @@ fn literals(src: &str) -> Vec<Literal> {
     out
 }
 
-/// `text` with each format placeholder, such as `{}` or `{shown}`, read as a word: it stands for a value.
 fn values_as_words(text: &str) -> String {
     let mut out = String::new();
     let mut inside = false;
@@ -199,7 +181,6 @@ fn values_as_words(text: &str) -> String {
     out
 }
 
-/// The literals in `src`, a file at `path` under `crates/`, that use a character as an icon.
 fn glyphs(path: &str, src: &str) -> Vec<String> {
     literals(src)
         .into_iter()

@@ -1,4 +1,3 @@
-//! Off-thread file I/O, SHA-256 hashing, and crash-atomic saves with best-effort conflict detection.
 use crate::CanonicalPath;
 use crate::note_state::{DiskState, IoOutcome, SaveMode};
 use gpui::{App, BackgroundExecutor, Task};
@@ -12,7 +11,6 @@ use std::time::SystemTime;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Run a blocking filesystem operation off the UI thread (or on GPUI's test dispatcher under test support).
 pub async fn unblock<T: Send + 'static>(
     bg: &BackgroundExecutor,
     f: impl FnOnce() -> T + Send + 'static,
@@ -29,13 +27,11 @@ pub async fn unblock<T: Send + 'static>(
     }
 }
 
-/// Spawn a blocking filesystem operation off the UI thread and return a GPUI `Task`.
 pub fn spawn_io<T: Send + 'static>(cx: &App, f: impl FnOnce() -> T + Send + 'static) -> Task<T> {
     let bg = cx.background_executor().clone();
     cx.spawn(async move |_| unblock(&bg, f).await)
 }
 
-/// SHA-256 hash of a file's raw bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ContentHash([u8; 32]);
 
@@ -45,12 +41,10 @@ impl ContentHash {
     }
 }
 
-/// Hash raw file bytes with SHA-256.
 pub fn hash_bytes(bytes: &[u8]) -> ContentHash {
     ContentHash(Sha256::digest(bytes).into())
 }
 
-/// Read the note at `path`, returning `DiskState::Missing` when the file does not exist yet.
 pub fn read_note(path: &CanonicalPath) -> io::Result<DiskState> {
     match read_existing(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(DiskState::Missing),
@@ -58,7 +52,6 @@ pub fn read_note(path: &CanonicalPath) -> io::Result<DiskState> {
     }
 }
 
-/// Read an existing note at `path`, preserving `NotFound` errors for navigation and history.
 pub fn read_existing(path: &CanonicalPath) -> io::Result<DiskState> {
     let text = fs::read_to_string(path.as_path())?;
     let hash = hash_bytes(text.as_bytes());
@@ -68,7 +61,6 @@ pub fn read_existing(path: &CanonicalPath) -> io::Result<DiskState> {
     })
 }
 
-/// Read a note into an [`IoOutcome`] for [`NoteState`].
 pub(crate) fn read_outcome(path: &CanonicalPath) -> IoOutcome {
     match read_note(path) {
         Ok(disk) => IoOutcome::ReadOk(disk),
@@ -76,7 +68,6 @@ pub(crate) fn read_outcome(path: &CanonicalPath) -> IoOutcome {
     }
 }
 
-/// Write a note in `mode` and return the resulting [`IoOutcome`] for [`NoteState`].
 pub(crate) fn write_outcome(
     path: &CanonicalPath,
     base: Option<ContentHash>,
@@ -124,7 +115,6 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
     })
 }
 
-/// Atomically write `text` to `path` if disk still matches `expected_base`; returns `Ok(hash)` or `Err(disk_state)`.
 pub fn compare_and_write(
     path: &CanonicalPath,
     expected_base: Option<ContentHash>,
@@ -276,7 +266,6 @@ fn commit_temp(tmp: &Path, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Write `bytes` to an exclusive temp file beside `path`, sync it, rename into place, and sync its parent.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = stage_temp(path, bytes)?;
     commit_temp(&tmp, path)

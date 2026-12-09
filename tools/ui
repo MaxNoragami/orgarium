@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+UI=$ROOT/target/ui
+SESSION=$UI/session
+XVFB_WHO=ui
+. "$ROOT/tools/xvfb.sh"
+
+usage() {
+	cat <<'EOF'
+tools/ui drives the real app in a private Xvfb display. Everything lives in target/ui/.
+
+  tools/ui start [--size WxH] [--config FILE] [--recent FILE] [NOTE]
+                                  build and start the app (default 1100x760)
+  tools/ui click X Y [BUTTON]     click; BUTTON 3 is right, 4 and 5 scroll
+  tools/ui move X Y               move the pointer
+  tools/ui drag X1 Y1 X2 Y2       drag with the left button
+  tools/ui key COMBO...           press keys: ctrl+n Return Escape alt+Home
+  tools/ui type TEXT              type text
+  tools/ui shot NAME [--crop WxH+X+Y] [--zoom N]
+                                  capture target/ui/NAME.png once the frame is still
+  tools/ui publish [-m MESSAGE] DIR FILE...
+                                  push PNGs from target/ui/ to DIR/ on the screenshots
+                                  branch and print their URLs
+  tools/ui stop                   stop the app and the display
+  tools/ui help                   show this
+EOF
+}
+
+fail() {
+	echo "ui: $*" >&2
+	exit 1
+}
+
+running() {
+	[ -f "$SESSION" ] && . "$SESSION" && kill -0 "$XVFB_PID" 2>/dev/null
+}
+
+need_session() {
+	running || fail "no session; run tools/ui start"
+	kill -0 "$APP_PID" 2>/dev/null || fail "the app has exited; see $UI/app.log"
+}
+
+xin() {
+	DISPLAY=":$XVFB_DISPLAY" python3 -I -B "$ROOT/tools/xin.py" "$@"
+}
+
+start() {
+	local size=1100x760 config="" recent="" note=()
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--size) size=${2:?--size needs WxH} && shift 2 ;;
+		--config) config=$(realpath "${2:?--config needs a file}") && shift 2 ;;
+		--recent) recent=$(realpath "${2:?--recent needs a file}") && shift 2 ;;
+		-*) fail "unknown option $1" ;;
+		*) note=("$(realpath "$1")") && shift ;;
+		esac
+	done
+	[[ $size =~ ^[0-9]+x[0-9]+$ ]] || fail "--size takes WxH, not $size"
+	if running; then fail "a session is running on :$XVFB_DISPLAY; run tools/ui stop"; fi
+	[ -f "$SESSION" ] && stop
+	(cd "$ROOT" && cargo build --bin orgarium)
+	rm -rf "$UI/env"
+	mkdir -p "$UI/env/config/orgarium" "$UI/env/state/orgarium" "$UI/env/run"
+	chmod 700 "$UI/env/run"
+	[ -z "$config" ] || cp "$config" "$UI/env/config/orgarium/config.toml"
+	[ -z "$recent" ] || cp "$recent" "$UI/env/state/orgarium/recent"
+	xvfb_start "$size" || exit 1
+	env -u WAYLAND_DISPLAY DISPLAY=":$XVFB_DISPLAY" ORGARIUM_STANDALONE=1 \
+		XDG_CONFIG_HOME="$UI/env/config" XDG_STATE_HOME="$UI/env/state" XDG_RUNTIME_DIR="$UI/env/run" \
+		setsid "${CARGO_TARGET_DIR:-$ROOT/target}/debug/orgarium" -f "${note[@]}" </dev/null >"$UI/app.log" 2>&1 &
+	printf 'XVFB_PID=%s\nXVFB_DISPLAY=%s\nAPP_PID=%s\nSIZE=%s\n' "$XVFB_PID" "$XVFB_DISPLAY" $! "$size" >"$SESSION"
+	. "$SESSION"
+	xvfb_wait_window "$APP_PID" orgarium || {
+		stop
+		fail "see $UI/app.log"
+	}
+	echo "ui: running on :$XVFB_DISPLAY at $size; log in $UI/app.log"
+}
+
+stop() {
+	[ -f "$SESSION" ] || return 0
+	. "$SESSION"
+	local pid
+	for pid in "$APP_PID" "$XVFB_PID"; do
+		kill "$pid" 2>/dev/null || continue
+		for _ in $(seq 50); do
+			kill -0 "$pid" 2>/dev/null || break
+			sleep 0.1
+		done
+		kill -9 "$pid" 2>/dev/null || true
+	done
+	if [ "$({ tr -d ' ' <"/tmp/.X$XVFB_DISPLAY-lock"; } 2>/dev/null)" = "$XVFB_PID" ]; then
+		rm -f "/tmp/.X$XVFB_DISPLAY-lock" "/tmp/.X11-unix/X$XVFB_DISPLAY"
+	fi
+	rm -f "$SESSION"
+}
+
+shot() {
+	local name=${1:?shot needs a NAME} crop="" zoom="" filter=""
+	shift
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--crop) crop=${2:?--crop needs WxH+X+Y} && shift 2 ;;
+		--zoom) zoom=${2:?--zoom needs N} && shift 2 ;;
+		*) fail "unknown option $1" ;;
+		esac
+	done
+	[[ $name =~ ^[A-Za-z0-9._-]+$ ]] || fail "a shot's name is letters, digits, dots, dashes and underscores"
+	if [ -n "$crop" ]; then
+		[[ $crop =~ ^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$ ]] || fail "--crop takes WxH+X+Y, not $crop"
+		filter="crop=${BASH_REMATCH[1]}:${BASH_REMATCH[2]}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}"
+	fi
+	if [ -n "$zoom" ]; then
+		[[ $zoom =~ ^[1-9][0-9]*$ ]] || fail "--zoom takes a whole number, not $zoom"
+		filter="${filter:+$filter,}scale=iw*$zoom:ih*$zoom:flags=neighbor"
+	fi
+	need_session
+	xin move $((${SIZE%x*} - 1)) $((${SIZE#*x} - 1))
+	xvfb_capture "$UI/${name%.png}.png" "$SIZE" "$filter" || exit 1
+	echo "$UI/${name%.png}.png"
+}
+
+publish() {
+	local message="" dir file path base blob tree commit repo urls=()
+	if [ "${1:-}" = -m ]; then
+		message=${2:?-m needs a MESSAGE}
+		shift 2
+	fi
+	dir=${1:?publish needs DIR and files}
+	shift
+	[ $# -gt 0 ] || fail "publish needs files"
+	[[ $dir =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && ! $dir =~ (^|/)\.\.?(/|$) ]] || fail "bad DIR $dir"
+	for file in "$@"; do
+		path=$(realpath -e "$file") || fail "no file $file"
+		[[ $path == "$UI"/* ]] || fail "$file is not under target/ui/"
+		[[ $path == *.png ]] || fail "$file is not a PNG"
+	done
+	cd "$ROOT"
+	git fetch -q origin screenshots
+	base=$(git rev-parse origin/screenshots)
+	GIT_INDEX_FILE=$(mktemp)
+	export GIT_INDEX_FILE
+	trap 'rm -f "$GIT_INDEX_FILE"' EXIT
+	git read-tree "$base"
+	for file in "$@"; do
+		blob=$(git hash-object -w "$file")
+		git update-index --add --cacheinfo "100644,$blob,$dir/$(basename "$file")"
+		urls+=("$dir/$(basename "$file")")
+	done
+	tree=$(git write-tree)
+	commit=$(git commit-tree "$tree" -p "$base" -m "${message:-Screenshots for $dir}")
+	git push -q origin "$commit:refs/heads/screenshots"
+	repo=$(git remote get-url origin | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')
+	for file in "${urls[@]}"; do
+		echo "https://raw.githubusercontent.com/$repo/screenshots/$file"
+	done
+}
+
+cmd=${1:-help}
+[ $# -gt 0 ] && shift
+case $cmd in
+start) start "$@" ;;
+stop) stop ;;
+click | move | drag | key | type)
+	need_session
+	xin "$cmd" "$@"
+	;;
+shot) shot "$@" ;;
+publish) publish "$@" ;;
+help | -h | --help) usage ;;
+*)
+	usage >&2
+	exit 1
+	;;
+esac

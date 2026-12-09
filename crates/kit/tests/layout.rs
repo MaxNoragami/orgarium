@@ -1,4 +1,3 @@
-//! A dropdown in a row taller than its button closes on a press anywhere off its button and list.
 mod support;
 use gpui::{
     Context, IntoElement, Modifiers, MouseButton, ParentElement, Render, Styled, TestAppContext,
@@ -7,7 +6,6 @@ use gpui::{
 use support::palette;
 use ui_kit::{Controls, Dropdown, Item};
 
-/// A dropdown in a row 160 px tall, which stretches what it holds.
 struct Tall;
 
 impl Render for Tall {

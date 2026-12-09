@@ -1,4 +1,3 @@
-//! A menu of commands: the keys point past those that cannot be picked, Enter picks, and Escape closes.
 mod support;
 use gpui::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,

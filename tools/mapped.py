@@ -1,9 +1,8 @@
-"""Exit 0 when the X display in $DISPLAY has a mapped top-level window larger than 50 px; 1 otherwise."""
+"""Exit 0 when the X display in $DISPLAY has a mapped top-level window larger than 50 px that is not a popup; 1 otherwise."""
 import ctypes as C
 import sys
 
 x = C.CDLL("libX11.so.6")
-x.XOpenDisplay.restype = C.c_void_p
 x.XDefaultRootWindow.restype = C.c_ulong
 x.XDefaultRootWindow.argtypes = [C.c_void_p]
 x.XQueryTree.argtypes = [C.c_void_p, C.c_ulong, C.POINTER(C.c_ulong), C.POINTER(C.c_ulong),
@@ -22,14 +21,21 @@ class Attrs(C.Structure):
 
 
 x.XGetWindowAttributes.argtypes = [C.c_void_p, C.c_ulong, C.POINTER(Attrs)]
-d = x.XOpenDisplay(None)
-if not d:
-    sys.exit(1)
-root, parent, kids, n = C.c_ulong(), C.c_ulong(), C.POINTER(C.c_ulong)(), C.c_uint()
-x.XQueryTree(d, x.XDefaultRootWindow(d), C.byref(root), C.byref(parent), C.byref(kids), C.byref(n))
-for i in range(n.value):
-    a = Attrs()
-    x.XGetWindowAttributes(d, kids[i], C.byref(a))
-    if a.map_state == 2 and a.width > 50 and a.height > 50:
-        sys.exit(0)
-sys.exit(1)
+x.XOpenDisplay.restype = C.c_void_p
+
+
+def windows(d):
+    root, parent, kids, n = C.c_ulong(), C.c_ulong(), C.POINTER(C.c_ulong)(), C.c_uint()
+    x.XQueryTree(d, x.XDefaultRootWindow(d), C.byref(root), C.byref(parent), C.byref(kids), C.byref(n))
+    found = []
+    for i in range(n.value):
+        a = Attrs()
+        x.XGetWindowAttributes(d, kids[i], C.byref(a))
+        if a.map_state == 2 and a.width > 50 and a.height > 50 and not a.override_redirect:
+            found.append(kids[i])
+    return found
+
+
+if __name__ == "__main__":
+    display = x.XOpenDisplay(None)
+    sys.exit(0 if display and windows(display) else 1)

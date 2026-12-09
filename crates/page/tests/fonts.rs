@@ -1,4 +1,3 @@
-//! Every face the page asks for is a face it ships: `style::face` gives each family, weight and slant a bundled face, and GPUI draws it from the bundled bytes, not from a system font of the same name.
 mod common;
 use gpui::{Font, FontStyle, FontWeight, font, px};
 use note_page::style::{self, BUNDLED, MONO, SANS, SERIF};
@@ -11,7 +10,6 @@ fn i16_at(b: &[u8], at: usize) -> i16 {
     i16::from_be_bytes([b[at], b[at + 1]])
 }
 
-/// Where table `tag` starts in an OpenType file.
 fn table(b: &[u8], tag: &[u8; 4]) -> usize {
     (0..u16_at(b, 4) as usize)
         .map(|n| 12 + 16 * n)
@@ -20,18 +18,16 @@ fn table(b: &[u8], tag: &[u8; 4]) -> usize {
         .expect("table")
 }
 
-/// A shipped face as its tables describe it.
 #[derive(Debug, PartialEq)]
 struct Face {
     family: String,
     weight: u16,
     italic: bool,
     units_per_em: u16,
-    /// Ascender and descender from `hhea`, x and cap height from `OS/2`, in font units.
     metrics: [i16; 4],
 }
 
-/// The family, as Windows names it (typographic family first), weight, slant and metrics of a font file.
+/// As Windows names it: typographic family first.
 fn face_of(b: &[u8]) -> Face {
     let name = table(b, b"name");
     let strings = name + u16_at(b, name + 4) as usize;

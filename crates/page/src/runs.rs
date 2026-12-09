@@ -1,4 +1,3 @@
-//! Text runs, pills, and labels for what a block shows.
 use crate::style::{self, BlockStyle};
 use chrono::NaiveDate;
 use gpui::{FontWeight, Hsla, Pixels, StrikethroughStyle, TextRun, UnderlineStyle, px};
@@ -27,7 +26,6 @@ pub struct PillSegment {
 #[derive(Clone, Debug)]
 pub struct Pill {
     pub range: Range<usize>,
-    /// Source range this pill stands for, counted from the block's start.
     pub source: Range<usize>,
     pub fg: Hsla,
     pub bg: Hsla,
@@ -107,7 +105,6 @@ fn date_part_at(segs: &[PillSegment], offset: usize) -> DatePart {
     DatePart::Sep
 }
 
-/// What a widget says on the page. The chips of a heading or a setting (state, priority, tags) are drawn beside its text, so they say nothing in the text.
 pub fn label(w: &Widget, beside: bool, today: NaiveDate) -> String {
     if let Some((text, _)) = date_layout(w, today) {
         return text;
@@ -126,7 +123,6 @@ pub fn label(w: &Widget, beside: bool, today: NaiveDate) -> String {
     }
 }
 
-/// What an inline object drawn as one piece says: an entity's character, a link's target, math's TeX.
 fn object_label(kind: &AtomKind, today: NaiveDate) -> String {
     match kind {
         AtomKind::Entity(name) => org_syntax::entity(name)
@@ -144,7 +140,6 @@ fn object_label(kind: &AtomKind, today: NaiveDate) -> String {
     }
 }
 
-/// The pastel behind a widget and its text color.
 pub fn colors(w: &Widget, today: NaiveDate) -> (Hsla, Hsla) {
     match w {
         Widget::Planning(PlanningKind::Closed, ..) => crate::chips::neutral(),
@@ -167,7 +162,6 @@ pub fn colors(w: &Widget, today: NaiveDate) -> (Hsla, Hsla) {
     }
 }
 
-/// Runs over `shown.text` from the block's style, the faces over it, and its widgets, in one sweep.
 pub fn runs(shown: &Shown, base: &BlockStyle, ctx: PillCtx) -> Vec<TextRun> {
     let len = shown.text.len();
     let mut cuts = vec![0, len];
@@ -278,7 +272,6 @@ fn run(
     }
 }
 
-/// The shown ranges set in code, in order and merged.
 pub fn code_ranges(shown: &Shown) -> Vec<Range<usize>> {
     merged_faces(shown, |f| {
         matches!(
@@ -310,13 +303,11 @@ fn merged_faces(shown: &Shown, pick: impl Fn(&Face) -> bool) -> Vec<Range<usize>
     out
 }
 
-/// Whether the character that ends at shown offset `d` is in `code`, from [`code_ranges`].
 pub fn code_at(code: &[Range<usize>], d: usize) -> bool {
     let k = code.partition_point(|r| r.end < d);
     code.get(k).is_some_and(|r| r.start < d && d <= r.end)
 }
 
-/// The shown ranges drawn on a pastel, with their colours, segments, and click actions.
 pub fn pills(shown: &Shown, ctx: PillCtx) -> Vec<Pill> {
     shown
         .pieces

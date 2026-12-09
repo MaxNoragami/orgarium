@@ -1,4 +1,3 @@
-//! The app's own dialog for `window.prompt`: answers by click and by keys, with the main answer last.
 mod support;
 use futures::channel::oneshot;
 use gpui::{
@@ -15,7 +14,6 @@ impl Render for Page {
     }
 }
 
-/// A new window asking `answers` in the kit's dialog.
 fn ask(cx: &mut TestAppContext, answers: &[&str]) -> (oneshot::Receiver<usize>, VisualTestContext) {
     cx.update(|cx| {
         ui_kit::bind_keys(cx);
@@ -57,9 +55,7 @@ fn keys_answer_the_dialog(cx: &mut TestAppContext) {
     let cases: [(&[&str], &str, Option<usize>); 6] = [
         (two, "enter", Some(0)),
         (&["Keep mine", "Discard mine", "Cancel"], "escape", Some(2)),
-        // With no cancel answer, Escape leaves the question open.
         (&["Try again", "Discard mine"], "escape", None),
-        // Tab reaches Cancel first, then the main answer, and wraps; focus stays in the dialog.
         (two, "tab enter", Some(1)),
         (two, "tab tab tab enter", Some(1)),
         (two, "shift-tab enter", Some(0)),

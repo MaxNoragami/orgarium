@@ -1,27 +1,20 @@
-//! The marker in a block's margin, drawn from its bullet widget: a heading's glyph, a list item's bullet, number or checkbox. A revealed bullet shows as its text instead, so the margin is empty.
 use crate::markers::Marker;
 use crate::style::{self, BlockStyle};
 use gpui::{Pixels, Point, ShapedLine, TextRun, Window, point, px};
 use org_text::{Bullet, Piece, Shown, Widget};
 
-/// A margin marker: a bullet, number, checkbox or heading glyph.
 pub struct Gutter {
     pub marker: Marker,
-    /// Centre of the marker: x in the text column, y from the block top.
     pub center: Point<Pixels>,
     pub size: Pixels,
     pub checkbox: bool,
 }
 
-/// The column heading bullets are centred on, left of the text.
 const BULLET_COLUMN: f32 = 18.;
 
-/// Space between a list item's marker and its text.
 const ITEM_GAP: f32 = 14.;
-/// Space between an ordered item's number and its text.
 const NUMBER_GAP: f32 = 6.;
 
-/// The margin marker of what `shown` shows, if its bullet is closed.
 pub(super) fn gutter(
     shown: &Shown,
     style: &BlockStyle,
@@ -62,7 +55,6 @@ pub(super) fn gutter(
     })
 }
 
-/// An ordered item's counter, in its text's face, muted.
 fn number(n: &str, style: &BlockStyle, window: &Window) -> ShapedLine {
     let run = TextRun {
         len: n.len(),
@@ -78,7 +70,6 @@ fn number(n: &str, style: &BlockStyle, window: &Window) -> ShapedLine {
         .shape_line(text, style.size, &[run], None)
 }
 
-/// Height above the baseline at `fraction` of the font size, from the block top (e.g. `x_height / 2` for lowercase optical middle). List markers are centred there. The baseline comes from the block's own font, so it holds still while text changes.
 pub(super) fn optical_middle(window: &Window, style: &BlockStyle, fraction: f32) -> Pixels {
     let font = style::face(style.family, style.weight, false);
     let ts = window.text_system();

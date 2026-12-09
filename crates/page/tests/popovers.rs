@@ -1,4 +1,3 @@
-//! What floats over the page, as painted: every popover, menu, list, and tooltip sits on the paper with a quiet 1 px edge, the shared radius, and the one soft shadow; and the type list closes on a press outside it and toggles on its own button.
 mod common;
 use common::pick::{bounds, click, open_on, org, picking};
 use common::{app, open};
@@ -23,7 +22,6 @@ fn holds(outer: Bounds<Pixels>, inner: Bounds<Pixels>) -> bool {
         && inner.bottom() <= outer.bottom() + near
 }
 
-/// Check every surface painted in the last frame: the paper, a 1 px edge in the quiet color all round, the one soft shadow, and the popover's radius, or the card's for the date picker.
 fn check_all(cx: &mut VisualTestContext, what: &str) -> Vec<Surface> {
     let all = surfaces(cx);
     let card = bounds(cx, "picker");
@@ -46,7 +44,6 @@ fn check_all(cx: &mut VisualTestContext, what: &str) -> Vec<Surface> {
     all
 }
 
-/// The raised surface painted around the control named `name`, after checking every surface painted.
 fn raised_around(cx: &mut VisualTestContext, name: &str) -> Surface {
     let all = check_all(cx, name);
     let inside = bounds(cx, name).unwrap_or_else(|| panic!("{name} is drawn"));
@@ -117,7 +114,6 @@ fn the_link_bar_and_completion_sit_on_the_raised_surface() {
     raised_around(cx, "completion");
 }
 
-/// Press at `at`, and say whether the type list shows after the press and after the release.
 fn press(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) -> (bool, bool) {
     let listed = |cx: &mut VisualTestContext| bounds(cx, "kind-scheduled").is_some();
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());

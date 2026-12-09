@@ -1,4 +1,3 @@
-//! Which tab a note lights.
 use super::tabs::{Key, Note, Tab, inbox_folder, lit};
 use runtime::{Folder, Look, Query, Sources};
 use std::path::{Path, PathBuf};
@@ -33,7 +32,6 @@ fn folders(of: &[(&str, &str)]) -> Sources {
     Sources::Folders(of.iter().map(folder).collect())
 }
 
-/// Home and the Inbox, then `config` in order, and how a test names each.
 fn spine(config: Vec<runtime::Tab>) -> (Vec<Tab>, Vec<String>) {
     let labels = config.iter().map(|t| match (t.root(), &t.look().name) {
         (Some(root), _) => root.display().to_string(),

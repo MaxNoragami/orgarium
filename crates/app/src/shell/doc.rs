@@ -1,4 +1,3 @@
-//! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::history::Visit;
 use super::registry::{
     Ask, acquire_notebook, caret_of, is_open_elsewhere, left, opened, register_shell, roots,
@@ -36,14 +35,12 @@ fn disk_text(base: &DiskState) -> String {
     }
 }
 
-/// Off-thread read result passed into `Shell::new` and `Shell::commit_open`.
 pub(crate) struct LoadedNote {
     pub path: CanonicalPath,
     pub scope: Scope,
     pub base: DiskState,
 }
 
-/// Read `path` and find its notebook once off-thread.
 pub(crate) fn load_note(
     path: CanonicalPath,
     require_existing: bool,
@@ -54,8 +51,6 @@ pub(crate) fn load_note(
         let base = if require_existing {
             runtime::read_existing(&path)?
         } else {
-            // A note opened by a name with no file gets its file at once, empty, so its folder lists it as any other
-            // note; where it cannot be made, it is made on the first save, or says why not.
             create_empty(path.as_path());
             runtime::read_note(&path)?
         };
@@ -64,7 +59,6 @@ pub(crate) fn load_note(
     })
 }
 
-/// Make an empty file at `path`, and its folders, unless something is there.
 fn create_empty(path: &Path) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -76,7 +70,6 @@ fn create_empty(path: &Path) {
 }
 
 impl Shell {
-    /// Construct a shell for an already-read note and its notebook, optionally restoring `caret`.
     pub fn new(
         path: CanonicalPath,
         scope: Scope,
@@ -105,7 +98,6 @@ impl Shell {
         shell
     }
 
-    /// Wire a freshly built `TextPage` into store, notebook index, caret, focus, subscriptions, and the recent notes.
     #[allow(clippy::too_many_arguments)]
     fn mount_page(
         &mut self,
@@ -185,7 +177,6 @@ impl Shell {
         }
     }
 
-    /// Update the notebook index immediately when a `#+title:` near the top of the note changes.
     fn sync_live_title(&mut self, cx: &mut Context<Self>) {
         let p = self.page.read(cx);
         let caret = p.editor.sel.head;
@@ -205,7 +196,6 @@ impl Shell {
         }
     }
 
-    /// Rebind this open view when its file (or an ancestor folder) moves from `from` to `to`.
     pub(super) fn on_path_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         let Some(next) = notebook::remap_path(self.path.as_path(), from, to) else {
             return;
@@ -297,7 +287,6 @@ impl Shell {
         self.page.read(cx).editor.note.revision()
     }
 
-    /// Whether this window may cleanly leave its current note (unleased and clean in the store).
     pub(super) fn can_leave(&self, cx: &App) -> bool {
         let store = self.store.read(cx);
         !store.is_leased(&self.path) && store.is_clean(&self.path, cx)
@@ -307,7 +296,6 @@ impl Shell {
         self.path == *path && self.page_rev(cx) == rev && self.can_leave(cx)
     }
 
-    /// Single gate for swapping the active page; enforces clean-leave, single ownership, and index updates.
     pub(super) fn commit_open(
         &mut self,
         note: LoadedNote,
@@ -340,12 +328,10 @@ impl Shell {
         Ok(())
     }
 
-    /// Whether a menu, the picker, or the link field holds a draft on the note, and so the keys.
     pub(super) fn is_leased(&self, cx: &App) -> bool {
         self.store.read(cx).is_leased(&self.path)
     }
 
-    /// Whether the note is being written to disk now.
     pub(super) fn is_saving(&self, cx: &App) -> bool {
         (self.store.read(cx).state(&self.path)).is_some_and(runtime::NoteState::is_saving)
     }
@@ -354,12 +340,10 @@ impl Shell {
         self.page.read(cx).editor.sel.head
     }
 
-    /// Report a failure; the window shows it in a dialog.
     pub(super) fn fail(&mut self, error: String, cx: &mut Context<Self>) {
         cx.emit(super::history::Failed(error));
     }
 
-    /// Trigger an immediate off-thread save (Ctrl+S / Cmd+S).
     pub fn save_now(&mut self, cx: &mut Context<Self>) {
         let path = self.path.clone();
         self.store
@@ -378,7 +362,6 @@ impl Shell {
         left(path, self.caret(cx), cx);
     }
 
-    /// Save the note and let it go, so the window can show something else. The caret it was left at, once done.
     pub(super) fn leave(
         &mut self,
         window: &mut Window,
@@ -412,7 +395,6 @@ impl Shell {
         })
     }
 
-    /// Close this window: close overlays and save the note, asking in a dialog if it does not save. True if it closes now.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.page.update(cx, |p, cx| p.dismiss_overlays(window, cx));
         let path = self.path.clone();
@@ -432,7 +414,6 @@ impl Shell {
         false
     }
 
-    /// Quit through the shared app-level quit, as the window's Quit does.
     #[cfg(test)]
     pub fn request_quit(&mut self, cx: &mut Context<Self>) {
         cx.defer(super::registry::request_quit);
@@ -454,7 +435,6 @@ pub(super) fn find(
     }
 }
 
-/// Share `snap` via `Arc` for `[[` completion and link-title lookup with zero disk I/O.
 fn offer(page: &mut TextPage, snap: &Arc<Index>, from: &Path, cx: &mut Context<TextPage>) {
     let notes = snap
         .notes()

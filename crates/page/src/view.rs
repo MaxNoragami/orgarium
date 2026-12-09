@@ -1,5 +1,3 @@
-//! The page on the text core: the note's text, its caret and selection,
-//! and the keys and commands that edit it.
 use super::auto_scroll::AutoScroll;
 use super::blink::{Blink, Blinks};
 use super::context::ContextMenu;
@@ -16,7 +14,6 @@ use gpui::{
 use org_text::{Dir, Granularity, Selection, TextEditor, Unit};
 use std::time::{Duration, Instant};
 
-/// Typing after this long a pause starts a new undo step.
 const TYPING_PAUSE: Duration = Duration::from_millis(1000);
 
 pub struct TextPage {
@@ -30,30 +27,22 @@ pub struct TextPage {
     pub(crate) mouse_selection: Option<MouseSelection>,
     pub(crate) menu: Option<crate::menu::Menu>,
     pub(crate) picker: Option<crate::picker::Picker>,
-    /// The chips as the last frame painted them, once asked to record.
     pub(crate) painted_chips: Option<Painted>,
-    /// The text as the last frame painted it, once asked to record: each piece with its color.
     pub(crate) painted_text: Option<Vec<(SharedString, gpui::Hsla)>>,
     pub(crate) picker_anchor: Point<Pixels>,
-    /// The last priority key, up or not, and the input it came at.
     pub(crate) last_priority_key: Option<(bool, u64)>,
-    /// Keystrokes and mouse presses so far, so a key knows whether anything came between it and the last.
     pub(crate) inputs: u64,
     _keystrokes: gpui::Subscription,
     pub(crate) marked: Option<std::ops::Range<usize>>,
     pub(crate) follow: bool,
-    /// The caret stands at the end of its row, not the start of the next.
     pub(crate) affinity: bool,
     pub(crate) blink: Blink,
     pub(crate) auto_scroll: AutoScroll,
-    /// The last press's unit and what it first selected, for Shift.
     pub(crate) unit: Option<(Granularity, std::ops::Range<usize>)>,
     pub(crate) context: Option<ContextMenu>,
     pub(crate) links: Links,
-    /// Where the pointer is in the window while it is over the page, and the setting under it.
     pub(crate) pointer: Option<Point<Pixels>>,
     pub(crate) hovered: Option<usize>,
-    /// The tint the last frame painted, in the page.
     pub(crate) painted_hover: Option<Bounds<Pixels>>,
     revision: u64,
     edited_at: Option<Instant>,
@@ -110,12 +99,10 @@ impl TextPage {
         page
     }
 
-    /// Skip painting the page's own rectangular paper fill when embedded in a rounded shell.
     pub fn set_transparent(&mut self) {
         self.fill_bg = false;
     }
 
-    /// Emit [`PageEvent::OverlayChanged`] whenever overlay presence flips.
     pub(crate) fn sync_overlay(&mut self, cx: &mut Context<Self>) {
         let open = self.has_overlay();
         if open != self.overlay_open {
@@ -124,38 +111,30 @@ impl TextPage {
         }
     }
 
-    /// Whether the caret is drawn now, as it blinks (for tests and tools).
     pub fn caret_visible(&self) -> bool {
         self.blink.visible()
     }
 
-    /// Record the chips each frame paints, for [`Self::chips_painted`].
     pub fn record_chips(&mut self) {
         self.painted_chips.get_or_insert_with(Vec::new);
     }
 
-    /// The chips in the last frame since [`Self::record_chips`]: each label
-    /// with its text and background colours as painted (for tests and tools).
     pub fn chips_painted(&self) -> &[(SharedString, gpui::Hsla, gpui::Hsla)] {
         self.painted_chips.as_deref().unwrap_or_default()
     }
 
-    /// Record the text each frame paints, for [`Self::text_painted`].
     pub fn record_text(&mut self) {
         self.painted_text.get_or_insert_with(Vec::new);
     }
 
-    /// The text in the last frame since [`Self::record_text`]: each piece of a painted row with the color its run paints it in (for tests and tools).
     pub fn text_painted(&self) -> &[(SharedString, gpui::Hsla)] {
         self.painted_text.as_deref().unwrap_or_default()
     }
 
-    /// Whether the date picker is open (for tests and tools).
     pub fn is_picking(&self) -> bool {
         self.picker.is_some()
     }
 
-    /// The caret as it stands, with its row affinity.
     pub(crate) fn head(&self) -> Spot {
         Spot {
             at: self.editor.sel.head,
@@ -171,7 +150,6 @@ impl TextPage {
         self.select(Selection::caret(at), cx);
     }
 
-    /// Apply sorted, non-overlapping byte-range edits as one undoable command, keeping the caret in place.
     pub fn apply_edits(
         &mut self,
         edits: &[(std::ops::Range<usize>, String)],
@@ -184,15 +162,12 @@ impl TextPage {
         self.changed(false, cx);
     }
 
-    /// Select `sel` as a key would, revealing at it rather than where the mouse last pressed.
     pub fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
         self.editor.set_selection(sel);
         self.changed(false, cx);
         self.follow = true;
     }
 
-    /// After a change: reveal at the caret again, emit changes, reset blink, and redraw.
-    /// Does not scroll the viewport; keyboard/caret actions opt into `self.follow = true`.
     pub(crate) fn changed(&mut self, keep_goal: bool, cx: &mut Context<Self>) {
         self.mouse_selection = None;
         if !keep_goal {
@@ -225,7 +200,6 @@ impl TextPage {
         self.move_to(to, extend, true, cx);
     }
 
-    /// Put the head at `to`, keeping the anchor with `extend`.
     pub(crate) fn move_to(
         &mut self,
         to: Spot,
@@ -247,8 +221,6 @@ impl TextPage {
         self.affinity = to.end && self.editor.sel.head == to.at;
     }
 
-    /// Home and End: the ends of the row as drawn, which on a wrapped
-    /// paragraph are its soft wraps; else of the line.
     fn row_edge(&mut self, end: bool, extend: bool, cx: &mut Context<Self>) {
         let head = self.head();
         let ends = self.layout.row_ends(head);
@@ -271,7 +243,6 @@ impl TextPage {
         self.follow = true;
     }
 
-    /// Typing after a pause starts a new undo step.
     pub(crate) fn before_edit(&mut self, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         if self.edited_at.is_some_and(|t| now - t >= TYPING_PAUSE) {
@@ -280,7 +251,6 @@ impl TextPage {
         self.edited_at = Some(now);
     }
 
-    /// Run `f` on the editor as one edit, unless a popover is open. Keeps the current scroll position.
     pub(crate) fn edit(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut TextEditor)) {
         if self.has_overlay() {
             return;
@@ -291,7 +261,6 @@ impl TextPage {
         self.changed(false, cx);
     }
 
-    /// Run `f` as a keyboard edit at the caret, bringing the caret back into view.
     pub(crate) fn edit_at_caret(
         &mut self,
         cx: &mut Context<Self>,
@@ -336,7 +305,6 @@ impl TextPage {
     }
 }
 
-/// Chips as painted: each label with its text and background colours.
 pub(crate) type Painted = Vec<(SharedString, gpui::Hsla, gpui::Hsla)>;
 
 impl Render for TextPage {
@@ -378,7 +346,6 @@ fn go(v: &mut TextPage, c: &mut Context<TextPage>, dir: Dir, unit: Unit, extend:
 }
 
 impl TextPage {
-    /// Keys that move the caret or the selection.
     fn moves(el: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         use Dir::{Back, Forward};
         use Unit::{Document as D, Grapheme as G, Word as W};
@@ -413,7 +380,6 @@ impl TextPage {
         bind::<SelectAll>(el, cx, TextPage::select_all)
     }
 
-    /// Keys that change the text.
     fn edits(el: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         use Dir::{Back, Forward};
         let el = bind::<Backspace>(el, cx, |v, c| {

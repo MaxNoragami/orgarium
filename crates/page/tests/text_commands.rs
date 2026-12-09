@@ -1,4 +1,3 @@
-//! The heading, checkbox, date, and page keys on the text page: each edits the text as its command does, and the date keys open the picker. What each command does to Org is checked against Emacs in `org_text`; these tests hold the keys.
 mod common;
 use common::pick::{click, org, picking};
 use common::{app, open, reload};
@@ -15,7 +14,6 @@ fn head(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> usize {
     view.read_with(cx, |v, _| v.editor.sel.head)
 }
 
-/// A note, the first text the caret starts after, and the steps: keys, or `type ` and text, and the note after; a note after that ends in `…` is its start.
 type Keys = (
     &'static str,
     &'static str,
@@ -104,7 +102,6 @@ fn each_key_edits_the_text_as_its_command_does() {
     }
 }
 
-/// A note, the text the caret starts after, a date key, the date the picker opens on if the note has one, and what Done writes: the start and end of the note after, and words it must not hold.
 type DateKey = (
     &'static str,
     &'static str,

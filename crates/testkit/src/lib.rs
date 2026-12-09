@@ -1,6 +1,3 @@
-//! What the tests share: input sources, seeded randomness, shrinking, skip reports, and Emacs.
-//!
-//! [About the tests](../../../docs/testing.org) explains how checks and sources fit together.
 pub mod emacs;
 pub mod random;
 mod rng;

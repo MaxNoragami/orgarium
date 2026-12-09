@@ -1,4 +1,3 @@
-//! Notes in a folder tree: titles, Org IDs, in-memory link resolution, and incremental index state.
 mod rewrite;
 mod scope;
 mod title;
@@ -12,21 +11,16 @@ pub use title::{
     sanitize_filename, set_title_edits, stem, stem_matches_title, title,
 };
 
-/// A link destination: a whole note or a heading with an ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     pub path: PathBuf,
     pub title: String,
-    /// True when `title` comes from an explicit `#+title:` line rather than the file stem.
     pub titled: bool,
     pub id: Option<String>,
-    /// Whether the destination is a heading rather than the whole note.
     pub heading: bool,
-    /// The note's `#+filetags:`, each once, in order. A heading has none of its own here.
     pub tags: Vec<String>,
 }
 
-/// Read-only, O(1)-indexed snapshot of a notebook with zero disk I/O on lookup.
 #[derive(Clone, Debug, Default)]
 pub struct Index {
     root: PathBuf,
@@ -36,7 +30,6 @@ pub struct Index {
     ready: bool,
 }
 
-/// Parsed link target before consulting the index or disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkTarget {
     Id(String),
@@ -44,16 +37,12 @@ pub enum LinkTarget {
     External(String),
 }
 
-/// Where an ID is defined in a document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// The note itself, in a drawer before its first heading.
     Note,
-    /// The heading at this block.
     Heading(usize),
 }
 
-/// Parse `target` relative to `from` without touching the filesystem.
 pub fn parse_link(target: &str, from: &Path) -> Option<LinkTarget> {
     if let Some(id) = target.strip_prefix("id:") {
         let id = id.split("::").next().unwrap_or(id);
@@ -88,7 +77,6 @@ fn id_of(drawer: &BlockKind) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// A note's title and file tags, as [`title`] and [`file_tags`] find them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
     pub title: String,
@@ -96,7 +84,6 @@ pub struct Summary {
     pub tags: Vec<String>,
 }
 
-/// The title and file tags of the note in the file at `path`, read from disk.
 pub fn read_summary(path: &Path) -> std::io::Result<Summary> {
     let doc = org_syntax::parse(&std::fs::read_to_string(path)?);
     let explicit = explicit_title(&doc);
@@ -107,7 +94,7 @@ pub fn read_summary(path: &Path) -> std::io::Result<Summary> {
     })
 }
 
-/// The tags of every `#+filetags:` line in `doc`, each once, in order, as Org reads them all.
+/// Org reads every `#+filetags:` line.
 pub fn file_tags(doc: &Document) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for b in &doc.blocks {
@@ -126,7 +113,6 @@ pub fn file_tags(doc: &Document) -> Vec<String> {
     out
 }
 
-/// Destinations defined in one document.
 pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
     let explicit = explicit_title(doc);
     let mut out = vec![Note {
@@ -153,7 +139,6 @@ pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
     out
 }
 
-/// Where `id` is defined in `doc`, matched without ASCII case.
 pub fn locate(doc: &Document, id: &str) -> Option<Place> {
     ids(doc)
         .into_iter()
@@ -181,7 +166,6 @@ fn heading_title(doc: &Document, i: usize) -> String {
 }
 
 impl Index {
-    /// Build an indexed snapshot from `notes`, constructing an O(1) ID lookup table.
     pub fn from_notes(root: PathBuf, mut notes: Vec<Note>, ready: bool) -> Self {
         notes.sort_by(|a, b| a.path.cmp(&b.path));
         let mut by_id = HashMap::new();
@@ -204,7 +188,6 @@ impl Index {
         self
     }
 
-    /// Synchronously read every note the folder `root` covers (used by tests and reference checks).
     pub fn scan(root: &Path) -> Self {
         let mut notes = Vec::new();
         let scan = Scope::Folder(root.to_path_buf()).scan(|| false);
@@ -224,7 +207,6 @@ impl Index {
         &self.notes
     }
 
-    /// The folders under the root, sorted, including those with no notes.
     pub fn folders(&self) -> &[PathBuf] {
         &self.folders
     }
@@ -233,13 +215,11 @@ impl Index {
         self.ready
     }
 
-    /// Look up the note path holding `id` (case-insensitive) in O(1).
     pub fn lookup_id(&self, id: &str) -> Option<&Path> {
         let &i = self.by_id.get(&id.to_ascii_lowercase())?;
         Some(self.notes[i].path.as_path())
     }
 
-    /// Title of the note or heading `target` leads to, strictly in memory (zero disk I/O).
     pub fn title_of(&self, target: &str, from: &Path) -> Option<String> {
         match parse_link(target, from)? {
             LinkTarget::Id(id) => {
@@ -260,7 +240,6 @@ impl Index {
         }
     }
 
-    /// The link target to write for `note` from the note at `from`.
     pub fn target(note: &Note, from: &Path) -> String {
         match &note.id {
             Some(id) => format!("id:{id}"),

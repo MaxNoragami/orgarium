@@ -1,6 +1,3 @@
-//! Checks of our own parser: it reads anything and writes back the same bytes.
-
-/// Reading never panics, inline objects are found in every block's source, and writing gives back the bytes.
 pub fn check_document(s: &str) -> Result<(), String> {
     let doc = org_syntax::parse(s);
     for b in &doc.blocks {
@@ -13,7 +10,6 @@ pub fn check_document(s: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Spans of `s` lie inside it, in order, on character boundaries, and every timestamp found does too.
 pub fn inline_holds(s: &str) -> Result<(), String> {
     org_syntax::parse_inline(s);
     let mut end = 0;

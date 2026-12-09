@@ -1,5 +1,3 @@
-//! A notebook's notes as a list or a tree of folders, filtered by title or tag and sorted, with the commands on its
-//! rows. The notebook's page and a note's drawer each draw one.
 use super::history::Listing;
 pub(super) use super::notebook_rows::matches;
 use super::notebook_rows::{
@@ -20,18 +18,15 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use ui_kit::{InputEvent, InputState, ListEvent, ListState, list};
 
-/// How long the page waits after the notebook changes before it reads when its notes changed.
 const SETTLE: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotebookEvent {
     Open(PathBuf),
-    /// A row's menu or in-place rename opened (`true`) or finished (`false`), locking or unlocking a floating drawer.
     Lock(bool),
     Unnamed,
 }
 
-/// What a column shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Title,
@@ -40,13 +35,11 @@ pub enum Key {
     Modified,
 }
 
-/// A note in the notebook, as the page lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     pub path: PathBuf,
     pub title: String,
     pub titled: bool,
-    /// Its folder inside the notebook, with `/` between names, and empty at the top.
     pub folder: String,
     pub tags: Vec<String>,
     pub id: Option<String>,
@@ -59,28 +52,21 @@ pub struct NotebookTree {
     pub(super) tab: Tab,
     pub(super) filter: Entity<InputState>,
     pub(super) view: View,
-    /// In a drawer, the note the window shows.
     current: Option<PathBuf>,
     _blur: Option<Subscription>,
     pub(super) list: Entity<ListState>,
     pub(super) notes: Vec<Note>,
-    /// Every folder in the notebook, inside its root, with notes or without.
     folders: Vec<String>,
     modified: HashMap<PathBuf, SystemTime>,
     sort: (Key, bool),
     ready: bool,
     reading: bool,
-    /// The row left selected, to select again once the notebook is read.
     pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
     pub(super) error: Option<String>,
-    /// Row to select once it appears, e.g. after a rename.
     pub(super) reveal: Option<SharedString>,
-    /// Edit the revealed row's name once it is selected, as for a new folder.
     pub(super) edit_revealed: bool,
-    /// True when the active inline edit renames the file on disk without changing `#+title:`.
     pub(super) rename_file_only: bool,
-    /// Target folder for an in-place new note currently being named.
     pub(super) pending_new_note: Option<PathBuf>,
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
@@ -92,7 +78,6 @@ pub struct NotebookTree {
 impl EventEmitter<NotebookEvent> for NotebookTree {}
 
 impl NotebookTree {
-    /// The notes as `listing` left them: filtered, as a tree or a list, and the row selected.
     pub fn new(
         listing: Listing,
         reach: Reach,
@@ -155,7 +140,6 @@ impl NotebookTree {
         page
     }
 
-    /// The tab's tree, by title, for a note's drawer.
     pub fn side(tab: Tab, reach: Reach, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut page = Self::new(Listing::of(tab), reach, window, cx);
         let view = View {
@@ -173,8 +157,6 @@ impl NotebookTree {
         page
     }
 
-    /// The keys left the drawer: its selection goes back to the note the window shows, unless a menu or a name
-    /// typed in place took them.
     fn back_to_current(&mut self, cx: &mut Context<Self>) {
         if self.menu.is_some() || self.list.read(cx).editing().is_some() {
             return;
@@ -185,7 +167,6 @@ impl NotebookTree {
         }
     }
 
-    /// Show the columns a drawer `width` px wide has room for.
     pub(super) fn fit(&mut self, width: f32, cx: &mut Context<Self>) {
         let wider = View { width, ..self.view };
         if self.view.side && wider.keys() != self.view.keys() {
@@ -197,12 +178,10 @@ impl NotebookTree {
         self.view.width = width;
     }
 
-    /// Whether the notes show under their folders.
     pub(super) fn tree(&self) -> bool {
         self.view.tree
     }
 
-    /// Keep current-note highlight and expanded folder state intact when `from` moves to `to`.
     pub(super) fn on_path_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         if let Some(cur) = &self.current
             && let Some(next) = notebook::remap_path(cur, from, to)
@@ -221,7 +200,6 @@ impl NotebookTree {
         }
     }
 
-    /// Select the note at `path` once the tree shows it, as the note the window shows.
     pub fn reveal_note(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.current = Some(path.to_path_buf());
         let id = SharedString::from(runtime::encode_path(path));
@@ -236,7 +214,6 @@ impl NotebookTree {
         &self._notebook
     }
 
-    /// The note at `path` was not there to open: say so, and read the notebook's folder again.
     pub(super) fn gone(&mut self, path: &Path, cx: &mut Context<Self>) {
         let e = std::io::Error::from(std::io::ErrorKind::NotFound);
         self.error = Some(super::shown::open_error(path, &e));
@@ -246,7 +223,6 @@ impl NotebookTree {
         cx.notify();
     }
 
-    /// The notes as they are shown now, for the trail to put back.
     pub fn listing(&self, cx: &App) -> Listing {
         Listing {
             tab: self.tab.clone(),
@@ -256,8 +232,6 @@ impl NotebookTree {
         }
     }
 
-    /// Give the keys to the list, or to the filter while the list is empty and the filter shows. In a drawer with
-    /// nothing selected, the keys start at the note the window shows.
     pub fn focus(tree: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let t = tree.read(cx);
         let (list, filter, side) = (t.list.clone(), t.filter.clone(), t.view.side);
@@ -309,7 +283,6 @@ impl NotebookTree {
         }
     }
 
-    /// Show the notes as a tree of folders, or as one list.
     pub(super) fn set_tree(&mut self, tree: bool, cx: &mut Context<Self>) {
         if self.view.tree != tree {
             self.view.tree = tree;
@@ -319,7 +292,6 @@ impl NotebookTree {
         }
     }
 
-    /// Take the notebook's notes from `index`, and read when they changed once the notebook settles.
     fn load(&mut self, index: &Index, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
         let note = |n: &notebook::Note| Note {
@@ -340,7 +312,6 @@ impl NotebookTree {
         self.folders = under.map(|f| relative(&folder, f)).collect();
         self.ready = index.is_ready();
         self.show(cx);
-        // Once the notebook is read, its rows are all there to pick the one left selected from.
         if self.ready
             && let Some(pick) = self.pick.take()
         {
@@ -366,7 +337,6 @@ impl NotebookTree {
         }
     }
 
-    /// List the notes the filter keeps, sorted, as rows.
     pub(super) fn show(&mut self, cx: &mut Context<Self>) {
         let filter = self.filter.read(cx).value().to_string();
         let mut kept: Vec<&Note> = self.notes.iter().filter(|n| matches(n, &filter)).collect();
@@ -415,7 +385,6 @@ impl NotebookTree {
         cx.notify();
     }
 
-    /// Edits the row's name once the window can take the keys, as `show` runs where it has none.
     fn edit_later(&mut self, id: SharedString, cx: &mut Context<Self>) {
         let window = self.window;
         cx.spawn(async move |this, cx| {
@@ -442,7 +411,6 @@ impl NotebookTree {
         }
     }
 
-    /// What the list says when it shows no note.
     pub(super) fn empty(&self, cx: &App) -> &'static str {
         if self.pending_new_note.is_some() {
             return "";

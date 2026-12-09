@@ -1,10 +1,8 @@
-//! `make bench`: the time a key takes from input to painted page in each speed case, as a table, held to strict budgets in a frame. Run it in a release build on a quiet machine; "Speed" in `docs/architecture.org` explains the budgets.
 mod common;
 use common::speed::{
     Case, FRAME, bench, in_code, in_list, in_note, in_openers, in_paragraph, in_shape,
 };
 
-/// Runs of each case; the least disturbed counts.
 const RUNS: usize = 5;
 
 fn cases() -> Vec<Case> {

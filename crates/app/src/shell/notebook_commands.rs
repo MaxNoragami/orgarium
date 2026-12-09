@@ -1,4 +1,3 @@
-//! Row commands on the notebook page and drawer, delegating all disk/state mutations to `files`.
 use super::files;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::tabs;
@@ -30,7 +29,6 @@ impl Row {
         }
     }
 
-    /// The same kind of row at `path`.
     fn at(&self, path: PathBuf) -> Row {
         match self {
             Row::Note(_) => Row::Note(path),
@@ -53,9 +51,7 @@ enum Action {
     CopyLink,
 }
 
-/// Folder row ids are this prefix plus the folder's path in the notebook.
 pub(super) const FOLDER_ID: &str = "folder:";
-/// Sentinel row id for an in-place new note currently being named.
 pub(super) const NEW_NOTE_ID: &str = "new-note:";
 
 impl NotebookTree {
@@ -167,7 +163,6 @@ impl NotebookTree {
         }
     }
 
-    /// F2: edits what the active view shows — filename in tree view, title in list view, or folder name.
     pub(super) fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.row(id) {
             Some(Row::Note(_)) if self.tree() => self.start_rename_file(id, window, cx),
@@ -186,7 +181,6 @@ impl NotebookTree {
         }
     }
 
-    /// Rename title: edit `#+title:` in place without renaming the file on disk.
     pub(super) fn start_rename_title(
         &mut self,
         id: &str,
@@ -208,7 +202,6 @@ impl NotebookTree {
         cx.emit(NotebookEvent::Lock(true));
     }
 
-    /// Rename file: edit the file's stem on disk without modifying `#+title:`.
     pub(super) fn start_rename_file(
         &mut self,
         id: &str,
@@ -250,7 +243,6 @@ impl NotebookTree {
         );
     }
 
-    /// Moves the row's file or folder into the folder row `into`, or to the top of the tree's folder.
     pub(super) fn move_row(&mut self, id: &str, into: Option<&str>, cx: &mut Context<Self>) {
         let (Some(row), dir) = (self.row(id), into.map(|i| self.row(i))) else {
             return;
@@ -288,8 +280,6 @@ impl NotebookTree {
         self.after(task, |_, _| {}, cx);
     }
 
-    /// Directory where `New note` / `New folder` creates items: selected folder, selected note's
-    /// folder in tree view, else the tab's inbox.
     pub(super) fn target_dir(&self, cx: &App) -> PathBuf {
         let Some(selected) = self.list.read(cx).selected(cx) else {
             return self.inbox.clone();
@@ -315,7 +305,6 @@ impl NotebookTree {
         })
     }
 
-    /// Starts naming a new note in place inside `dir`. Creating and opening happen on Enter; Escape cancels cleanly.
     pub(super) fn new_note(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
         if !self.filter.read(cx).value().is_empty() {
@@ -372,7 +361,6 @@ impl NotebookTree {
         );
     }
 
-    /// Creates a folder in `dir`, shows it in the tree, and edits its name.
     pub(super) fn new_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         let task = files::create_folder(self.root.clone(), dir, cx);
         self.after_path(
@@ -392,7 +380,6 @@ impl NotebookTree {
         self.copy_link(path, cx);
     }
 
-    /// Copies an `id:` link if the note has an ID, else a `file:` link.
     fn copy_link(&mut self, path: &PathBuf, cx: &mut Context<Self>) {
         let Some(note) = self.notes.iter().find(|n| &n.path == path) else {
             return;

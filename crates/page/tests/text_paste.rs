@@ -1,4 +1,3 @@
-//! Everything shown can be copied, chips and pills included: a span copied at random, cut, and pasted back gives the same Org text and draws the same rows, chips, and pills as a page opened fresh on that text.
 mod common;
 use common::{app, open};
 use gpui::{Bounds, Entity, Pixels, VisualTestContext};
@@ -12,7 +11,6 @@ Meet *Ana* at <2026-12-01 Tue 10:00-11:30> or [2026-12-02 Wed], ~code~ and =v=.\
 - [ ] first <2026-12-03 Thu>\n- [X] second\n  1. deeper\n\n\
 #+begin_quote\nSaid /so/.\n#+end_quote\n\n** DONE Done :x:y:\nCLOSED: [2026-11-30 Mon 12:00]\n";
 
-/// What the page draws closed in [`NOTE`] while the caret is away: a pill holds no end of a selection, so spans end outside them.
 const CLOSED: [&str; 5] = [
     "SCHEDULED: <2026-11-28 Sat 09:00>",
     "<2026-12-01 Tue 10:00-11:30>",
@@ -21,7 +19,6 @@ const CLOSED: [&str; 5] = [
     "CLOSED: [2026-11-30 Mon 12:00]",
 ];
 
-/// Whether a selection can end at `at`: a character boundary not inside a closed pill.
 fn selectable(at: usize) -> bool {
     let inside = |p: &&str| {
         let start = NOTE.find(*p).unwrap();
@@ -30,7 +27,6 @@ fn selectable(at: usize) -> bool {
     NOTE.is_char_boundary(at) && !CLOSED.iter().any(inside)
 }
 
-/// A span of [`NOTE`] at random, mostly short, empty when `empty`, its ends where a selection can end.
 fn span(rng: &mut Rng, empty: bool) -> std::ops::Range<usize> {
     let next = |mut at: usize| {
         while !selectable(at) {
@@ -46,7 +42,6 @@ fn span(rng: &mut Rng, empty: bool) -> std::ops::Range<usize> {
     a..next((a + 1 + rng.below(most)).min(NOTE.len()))
 }
 
-/// What the page draws: each row's text and top, the chips, and the pills.
 type Drawn = (
     Vec<String>,
     Vec<(Pixels, Pixels)>,
@@ -66,7 +61,6 @@ fn select(view: &Entity<TextPage>, cx: &mut VisualTestContext, sel: Selection) {
     cx.run_until_parked();
 }
 
-/// What a page opened fresh on `org`, with the caret at `at`, draws.
 fn fresh(org: &str, at: usize) -> Drawn {
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);

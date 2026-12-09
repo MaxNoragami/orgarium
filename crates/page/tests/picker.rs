@@ -1,4 +1,3 @@
-//! The date picker driven by mouse: tabs, calendar, clock face, repeat.
 mod common;
 use common::app;
 use common::pick::*;
@@ -24,13 +23,11 @@ fn dragging_the_dial_sets_the_time_and_leaves_the_text_alone() {
     click(cx, "picker-time");
     let c = center(cx, "dial");
     let none = Modifiers::none();
-    // From 12 round to 3 on the outer ring, then let go.
     cx.simulate_mouse_down(point(c.x, c.y - px(92.)), MouseButton::Left, none);
     cx.simulate_mouse_move(point(c.x + px(65.), c.y - px(65.)), MouseButton::Left, none);
     cx.simulate_mouse_move(point(c.x + px(92.), c.y), MouseButton::Left, none);
     cx.simulate_mouse_up(point(c.x + px(92.), c.y), MouseButton::Left, none);
     cx.run_until_parked();
-    // The minutes now: half past, at six o'clock.
     cx.simulate_click(point(c.x, c.y + px(92.)), none);
     cx.run_until_parked();
     assert!(
@@ -121,7 +118,6 @@ fn a_click_outside_closes_popovers_and_changes_nothing() {
         sel,
         "the press only closed it"
     );
-    // The state menu too, with the caret off the heading so its chips show.
     view.update(cx, |v, cx| v.set_caret(note.len(), cx));
     let p = view
         .read_with(cx, |v, _| v.chip_point(0, 0))
@@ -133,7 +129,6 @@ fn a_click_outside_closes_popovers_and_changes_nothing() {
     assert_eq!(org(&view, cx), note);
 }
 
-/// Open the picker on the first date of what the page holds now.
 fn press_pill(view: &gpui::Entity<note_page::TextPage>, cx: &mut gpui::VisualTestContext) {
     cx.run_until_parked();
     let text = org(view, cx);

@@ -1,11 +1,9 @@
-//! A list item's bullet, number or checkbox and a heading's glyph are one decoration: the page shows either the marker in the margin or its text, never both and never neither, wherever the caret is.
 mod common;
 use common::{app, open};
 use gpui::{Entity, Modifiers, MouseButton, Pixels, VisualTestContext, px};
 use note_page::TextPage;
 use org_text::Selection;
 
-/// Each line's marker as written, and the margin marker it draws.
 const LINES: &[(&str, &str, &str)] = &[
     ("- plain start", "- ", "bullet 0"),
     ("- *bold* start", "- ", "bullet 0"),
@@ -39,7 +37,6 @@ fn caret(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize) {
     cx.run_until_parked();
 }
 
-/// Drag from text offset `from` to `to` with the mouse.
 fn drag(view: &Entity<TextPage>, cx: &mut VisualTestContext, from: usize, to: usize) {
     let (a, b) = view.read_with(cx, |v, _| {
         (v.point_of(from).unwrap(), v.point_of(to).unwrap())
@@ -50,7 +47,6 @@ fn drag(view: &Entity<TextPage>, cx: &mut VisualTestContext, from: usize, to: us
     cx.run_until_parked();
 }
 
-/// The line at `start` shows exactly one marker, and the right one.
 fn one_marker(
     view: &Entity<TextPage>,
     cx: &mut VisualTestContext,

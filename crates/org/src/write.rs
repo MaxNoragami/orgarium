@@ -1,4 +1,3 @@
-//! Org output: blocks as they were read.
 use org_model::*;
 
 pub fn document(doc: &Document) -> String {

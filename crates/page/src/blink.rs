@@ -1,13 +1,10 @@
-//! The caret's blink, derived from GPUI Kit's `BlinkCursor` (see NOTICE):
-//! it blinks every half second, and shows steadily while keys or the
-//! mouse are busy, resuming a moment after they stop.
+//! Derived from GPUI Kit's `BlinkCursor` (see NOTICE).
 use gpui::{Context, Task};
 use std::time::Duration;
 
 const INTERVAL: Duration = Duration::from_millis(500);
 const PAUSE_DELAY: Duration = Duration::from_millis(300);
 
-/// Where a view keeps its blink.
 pub trait Blinks: Sized + 'static {
     fn blink(&mut self) -> &mut Blink;
 }
@@ -40,7 +37,6 @@ impl Blink {
         self.epoch
     }
 
-    /// Show the caret now and restart the delay before it blinks again.
     pub fn pause<V: Blinks>(view: &mut V, cx: &mut Context<V>) {
         let b = view.blink();
         b.paused = true;

@@ -1,4 +1,3 @@
-//! Keys on the text page as drawn: Home and End on wrapped rows, the column kept across Up and Down, the caret's blink, undo steps that follow words and pauses, and settings whose key opens in place.
 mod common;
 use common::{app, open};
 use gpui::px;

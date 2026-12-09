@@ -1,4 +1,3 @@
-//! The side of a position at a soft wrap holds wherever the page uses the caret: scrolling to it, a right click, and the bounds the input method asks for.
 mod common;
 use common::{app, open};
 use gpui::{EntityInputHandler, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, px, size};
@@ -7,7 +6,6 @@ fn paragraph() -> String {
     format!("{}\n", ["wrapping words"; 60].join(" "))
 }
 
-/// Where each text row starts, for a note that is one paragraph.
 fn starts(rows: &[String]) -> Vec<usize> {
     let mut at = 0;
     let mut out = Vec::new();

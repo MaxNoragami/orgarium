@@ -1,7 +1,3 @@
-//! The clock face: a dial of hours (1–12 outside, 13–00 inside) or
-//! minutes, with the time above it. It draws the state and the disabled
-//! times its owner gives it, and sends every press, move, release, key and
-//! digit to the owner as one [`ClockEvent`].
 use super::state::*;
 use crate::{CONTEXT, Palette, Probed};
 use gpui::{
@@ -20,7 +16,6 @@ fn hour_label(h: u32) -> String {
     if h == 0 { "00".into() } else { h.to_string() }
 }
 
-/// Where minute `m` (or hour `m / 5`) sits at radius `r` from the centre.
 fn spot(m: u32, r: f32) -> (f32, f32) {
     let a = m as f32 * PI / 30.;
     (DIAL / 2. + r * a.sin(), DIAL / 2. - r * a.cos())
@@ -57,13 +52,11 @@ impl Clock {
         }
     }
 
-    /// Hours drawn as not pickable, and minutes of the shown hour.
     pub fn disabled(mut self, hours: Vec<u32>, minutes: Vec<u32>) -> Self {
         (self.hours, self.minutes) = (hours, minutes);
         self
     }
 
-    /// What the owner does with each event.
     pub fn on_event(mut self, f: impl Fn(&ClockEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_event = Rc::new(f);
         self
@@ -79,9 +72,6 @@ impl Clock {
         self
     }
 
-    /// The hour or minute in the header; pressing it picks that field. The
-    /// field the dial sets is chosen; while the keyboard is in use, it shows
-    /// the keyboard's fill instead.
     fn field(&self, mode: Mode, text: String, keyboard: bool) -> Stateful<Div> {
         let p = &self.palette;
         let s = &self.state;
@@ -89,7 +79,6 @@ impl Clock {
         let on = s.mode() == mode;
         let name = if mode == Mode::Hour { "Hour" } else { "Minute" };
         let ink = if s.is_chosen() { p.ink } else { p.muted };
-        // A suggested time takes the track's grey as its chosen fill.
         let chosen = if s.is_chosen() {
             p.chosen
         } else {
@@ -126,7 +115,6 @@ impl Clock {
         let s = &self.state;
         let (hour, minute, mode) = (s.hour(), s.minute(), s.mode());
         let p = self.palette;
-        // The selected spot: which label and at what radius.
         let (k, r) = match mode {
             Mode::Hour => match hour {
                 0 => (0, INNER),
@@ -148,8 +136,6 @@ impl Clock {
                 .map(|k| (format!("{:02}", k * 5), k * 5, OUTER))
                 .collect(),
         };
-        // The picked value sits in a filled circle on its own spot, so
-        // nothing is drawn over the other numbers.
         let (picked, at) = match mode {
             Mode::Hour => (hour_label(hour), spot(k * 5, r)),
             Mode::Minute => (format!("{:02}", minute), spot(minute, OUTER)),
@@ -162,8 +148,6 @@ impl Clock {
                 dial_value(f32::from(at.x - c.x), f32::from(at.y - c.y), mode)
             }
         };
-        // The hand: from the centre to the edge of the picked circle, under
-        // the numbers.
         let ink = if s.is_chosen() { p.accent } else { p.muted };
         let hand = canvas(
             move |b, _, _| bounds.set(b),
@@ -202,7 +186,6 @@ impl Clock {
                 .child(text)
         };
         let small = |r: f32| if r == INNER { 12. } else { 14. };
-        // Numbers the picked circle would cover give way to it.
         let clear = |(x, y): (f32, f32)| (x - at.0).hypot(y - at.1) >= LABEL * 0.9;
         let face = div()
             .absolute()

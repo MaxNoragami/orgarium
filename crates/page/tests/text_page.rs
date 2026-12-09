@@ -1,5 +1,3 @@
-//! The page on the text core, held to the UI rules: every row reached by
-//! the arrows and by a click, every element entered.
 mod common;
 use common::{app, open, reload};
 use gpui::{Modifiers, MouseButton, px};
@@ -8,7 +6,6 @@ use org_text::Selection;
 
 const NOTE: &str = "#+title: Trip\n#+author: me\n\n* TODO [#A] Pack the boat :travel:outdoor:\nDEADLINE: <2026-12-04 Fri 09:00>\nMeet at the *boathouse* on <2026-11-28 Sat>, and read the long paragraph that wraps over more than one row of the column when it is laid out.\n\n- [ ] paddles\n- rope\n\n#+begin_quote\nNot all who wander are lost.\n#+end_quote\n\n#+begin_src python\nprint(\"hi\")\n#+end_src\n";
 
-/// Notes whose rows the arrows and clicks must all reach: the mix above, settings without text, headings and list items without a title, and an empty quote's fences.
 const ROWS: [&str; 4] = [
     NOTE,
     "#+title: A\n#+filetags: :work:\n#+empty:\nBody\n",
@@ -129,7 +126,6 @@ fn a_checkbox_writes_only_its_mark() {
         ("  - [X] done\n", "done", "  - [ ] done\n"),
     ] {
         reload(&view, cx, note);
-        // With the caret on the marker, the box shows as its text.
         cx.simulate_keystrokes("ctrl-end");
         let text_at = note.find(text).unwrap();
         let p = view.read_with(cx, |v, _| {
@@ -340,7 +336,6 @@ fn backspace_through_trailing_blank_lines() {
     }
 }
 
-/// Which chips the last frame painted with the selection's tint.
 fn tinted(
     view: &gpui::Entity<note_page::TextPage>,
     cx: &mut gpui::VisualTestContext,
@@ -382,7 +377,6 @@ fn a_selection_paints_exactly_the_chips_it_takes_in() {
     for label in ["TODO", "A", "travel", "outdoor"] {
         assert!(all.contains(&(label.into(), true)), "{label} in {all:?}");
     }
-    // Text typed above the heading moves it; its chips move with it.
     view.update(cx, |v, cx| {
         v.editor
             .set_selection(Selection::caret("#+title: Trip".len()));

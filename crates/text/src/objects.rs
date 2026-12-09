@@ -1,10 +1,8 @@
-//! Decorations of inline objects: emphasis and links as styled text whose syntax hides away from the caret, and dates and other objects as widgets.
 use crate::deco::{Deco, Face, Widget, conceal, revealed, style, widget};
 use org_model::{AtomKind, MarkKind};
 use org_syntax::spans::{Span, SpanKind};
 use std::ops::Range;
 
-/// An inline object: emphasis and links as styled text whose delimiters (or target) hide away from the caret; a date or a link without a label as a pill that opens as its text while the caret is in it; math and the like as widgets.
 pub(crate) fn span(sp: Span, at: usize, text: &str, out: &mut Vec<Deco>) {
     let range = at + sp.range.start..at + sp.range.end;
     let path_end = match &sp.kind {
@@ -63,7 +61,7 @@ pub(crate) fn span(sp: Span, at: usize, text: &str, out: &mut Vec<Deco>) {
     }
 }
 
-/// Each line break in a link's path at `path` of `text`, with the spaces and tabs around it, shown as the one space Org reads it as, whether the link is open or not, so opening a link adds no row.
+/// Shown as the one space Org reads, open or not, so opening a link adds no row.
 fn path_breaks(text: &str, path: Range<usize>, at: usize, out: &mut Vec<Deco>) {
     let Some(p) = text.get(path.clone()).filter(|p| p.contains('\n')) else {
         return;

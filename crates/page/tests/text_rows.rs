@@ -1,4 +1,3 @@
-//! Every source line gets a row with the height its look gives, even when it shows nothing, so arrows, clicks, caret, and selection reach it. The arrows and clicks over every row are in `text_page.rs`.
 mod common;
 use common::{app, caret_line, open, put_caret};
 use gpui::{Modifiers, Pixels, px};
@@ -23,7 +22,6 @@ fn every_empty_block_gets_a_row_with_its_looks_height() {
         style::block_style(Look::QuoteOpen).line_height,
         style::block_style(Look::QuoteClose).line_height,
         style::block_style(Look::Paragraph).line_height,
-        // A blank line has the body's line box.
         style::block_style(Look::Paragraph).line_height,
     ];
     let heights: Vec<Pixels> = rows.iter().take(expected.len()).map(|r| r.1).collect();

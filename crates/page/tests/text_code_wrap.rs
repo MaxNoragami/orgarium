@@ -1,11 +1,9 @@
-//! Wrapped lines in a code block keep their leading indentation on continuation rows, capped so deeply indented lines still have room to wrap.
 mod common;
 use common::{app, open, put_caret};
 use gpui::{Entity, Modifiers, Pixels, VisualTestContext, px, size};
 use note_page::TextPage;
 use org_text::Selection;
 
-/// The selection's rectangles, top to bottom.
 fn boxes(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<[Pixels; 4]> {
     cx.run_until_parked();
     let mut b = view.read_with(cx, |v, _| v.selection_boxes());
@@ -13,7 +11,6 @@ fn boxes(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<[Pixels; 4]
     b
 }
 
-/// The range of rows belonging to a wrapped code line that starts with `needle` and ends with `stop`.
 fn wrapped_code_rows(
     view: &Entity<TextPage>,
     cx: &mut VisualTestContext,
@@ -37,7 +34,6 @@ fn wrapped_code_rows(
     (first, end)
 }
 
-/// Every continuation row of the wrapped code line holding `needle`, up to the row holding `stop`, starts under the line's first character; that character's page x.
 fn continues_under(
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
     org: &str,
@@ -72,7 +68,6 @@ fn a_wrapped_indented_code_line_aligns_continuation_rows_under_its_indent() {
         let x = continues_under((&view, cx), &org, (needle, ");"), "indented");
         assert!(x > edge, "{needle} is indented");
     }
-    // In a list item, closed and with the common indent revealed.
     let nested = format!("    run_cmd({});", ["flag"; 28].join(", "));
     let tabbed = format!("  \ttab_cmd({});", ["item"; 28].join(", "));
     let org =

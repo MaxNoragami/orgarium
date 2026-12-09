@@ -1,4 +1,3 @@
-//! The harness the list's tests draw a list in, and what they read from it.
 #![allow(dead_code, unused_imports)]
 pub use super::support::{drawn, palette};
 pub use gpui::{
@@ -13,9 +12,7 @@ gpui::actions!(harness, [Outer]);
 pub struct Harness {
     pub list: Entity<ListState>,
     pub events: Vec<ListEvent>,
-    /// How many times a key bound around the list reached it.
     pub outer: usize,
-    /// Drawn as a sidebar: no titles, and one click opens.
     pub side: bool,
 }
 
@@ -101,7 +98,6 @@ pub fn events(h: &Entity<Harness>, cx: &mut VisualTestContext) -> Vec<ListEvent>
     h.update(cx, |h, _| std::mem::take(&mut h.events))
 }
 
-/// Whether the row or title `name` is drawn, after the whole window draws again.
 pub fn set_rows(h: &Entity<Harness>, rows: Vec<Row>, cx: &mut VisualTestContext) {
     h.update(cx, |h, cx| h.list.update(cx, |l, cx| l.set_rows(&rows, cx)));
     cx.run_until_parked();

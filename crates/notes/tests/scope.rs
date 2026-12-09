@@ -1,4 +1,3 @@
-//! A note's notebook, the notes a scan finds, and the watcher's filter, with git as the reference for ignores.
 use notebook::Scope;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -43,7 +42,6 @@ fn a_note_belongs_to_its_listed_folder_else_to_a_repository_with_none_listed() {
         ("notes2/d.org", &["notes"], None),
         ("big/notes2/d.org", &["big/notes"], None),
         ("big/notes/d.org", &["big/notes"], Some("big/notes")),
-        // a config that nests anyway
         ("repo/docs/a.org", &["repo/docs", "repo"], Some("repo")),
         ("repo/docs/a.org", &["repo", "repo/docs"], Some("repo")),
     ];
@@ -151,7 +149,6 @@ const RULES: [&str; 14] = [
     "# a comment",
 ];
 
-/// Random notes and ignore files: the scan and the watcher's filter keep what git keeps.
 #[test]
 fn the_scan_and_the_filter_ignore_what_git_ignores() {
     if Command::new("git").arg("--version").output().is_err() {
@@ -217,7 +214,6 @@ fn the_scan_and_the_filter_ignore_what_git_ignores() {
     }
 }
 
-/// The ignore files under `root`, for a failure message.
 fn describe(root: &Path) -> String {
     let mut out = String::new();
     let mut stack = vec![root.to_path_buf()];

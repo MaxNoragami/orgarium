@@ -1,8 +1,3 @@
-//! What the date is, and where it ends.
-//!
-//! The type is a dropdown in the card's header; what each type means is in
-//! its tooltip. An end is an action inside the Date and Time tabs:
-//! Add end, then the end itself, which you click to change or remove.
 use super::stamp::*;
 use super::{Action, Kind as Type, PickState, Tab, today};
 use crate::style;
@@ -12,7 +7,6 @@ use gpui::{Context, Div, ParentElement, SharedString, Styled, div, px};
 use org_model::PlanningKind;
 use ui_kit::{Button, Dropdown, Item};
 
-/// A type of date: its name, what it means, and how to set it.
 struct Kind {
     id: &'static str,
     name: &'static str,
@@ -101,7 +95,6 @@ fn time(t: chrono::NaiveTime) -> String {
 }
 
 impl TextPage {
-    /// The header: the type as a dropdown.
     pub(crate) fn kind_row(&self, cx: &mut Context<Self>) -> Option<Div> {
         let s = &self.picker.as_ref()?.state;
         let current = current_kind(s)?;
@@ -136,9 +129,6 @@ impl TextPage {
         Some(div().flex().items_center().child(list))
     }
 
-    /// Under the calendar or over the clock: the start and the end, the
-    /// end an action until it is set. A heading's planning date is one
-    /// day, so it has no end date; any date can have an end time.
     pub(crate) fn ends_row(&self, cx: &mut Context<Self>) -> Option<Div> {
         let s = &self.picker.as_ref()?.state;
         let (start, end, add, pick) = match s.tab {

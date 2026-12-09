@@ -1,4 +1,3 @@
-//! A block shaped from its shown text: lines wrapped to the column, chips beside a heading, its gutter marker, and the caret's metrics.
 use super::breaker::{self, Caches, ChipFace, Wrap};
 use super::gutter::{Gutter, optical_middle};
 use super::layout::QUOTE_INDENT;
@@ -10,27 +9,22 @@ use gpui::{Pixels, SharedString, Window, point, px};
 use org_text::{Look, Note, Piece, Reveal, Shown, Widget};
 use std::ops::Range;
 
-/// Revealed ranges, each a start and an end.
 pub type Wide = Vec<(usize, usize)>;
 
 impl Place {
-    /// How many quote cards a block's text sits inside: those around it, and a fence's own.
     pub fn cards(&self) -> usize {
         let fence = matches!(self.look, Look::QuoteOpen | Look::QuoteClose);
         self.depth + usize::from(fence)
     }
 }
 
-/// What every block of one layout is shaped with: the column's width, today, and what earlier layouts measured and shaped.
 pub struct Pass<'a> {
     pub width: Pixels,
     pub today: chrono::NaiveDate,
     pub caches: &'a Caches,
-    /// The revealed ranges, as last laid out and now, that reach past the block they start in.
     pub wide: (Wide, Wide),
 }
 
-/// Where a block sits and how it is set, from its block decorations: inside how many quotes, under a list item the x its text starts at, and its look. A setting or the title takes its column from its look alone, not from its indentation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub depth: usize,
@@ -40,27 +34,21 @@ pub struct Place {
 
 pub struct Block {
     pub source: Range<usize>,
-    /// Where the block starts down the page, as drawn: always `down` in pixels.
     pub top: Pixels,
     pub(crate) down: super::down::Down,
     pub height: Pixels,
-    /// Left of the text, in the column.
     pub left: Pixels,
     pub style: BlockStyle,
-    /// What the block shows, its text offsets counted from the block's start.
     pub shown: Shown,
     pub lines: Vec<Line>,
     pub pills: Vec<Pill>,
     pub code_bg: Vec<Range<usize>>,
-    /// The chips, each standing for text counted from the block's start.
     pub chips: Vec<Chip>,
     pub gutter: Option<Gutter>,
     pub place: Place,
-    /// The caret's offset from a row's top and its height: the font's ascent and descent, centred as the text is.
     pub glyph: (Pixels, Pixels),
 }
 
-/// Where the caret stands in a row of `style` that is `line_height` tall: its top offset and height, from the font's metrics.
 pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) -> (Pixels, Pixels) {
     let font = style::face(style.family, style.weight, false);
     let ts = window.text_system();
@@ -69,7 +57,6 @@ pub(super) fn glyph(style: &BlockStyle, line_height: Pixels, window: &Window) ->
     ((line_height - h) / 2., h)
 }
 
-/// How block of `place` is set in a column `width` wide, and how far in from the column's edge its text ends: inside the quote cards around it, under the list item that holds it.
 pub(super) fn block_style(place: Place, width: Pixels) -> (BlockStyle, Pixels) {
     let mut s = style::block_style(place.look);
     let x = place.indent.filter(|_| !in_settings(place.look));
@@ -87,7 +74,6 @@ pub(super) fn block_style(place: Place, width: Pixels) -> (BlockStyle, Pixels) {
     (s, super::quotes::right_inset(drawn))
 }
 
-/// Shape block `i` with the given source ranges revealed.
 pub(super) fn shape(
     note: &Note,
     i: usize,
@@ -160,7 +146,6 @@ pub(super) fn shape(
     }
 }
 
-/// What `shown`, `chips`, and `pills` stand for, as offsets from `start`, so a block that moves keeps them.
 fn from_start(
     mut shown: Shown,
     mut chips: Vec<Chip>,
@@ -184,7 +169,6 @@ fn from_start(
 }
 
 impl Block {
-    /// A block that holds nothing, left in a laid-out block's place while it is laid out again, so the blocks after it stay where they are in the list.
     pub(crate) fn hole() -> Self {
         Block {
             source: 0..0,
@@ -208,45 +192,37 @@ impl Block {
         }
     }
 
-    /// Put the block at `down` on the page.
     pub(crate) fn set_down(&mut self, down: super::down::Down) {
         self.down = down;
         self.top = down.px();
     }
 
-    /// How many quote cards its text sits inside: those around it, and a fence's own.
     pub fn cards(&self) -> usize {
         self.place.cards()
     }
 
-    /// Whether the block sits on a card, as code does.
     pub fn boxed(&self) -> bool {
         self.place.look == Look::Code
     }
 
-    /// Where text offset `at` shows in the block.
     pub fn to_shown(&self, at: usize) -> usize {
         self.shown.to_shown(at.saturating_sub(self.source.start))
     }
 
-    /// The text offset at shown offset `at`.
     pub fn to_source(&self, at: usize) -> usize {
         self.source.start + self.shown.to_source(at)
     }
 
-    /// The text `piece` of the block stands for.
     pub fn source_of(&self, piece: &Piece) -> Range<usize> {
         let r = piece.source();
         self.source.start + r.start..self.source.start + r.end
     }
 }
 
-/// Whether a block of `look` is in the settings block: a setting or the title.
 fn in_settings(look: Look) -> bool {
     matches!(look, Look::Setting | Look::Title)
 }
 
-/// The shown text shaped into rows `wrap` wide; `text` is the note's.
 fn shape_lines(
     text: &str,
     shown: &Shown,
@@ -289,12 +265,10 @@ fn shape_lines(
     breaker::shape(&shown.text, runs, &wrap, window)
 }
 
-/// The size code is set at among the block's text: the size that gives it the text's x-height. A block in the code face sets it at its own size.
 fn code_size(style: &BlockStyle) -> Option<Pixels> {
     (style.family != style::MONO).then(|| style::code_size(style.family, style.size))
 }
 
-/// How wide a space is in the block's face: a tab stop is eight.
 fn space_width(style: &BlockStyle, window: &Window) -> Pixels {
     let run = gpui::TextRun {
         len: 1,
@@ -311,7 +285,6 @@ fn space_width(style: &BlockStyle, window: &Window) -> Pixels {
         .width()
 }
 
-/// Each shown offset where hidden indentation was cut, and how wide that indentation is, in order.
 fn hidden_indents(text: &str, shown: &Shown, space: Pixels) -> Vec<(usize, Pixels)> {
     let mut out: Vec<(usize, Pixels)> = Vec::new();
     for p in &shown.pieces {
@@ -331,7 +304,6 @@ fn hidden_indents(text: &str, shown: &Shown, space: Pixels) -> Vec<(usize, Pixel
     out
 }
 
-/// A heading's state and priority before its title and its tags after it; a setting's key in the key column.
 fn side_chips(
     shown: &Shown,
     style: &BlockStyle,
@@ -380,7 +352,6 @@ fn side_chips(
     (out, end)
 }
 
-/// Where the tags go, and how many rows they add below the text. They fill rows as wide as the text, in order: the first beside the text's last row as drawn when it fits there, 10 px after it, and the others on rows of their own. In a heading each row ends at the right of the column, where Org's tag column puts tags; in a setting each starts after the value or at its left.
 fn place_tags(
     chips: &mut [Chip],
     lines: &[Line],

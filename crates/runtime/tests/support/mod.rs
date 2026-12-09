@@ -1,4 +1,3 @@
-//! Test-only deterministic I/O pause hook at pre-I/O and post-commit result-delivery boundaries.
 use gpui::BackgroundExecutor;
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -15,7 +14,6 @@ thread_local! {
     static HOOK: RefCell<Option<Arc<Hook>>> = const { RefCell::new(None) };
 }
 
-/// Scoped test guard pausing `io::unblock` calls on the current test thread until released.
 pub struct IoPause {
     started: async_channel::Receiver<()>,
     release: async_channel::Sender<()>,
@@ -23,12 +21,10 @@ pub struct IoPause {
 }
 
 impl IoPause {
-    /// Pause each off-thread I/O call right before its filesystem work runs.
     pub fn before() -> Self {
         Self::install(false)
     }
 
-    /// Pause each off-thread I/O call after its filesystem commit finishes, before result delivery.
     pub fn after_commit() -> Self {
         Self::install(true)
     }
@@ -50,7 +46,6 @@ impl IoPause {
         }
     }
 
-    /// Stop pausing newly spawned I/O calls while keeping already-paused calls held.
     pub fn disarm(&self) {
         HOOK.with(|h| *h.borrow_mut() = None);
     }
@@ -96,7 +91,7 @@ pub(crate) async fn run_io<T: Send + 'static>(
     res
 }
 
-/// Sends a request and leaves the reply unread, which keeps a Windows pipe open.
+/// An unread reply keeps a Windows pipe open.
 pub fn unread_request(dir: &std::path::Path) -> interprocess::local_socket::Stream {
     use interprocess::local_socket::prelude::*;
     use std::io::Write;

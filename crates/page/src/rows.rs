@@ -1,11 +1,9 @@
-//! Geometry that caret, clicks, Up/Down, Home/End and selection share: where an offset is drawn, which offset a point is nearest, what is under a point, and the ends of the row the caret is on.
 use super::layout::{Block, Row, TextLayout};
 use crate::chips::ChipKind;
 use gpui::{Bounds, Pixels, Point, point, px};
 use org_text::{Piece, Widget};
 use std::ops::Range;
 
-/// A text offset as the caret stands at it. At a soft wrap one offset ends a row and starts the next; `end` keeps the caret on the first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Spot {
     pub at: usize,
@@ -18,14 +16,12 @@ impl Spot {
     }
 }
 
-/// The ends of a drawn row in text offsets; `None` where the row ends with its line rather than a soft wrap.
 pub struct RowEnds {
     pub start: Option<usize>,
     pub end: Option<usize>,
 }
 
 impl TextLayout {
-    /// Caret position and height for text offset `at`, on the row it starts.
     pub fn caret(&self, at: usize) -> Option<(Point<Pixels>, Pixels)> {
         self.caret_at(Spot::at(at))
     }
@@ -44,7 +40,6 @@ impl TextLayout {
         Some((point(b.left + line.x(r, local), b.top + y), b.glyph.1))
     }
 
-    /// The first row whose bottom is below `y`.
     fn row_below(&self, y: Pixels) -> Option<Row> {
         let r = self.row_from(y)?;
         let (top, h) = self.place_of(r);
@@ -55,7 +50,6 @@ impl TextLayout {
         }
     }
 
-    /// The row nearest to `y`: the one it is in, or the closer of the rows above and below a space between them.
     fn nearest_row(&self, y: Pixels) -> Option<Row> {
         let Some(r) = self.row_below(y) else {
             return self.last_row();
@@ -70,7 +64,6 @@ impl TextLayout {
         }
     }
 
-    /// The offset in `row` nearest to `x`; at a soft wrap, the row's end.
     pub fn spot_in_row(&self, row: Row, x: Pixels) -> Spot {
         let (block, line, r) = match row {
             Row::Gap(k) => return Spot::at(self.gaps[k].source),
@@ -85,13 +78,11 @@ impl TextLayout {
         }
     }
 
-    /// Where a point in the page lands: the nearest row, at the offset nearest the pointer, wherever in the page it is.
     pub fn hit_spot(&self, p: Point<Pixels>) -> Spot {
         self.nearest_row(p.y)
             .map_or(Spot::default(), |r| self.spot_in_row(r, p.x))
     }
 
-    /// The text under a point: a character, or a widget whole.
     pub fn char_at(&self, p: Point<Pixels>) -> Option<Range<usize>> {
         if let Some(r) = self.blocks.iter().find_map(|b| chip_source(b, p)) {
             return Some(r);
@@ -99,7 +90,6 @@ impl TextLayout {
         self.text_char_at(p, true)
     }
 
-    /// The text actually drawn under a point, without snapping to a nearby row or character.
     pub fn text_char_at(&self, p: Point<Pixels>, nearest: bool) -> Option<Range<usize>> {
         let row = self.nearest_row(p.y)?;
         let (top, height) = self.place_of(row);
@@ -130,7 +120,6 @@ impl TextLayout {
         })
     }
 
-    /// The row the caret at `s` is drawn in.
     pub fn row_of(&self, s: Spot) -> Option<Row> {
         let (p, h) = self.caret_at(s)?;
         let y = p.y + h / 2.;
@@ -143,21 +132,18 @@ impl TextLayout {
         })
     }
 
-    /// The block whose text holds offset `at`, its ends included.
     pub fn block_holding(&self, at: usize) -> Option<&Block> {
         let k = self.blocks.partition_point(|b| b.source.start <= at);
         let b = &self.blocks[k.checked_sub(1)?];
         (at <= b.source.end).then_some(b)
     }
 
-    /// The blocks that reach into `visible`, top to bottom.
     pub fn blocks_in(&self, visible: &Range<Pixels>) -> &[Block] {
         let first = (self.blocks).partition_point(|b| b.top + b.height < visible.start);
         let end = (self.blocks).partition_point(|b| b.top <= visible.end);
         &self.blocks[first..end.max(first)]
     }
 
-    /// Up or Down from `s`, keeping the column `goal_x`.
     pub fn vertical(&self, s: Spot, goal_x: Pixels, down: bool) -> Option<Spot> {
         let here = self.row_of(s)?;
         let next = if down {
@@ -169,7 +155,6 @@ impl TextLayout {
         Some(self.landing_in_drawer(next, to, down))
     }
 
-    /// `to` in `row`, or, where `row` shows a collapsed drawer, the end it opens from: its first line going down, its last going up, so the caret lands on the line next to where it came from.
     fn landing_in_drawer(&self, row: Row, to: Spot, down: bool) -> Spot {
         let Row::Text { block, .. } = row else {
             return to;
@@ -190,7 +175,6 @@ impl TextLayout {
         }
     }
 
-    /// The soft-wrapped ends of the row the caret at `s` is on.
     pub fn row_ends(&self, s: Spot) -> RowEnds {
         let none = RowEnds {
             start: None,
@@ -208,7 +192,6 @@ impl TextLayout {
         }
     }
 
-    /// Rectangles covering text range `r`, row by row, each from the row's own range; a line's end shows a sliver for its newline.
     pub fn selection(&self, r: Range<usize>, visible: &Range<Pixels>) -> Vec<Bounds<Pixels>> {
         if r.is_empty() {
             return Vec::new();
@@ -235,7 +218,6 @@ impl TextLayout {
         out
     }
 
-    /// The left and right of each run of a text row that `r` takes in; a line's end adds a sliver for its newline.
     fn selected_in_row(
         &self,
         block: usize,
@@ -260,7 +242,6 @@ impl TextLayout {
     }
 }
 
-/// The widget a chip at `p` stands for: a heading's state, priority, or tag, or a setting's key.
 fn chip_source(b: &Block, p: Point<Pixels>) -> Option<Range<usize>> {
     let local = p - point(px(0.), b.top);
     let chip = b.chips.iter().find(|c| c.bounds.contains(&local))?;

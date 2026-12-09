@@ -5,7 +5,6 @@ use notebook::{
 use std::path::{Path, PathBuf};
 use testkit::{Rng, cases};
 
-/// A note's title is its `#+title:` lines joined with a space, never its first heading, or else its file's stem.
 #[test]
 fn a_title_comes_from_the_title_lines_or_the_file_stem() {
     let cases = [
@@ -28,7 +27,6 @@ fn a_title_comes_from_the_title_lines_or_the_file_stem() {
     }
 }
 
-/// A new title replaces the first title line and drops the others, or goes after a leading property drawer, or at the top.
 #[test]
 fn set_title_edits_rewrite_or_insert_the_title_line() {
     let cases = [

@@ -1,7 +1,3 @@
-//! The spine: the binder down the window's left, full height, on every screen. Its header holds the mark button
-//! (opens About); the rest of the header drags the window. Below, the binder's tabs: Home as its cover, the Inbox,
-//! then each notebook's in its colour, then a tab that adds a notebook. The open tab, or the one under the pointer,
-//! stands out in front; the tab of an open drawer runs into it.
 use super::chrome;
 use super::frame::Frame;
 use super::registry::names;
@@ -14,19 +10,13 @@ use gpui::{
 use note_page::style;
 use ui_kit::Icon;
 
-/// The spine's width, and how far down its tabs start.
 pub(super) const WIDTH: f32 = 40.;
 pub(super) const TOP: f32 = 44.;
-/// The face the tabs' names are drawn in.
 pub(super) const FONT: &[u8] = note_page::SANS_MEDIUM;
-/// Element id of the mark button.
 pub(super) const MARK: &str = "mark";
 
 impl Frame {
-    /// The binder's tabs, top to bottom: the spine's, then one that adds a notebook.
     pub(super) fn tabs(&self, window: &Window, cx: &mut Context<Self>) -> Vec<ui_kit::Tab> {
-        // The tab of the book the drawer shows runs into the drawer; the tab of what the page shows, into the page;
-        // and the one under the pointer stands out over them.
         let shown = self
             .drawer_shown(window)
             .then(|| self.drawer.chosen.clone());
@@ -87,7 +77,6 @@ impl Frame {
                 drawn
             })
             .collect();
-        // The last tab lists one more notebook.
         let weak = cx.weak_entity();
         let mut add = ui_kit::Tab::new(
             "tab-add",
@@ -107,9 +96,7 @@ impl Frame {
         drawn
     }
 
-    /// The spine's faint tint, as a binder's, so the page's own tab shows white against it. It lies under everything
-    /// in the spine's column, the sheet a docked drawer's tab runs into among it. Rounded on its left corners in a
-    /// floating client-decorated window so it stays inside the frame's border (GPUI clips only to a rectangle).
+    /// GPUI clips only to a rectangle, so round the left corners inside a floating window's frame.
     pub(super) fn spine_ground(window: &Window) -> AnyElement {
         let tint = ui_kit::solid(style::ink().opacity(0.035), style::paper());
         div()
@@ -125,8 +112,6 @@ impl Frame {
             .into_any_element()
     }
 
-    /// The spine: a header strip with the mark, and the tabs below. Hovering the tabs area opens the drawer;
-    /// the header strip is outside that hover zone.
     pub(super) fn spine(&self, tabs: Vec<ui_kit::Tab>, cx: &mut Context<Self>) -> AnyElement {
         let header = chrome::HEADER_HEIGHT;
         let top = div()
@@ -137,7 +122,6 @@ impl Frame {
             .flex()
             .child(chrome::drag_area())
             .child(
-                // Occluded so a press on the mark does not start a window move.
                 div()
                     .absolute()
                     .size_full()
@@ -160,7 +144,6 @@ impl Frame {
         .child(ui_kit::binder(
             tabs,
             WIDTH,
-            // Offset so tabs start at `TOP` in window coordinates, matching the drawer's sheet.
             TOP - f32::from(header),
             FONT,
             (style::paper(), style::edge(), style::ink()),
@@ -176,7 +159,6 @@ impl Frame {
             .into_any_element()
     }
 
-    /// The mark button: muted at rest, accent and ink on hover. Opens the About card.
     fn mark(&self, cx: &mut Context<Self>) -> ui_kit::Button {
         let pal = ui_kit::Palette {
             ink: style::muted(),

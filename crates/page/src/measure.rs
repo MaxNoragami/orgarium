@@ -1,4 +1,3 @@
-//! Measuring a line: each grapheme's width in reading order, from text shaped a piece at a time and kept between layouts; tab stops; style runs taken in order.
 use gpui::{Hsla, LineLayout, Pixels, ShapedLine, SharedString, TextRun, Window, px};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -7,10 +6,8 @@ use std::ops::Range;
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// The glyphs of one measured piece of text.
 pub type Glyphs = Arc<Vec<Glyph>>;
 
-/// Values made by earlier layouts, kept while a layout uses them, so an edit makes again only what it changed.
 pub struct Kept<T> {
     now: RefCell<HashMap<u64, T>>,
     last: RefCell<HashMap<u64, T>>,
@@ -26,20 +23,17 @@ impl<T> Default for Kept<T> {
 }
 
 impl<T: Clone> Kept<T> {
-    /// Start a layout: what the last one did not use is dropped after this one.
     pub fn next_round(&self) {
         let now = std::mem::take(&mut *self.now.borrow_mut());
         *self.last.borrow_mut() = now;
     }
 
-    /// Keep `value` under `key` for this layout, as if the last one had made it.
     pub fn offer(&self, key: u64, value: T) {
         if !self.now.borrow().contains_key(&key) {
             self.last.borrow_mut().entry(key).or_insert(value);
         }
     }
 
-    /// The value kept under `key`, made with `make` if no layout has.
     pub(super) fn get(&self, key: u64, make: impl FnOnce() -> T) -> T {
         if let Some(v) = self.now.borrow().get(&key) {
             return v.clone();
@@ -51,7 +45,6 @@ impl<T: Clone> Kept<T> {
     }
 }
 
-/// What layouts keep: the glyphs of measured pieces, shaped rows, and each line's rows.
 #[derive(Default)]
 pub struct Caches {
     pub widths: Kept<Glyphs>,
@@ -60,7 +53,6 @@ pub struct Caches {
 }
 
 impl Caches {
-    /// Start a layout.
     pub fn next_round(&self) {
         self.widths.next_round();
         self.shapes.next_round();
@@ -68,7 +60,6 @@ impl Caches {
     }
 }
 
-/// A key for `text` set in `runs` at `size`, with `extra` for anything else that changes the result.
 pub(super) fn key(text: &str, runs: &[TextRun], size: Pixels, extra: u32) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     (text, f32::from(size).to_bits(), extra).hash(&mut h);
@@ -88,7 +79,6 @@ pub(super) fn key(text: &str, runs: &[TextRun], size: Pixels, extra: u32) -> u64
     h.finish()
 }
 
-/// `text` shaped with `runs`, unwrapped.
 pub(super) fn shape_text(
     text: &str,
     runs: &[TextRun],
@@ -99,11 +89,8 @@ pub(super) fn shape_text(
     window.text_system().shape_line(text, size, runs, None)
 }
 
-/// Each grapheme's width in reading order, measured a segment at a time so an edit reshapes only its own word.
 pub(super) struct Measure {
-    /// Where each grapheme starts, and the line's length last.
     pub(super) starts: Vec<usize>,
-    /// The width of everything before each start.
     pub(super) before: Vec<Pixels>,
 }
 
@@ -166,28 +153,23 @@ impl Measure {
         Self { starts, before }
     }
 
-    /// Whether `i` is a grapheme boundary.
     pub(super) fn is_boundary(&self, i: usize) -> bool {
         self.starts.binary_search(&i).is_ok()
     }
 
-    /// The grapheme boundary at or after `i`, by index.
     pub(super) fn boundary(&self, i: usize) -> usize {
         self.starts.partition_point(|&s| s < i)
     }
 
-    /// The width of everything before `i`.
     pub(super) fn at(&self, i: usize) -> Pixels {
         self.before[self.boundary(i)]
     }
 
-    /// The width of the graphemes from `a` to `b`.
     pub(super) fn width(&self, a: usize, b: usize) -> Pixels {
         self.at(b) - self.at(a)
     }
 }
 
-/// Whether a measured chunk ends at break opportunity `o`: decided by the few bytes before it, so an edit moves only the chunk it is in, and a chunk holds about eight words.
 pub(super) fn chunk_ends(text: &str, o: usize) -> bool {
     let tail = &text.as_bytes()[o.saturating_sub(6)..o];
     let hash = tail
@@ -196,7 +178,6 @@ pub(super) fn chunk_ends(text: &str, o: usize) -> bool {
     hash % 8 == 0
 }
 
-/// Tab stops: `every` apart, counted from `origin` left of where the shaping starts.
 #[derive(Clone, Copy, Debug)]
 pub struct Tabs {
     pub origin: Pixels,
@@ -204,17 +185,14 @@ pub struct Tabs {
 }
 
 impl Tabs {
-    /// How far a tab at `x` advances.
     fn advance(&self, x: Pixels) -> Pixels {
         let at = self.origin + x;
         self.every * ((at / self.every).floor() + 1.) - at
     }
 }
 
-/// A glyph's text offset, left edge and advance.
 pub type Glyph = (usize, Pixels, Pixels);
 
-/// Each glyph's text offset, left edge and advance, in the order the glyphs are stored.
 pub(super) fn glyphs(shaped: &ShapedLine) -> Vec<Glyph> {
     let layout: &LineLayout = shaped;
     let mut out: Vec<(usize, Pixels, Pixels)> = (layout.runs.iter())
@@ -236,8 +214,7 @@ pub(super) fn cmp(a: Pixels, b: Pixels) -> std::cmp::Ordering {
     a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
 }
 
-/// Tabs in `line` advance to their next stop. A tab is shaped as a glyph on Linux and macOS, and as none on Windows
-/// (DirectWrite); either way, what follows it moves to the stop.
+/// A tab is a glyph on Linux and macOS, and none on Windows (DirectWrite).
 pub(super) fn expand_tabs(line: &mut ShapedLine, tabs: Tabs) {
     let layout: &LineLayout = line;
     let text = line.text.clone();
@@ -277,11 +254,9 @@ pub(super) fn expand_tabs(line: &mut ShapedLine, tabs: Tabs) {
     *target = Arc::new(expanded);
 }
 
-/// Style runs taken range by range, front to back.
 pub(super) struct RunCursor<'a> {
     runs: &'a [TextRun],
     next: usize,
-    /// Where `runs[next]` starts.
     at: usize,
 }
 
@@ -294,7 +269,6 @@ impl<'a> RunCursor<'a> {
         }
     }
 
-    /// The runs over `range`, cut to it; each range starts at or after the last one's start.
     pub(super) fn take(&mut self, range: Range<usize>) -> Vec<TextRun> {
         while let Some(run) = self
             .runs

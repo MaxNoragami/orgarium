@@ -1,6 +1,5 @@
-//! Org entities and their UTF-8 forms, generated from `org-entities.el`.
+//! Generated from `org-entities.el`.
 
-/// Sorted by name for binary search.
 pub const ENTITIES: &[(&str, &str)] = &[
     ("AA", "Å"),
     ("AElig", "Æ"),

@@ -1,4 +1,3 @@
-//! Edits that change a note's structure: across blocks, in nested lists, at a quote's or a code block's fences, and on the settings lines. Each leaves the blocks a fresh read of the text gives.
 use org_model::BlockKind;
 use org_text::{Dir, Note, Selection, TextEditor, Unit};
 
@@ -13,7 +12,6 @@ fn select(e: &mut TextEditor, from: &str, to: &str) {
     e.set_selection(Selection { anchor, head });
 }
 
-/// The kind of each block, by name, after checking the blocks are those a fresh read gives.
 fn kinds(e: &TextEditor) -> Vec<&'static str> {
     assert_eq!(e.note.doc(), Note::new(e.text()).doc(), "{:?}", e.text());
     let name = |k: &BlockKind| match k {

@@ -1,5 +1,3 @@
-//! A notebook's theme: a built-in by name, in any case, else one of the 12 hues picked from its folder's name by a
-//! fixed hash.
 use note_page::theme::{HUES, Theme, fnv1a, for_folder, named, names};
 
 #[test]

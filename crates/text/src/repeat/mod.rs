@@ -1,4 +1,4 @@
-//! Repeating tasks as Org 9.8.13's `org-auto-repeat-maybe` handles them when marked done.
+//! As Org 9.8.13's `org-auto-repeat-maybe`.
 mod scan;
 
 use crate::edit::TextEditor;
@@ -19,10 +19,6 @@ struct RepeatConfig {
 }
 
 impl TextEditor {
-    /// If heading `h` has an active repeating timestamp, advance every repeating timestamp in its
-    /// entry, return it to its repeat state, drop `CLOSED:` and any non-repeating `SCHEDULED:`,
-    /// update `:LAST_REPEAT:`, and log the state change. Returns `false` when the entry does not
-    /// repeat.
     pub(crate) fn repeat_heading(
         &mut self,
         h: usize,

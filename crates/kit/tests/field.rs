@@ -1,4 +1,3 @@
-//! The text field: typing changes its value and says so.
 mod support;
 use gpui::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,

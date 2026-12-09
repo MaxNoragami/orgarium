@@ -1,6 +1,3 @@
-//! The picker's card: the type, Date / Time / Repeat tabs, the calendar,
-//! the clock or the repeat and reminder choices, and Remove / Done. Every
-//! control is a kit component; what each does is in its tooltip.
 use super::stamp::*;
 use super::{Action, PickState, Tab, today};
 use crate::view::TextPage;
@@ -13,7 +10,6 @@ use gpui::{
 use org_model::{RepeatKind, Repeater, Timestamp, Unit, Warning};
 use ui_kit::{Button, Probed, Segmented, calendar::Calendar, clock::Clock};
 
-/// A labelled row holding a segmented control.
 fn row(name: &'static str, choices: Segmented) -> Div {
     div()
         .flex()
@@ -62,7 +58,6 @@ const WARNINGS: [(&str, Option<(u32, Unit)>); 4] = [
     ("1 week", Some((1, Unit::Week))),
 ];
 
-/// A repeat in a word or two, for the tab.
 fn short_repeat(r: &Repeater) -> String {
     match (r.value, r.unit) {
         (1, Unit::Hour) => "Hourly".into(),
@@ -94,7 +89,6 @@ fn tab_labels(stamp: &Timestamp) -> [SharedString; 3] {
 }
 
 impl TextPage {
-    /// A click that sends `a` to the picker.
     pub(crate) fn act(
         &self,
         a: Action,
@@ -247,7 +241,6 @@ impl TextPage {
             )
     }
 
-    /// The calendar or the clock, drawn from the state, sending its events.
     fn control(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.picker.as_ref()?;
         let s = &p.state;
@@ -285,8 +278,6 @@ impl TextPage {
     pub(crate) fn picker_body(&self, cx: &mut Context<Self>) -> Option<Div> {
         let tab = self.picker.as_ref()?.state.tab;
         let body = self.control(cx)?;
-        // One height for every tab, so the card holds still; the start and
-        // end go under the calendar and over the clock.
         Some(
             div()
                 .h(px(376.))

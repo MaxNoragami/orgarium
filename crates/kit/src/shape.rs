@@ -1,14 +1,8 @@
-//! Outlines with smooth corners: a polygon whose corners each round off along a cubic curve that eases in, as a
-//! squircle's do, rather than meeting its sides at a circle's sudden bend. A corner that turns inward rounds the
-//! same way, so a tab can run into the sheet it belongs to with soft feet.
 use gpui::{Path, PathBuilder, Pixels, Point, point, px};
 
-/// How far before a corner its curve starts, as a share of the corner's radius, and how near the corner its control
-/// points lie, as a share of that distance. Beyond 1 and near 1, the curve eases in as a squircle's does.
 const REACH: f32 = 1.35;
 const PULL: f32 = 0.72;
 
-/// A corner of an outline: where it is, and how much it rounds off.
 #[derive(Clone, Copy, Debug)]
 pub struct Corner {
     pub at: Point<Pixels>,
@@ -19,8 +13,6 @@ pub fn corner(at: Point<Pixels>, radius: f32) -> Corner {
     Corner { at, radius }
 }
 
-/// The closed outline through `corners`, in order, each rounded off by its radius; filled, or stroked `stroke` px
-/// wide. A radius is cut down so no two curves overlap along a side.
 pub fn smooth(corners: &[Corner], stroke: Option<f32>) -> Option<Path<Pixels>> {
     let n = corners.len();
     if n < 3 {
@@ -46,8 +38,6 @@ pub fn smooth(corners: &[Corner], stroke: Option<f32>) -> Option<Path<Pixels>> {
     p.build().ok()
 }
 
-/// The open line through `corners`, from the first to the last, stroked `stroke` px wide; the corners between round
-/// off as [`smooth`]'s do, and the ends are where the line starts and stops.
 pub fn smooth_line(corners: &[Corner], stroke: f32) -> Option<Path<Pixels>> {
     let n = corners.len();
     if n < 2 {
@@ -67,7 +57,6 @@ pub fn smooth_line(corners: &[Corner], stroke: f32) -> Option<Path<Pixels>> {
     p.build().ok()
 }
 
-/// Where a corner's curve starts and ends, and its control points; none for a sharp corner.
 struct Ends {
     before: Point<Pixels>,
     after: Point<Pixels>,
@@ -77,7 +66,6 @@ struct Ends {
 fn ends(prev: Corner, c: Corner, next: Corner) -> Ends {
     let (into, len_in) = unit(prev.at, c.at);
     let (out, len_out) = unit(c.at, next.at);
-    // Each side is shared by two corners, so a curve may take at most half of it.
     let reach = (c.radius * REACH).min(len_in / 2.).min(len_out / 2.);
     if reach <= 0.01 {
         return Ends {
@@ -97,7 +85,6 @@ fn ends(prev: Corner, c: Corner, next: Corner) -> Ends {
     }
 }
 
-/// The direction from `a` to `b`, and how far.
 fn unit(a: Point<Pixels>, b: Point<Pixels>) -> ((f32, f32), f32) {
     let (dx, dy) = (f32::from(b.x - a.x), f32::from(b.y - a.y));
     let len = (dx * dx + dy * dy).sqrt();

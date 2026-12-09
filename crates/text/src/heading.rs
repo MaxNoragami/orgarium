@@ -1,10 +1,8 @@
-//! A heading's state, priority and tags as text edits at the parts the parser finds; Org's writes where it has them.
 use crate::edit::TextEditor;
 use org_model::{BlockKind, Moment, PlanningKind, Priority, Timestamp, When};
 use org_syntax::{HeadingParts, TodoKeywords};
 use std::ops::Range;
 
-/// A heading's line: where it starts, where its text ends before any `\r`, and its parts.
 pub(crate) struct Line {
     pub(crate) at: usize,
     pub(crate) end: usize,
@@ -16,7 +14,6 @@ impl Line {
         self.at + r.start..self.at + r.end
     }
 
-    /// Where the part after the state starts: the priority, or the title.
     fn after_keyword(&self) -> usize {
         self.parts
             .priority
@@ -40,7 +37,7 @@ impl TextEditor {
         })
     }
 
-    /// Give heading `h` the state `keyword`, or none. Becoming done adds `CLOSED:` with `now`. Becoming none, or open from none or done, removes it, as `org-todo` does.
+    /// As `org-todo`: done adds `CLOSED:`; none, or open from none or done, removes it.
     pub fn set_todo(&mut self, h: usize, keyword: Option<&str>, now: Moment) {
         self.one_step(|e| {
             e.keeping_tags(h, |e| e.write_todo(h, keyword, now));
@@ -84,7 +81,6 @@ impl TextEditor {
         }
     }
 
-    /// Replace, add, or remove heading `h`'s TODO keyword without touching its planning line.
     pub(crate) fn write_keyword(&mut self, h: usize, keyword: Option<&str>) {
         let Some(l) = self.heading_line(h) else {
             return;
@@ -103,7 +99,6 @@ impl TextEditor {
         }
     }
 
-    /// Give heading `h` the priority `p`, or none.
     pub fn set_priority(&mut self, h: usize, p: Option<Priority>) {
         self.one_step(|e| e.keeping_tags(h, |e| e.write_priority(h, p)));
         self.keep_caret();
@@ -126,7 +121,6 @@ impl TextEditor {
         }
     }
 
-    /// Give heading `h` exactly these tags, after its title, with no space after them.
     pub fn set_tags(&mut self, h: usize, tags: &[String]) {
         let Some(l) = self.heading_line(h) else {
             return;
@@ -153,7 +147,6 @@ impl TextEditor {
 }
 
 impl TextEditor {
-    /// Run `f` on heading `h`, then take spaces from before its tags or give them back, so the tags end in the column they ended in; one space always stays. A gap with a tab that has to change is written again as spaces.
     pub(crate) fn keeping_tags(&mut self, h: usize, f: impl FnOnce(&mut Self)) {
         let column = self.tags_end(h);
         f(self);
@@ -184,19 +177,17 @@ impl TextEditor {
         }
     }
 
-    /// The column heading `h`'s tags end in.
     fn tags_end(&self, h: usize) -> Option<usize> {
         let l = self.heading_line(h)?;
         let t = l.parts.tags?;
         Some(org_syntax::width(&self.text()[l.at..l.at + t.end]))
     }
 
-    /// The heading the caret is under: its own line, its planning line, or the text below it.
     pub fn heading_at_caret(&self) -> Option<usize> {
         self.heading_of(self.note.block_at_or_before(self.sel.head)?)
     }
 
-    /// Heading `h`'s next or previous state, through none, as Org's `org-todo` with `right` or `left`.
+    /// As `org-todo` with `right` or `left`.
     pub fn cycle_todo(&mut self, h: usize, forward: bool, now: Moment) {
         let Some(l) = self.heading_line(h) else {
             return;
@@ -210,7 +201,7 @@ impl TextEditor {
         self.set_todo(h, next.as_deref(), now);
     }
 
-    /// Heading `h`'s priority one higher or lower, as Org's `org-priority-up` and `-down`: none goes to the default, or with `again`, the same key pressed again, to the lowest or highest; past the highest or lowest goes to none. False when Org refuses and nothing changes.
+    /// As `org-priority-up` and `-down`.
     pub fn shift_priority(&mut self, h: usize, up: bool, again: bool) -> bool {
         let Some(BlockKind::Heading(head)) = self.note.doc().blocks.get(h).map(|b| &b.kind) else {
             return false;
@@ -232,7 +223,6 @@ impl TextEditor {
         true
     }
 
-    /// Where the caret goes to edit heading `h`'s tags: in the last tag, before its closing colon, or at the end of the line when it has none.
     pub fn tags_caret(&self, h: usize) -> Option<usize> {
         let l = self.heading_line(h)?;
         Some(match l.parts.tags {

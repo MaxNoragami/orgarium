@@ -1,6 +1,3 @@
-//! Editing the note's text: a selection of byte offsets, caret moves
-//! that step over widgets as one thing, typing and deleting, Enter that
-//! knows the line it is on, and undo. Every change is text replaced.
 use crate::undo::{Group, History};
 use crate::{DecoKind, Note};
 use org_model::BlockKind;
@@ -46,9 +43,7 @@ pub struct TextEditor {
     pub note: Note,
     pub sel: Selection,
     history: History,
-    /// The empty pair of delimiters a mark key just put at the caret: where it starts, its delimiter, and the text's revision after it.
     pub(crate) pair: Option<(usize, char, u64)>,
-    /// Where a literal delimiter was just typed, with the revision after it, so typing right after a manual closer (e.g. `/usr/bin`) is not pulled back in.
     pub(crate) typed_delim: Option<(usize, u64)>,
 }
 
@@ -67,8 +62,6 @@ impl TextEditor {
         self.note.text()
     }
 
-    /// Widgets are one thing: their inside is no place for the caret,
-    /// unless the caret at `from` already shows them as text.
     pub fn widget_at(&self, offset: usize) -> Option<Range<usize>> {
         self.atom_at(offset, offset)
     }
@@ -88,7 +81,6 @@ impl TextEditor {
             .find(|r| r.start < offset && offset < r.end)
     }
 
-    /// One `unit` from `at` in `dir`, stepping over widgets whole.
     pub fn step(&self, at: usize, dir: Dir, unit: Unit) -> usize {
         let text = self.text();
         let to = match (unit, dir) {
@@ -132,7 +124,6 @@ impl TextEditor {
         }
     }
 
-    /// Move the caret, or the selection's head with `extend`.
     pub fn move_caret(&mut self, dir: Dir, unit: Unit, extend: bool) {
         let s = self.sel;
         let head = if !extend && !s.is_empty() && unit == Unit::Grapheme {
@@ -171,12 +162,10 @@ impl TextEditor {
         self.history.close();
     }
 
-    /// The next edit is an undo step of its own (the typing paused).
     pub fn break_undo_group(&mut self) {
         self.history.close();
     }
 
-    /// Run `f` as one command: all its edits are one undo step.
     pub(crate) fn one_step(&mut self, f: impl FnOnce(&mut Self)) {
         let outer = self.history.in_command();
         if !outer {
@@ -188,7 +177,6 @@ impl TextEditor {
         }
     }
 
-    /// Replace `range` with `with`; the caret ends after it.
     pub(crate) fn replace_text(&mut self, range: Range<usize>, with: &str, group: Group) {
         self.clear_mark_state();
         let text = self.note.text();
@@ -204,7 +192,6 @@ impl TextEditor {
         self.sel = Selection::caret(end);
     }
 
-    /// Type `s` at the caret, over the selection.
     pub fn type_text(&mut self, s: &str) {
         let group = if s.contains('\n') {
             Group::Other
@@ -217,7 +204,6 @@ impl TextEditor {
         self.note_typed_delim(s, redirected);
     }
 
-    /// Backspace or Delete: the selection, or one unit (a widget whole).
     pub fn delete(&mut self, dir: Dir, unit: Unit) {
         if !self.sel.is_empty() {
             let cut = self.sel.range();
@@ -249,9 +235,6 @@ impl TextEditor {
         self.sel = Selection::caret(cut.caret.unwrap_or(self.sel.head));
     }
 
-    /// Backspace at the start of a list item's text or a heading's title
-    /// takes the item's marker, or one star (and the last star with its
-    /// space), as a person means it; not a single hidden character.
     fn delete_marker(&mut self, at: usize) -> bool {
         let Some(i) = self.note.block_holding(at) else {
             return false;
@@ -290,9 +273,6 @@ impl TextEditor {
         }
     }
 
-    /// Enter: a new line that continues what this one is (another list
-    /// item, the same indentation in code); on an empty list item, leave
-    /// the list. Anywhere else, including blank lines, a single newline.
     pub fn enter(&mut self) {
         let at = self.sel.range().start;
         let i = self.note.block_holding(at);
@@ -323,7 +303,6 @@ impl TextEditor {
         self.replace_text(self.sel.range(), &insert, Group::Other);
     }
 
-    /// Undo the last step: its edits replaced back, last first.
     pub fn undo(&mut self) -> bool {
         if !self.history.fits(self.note.revision()) {
             return false;
@@ -340,7 +319,6 @@ impl TextEditor {
         true
     }
 
-    /// Redo the last step undone: its edits made again, first first.
     pub fn redo(&mut self) -> bool {
         if !self.history.fits(self.note.revision()) {
             return false;
@@ -357,14 +335,11 @@ impl TextEditor {
         true
     }
 
-    /// Steps there are to undo (for tests and tools).
     pub fn undo_steps(&self) -> usize {
         self.history.steps()
     }
 }
 
-/// The marker after `marker`: the same bullet, the next number, an
-/// unticked box.
 fn next_marker(marker: &str) -> String {
     let bullet = marker.split_whitespace().next().unwrap_or("-");
     let next = match bullet.strip_suffix(['.', ')']) {

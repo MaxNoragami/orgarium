@@ -1,4 +1,3 @@
-//! Repeating tasks marked done: how each repeater steps, which timestamps it moves, and the state and log it leaves.
 use super::{Case, aligned, ok};
 
 fn r(text: &str) -> Case {
@@ -136,7 +135,6 @@ fn state_and_logging_cases() -> Vec<Case> {
     out
 }
 
-/// Every repeating-task case.
 pub fn cases() -> Vec<Case> {
     let mut cases = repeater_step_cases();
     cases.extend(scope_and_planning_cases());

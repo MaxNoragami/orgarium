@@ -211,7 +211,6 @@ async fn notebook_open_with_os_source_handles_missing_dir_without_blocking(
     cx.run_until_parked();
 }
 
-/// Send `paths` as modified, wait out the debounce, and settle.
 fn modified(
     tx: &async_channel::Sender<notify::Result<Event>>,
     paths: &[&std::path::Path],

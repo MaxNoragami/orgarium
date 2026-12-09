@@ -1,4 +1,3 @@
-//! Pill geometry, pill and inline-code painting, and date picker helpers.
 use super::layout::{Block, TextLayout};
 use super::view::TextPage;
 use crate::chips;
@@ -9,32 +8,24 @@ use gpui::{Bounds, Context, Pixels, Point, Window, fill, point, px};
 use org_model::{Moment, Timestamp, When};
 use std::ops::Range;
 
-/// The first and last day of a band in the calendar.
 type Band = (NaiveDate, NaiveDate);
 
 impl TextPage {
-    /// The date the open picker would write, as Org (for tests and tools).
     pub fn picking(&self) -> Option<String> {
         self.picker
             .as_ref()
             .map(|p| org_syntax::write_timestamp(&p.state.stamp))
     }
 
-    /// The open picker's warning line, if it shows one (for tests and tools).
     pub fn picker_warning(&self) -> Option<&'static str> {
         self.picker.as_ref()?.state.warning()
     }
 
-    /// The day under the pointer in the open picker's calendar, and the
-    /// days it draws as one band (for tests and tools).
     pub fn picker_days(&self) -> Option<(Option<NaiveDate>, Option<Band>)> {
         let s = &self.picker.as_ref()?.state;
         Some((s.calendar.hovered(), s.band()))
     }
 
-    /// Open the picker on a new date at byte `at`, written there on Done
-    /// (for tests and tools; the date keys do the same). An offset inside
-    /// a character or past the text opens nothing.
     pub fn insert_date_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.text().is_char_boundary(at) {
             return;
@@ -56,7 +47,6 @@ impl TextPage {
         self.open_picker(target, base, window, cx);
     }
 
-    /// Where the picker's card goes: under the pill it opened on.
     pub(crate) fn picker_at(&self) -> Option<Point<Pixels>> {
         Some(self.to_window(self.picker_anchor))
     }
@@ -111,9 +101,7 @@ pub(super) fn paint_pills(b: &Block, origin: Point<Pixels>, window: &mut Window)
     }
 }
 
-/// How far above the baseline a pill's band reaches, in ems.
 const PILL_TOP: f32 = 0.72;
-/// How far above the baseline a code box reaches, in ems: past IBM Plex Mono's capitals, at 0.698, with room to spare.
 const CODE_TOP: f32 = 0.8;
 
 fn ink_band(baseline: Pixels, lh: Pixels, sz: Pixels, top: f32, pad: Pixels) -> (Pixels, Pixels) {

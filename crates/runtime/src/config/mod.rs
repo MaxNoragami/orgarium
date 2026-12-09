@@ -1,4 +1,3 @@
-//! The user's `config.toml`, read and edited in place so comments survive. See `docs/notebooks.org`.
 mod model;
 mod nest;
 mod parse;
@@ -13,7 +12,6 @@ use toml_edit::DocumentMut;
 pub use model::{Config, Folder, Look, Problem, Query, Removal, Sources, Tab};
 pub use nest::{Nested, nested, resolve_folder};
 
-/// A config file, and the home folder that `~` in it stands for.
 #[derive(Clone, Debug)]
 pub struct ConfigFile {
     pub path: PathBuf,
@@ -21,14 +19,13 @@ pub struct ConfigFile {
 }
 
 impl ConfigFile {
-    /// The user's: `$XDG_CONFIG_HOME` or `~/.config` on Unix, `%APPDATA%` on Windows, then `orgarium/config.toml`.
+    /// `$XDG_CONFIG_HOME` or `~/.config` on Unix, `%APPDATA%` on Windows.
     pub fn user() -> Option<Self> {
         let home = home_dir();
         let path = config_dir(home.as_deref())?.join("config.toml");
         Some(ConfigFile { path, home })
     }
 
-    /// Read the config: empty if the file is missing, an `InvalidData` error saying where if it is wrong.
     pub fn load(&self) -> io::Result<Config> {
         Ok(self.parse(&self.read()?)?.config)
     }
@@ -61,7 +58,6 @@ impl ConfigFile {
         normalize(&dir.join(path))
     }
 
-    /// How the file names `folder`: under the home folder as `~`, so the file reads the same on every machine.
     fn shown(&self, folder: &Path) -> io::Result<String> {
         let rest = self.home.as_ref().and_then(|h| folder.strip_prefix(h).ok());
         let shown = match rest {

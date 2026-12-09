@@ -1,12 +1,6 @@
-//! Undo and redo as the edits each step made, so a step costs what its
-//! edits cost, not the whole text. A run of typing, of Backspace or of
-//! Delete stays one step until the caret moves, the run stops being
-//! adjacent, a new word starts after a space, or the page says the
-//! typing paused.
 use crate::Selection;
 use std::ops::Range;
 
-/// What an undo step groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Group {
     Typing,
@@ -15,8 +9,6 @@ pub(crate) enum Group {
     Other,
 }
 
-/// The run an edit may continue: its kind, where the next edit of the
-/// same kind would happen, and whether the last thing typed was a space.
 #[derive(Clone, Copy, Debug)]
 struct Run {
     group: Group,
@@ -24,7 +16,6 @@ struct Run {
     after_space: bool,
 }
 
-/// One replacement: `old` at `at` became `new`.
 #[derive(Debug)]
 pub(crate) struct Edit {
     pub at: usize,
@@ -33,17 +24,14 @@ pub(crate) struct Edit {
 }
 
 impl Edit {
-    /// Where the edit's text is after it.
     pub fn after(&self) -> Range<usize> {
         self.at..self.at + self.new.len()
     }
 
-    /// Where the edit's text was before it.
     pub fn before(&self) -> Range<usize> {
         self.at..self.at + self.old.len()
     }
 
-    /// Take `next`, which follows this edit in the text, into it.
     fn absorb(&mut self, next: &Edit) -> bool {
         let end = self.at + self.new.len();
         if next.old.is_empty() && next.at == end {
@@ -60,7 +48,6 @@ impl Edit {
     }
 }
 
-/// The edits of one step, in order, the selection to come back to on undo, and once undone, the one to come back to on redo.
 #[derive(Debug)]
 pub(crate) struct Step {
     pub edits: Vec<Edit>,
@@ -73,15 +60,11 @@ pub(crate) struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
     run: Option<Run>,
-    /// Inside one command: its edits are one step, opened at the first.
     command: Option<bool>,
-    /// The note's revision after the last edit the steps know.
     revision: u64,
 }
 
 impl History {
-    /// Replacing `range` of `text` with `with`: start a new step from
-    /// `sel` unless this edit continues the open run, and add the edit.
     pub fn record(
         &mut self,
         revision: u64,
@@ -146,12 +129,10 @@ impl History {
         }
     }
 
-    /// The next edit starts a step of its own.
     pub fn close(&mut self) {
         self.run = None;
     }
 
-    /// Start or end one command: its edits make one step.
     pub fn command(&mut self, open: bool) {
         self.run = None;
         self.command = open.then_some(false);
@@ -161,7 +142,6 @@ impl History {
         self.command.is_some()
     }
 
-    /// The step to undo, moved to the redo list with `sel` to come back to.
     pub fn undo(&mut self, sel: Selection) -> Option<&Step> {
         let mut step = self.undo.pop()?;
         step.after = sel;
@@ -170,7 +150,6 @@ impl History {
         self.redo.last()
     }
 
-    /// The step to redo, moved back to the undo list with `sel` to come back to.
     pub fn redo(&mut self, sel: Selection) -> Option<&Step> {
         let mut step = self.redo.pop()?;
         step.before = sel;
@@ -179,22 +158,18 @@ impl History {
         self.undo.last()
     }
 
-    /// Steps there are to undo.
     pub fn steps(&self) -> usize {
         self.undo.len()
     }
 
-    /// The note is at `revision` after an edit the steps know.
     pub fn seen(&mut self, revision: u64) {
         self.revision = revision;
     }
 
-    /// Whether the steps describe the note at `revision`: no edit has reached it past them.
     pub fn fits(&self, revision: u64) -> bool {
         revision == self.revision
     }
 
-    /// Forget every step: the text changed in a way they do not describe.
     fn forget(&mut self) {
         self.undo.clear();
         self.redo.clear();

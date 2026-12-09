@@ -1,4 +1,3 @@
-//! Setting a heading's state, priority and tags gives the line Org's own commands write, and the metadata Org reads in it.
 use org_model::{BlockKind, Heading, Moment};
 use org_text::TextEditor;
 
@@ -10,7 +9,6 @@ fn now() -> Moment {
     }
 }
 
-/// The text after `f` runs on the heading of `text`, and the heading read from it.
 fn after(text: &str, f: impl FnOnce(&mut TextEditor)) -> (String, Heading) {
     let mut e = TextEditor::new(text);
     f(&mut e);
@@ -20,7 +18,6 @@ fn after(text: &str, f: impl FnOnce(&mut TextEditor)) -> (String, Heading) {
     (e.text().to_owned(), h.clone())
 }
 
-/// A heading's state, priority, title text and tags.
 fn meta(h: &Heading) -> (Option<&str>, Option<char>, String, Vec<String>) {
     let title = h.title.text.clone();
     let p = h.priority.map(|p| p.to_string().chars().next().unwrap());
@@ -29,7 +26,6 @@ fn meta(h: &Heading) -> (Option<&str>, Option<char>, String, Vec<String>) {
 
 const A: Option<org_model::Priority> = Some(org_model::Priority(b'A'));
 
-/// A heading line, a command on it, the line it gives, and the state, priority, title and tags read from that.
 type Case = (
     &'static str,
     fn(&mut TextEditor),
@@ -42,7 +38,7 @@ type Case = (
     ),
 );
 
-/// As `org-todo`, `org-priority` and `org-set-tags` write them: a priority after the state whatever the spaces; a state or priority removed keeping the rest, the tags in their column; a state or priority before bare tags keeping them tags; tags after the title, over its trailing spaces.
+/// As `org-todo`, `org-priority` and `org-set-tags` write them.
 const CASES: [Case; 14] = [
     (
         "*  TODO x\n",

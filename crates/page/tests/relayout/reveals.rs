@@ -1,4 +1,3 @@
-//! Whether the page opens the links the caret is at and no others, read from the parser's spans rather than from the decorations the page draws by.
 use gpui::{Entity, VisualTestContext};
 use note_page::TextPage;
 use org_model::{AtomKind, BlockKind, MarkKind};
@@ -6,7 +5,6 @@ use org_syntax::spans::{Span, SpanKind, spans};
 use org_text::TextEditor;
 use std::ops::Range;
 
-/// Each bracket link in `spans`, at `base`: its range and its label's.
 fn links(spans: Vec<Span>, base: usize, out: &mut Vec<(Range<usize>, Option<Range<usize>>)>) {
     for s in spans {
         let at = |r: Range<usize>| base + r.start..base + r.end;
@@ -23,7 +21,6 @@ fn links(spans: Vec<Span>, base: usize, out: &mut Vec<(Range<usize>, Option<Rang
     }
 }
 
-/// What the page shows wrongly of the links in paragraphs, list items, and headings, with the caret alone at `model`'s head: an open link shows its Org text as written, a closed one does not, and a closed one with a plain label shows the label.
 pub(super) fn wrong_reveal(
     view: &Entity<TextPage>,
     cx: &mut VisualTestContext,
