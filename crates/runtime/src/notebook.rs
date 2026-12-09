@@ -1,4 +1,5 @@
-//! Unified notebook entity owning the watcher, generation-ordered index, and store event routing.
+//! A notebook: its file watcher, its index, and passing file changes on to the
+//! open notes.
 use crate::io::unblock;
 pub use crate::live_index::LiveIndex;
 use crate::path::CanonicalPath;
@@ -14,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Default number of `.org` files read and parsed per background batch.
+/// How many notes each background batch reads.
 const INDEX_BATCH_SIZE: usize = 32;
 struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
@@ -23,7 +24,6 @@ impl Drop for CancelOnDrop {
     }
 }
 
-/// Owns one notebook's watcher, generation-ordered index, and scan/refresh tasks, emitting `Arc<Index>` snapshots.
 pub struct Notebook {
     scope: Scope,
     /// Which changes count: by the scope alone until the first scan reads the ignore files.

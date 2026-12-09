@@ -1,10 +1,10 @@
-//! Pure, generation-ordered notebook index state producing immutable `Arc<Index>` snapshots.
+//! A notebook's index as it changes. Each change gets a generation number, so a
+//! late scan result can't overwrite a newer edit.
 use notebook::{Index, Note};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Pure, generation-ordered index state producing immutable `Arc<Index>` snapshots.
 #[derive(Clone, Debug)]
 pub struct LiveIndex {
     root: PathBuf,
@@ -36,7 +36,8 @@ impl LiveIndex {
         self.gen_seq
     }
 
-    /// Record a live edit for `path` at a fresh generation; returns `true` only if entries changed.
+    /// Records a live edit of `path` at a new generation, so older scan results
+    /// don't overwrite it. True only if its entries changed.
     pub fn upsert(&mut self, path: PathBuf, entries: Vec<Note>) -> bool {
         let g = self.next_gen();
         self.apply_changes(g, vec![(path, entries)], Vec::new())

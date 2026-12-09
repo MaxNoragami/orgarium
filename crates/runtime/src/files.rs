@@ -1,4 +1,5 @@
-//! Disk file operations for notes and folders: create, rename/move, trash, and closed-file rewrites.
+//! Creating, renaming, moving and trashing notes and folders, and rewriting
+//! notes that aren't open.
 use crate::io::{compare_and_write, hash_bytes, rename_with_retry};
 use crate::path::CanonicalPath;
 use std::fs::{self, OpenOptions};
@@ -92,7 +93,8 @@ pub fn to_trash(path: &Path, bin: Option<&Path>) -> Result<(), String> {
     }
 }
 
-/// Update `#+title:` of a closed note on disk via hash-checked atomic write.
+/// Sets the `#+title:` of a note that isn't open, writing only if the file
+/// hasn't changed since it was read.
 pub fn rewrite_closed_title(path: &Path, new_title: &str) -> io::Result<Option<String>> {
     let src = fs::read_to_string(path)?;
     let edits = notebook::set_title_edits(&src, new_title);

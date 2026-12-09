@@ -1,9 +1,12 @@
-//! Resolved file paths and lossless single-line path encoding for the recent notes and IPC records.
+//! Resolved file paths, and paths encoded on one line for the recent notes and
+//! the hand-off between launches.
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// `path` with symbolic links resolved, as `std::fs::canonicalize` gives it, but on Windows without the `\\?\` prefix wherever the path reads the same without it, so it compares with, and shows as, the paths people and Org write.
+/// Like `std::fs::canonicalize`, but on Windows drops the `\\?\` prefix
+/// wherever the path means the same without it, so it matches the paths people
+/// and Org write.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
     dunce::canonicalize(path)
 }
@@ -13,7 +16,6 @@ pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
 pub struct CanonicalPath(PathBuf);
 
 impl CanonicalPath {
-    /// Resolve `path` to its canonical file location.
     pub fn resolve(path: &Path) -> io::Result<Self> {
         let abs = std::path::absolute(path)?;
         if let Ok(real) = canonicalize(&abs) {

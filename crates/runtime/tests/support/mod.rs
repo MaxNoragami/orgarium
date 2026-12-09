@@ -1,4 +1,5 @@
-//! Test-only deterministic I/O pause hook at pre-I/O and post-commit result-delivery boundaries.
+//! Pauses file I/O in tests, either before it runs or after it commits but
+//! before its result arrives.
 use gpui::BackgroundExecutor;
 use std::cell::RefCell;
 use std::sync::Arc;

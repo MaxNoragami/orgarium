@@ -3,7 +3,6 @@ use async_signal::{Signal, Signals};
 use futures_lite::StreamExt;
 use std::io;
 
-/// A signal asking the app to quit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuitSignal {
     /// SIGINT, or Ctrl-C in a Windows console.

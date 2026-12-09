@@ -1,4 +1,5 @@
-//! Single-instance process coordination via a lifetime kernel file lock and local socket hand-off.
+//! One app per user: the first launch holds a file lock while it runs and
+//! listens on a local socket, and later launches hand their notes to it there.
 use crate::path::{CanonicalPath, decode_path, encode_path};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -21,7 +22,8 @@ pub enum Request {
     Quit,
 }
 
-/// Result of attempting to become (or hand off to) the single running Orgarium process.
+/// Whether this launch became the running app or handed its notes to the one
+/// already running.
 pub enum InstanceRole {
     Primary {
         guard: InstanceGuard,
@@ -31,7 +33,8 @@ pub enum InstanceRole {
     Standalone,
 }
 
-/// Holds the lifetime kernel lock and joins the listener thread before unlinking and releasing the lock.
+/// Holds the lock while the app runs. Dropping it stops the listener before it
+/// removes the socket and releases the lock.
 pub struct InstanceGuard {
     ready: Arc<AtomicBool>,
     listener_thread: Option<JoinHandle<()>>,
@@ -63,7 +66,6 @@ impl InstanceGuard {
     }
 }
 
-/// Coordinates single-instance launch hand-off per user.
 pub struct SingleInstance;
 
 impl SingleInstance {

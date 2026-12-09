@@ -1,4 +1,5 @@
-//! Thin UI-thread effect driver for per-note [`NoteState`] machines and off-thread I/O.
+//! The open notes, on the UI thread: runs the effects each note's `NoteState`
+//! asks for, with file I/O off the thread.
 use crate::io::{ContentHash, read_outcome, unblock, write_outcome};
 use crate::note_state::{
     DiskState, Effect, Input, IoOutcome, NoteState, Phase, SaveError, SaveMode,
@@ -15,7 +16,6 @@ pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(500);
 
 type RevReader = Box<dyn Fn(&App) -> Option<u64>>;
 type SnapshotReader = Box<dyn Fn(&App) -> Option<(u64, String)>>;
-/// Result of flushing one or more open notes.
 pub type FlushResult = Result<Vec<(CanonicalPath, u64)>, (CanonicalPath, SaveError)>;
 
 /// Live buffer callbacks owned by [`DocumentStore`]; return `None` once the view is dropped.
@@ -90,7 +90,6 @@ impl OpenDoc {
     }
 }
 
-/// UI-thread owner of open [`NoteState`] machines, driving timers, off-thread I/O, and events.
 #[derive(Default)]
 pub struct DocumentStore {
     docs: BTreeMap<CanonicalPath, OpenDoc>,
@@ -174,7 +173,6 @@ impl DocumentStore {
         self.docs.remove(path);
     }
 
-    /// All open note paths at or under `path`.
     pub fn open_paths_under(&self, path: &std::path::Path) -> Vec<CanonicalPath> {
         self.docs
             .keys()

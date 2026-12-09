@@ -31,7 +31,8 @@ impl RefOp {
     }
 }
 
-/// Simple specification model of a note's sync lifecycle; shares zero code with `NoteState`.
+/// A plain model of a note's save state, written without `NoteState`'s code so
+/// the two check each other.
 struct RefNote {
     base: DiskState,
     live_rev: u64,

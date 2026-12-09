@@ -62,7 +62,8 @@ impl ConfigFile {
         }
     }
 
-    /// A notebook tab takes with it what the views read from it.
+    /// Removing a notebook tab also drops that notebook from the views that
+    /// read from it, and removes a view left with nothing to read.
     pub fn remove_tab(&self, index: usize) -> io::Result<Removal> {
         let mut doc = self.read()?;
         let loaded = self.parse(&doc)?;
@@ -236,7 +237,8 @@ fn narrow(table: &mut Table, view: &Tab, root: &Path) -> Option<bool> {
     Some(changed)
 }
 
-/// The file writes tables in the order of their positions, so the tabs take their slots in their own order.
+/// `toml_edit` writes tables in the order of their positions, not their order
+/// in the list, so the tabs get the existing positions in list order.
 fn order(list: &mut ArrayOfTables) {
     let mut slots: Vec<_> = list.iter().filter_map(Table::position).collect();
     slots.sort_unstable();

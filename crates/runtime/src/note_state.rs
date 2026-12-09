@@ -1,4 +1,5 @@
-//! Pure synchronous per-note sync state machine with one serialized I/O slot and monotonic op IDs.
+//! The save state of one open note. At most one read or write runs at a time,
+//! and each is numbered so a late result from an older one is ignored.
 use crate::io::ContentHash;
 use std::fmt;
 use std::sync::Arc;
@@ -26,7 +27,6 @@ pub enum SaveMode {
     Force,
 }
 
-/// High-level synchronization phase of an open note.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
     Synced,
@@ -68,7 +68,6 @@ pub enum IoSlot {
     },
 }
 
-/// Events fed into [`NoteState::apply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     Edited { rev: u64 },
@@ -80,7 +79,6 @@ pub enum Input {
     IoDone { op_id: u64, outcome: IoOutcome },
 }
 
-/// Result returned from a disk read or write operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IoOutcome {
     WriteOk {
@@ -127,7 +125,7 @@ pub enum Effect {
     NotifyPhase,
 }
 
-/// Pure per-note synchronization state machine.
+/// Does no I/O itself; the store carries out the effects `apply` returns.
 #[derive(Clone, Debug)]
 pub struct NoteState {
     pub epoch: u64,
@@ -187,7 +185,6 @@ impl NoteState {
             && self.pending_save.is_none()
     }
 
-    /// Advance the state machine by one `input` and return the effects to execute.
     pub fn apply(&mut self, input: Input) -> Vec<Effect> {
         let mut out = Vec::new();
         match input {

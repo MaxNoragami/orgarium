@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{fs, io};
 
-/// How many notes the list keeps.
 pub const RECENT_LIMIT: usize = 100;
 
 /// A note opened lately: its path with symbolic links resolved, and its caret's byte offset when last seen.
@@ -65,7 +64,6 @@ impl RecentNotes {
         self.0.len() != before
     }
 
-    /// The caret `path` was left at, if the list has it.
     pub fn caret_of(&self, path: &Path) -> Option<usize> {
         self.0.iter().find(|n| n.path == path).map(|n| n.caret)
     }

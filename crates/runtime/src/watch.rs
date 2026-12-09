@@ -11,7 +11,6 @@ use std::time::Duration;
 /// Coalescing window for bursts of filesystem events (such as `git checkout`).
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
 
-/// Coalesced filesystem notification for a watched notebook.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WatchEvent {
     Changed(Vec<PathBuf>),
