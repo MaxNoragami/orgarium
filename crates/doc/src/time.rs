@@ -47,19 +47,16 @@ pub struct Repeater {
     pub kind: RepeatKind,
     pub value: u32,
     pub unit: Unit,
-    /// Habit deadline, e.g. the `3d` in `.+2d/3d`.
     pub deadline: Option<(u32, Unit)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Warning {
-    /// `--`: applies to the first occurrence only.
     pub first_only: bool,
     pub value: u32,
     pub unit: Unit,
 }
 
-/// One date with an optional time or same-day time range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Moment {
     pub date: NaiveDate,
@@ -70,9 +67,7 @@ pub struct Moment {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum When {
     At(Moment),
-    /// `<a>--<b>`
     Range(Moment, Moment),
-    /// `<%%(sexp)>`, with any text after the sexp.
     Diary(String),
 }
 
@@ -84,14 +79,14 @@ pub struct Timestamp {
     pub warning: Option<Warning>,
 }
 
-/// Shift `t` by `delta` minutes, wrapping around midnight as `org-modify-ts-extra` does.
+/// As `org-modify-ts-extra`.
 fn shift_minutes(t: NaiveTime, delta: i64) -> NaiveTime {
     let mins = i64::from(t.hour()) * 60 + i64::from(t.minute());
     let wrapped = (mins + delta.rem_euclid(24 * 60)).rem_euclid(24 * 60) as u32;
     NaiveTime::from_hms_opt(wrapped / 60, wrapped % 60, 0).expect("valid minute of day")
 }
 
-/// Add `n` of `unit` to `date`, rolling overflowing month days forward as Emacs `encode-time` does.
+/// As Emacs's `encode-time`: overflowing month days roll forward.
 fn add_date(date: NaiveDate, n: i64, unit: Unit) -> Option<NaiveDate> {
     let out = match unit {
         Unit::Day => date.checked_add_signed(TimeDelta::try_days(n)?)?,
@@ -117,7 +112,7 @@ fn add_date(date: NaiveDate, n: i64, unit: Unit) -> Option<NaiveDate> {
 }
 
 impl Moment {
-    /// Shift this moment by `n` of `unit`, matching Org's `org-timestamp-change`.
+    /// As `org-timestamp-change`.
     pub fn add(self, n: i64, unit: Unit) -> Option<Self> {
         if unit == Unit::Hour {
             let time = self.time?;
@@ -142,7 +137,7 @@ impl Moment {
         })
     }
 
-    /// Advance this moment by `repeater` at `now`, as Org's `org-auto-repeat-maybe` does.
+    /// As `org-auto-repeat-maybe`.
     pub fn repeat(self, repeater: Repeater, now: Moment) -> Option<Self> {
         if repeater.value == 0 {
             return None;

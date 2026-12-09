@@ -6,32 +6,23 @@ pub enum BlockKind {
     Planning(Planning),
     Drawer(Drawer),
     Keyword(Keyword),
-    /// `#+title:`, editable as the note's title.
     Title(Title),
     Paragraph(Paragraph),
     ListItem(ListItem),
-    /// `[fn:label] text` footnote definition.
     Footnote(Footnote),
     Table(Table),
-    /// Opening line of a quote, center or special block. The blocks up to
-    /// the matching `End` are its content, edited like any other blocks.
     Begin(Fence),
     End(Fence),
-    /// Source, example, export, comment and verse blocks: literal body.
     Verbatim(Verbatim),
-    /// Lines kept as written: LaTeX environments, fixed-width, comments,
-    /// rules, clock and diary lines, dynamic blocks.
     Literal(Literal),
 }
 
-/// A priority as Org holds it: a number from 0 to 64, or a letter's code.
+/// As Org holds it: 0 to 64, or a letter's code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Priority(pub u8);
 
 impl Priority {
-    /// What `[#text]` holds: a letter in either case, or a number from 0 to 64
-    /// without a leading zero. Org's `org-priority-value-regexp` reads it the
-    /// same way, ignoring case.
+    /// As `org-priority-value-regexp`, ignoring case.
     pub fn parse(text: &str) -> Option<Self> {
         let b = text.as_bytes();
         match b {
@@ -52,7 +43,7 @@ impl Priority {
         self.0 <= 64
     }
 
-    /// Whether Org's commands can set it: a number or a capital letter.
+    /// Org's commands set only a number or a capital letter.
     pub fn settable(self) -> bool {
         self.is_number() || self.0.is_ascii_uppercase()
     }
@@ -75,7 +66,6 @@ pub struct Heading {
     pub title: Rich,
     pub tags: Vec<String>,
     pub tags_gap: String,
-    /// Whitespace at the end of the line.
     pub tail: String,
 }
 
@@ -90,7 +80,6 @@ pub enum PlanningKind {
 pub struct PlanningItem {
     pub kind: PlanningKind,
     pub stamp: Timestamp,
-    /// The item in its line, from its keyword to the end of its date.
     pub range: std::ops::Range<usize>,
     pub date: std::ops::Range<usize>,
 }
@@ -105,7 +94,6 @@ pub struct Planning {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Property {
     pub key: String,
-    /// Whitespace between `:KEY:` and the value.
     pub gap: String,
     pub value: String,
 }
@@ -119,16 +107,13 @@ pub enum DrawerBody {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawer {
     pub indent: String,
-    /// Name as written, e.g. `PROPERTIES` or `properties`.
     pub name: String,
     pub body: DrawerBody,
-    /// Closing line without newline, e.g. `:END:`.
     pub close: String,
 }
 
 impl Drawer {
-    /// A property drawer: named PROPERTIES and placed where Org reads
-    /// properties (after a heading or planning line, or at the file top).
+    /// Where Org reads properties: after a heading or planning line, or at the file top.
     pub fn is_properties(&self) -> bool {
         matches!(self.body, DrawerBody::Properties(_))
     }
@@ -139,14 +124,12 @@ pub struct Keyword {
     pub indent: String,
     pub key: String,
     pub gap: String,
-    /// Plain text, edited in place like a property's value.
     pub value: Rich,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Title {
     pub indent: String,
-    /// The keyword as written, e.g. `title` or `TITLE`.
     pub key: String,
     pub gap: String,
     pub text: Rich,
@@ -155,20 +138,15 @@ pub struct Title {
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Paragraph {
     pub indent: String,
-    /// Lines joined by `\n`, with the common indent removed.
     pub text: Rich,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListItem {
     pub indent: String,
-    /// Everything between the indent and the text: bullet, counter,
-    /// checkbox and their spacing, e.g. `- [ ] ` or `1.  `.
     pub marker: String,
-    /// Where the checkbox's `[` is in `marker`, as the parser found it.
     pub checkbox: Option<usize>,
     pub text: Rich,
-    /// Indent of continuation lines.
     pub hang: String,
 }
 
@@ -181,7 +159,6 @@ impl ListItem {
         self.bullet().ends_with(['.', ')'])
     }
 
-    /// The checkbox's mark: `' '`, `'X'`, `'x'` or `'-'`.
     pub fn checkbox(&self) -> Option<char> {
         self.checkbox
             .map(|at| self.marker.as_bytes()[at + 1] as char)
@@ -191,7 +168,6 @@ impl ListItem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Footnote {
     pub label: String,
-    /// Whitespace between the label and the text.
     pub gap: String,
     pub text: Rich,
     pub hang: String,
@@ -203,7 +179,6 @@ pub enum Row {
     Cells(Vec<Cell>),
 }
 
-/// A table cell: its text as written, without the padding around it, and the inline objects read from it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cell {
     pub source: String,
@@ -214,13 +189,10 @@ pub struct Cell {
 pub struct Table {
     pub indent: String,
     pub rows: Vec<Row>,
-    /// Column count when the table contains only separator rows.
     pub rule_columns: usize,
-    /// `#+TBLFM:` lines as written, without newlines.
     pub formulas: Vec<String>,
 }
 
-/// A `#+begin_NAME` or `#+end_NAME` line, without newline.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fence {
     pub line: String,
@@ -231,7 +203,6 @@ impl Fence {
         Self { line: line.into() }
     }
 
-    /// Block name in lowercase, e.g. `quote`.
     pub fn kind(&self) -> String {
         let rest = self.line.trim_start();
         let lower = rest.to_ascii_lowercase();
@@ -246,14 +217,11 @@ impl Fence {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Verbatim {
     pub open: String,
-    /// The lines between, joined by `\n`, without a final one: plain
-    /// text, edited like any other.
     pub body: Rich,
     pub close: String,
 }
 
 impl Verbatim {
-    /// Block type in lowercase, e.g. `src`.
     pub fn kind(&self) -> String {
         block_name(&self.open)
     }
@@ -281,13 +249,11 @@ pub enum LiteralKind {
     Clock,
     Diary,
     Dynamic,
-    /// Anything without a structure of its own here; edited as source.
     Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Literal {
     pub kind: LiteralKind,
-    /// Lines as written, each ending in `\n`.
     pub text: String,
 }
