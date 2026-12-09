@@ -1,4 +1,3 @@
-//! The notebook page's tree: new folders, and moving rows.
 use super::notebook_commands_tests::{error, page_on_plan, rescan, selected, with_page};
 use super::registry::recent;
 use super::tests::{app, real, under};

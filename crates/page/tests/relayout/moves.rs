@@ -1,11 +1,9 @@
-//! The moves of the relayout test that are not edits: keyword lines put in with the caret elsewhere, the wheel, Up and Down, and clicks, each checked against a fresh page making the same move.
 use super::reopen;
 use gpui::{Entity, Modifiers, Pixels, VisualTestContext, point, px};
 use note_page::TextPage;
 use org_text::{Selection, TextEditor};
 use testkit::Rng;
 
-/// Keyword lines put in at the top of the note or between its first lines in one edit, as a paste puts them, while the caret stays where it was, as another edit, such as undo, leaves it: settings and titles that change their role without the caret near them.
 pub(super) fn keywords_above(
     rng: &mut Rng,
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
@@ -43,7 +41,6 @@ pub(super) fn keywords_above(
     format!("{s:?} at {at}, the caret kept at {}", after.head)
 }
 
-/// A turn of the wheel over the middle of the window, up or down: it moves no text.
 pub(super) fn scroll(rng: &mut Rng, cx: &mut VisualTestContext) -> String {
     let dy = px(rng.below(1200) as f32 - 600.);
     cx.simulate_event(gpui::ScrollWheelEvent {
@@ -55,10 +52,8 @@ pub(super) fn scroll(rng: &mut Rng, cx: &mut VisualTestContext) -> String {
     format!("scroll {dy:?}")
 }
 
-/// A fresh page in its own window, and whether the last action was Up or Down, which a fresh page cannot repeat: it keeps no column from the keys before.
 pub(super) type Oracle<'a> = ((&'a Entity<TextPage>, &'a mut VisualTestContext), bool);
 
-/// The window point of the top left of the page's text column.
 pub(super) fn origin(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> gpui::Point<Pixels> {
     view.read_with(cx, |v, _| {
         let (top, h) = v.rows()[0];
@@ -66,7 +61,6 @@ pub(super) fn origin(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> gpu
     })
 }
 
-/// Where the same press or keys take the caret on a fresh page on the editor alone's text and selection: the destination the page must reach, found apart from its layout. `act` presses at `at`, a point in the page.
 pub(super) fn destination(
     (fresh, cx): (&Entity<TextPage>, &mut VisualTestContext),
     (model, scroll): (&TextEditor, Pixels),
@@ -83,7 +77,6 @@ pub(super) fn destination(
     fresh.read_with(cx, |v, _| v.editor.sel)
 }
 
-/// Up or Down: the caret goes where it goes on a fresh page, unless the last action other than a scroll was Up or Down too, whose column only the page keeps.
 pub(super) fn vertical(
     rng: &mut Rng,
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),
@@ -103,7 +96,6 @@ pub(super) fn vertical(
     format!("{key} to {}", got.head)
 }
 
-/// What the page holds after a key or a click that only moves: the same text as the editor alone, and the selection.
 pub(super) fn follow(
     view: &Entity<TextPage>,
     cx: &mut VisualTestContext,
@@ -115,7 +107,6 @@ pub(super) fn follow(
     sel
 }
 
-/// A click on a random row in view, on its text, chips, keys, or pills, then Escape to close a menu or picker it opened. Nothing is written, and the caret lands where the same click lands on a fresh page. The page is then left with the caret's reveal, not the one the click kept, so a fresh page can draw it.
 pub(super) fn click(
     rng: &mut Rng,
     (view, cx): (&Entity<TextPage>, &mut VisualTestContext),

@@ -1,25 +1,19 @@
-//! Running a check over inputs, and shrinking a failing input to a short one.
 use crate::Input;
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-/// A property every document must have.
 pub trait Check {
-    /// Why each of `inputs` fails, or `None` where it passes.
     fn failures(&mut self, inputs: &[&str]) -> Vec<Option<String>>;
 
-    /// How many inputs `failures` takes at once.
     fn batch(&self) -> usize {
         1
     }
 
-    /// Whether a failing document should be shrunk without `FUZZ_SHRINK`.
     fn shrink_by_default(&self) -> bool {
         true
     }
 }
 
-/// A check of one document at a time, where a panic is a failure.
 pub struct Each<F>(pub F);
 
 impl<F: Fn(&str) -> Result<(), String>> Check for Each<F> {
@@ -32,7 +26,6 @@ thread_local! {
     static QUIET: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Keep panics caught by `failure` out of the test output.
 fn quiet_panics() {
     static HOOK: std::sync::Once = std::sync::Once::new();
     HOOK.call_once(|| {
@@ -45,7 +38,6 @@ fn quiet_panics() {
     });
 }
 
-/// Why `check` failed on `s`, a panic included, or `None` when it passed.
 fn failure(s: &str, check: &impl Fn(&str) -> Result<(), String>) -> Option<String> {
     quiet_panics();
     QUIET.set(true);
@@ -61,7 +53,6 @@ fn failure(s: &str, check: &impl Fn(&str) -> Result<(), String>) -> Option<Strin
     }
 }
 
-/// A short input that still fails, found by cutting pieces from `s`; not always the shortest.
 pub fn shrink(s: &str, check: &mut dyn Check) -> String {
     let mut s = s.to_owned();
     let mut cut = s.len().max(1);
@@ -76,7 +67,6 @@ pub fn shrink(s: &str, check: &mut dyn Check) -> String {
     s
 }
 
-/// The first of `s` with `cut` bytes taken out at `at` or after that still fails, and where.
 fn first_failing_cut(
     s: &str,
     mut at: usize,
@@ -101,7 +91,6 @@ fn first_failing_cut(
     None
 }
 
-/// Run `check` on every input and report the first failure, or all under `FUZZ_ALL`.
 pub fn run(what: &str, inputs: impl IntoIterator<Item = Input>, check: &mut dyn Check) {
     let all = std::env::var_os("FUZZ_ALL").is_some();
     let shrink_failures = check.shrink_by_default() || std::env::var_os("FUZZ_SHRINK").is_some();
@@ -163,7 +152,6 @@ fn report(
     (small, report)
 }
 
-/// `s` quoted, or its length when it is long.
 fn shown(s: &str) -> String {
     if s.len() > 2000 {
         format!("({} bytes)", s.len())

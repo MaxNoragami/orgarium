@@ -1,6 +1,3 @@
-//! The mouse on the text page: click counts and their units, dragging
-//! and Shift by the unit first selected, clicks off the text landing on
-//! the nearest row, scrolling while a drag holds an edge, the edit menu.
 mod common;
 use common::{app, open};
 use gpui::{
@@ -29,7 +26,6 @@ fn release(cx: &mut VisualTestContext, p: Point<Pixels>, n: usize) {
     });
 }
 
-/// `n` presses in a row at `p`, as a double or triple click is.
 fn clicks(cx: &mut VisualTestContext, p: Point<Pixels>, n: usize) {
     for k in 1..=n {
         press(cx, p, k, Modifiers::none());
@@ -128,7 +124,6 @@ fn a_click_off_the_text_lands_on_the_nearest_row_at_the_nearest_x() {
         for x in [px(-40.), px(3.), px(20.), px(650.)] {
             let (top, h) = view.read_with(cx, |v, _| v.rows()[n]);
             let mid = sel_at(cx, origin + point(x, top + h / 2.));
-            // Entering a block may reveal its source and move the rows.
             let now = view.read_with(cx, |v, _| v.rows());
             let ((top, h), (next, _)) = (now[n], now[n + 1]);
             if next - (top + h) > px(4.) {

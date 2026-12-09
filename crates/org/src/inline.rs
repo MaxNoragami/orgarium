@@ -1,6 +1,4 @@
-//! Inline Org objects: emphasis, links, timestamps, LaTeX fragments,
-//! footnote references and statistics cookies. Rules follow
-//! `org-element.el` (`org-element--parse-generic-emphasis` and friends).
+//! Rules follow `org-element.el`.
 use crate::closers::{MAX_DEPTH, Source, Text, work};
 use crate::link::{angle, link, url};
 use crate::opaque;
@@ -35,8 +33,6 @@ fn into(rich: &mut Rich, src: &mut Source, scope: Scope) {
                 plain = i;
             }
             Some(Found::Span { kind, inner, len }) => {
-                // A zero-width space that only separates a delimiter from a
-                // word is not part of the text.
                 let emphasis = kind.delimiter().is_some();
                 let before = match emphasis {
                     true => unseparated(s, plain, i),
@@ -81,13 +77,13 @@ fn into(rich: &mut Rich, src: &mut Source, scope: Scope) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope {
     Text,
-    /// A table cell's own text, where Org reads no inline Babel calls or source blocks.
+    /// Org reads no inline Babel calls or source blocks in a cell.
     Cell,
     LinkLabel,
 }
 
 impl Scope {
-    /// Each container object sets its own object restrictions, per `org-element-object-restrictions`.
+    /// Per `org-element-object-restrictions`.
     pub(crate) fn inside(self, kind: &MarkKind) -> Self {
         match kind {
             MarkKind::Link(_) => Self::LinkLabel,
@@ -95,7 +91,6 @@ impl Scope {
         }
     }
 
-    /// Whether links can be here: not directly in a link's label.
     fn links(self) -> bool {
         self != Self::LinkLabel
     }
@@ -107,7 +102,6 @@ pub(crate) enum Found {
     Atom(AtomKind, usize),
     Span {
         kind: MarkKind,
-        /// Content range, relative to the object start.
         inner: std::ops::Range<usize>,
         len: usize,
     },
@@ -157,7 +151,7 @@ pub(crate) fn object_at(src: &mut Source, i: usize, scope: Scope) -> Option<Foun
     }
 }
 
-/// A named target contains plain text, as `org-target-regexp` in `ol.el` reads it.
+/// As `org-target-regexp`.
 fn target(rest: &str) -> Option<Found> {
     let name = rest.strip_prefix("<<")?;
     let end = name.find(['<', '>', '\n', '\r']);
@@ -172,7 +166,7 @@ fn target(rest: &str) -> Option<Found> {
         .then_some(Found::Plain(end + 4))
 }
 
-/// `[fn:label]`, `[fn:label:text]` or `[fn::text]`, as `org-element-footnote-reference-parser` reads them: to the `]` that pairs with the first `[`, across lines.
+/// As `org-element-footnote-reference-parser`: to the `]` pairing the first `[`, across lines.
 fn footnote(src: &mut Source, i: usize) -> Option<Found> {
     let rest = &src.s[i..];
     let after = rest.strip_prefix("[fn:")?;
@@ -245,7 +239,6 @@ fn math_bracketed(src: &mut Source, i: usize) -> Option<Found> {
     Some(Found::Atom(AtomKind::Math { tex, delim }, end + 2))
 }
 
-/// `\name`, `\name{}` or `\_ ` when `name` is an Org entity.
 fn entity(rest: &str) -> Option<Found> {
     let body = &rest[1..];
     if let Some(spaces) = body.strip_prefix('_') {
@@ -283,7 +276,6 @@ fn entity(rest: &str) -> Option<Found> {
     ))
 }
 
-/// `\command*[opt]{arg}` LaTeX fragment.
 fn command(rest: &str) -> Option<Found> {
     let b = rest.as_bytes();
     let mut n = 1 + b[1..]
@@ -323,7 +315,7 @@ fn command(rest: &str) -> Option<Found> {
     ))
 }
 
-/// `$$…$$` and `$…$` per `org-element-latex-fragment-parser`.
+/// Per `org-element-latex-fragment-parser`.
 fn math_dollar(src: &mut Source, i: usize) -> Option<Found> {
     let s = src.s;
     let rest = &s[i..];
@@ -341,7 +333,7 @@ fn math_dollar(src: &mut Source, i: usize) -> Option<Found> {
     }
     let body = &rest[1..];
     let first = body.chars().next()?;
-    // Org's punctuation, parentheses and quotes, as `org-element-latex-fragment-parser` reads them.
+    // As `org-element-latex-fragment-parser`.
     let after_ok = |k: usize| {
         body[k + 1..]
             .chars()
@@ -365,12 +357,10 @@ fn math_dollar(src: &mut Source, i: usize) -> Option<Found> {
     Some(Found::Atom(kind, k + 2))
 }
 
-/// What may stand before an emphasis opener, besides whitespace.
+/// Org's emphasis borders, besides whitespace.
 pub const PRE: &str = "-('\"{";
-/// What may stand after an emphasis closer, besides whitespace.
 pub const POST: &str = "-.,;:!?'\")}\\[";
 
-/// `s[plain..i]` without a zero-width space that only separates it from an opening delimiter.
 fn unseparated(s: &str, plain: usize, i: usize) -> &str {
     let before = &s[plain..i];
     match before.strip_suffix(ZWSP) {
@@ -379,17 +369,15 @@ fn unseparated(s: &str, plain: usize, i: usize) -> &str {
     }
 }
 
-/// Does `c` after a closing delimiter need a zero-width space to let Org see the close?
 pub(crate) fn needs_separator(c: char) -> bool {
     c == ZWSP || (!is_ws(c) && !POST.contains(c))
 }
 
-/// Does an opening delimiter after `c` need a zero-width space to let Org see it?
 pub(crate) fn needs_separator_after(c: char) -> bool {
     c == ZWSP || (!is_ws(c) && !PRE.contains(c))
 }
 
-/// Whitespace for emphasis borders; Org treats a zero-width space as one.
+/// Org treats a zero-width space as whitespace.
 pub fn is_ws(c: char) -> bool {
     c.is_whitespace() || c == '\u{200B}'
 }

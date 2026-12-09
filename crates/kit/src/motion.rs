@@ -1,5 +1,3 @@
-//! Panels that come and go: an area that says when the pointer is over it, a slide in from the left, a fade, an
-//! entrance, and an edge to drag a panel's width by.
 use crate::probe::Probed;
 use gpui::{
     Animation, AnimationExt, AnyElement, App, AppContext, Div, ElementId, InteractiveElement,
@@ -9,12 +7,10 @@ use gpui::{
 use std::rc::Rc;
 use std::time::Duration;
 
-/// How long a panel takes to slide in.
 pub const SLIDE: Duration = Duration::from_millis(160);
 
 type OnHover = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
-/// An area that tells `on_hover` when the pointer comes onto it and leaves it.
 #[derive(IntoElement)]
 pub struct HoverZone {
     id: ElementId,
@@ -22,7 +18,6 @@ pub struct HoverZone {
     on_hover: OnHover,
 }
 
-/// An area named `id` that calls `on_hover` with true as the pointer comes onto it, and false as it leaves.
 pub fn hover_zone(
     id: impl Into<ElementId>,
     on_hover: impl Fn(bool, &mut Window, &mut App) + 'static,
@@ -55,8 +50,6 @@ impl RenderOnce for HoverZone {
     }
 }
 
-/// `child`, `width` px wide, sliding in from its left edge the first time it is drawn under `id`; at once where the
-/// system asks for less motion.
 pub fn slide_in(
     id: impl Into<ElementId>,
     width: f32,
@@ -76,11 +69,8 @@ pub fn slide_in(
         .into_any_element()
 }
 
-/// How long a panel takes to come or go.
 pub const FADE: Duration = Duration::from_millis(140);
 
-/// How far shown the thing `id` is, from 0 to 1, moving toward 1 while `shown` and toward 0 after, so a panel can
-/// stay drawn, fading, until it is gone.
 pub fn presence(id: impl Into<ElementId>, shown: bool, window: &mut Window, cx: &mut App) -> f32 {
     let policy = gpui_base::motion::Transition::new(FADE).ease(ease_out_quint());
     let target = if shown { 1. } else { 0. };
@@ -88,8 +78,6 @@ pub fn presence(id: impl Into<ElementId>, shown: bool, window: &mut Window, cx: 
     f32::from(at)
 }
 
-/// `child` coming in `rise` px from below, or from above if negative, and fading in, the first time it is drawn
-/// under `id`; at once where the system asks for less motion.
 pub fn enter(id: impl Into<ElementId>, rise: f32, child: impl IntoElement, cx: &App) -> AnyElement {
     let panel = div().relative().size_full().child(child);
     if cx.reduce_motion() {
@@ -104,7 +92,6 @@ pub fn enter(id: impl Into<ElementId>, rise: f32, child: impl IntoElement, cx: &
         .into_any_element()
 }
 
-/// What a grip carries while it is dragged; nothing is drawn under the pointer.
 struct Gripped;
 
 impl gpui::Render for Gripped {
@@ -116,8 +103,6 @@ impl gpui::Render for Gripped {
 type OnMove = Rc<dyn Fn(Pixels, &mut Window, &mut App)>;
 type OnLet = Rc<dyn Fn(&mut Window, &mut App)>;
 
-/// An edge to drag, such as a panel's: it tells `on_move` where the pointer is across the window as it moves, and
-/// `on_let` when it is let go. The caller sizes and places it.
 #[derive(IntoElement)]
 pub struct Grip {
     id: SharedString,

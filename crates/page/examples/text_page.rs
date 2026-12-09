@@ -1,4 +1,3 @@
-//! Try the page on the text core: `cargo run -p note-page --example text_page -- NOTE.org [--select FROM..TO] [--height PX]`. Ctrl+S saves.
 use gpui::{
     App, AppContext, Bounds, Focusable, KeyBinding, WindowBounds, WindowHandle, WindowOptions,
     actions, px, size,
@@ -8,7 +7,6 @@ use org_text::Selection;
 
 actions!(example, [Save]);
 
-/// The note to open, the selection to start with, and the window height.
 #[derive(Default)]
 pub struct Args {
     pub path: String,
@@ -16,7 +14,6 @@ pub struct Args {
     pub height: Option<f32>,
 }
 
-/// Read `NOTE [--select FROM..TO] [--height PX]`; byte offsets in the note.
 pub fn args(mut it: impl Iterator<Item = String>) -> Option<Args> {
     let mut out = Args {
         path: it.next()?,
@@ -47,7 +44,6 @@ fn main() {
     });
 }
 
-/// Open the note at `path` in a window where Ctrl+S saves it.
 pub fn open(path: String, cx: &mut App) -> WindowHandle<TextPage> {
     open_with(
         Args {

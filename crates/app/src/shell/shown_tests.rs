@@ -1,4 +1,3 @@
-//! How folders, notebooks, and times read.
 use super::shown::{folder, modified, notebook};
 use chrono::{Local, TimeZone};
 use std::collections::HashMap;

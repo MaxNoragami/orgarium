@@ -1,4 +1,3 @@
-//! How a list draws: its column titles and its rows, each drawn by `row`.
 use super::row::row;
 use super::{
     ARROW, BUTTON, Column, Editing, GAP, ListEvent, ListState, Menu, Open, ROW, Remove, Rename,
@@ -14,7 +13,6 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-/// The list `state` draws, in the colours of `p`.
 #[derive(IntoElement)]
 pub struct List {
     state: Entity<ListState>,
@@ -29,7 +27,6 @@ pub struct List {
     open_on_click: bool,
 }
 
-/// Draw `state` in `p`.
 pub fn list(state: &Entity<ListState>, p: Palette) -> List {
     List {
         state: state.clone(),
@@ -46,56 +43,47 @@ pub fn list(state: &Entity<ListState>, p: Palette) -> List {
 }
 
 impl List {
-    /// A name for the list's titles and rows, such as `recent-column-0`, where a window draws more than one list.
     pub fn named(mut self, name: impl Into<SharedString>) -> Self {
         self.name = name.into();
         self
     }
 
-    /// Rows have commands: a ⋯ under the pointer and on the selected row, a right click, and Shift+F10 show them.
     pub fn with_menu(mut self) -> Self {
         self.menu = true;
         self
     }
 
-    /// Rows can be taken away: a × under the pointer and on the selected row, and Delete.
     pub fn removable(mut self) -> Self {
         self.removable = true;
         self
     }
 
-    /// Delete removes rows, with no × button.
     pub fn removable_by_key(mut self) -> Self {
         self.by_key = true;
         self
     }
 
-    /// Rows can be dragged onto folders, or to the space below the rows for the top level.
     pub fn movable(mut self) -> Self {
         self.movable = true;
         self
     }
 
-    /// No column titles, as in a sidebar.
     pub fn headless(mut self) -> Self {
         self.headless = true;
         self
     }
 
-    /// One click opens a row that is not a folder, as in a sidebar. A folder opens or closes on one click anyway.
     pub fn open_on_click(mut self) -> Self {
         self.open_on_click = true;
         self
     }
 
-    /// What the list says when it has no rows.
     pub fn empty(mut self, text: impl Into<SharedString>) -> Self {
         self.empty = text.into();
         self
     }
 }
 
-/// What every row of one list draws with.
 #[derive(Clone)]
 pub(super) struct Look {
     pub(super) columns: Rc<Vec<Column>>,
@@ -105,7 +93,6 @@ pub(super) struct Look {
     pub(super) removable: bool,
     pub(super) movable: bool,
     pub(super) open_on_click: bool,
-    /// Whether any row has an icon, so the first title leaves room for it.
     pub(super) icons: bool,
     pub(super) editing: Rc<RefCell<Option<Editing>>>,
     pub(super) expanded: Rc<RefCell<HashSet<SharedString>>>,
@@ -113,7 +100,6 @@ pub(super) struct Look {
 }
 
 impl Look {
-    /// How wide the buttons at the end of a row are, together.
     pub(super) fn buttons(&self) -> f32 {
         BUTTON * (self.menu as u8 + self.removable as u8) as f32
     }
@@ -158,12 +144,10 @@ impl RenderOnce for List {
                     .get(&entry.item().id)
                     .cloned()
                     .unwrap_or_default();
-                // With the keys, the selection is marked; without, the row of what the window shows, faintly.
                 let selected = focused && at.is_selected();
                 let here = !focused && current.as_ref() == Some(&entry.item().id);
                 row(entry, (selected, here), &drawn, &state, &look).into_any_element()
             });
-        // An empty list still draws its tree, under the words, so it keeps the keys.
         let empty = (!has_rows).then(|| {
             div()
                 .absolute()
@@ -174,7 +158,6 @@ impl RenderOnce for List {
                 .text_color(p.muted)
                 .child(self.empty)
         });
-        // A click on no row selects none; a row's own click stops here.
         let clear = self.state.downgrade();
         let body_name = named(&self.name, "body".into());
         let body = div()
@@ -189,7 +172,6 @@ impl RenderOnce for List {
             .children(empty)
             .when(self.movable, |d| drag::top(d, &self.state));
         let (menu, removable) = (self.menu, self.removable || self.by_key);
-        // With no row selected, Down starts at the first row and Up at the last, rather than one past them.
         let (down, up, right, left) = (
             self.state.clone(),
             self.state.clone(),
@@ -240,7 +222,6 @@ impl RenderOnce for List {
     }
 }
 
-/// The column titles: each a button that asks to sort by its column, the sorted one with its arrow.
 fn header(
     state: &Entity<ListState>,
     look: &Look,
@@ -282,7 +263,6 @@ fn header(
         })
 }
 
-/// `el` as wide as `column` says, and `more` wider if it is fixed.
 pub(super) fn sized<E: Styled>(el: E, column: &Column, more: f32) -> E {
     match column.width {
         Some(w) => el.w(px(w + more)).flex_none(),
@@ -293,7 +273,6 @@ pub(super) fn sized<E: Styled>(el: E, column: &Column, more: f32) -> E {
 pub(super) const ICON: f32 = 14.;
 pub(super) const ICON_GAP: f32 = 6.;
 
-/// How far the first column's text sits in on a top-level row.
 fn lead(icons: bool) -> f32 {
     match icons {
         true => ARROW + ICON + ICON_GAP,
@@ -301,7 +280,6 @@ fn lead(icons: bool) -> f32 {
     }
 }
 
-/// `what` under the list's name, if it has one.
 pub(super) fn named(list: &str, what: String) -> SharedString {
     match list {
         "" => what.into(),

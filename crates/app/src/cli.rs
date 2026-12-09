@@ -1,4 +1,3 @@
-//! Command-line options.
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -30,7 +29,6 @@ pub enum Command {
     Help,
 }
 
-/// Open these notes, or the latest recent note when there are none.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Launch {
     pub daemon: bool,
@@ -48,7 +46,6 @@ struct Flags {
     foreground: bool,
 }
 
-/// Read the arguments after the binary name. Short flags combine, and `--` ends the flags.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     let (mut flags, mut notes) = (Flags::default(), Vec::new());
     let mut args = args.into_iter();

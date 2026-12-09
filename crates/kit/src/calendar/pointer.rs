@@ -1,8 +1,3 @@
-//! The button held down on the days: where it went down, and whether the
-//! pointer has gone far enough to drag. While the button is down, the
-//! calendar follows the pointer anywhere in the window, so a release off
-//! the days or a move with the button already up is never missed. The
-//! owner hears of a window going inactive itself.
 use super::grid::day_at;
 use super::state::CalendarEvent;
 use chrono::NaiveDate;
@@ -12,17 +7,12 @@ use gpui::{
 };
 use std::rc::Rc;
 
-/// How far the pointer moves from the press before the press is a drag.
 pub const SLOP: f32 = 4.;
 
-/// A press on a day.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Press {
-    /// Where the button went down.
     pub at: Point<Pixels>,
-    /// Whether the pointer has gone [`SLOP`] away: the press is a drag.
     pub moved: bool,
-    /// The last day the drag was on.
     pub over: Option<NaiveDate>,
 }
 
@@ -39,10 +29,6 @@ impl Press {
 pub type Held = Entity<Option<Press>>;
 type Handler = Rc<dyn Fn(&CalendarEvent, &mut Window, &mut App)>;
 
-/// Listen, for the frame, to the whole window: while `held` has a press,
-/// send a drag as the pointer moves over days past the slop, the release
-/// with the day under it (none off the days), and a cancel for a move with the button up. The listeners stand in every frame, so a release in the same
-/// frame as its press still comes.
 pub fn follow(
     held: Held,
     bounds: Bounds<Pixels>,

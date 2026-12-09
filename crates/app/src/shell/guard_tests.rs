@@ -1,4 +1,3 @@
-//! An open picker or menu holds back a reload from disk until it closes, and the reload still comes.
 use super::Shell;
 use super::tests::{app, open, real};
 use gpui::{Entity, VisualTestContext};
@@ -6,7 +5,6 @@ use runtime::{CanonicalPath, Input, StoreEvent, WatchEvent};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The platform's key for inserting a date: Alt on Linux, Ctrl on macOS.
 pub(super) fn date_key() -> &'static str {
     if cfg!(target_os = "macos") {
         "ctrl-."
@@ -27,12 +25,10 @@ fn date_picker_defers_external_reload_until_closed() {
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
 
-    // Open the real date picker overlay on TextPage.
     cx.simulate_keystrokes(date_key());
     cx.run_until_parked();
     assert!(open_overlay(&shell, cx));
 
-    // External tool updates the file on disk while the picker is open.
     std::fs::write(&path, "updated externally\n").unwrap();
     shell.update(cx, |s, cx| {
         let ev = runtime::WatchEvent::Changed(vec![path.clone()]);
@@ -46,14 +42,12 @@ fn date_picker_defers_external_reload_until_closed() {
         "picker overlay must hold back reload"
     );
 
-    // Closing the picker with Escape immediately triggers the deferred reload.
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(!open_overlay(&shell, cx));
     assert_eq!(super::tests::text(&shell, cx), "updated externally\n");
 }
 
-/// Lease `target` the first time the store reloads it, before any window hears of the reload; true once it has.
 fn lease_on_first_reload(
     app: &gpui::TestAppContext,
     target: runtime::CanonicalPath,
@@ -63,7 +57,6 @@ fn lease_on_first_reload(
     let sub = app.update(|cx| {
         crate::init(cx);
         let store = super::registry::store(cx);
-        // Subscribed before Shell opens so this runs before Shell::on_store on StoreEvent::Reload.
         cx.subscribe(&store, move |st, ev: &StoreEvent, cx| {
             if let StoreEvent::Reload { path, .. } = ev
                 && *path == target
@@ -94,7 +87,6 @@ fn reload_not_dropped_when_overlay_opens_before_store_event_delivery() {
     app.run_until_parked();
     let win = app.update(|cx| super::tests::note_windows(cx).into_iter().next().unwrap());
 
-    // External change triggers NoteState reload; lease flips true before Shell::on_store runs.
     std::fs::write(&path, "updated externally\n").unwrap();
     app.update(|cx| {
         let _ = win.update(cx, |s, _, cx| {
@@ -106,7 +98,6 @@ fn reload_not_dropped_when_overlay_opens_before_store_event_delivery() {
     app.run_until_parked();
     assert!(*triggered.borrow());
 
-    // Close the overlay (release lease); page must show the external text and not overwrite it.
     app.update(|cx| {
         let _ = win.update(cx, |s, _, cx| {
             s.store.update(cx, |st, cx| {
@@ -125,7 +116,6 @@ fn reload_not_dropped_when_overlay_opens_before_store_event_delivery() {
         "page must agree with NoteState and show the external reload"
     );
 
-    // Subsequent edit and save must build on the external text, not overwrite it with old text.
     app.update(|cx| {
         let _ = win.update(cx, |s, _, cx| {
             s.page.update(cx, |p, cx| {

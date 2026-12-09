@@ -1,4 +1,3 @@
-//! App-wide state: document store, notebooks, the tabs, and windows.
 use super::quit::save_on_exit;
 pub(super) use super::quit::{Ask, save_or_ask};
 pub use super::quit::{quit_on_signal, request_quit, watch_exit_status};
@@ -20,11 +19,8 @@ impl Global for Store {}
 #[derive(Default)]
 pub(super) struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
-    /// With symbolic links resolved.
     tabs: Arc<Vec<runtime::Tab>>,
-    /// The config the app edits: the user's, unless a test gives another.
     config: Option<ConfigFile>,
-    /// Trash folder that tests use in place of the OS trash.
     bin: Option<PathBuf>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     pub(super) recent: RecentNotes,
@@ -97,7 +93,6 @@ pub(super) fn live_shell_at(path: &std::path::Path, cx: &App) -> Option<Entity<S
         .map(|(_, s)| s)
 }
 
-/// Look up `path` in already-open live notebook indexes without touching disk.
 pub(super) fn indexed_note(path: &std::path::Path, cx: &App) -> Option<notebook::Note> {
     for nb in live_notebooks(cx) {
         let snap = nb.read(cx).snapshot();
@@ -138,7 +133,6 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-/// Take `tabs` as the config's, for the notes opened from now on.
 pub fn set_tabs(tabs: Vec<runtime::Tab>, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
         n.tabs = Arc::new(tabs);
@@ -159,7 +153,6 @@ pub(super) fn roots(cx: &App) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The config the app edits.
 pub(super) fn config_file(cx: &App) -> Option<ConfigFile> {
     let given = cx.try_global::<Notebooks>().and_then(|n| n.config.clone());
     given.or_else(ConfigFile::user)

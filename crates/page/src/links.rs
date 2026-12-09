@@ -1,4 +1,3 @@
-//! Complete and follow links in the source page, edit link targets in place, and draw the overlays over a link: the completion list and the link bar.
 use super::notes::matches;
 use super::view::TextPage;
 use crate::style::card;
@@ -15,14 +14,11 @@ pub(crate) struct Links {
     pub(crate) notes: Vec<NoteRef>,
     pub(crate) completion: Option<Completion>,
     pub(crate) dismissed: Option<usize>,
-    /// The title of the note a target leads to, as following it finds it.
     pub(crate) names: Option<Names>,
-    /// Cached `(target, destination)` for the active link bar so draw frames do not re-query `names`.
     pub(crate) bar_name: Option<(String, String)>,
     pub(crate) hover: super::link_bar::HoverBar,
 }
 
-/// What names the note a link target leads to.
 pub type Names = std::rc::Rc<dyn Fn(&str) -> Option<String>>;
 
 pub(crate) struct Completion {
@@ -32,7 +28,6 @@ pub(crate) struct Completion {
 }
 
 impl TextPage {
-    /// The notes `[[` and in-link completion offers, leaving out those whose target a link cannot hold.
     pub fn set_notes(&mut self, mut notes: Vec<NoteRef>, cx: &mut Context<Self>) {
         notes.retain(|n| org_text::valid_target(&n.target));
         self.links.notes = notes;
@@ -40,7 +35,6 @@ impl TextPage {
         cx.notify();
     }
 
-    /// How the link bar names the note a target leads to: by the same lookup that following the link uses.
     pub fn set_link_names(
         &mut self,
         names: impl Fn(&str) -> Option<String> + 'static,
@@ -52,12 +46,10 @@ impl TextPage {
         cx.notify();
     }
 
-    /// Whether a menu, the date picker, or the edit menu is open: something that holds a choice outside the text.
     pub fn has_overlay(&self) -> bool {
         self.menu.is_some() || self.picker.is_some() || self.context.is_some()
     }
 
-    /// Close every overlay as Escape would, dropping anything half-typed in one.
     pub fn dismiss_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.menu.is_some() {
             self.close_menu(window, cx);
@@ -70,12 +62,10 @@ impl TextPage {
         }
     }
 
-    /// Whether link completion is offered (for tests and tools).
     pub fn is_completing(&self) -> bool {
         self.links.completion.is_some()
     }
 
-    /// Offer completion for the `[[` or in-link target query at the caret, but not while a composition is open.
     pub(crate) fn update_links(&mut self) {
         let query = self.editor.link_query().filter(|_| self.marked.is_none());
         if query.as_ref().map(|q| q.start) != self.links.dismissed {
@@ -103,7 +93,6 @@ impl TextPage {
         self.sync_bar_name();
     }
 
-    /// Focus the page, reveal `link`, and select its target range in place.
     pub(crate) fn select_link_target(
         &mut self,
         link: &Link,
@@ -123,7 +112,6 @@ impl TextPage {
         );
     }
 
-    /// Ctrl+K: select an existing link's target in place, or wrap the selection as `[[][label]]` (or `[[]]`) with the caret inside the target brackets.
     pub(crate) fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.has_overlay() {
             return;
@@ -148,7 +136,6 @@ impl TextPage {
         }
     }
 
-    /// The completion list and where it shows, if it shows: keys go to it only then.
     fn shown_completion(&self) -> Option<(&Completion, Point<Pixels>)> {
         let c = self.links.completion.as_ref()?;
         if self.has_overlay() {
@@ -175,7 +162,6 @@ impl TextPage {
         true
     }
 
-    /// Complete the `[[` or in-link target query at the caret with the chosen note.
     pub(crate) fn completion_accept(&mut self, cx: &mut Context<Self>) -> bool {
         let Some((c, _)) = self.shown_completion() else {
             return false;
@@ -215,7 +201,6 @@ impl TextPage {
         }
     }
 
-    /// Escape on link completion: the text stays as typed.
     pub(crate) fn dismiss_completion(&mut self, cx: &mut Context<Self>) {
         if let Some(c) = self.links.completion.take() {
             self.links.dismissed = Some(c.start);
@@ -256,13 +241,11 @@ impl TextPage {
         None
     }
 
-    /// Under offset `at`, while that is in view.
     pub(crate) fn link_anchor(&self, at: usize) -> Option<Point<Pixels>> {
         let (p, h) = self.layout.caret(at)?;
         self.in_view(p + point(px(0.), h))
     }
 
-    /// Page point `p` in the window, while it is in view.
     pub(crate) fn in_view(&self, p: Point<Pixels>) -> Option<Point<Pixels>> {
         let anchor = self.to_window(p);
         (anchor.y >= self.bounds.top() && anchor.y <= self.bounds.bottom()).then_some(anchor)
@@ -300,7 +283,6 @@ pub(crate) fn overlay(at: Point<Pixels>, content: gpui::Div, probe: &'static str
     overlay_at(at, gpui::Anchor::TopLeft, content, probe)
 }
 
-/// `content` drawn over the page with its `corner` at `at`.
 fn overlay_at(
     at: Point<Pixels>,
     corner: gpui::Anchor,

@@ -1,7 +1,3 @@
-//! WCAG contrast of the page's colors: text 4.5:1 on what it sits on,
-//! chosen and keyboard fills included, and 3:1 for the thin focus ring.
-//! Borders at rest are quiet and need no 3:1. The marks as painted are
-//! checked in `focus.rs` and `chosen.rs`.
 mod common;
 use gpui::{Hsla, Rgba};
 use note_page::{chips, style};
@@ -14,7 +10,6 @@ fn channel(c: f32) -> f32 {
     }
 }
 
-/// `fg` laid over `bg` by its alpha.
 fn over(fg: Hsla, bg: Hsla) -> Rgba {
     let (f, b) = (Rgba::from(fg), Rgba::from(bg));
     let mix = |x: f32, y: f32| x * f.a + y * (1. - f.a);
@@ -39,13 +34,11 @@ fn solid(c: Hsla) -> Rgba {
     over(c, style::paper())
 }
 
-/// The selection as painted over a quote's card inside `shade` others.
 fn on_quote(shade: usize) -> Rgba {
     let fill = style::quote_fill(shade);
     over(style::selection_over(fill), fill)
 }
 
-/// The grounds page text sits on: paper, a setting under the pointer, a quote's card and one inside it, code, chip and a selection.
 fn grounds() -> Vec<(&'static str, Rgba)> {
     vec![
         ("paper", solid(style::paper())),
@@ -63,8 +56,6 @@ fn grounds() -> Vec<(&'static str, Rgba)> {
     ]
 }
 
-/// Heading chips and menu choices: their text on their tint, and on the
-/// menu's paper and hover.
 fn tints() -> Vec<(String, (Hsla, Hsla))> {
     let mut out: Vec<(String, (Hsla, Hsla))> = ["TODO", "NEXT", "WAIT"]
         .map(|k| (k.to_owned(), chips::todo(k, false)))
@@ -129,7 +120,6 @@ fn text_meets_four_and_a_half_to_one() {
             under,
         );
     }
-    // Muted text sits on the hover only in a menu or a list, on the paper.
     let under = Rgba::from(ui_kit::solid(hover, style::paper()));
     check("muted on the hover".into(), style::muted(), under);
     let other = ui_kit::calendar::other_month(&style::palette());
@@ -155,7 +145,6 @@ fn text_meets_four_and_a_half_to_one() {
     assert!(fails.is_empty(), "below 4.5:1: {fails:#?}");
 }
 
-/// The calendar's band: its tint, made opaque on the card.
 fn picked_day() -> Rgba {
     over(style::accent().opacity(0.12), style::paper())
 }
@@ -195,7 +184,6 @@ fn each_fill_of_the_calendar_is_darker_than_the_one_under_it() {
         ("cursor", shade.cursor),
         ("picked", shade.picked),
     ];
-    // The band's step off the paper is the faintest; each fill above it steps at least as far.
     let least = contrast(shade.band, Rgba::from(style::paper()));
     for w in steps.windows(2) {
         let ((a, under), (b, over_it)) = (w[0], w[1]);
@@ -231,8 +219,6 @@ fn the_cursor_on_a_chosen_item_is_its_fill_one_step_darker() {
                 && luminance(Rgba::from(deeper)) < luminance(Rgba::from(fill)),
             "{name}: {c:.2}"
         );
-        // A shade of the tint itself, not ink laid over it: hue and
-        // saturation hold, so the step does not grey.
         let turn = (deeper.h - fill.h).abs();
         let turn = turn.min(1. - turn);
         let greys = fill.s - deeper.s;

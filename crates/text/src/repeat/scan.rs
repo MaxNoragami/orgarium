@@ -1,4 +1,3 @@
-//! Scanning an Org entry for active repeating timestamps and computing their stepped replacements.
 use crate::Note;
 use crate::entry::body_bounds;
 use org_model::{AtomKind, Block, BlockKind, DrawerBody, MarkKind, Moment, Timestamp, Unit, When};

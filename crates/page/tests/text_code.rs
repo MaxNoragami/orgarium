@@ -1,4 +1,3 @@
-//! Inline code and code blocks set in one face: IBM Plex Mono, at the size that gives it the x-height of the text around it.
 mod common;
 use common::{app, open, put_caret};
 use gpui::px;
@@ -43,7 +42,6 @@ fn code_takes_the_x_height_of_the_text_around_it() {
     );
 }
 
-/// The middle of each grapheme drawn in `org`'s first line, by its offset.
 fn middles(
     view: &gpui::Entity<note_page::TextPage>,
     cx: &mut gpui::VisualTestContext,
@@ -130,7 +128,6 @@ fn a_link_underline_runs_through_its_code_at_one_height() {
     assert!(covers(code), "under the code too: {lines:?}");
 }
 
-/// The rows and size changes looked at to type a key at the end of a paragraph of `n` words with inline code.
 fn work_a_key(n: usize) -> usize {
     let org = format!("{}end\n", "word ~code~ ".repeat(n));
     let mut cx = app();

@@ -1,4 +1,3 @@
-//! The rows of a notebook's page: its notes as a list, or under their folders, filtered and sorted.
 use super::notebook_commands::FOLDER_ID;
 use super::notebook_tree::{Key, Note};
 use super::shown;
@@ -8,17 +7,13 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use ui_kit::{Cell, Column, Icon, Row};
 
-/// How wide a drawer is before it shows each column beyond the title.
 const MODIFIED_FROM: f32 = 380.;
 const TAGS_FROM: f32 = 540.;
 const FOLDER_FROM: f32 = 700.;
 
-/// How the notes are shown: as one list or as a tree of folders; and in a drawer, how wide it is, which decides the
-/// columns beyond the title.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct View {
     pub tree: bool,
-    /// In a drawer: a note opens on one click, and the columns follow its width.
     pub side: bool,
     pub width: f32,
 }
@@ -32,8 +27,6 @@ impl View {
         }
     }
 
-    /// The columns shown, and what each shows: in a drawer, more as it widens; the folder only in the list, as the
-    /// tree's rows say it.
     pub(super) fn keys(self) -> Vec<Key> {
         let at = |from: f32| self.width >= from;
         let mut keys = vec![Key::Title];
@@ -88,8 +81,6 @@ pub(super) fn note_row(
     }
 }
 
-/// The notes under their folders, and the folders in `dirs` even with no notes: the folders first, by name, then
-/// the notes in their order. An optional `draft` row (folder relative path + row) is placed inside its folder.
 pub(super) fn folders(
     notes: &[&Note],
     dirs: &[String],
@@ -149,7 +140,6 @@ pub(super) fn folders(
     rows(&mut top, "", row)
 }
 
-/// Whether `note` is one the filter keeps: every word in its title or filename, and every `#tag` among its tags.
 pub(super) fn matches(note: &Note, filter: &str) -> bool {
     let title = note.title.to_lowercase();
     let file = note.file_name().to_lowercase();
@@ -179,12 +169,10 @@ pub(super) fn compare(
     }
 }
 
-/// `note`'s folder inside `root`, with `/` between names, and empty at the top.
 pub(super) fn inside(root: &Path, note: &Path) -> String {
     note.parent().map(|d| relative(root, d)).unwrap_or_default()
 }
 
-/// `path` inside `root`, with `/` between names.
 pub(super) fn relative(root: &Path, path: &Path) -> String {
     let names = path
         .strip_prefix(root)
@@ -194,13 +182,11 @@ pub(super) fn relative(root: &Path, path: &Path) -> String {
     names.collect::<Vec<_>>().join("/")
 }
 
-/// When each file at `paths` changed, for those that can be read.
 pub(super) fn modified(paths: &[PathBuf]) -> HashMap<PathBuf, SystemTime> {
     let changed = |p: &PathBuf| Some((p.clone(), std::fs::metadata(p).ok()?.modified().ok()?));
     paths.iter().filter_map(changed).collect()
 }
 
-/// Whether `id` is among the rows built from `kept` and `dirs`.
 pub(super) fn row_shown(tree: bool, id: &str, kept: &[&Note], dirs: &[String]) -> bool {
     match id.strip_prefix(FOLDER_ID) {
         Some(rel) => {

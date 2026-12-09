@@ -1,11 +1,9 @@
-//! Org links and unfinished link queries, located in the note's source.
 use crate::undo::Group;
 use crate::{Selection, TextEditor};
 use org_model::{AtomKind, MarkKind};
 use org_syntax::spans::{Span, SpanKind, spans};
 use std::ops::Range;
 
-/// A link in the note's source: all of it, its target, its label, and whether it is a bare URL.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {
     pub range: Range<usize>,
@@ -15,7 +13,6 @@ pub struct Link {
 }
 
 impl Link {
-    /// The byte range of the link's target in the note's source: inside `[[…]]` for bracket links, or the whole range for plain URLs.
     pub fn target_range(&self) -> Range<usize> {
         if self.plain {
             self.range.clone()
@@ -27,43 +24,30 @@ impl Link {
     }
 }
 
-/// What Ctrl+K changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkEdit {
-    /// The target of this link.
     Retarget(Link),
-    /// This range, which becomes a new link's label (or empty brackets when empty).
     Wrap(Range<usize>),
 }
 
-/// An in-progress link target query at the caret or selection: either an unclosed `[[query` or the target inside `[[…]]` / `[[…][label]]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkQuery {
-    /// Byte offset of the opening `[[` (anchor for the suggestion list and dismissal key).
     pub start: usize,
-    /// Byte range of the query text typed so far.
     pub query: Range<usize>,
-    /// What accepting a note suggestion replaces.
     pub kind: LinkQueryKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkQueryKind {
-    /// Unclosed `[[query` covering this range.
     Open(Range<usize>),
-    /// Inside `[[target]]` or `[[target][label]]` (including empty `[[]]` and `[[][label]]`).
     Target {
-        /// Byte range of the target text inside `[[…]]`.
         target: Range<usize>,
-        /// Byte offset right after the closing `]]`.
         link_end: usize,
-        /// Whether the link already has a `[label]` to keep.
         has_label: bool,
     },
 }
 
 impl TextEditor {
-    /// The links in the inline text of the block at `at`.
     fn links_near(&self, at: usize) -> Vec<Link> {
         let Some(r) = self
             .note
@@ -80,7 +64,6 @@ impl TextEditor {
         out
     }
 
-    /// The inline link touching the byte offset: the innermost, preferring one that does not end there.
     pub fn link_at(&self, at: usize) -> Option<Link> {
         self.links_near(at)
             .into_iter()
@@ -88,7 +71,6 @@ impl TextEditor {
             .min_by_key(|l| (l.range.end == at, l.range.len()))
     }
 
-    /// What Ctrl+K does here; nothing when the selection overlaps link syntax, spans lines, or leaves the block's text.
     pub fn link_edit(&self) -> Option<LinkEdit> {
         let sel = self.sel.range();
         if sel.is_empty()
@@ -121,7 +103,6 @@ impl TextEditor {
         fits.then_some(LinkEdit::Wrap(sel))
     }
 
-    /// Whether the caret is empty inside empty link brackets `[[|]]` or `[[|][label]]`.
     pub fn in_empty_link(&self) -> bool {
         if !self.sel.is_empty() {
             return false;
@@ -137,7 +118,6 @@ impl TextEditor {
         self.empty_bracket_query(at, &r).is_some()
     }
 
-    /// Select `link`'s target range in place.
     pub fn select_link_target(&mut self, link: &Link) {
         let target = link.target_range();
         self.set_selection(Selection {
@@ -146,7 +126,6 @@ impl TextEditor {
         });
     }
 
-    /// Start editing a link in place: select an existing link's target, or wrap the selection as `[[][label]]` (or `[[]]`) with the caret inside the target brackets.
     pub fn edit_link_in_place(&mut self) -> bool {
         if self.in_empty_link() {
             return true;
@@ -170,7 +149,6 @@ impl TextEditor {
         true
     }
 
-    /// The link target being typed or edited at the caret or selection: a bracket link's target, empty brackets `[[|]]` / `[[|][label]]`, or an unclosed `[[query`.
     pub fn link_query(&self) -> Option<LinkQuery> {
         let sel = self.sel.range();
         let r = self
@@ -271,7 +249,6 @@ impl TextEditor {
         })
     }
 
-    /// Accept a note suggestion for `query`: replace an unclosed `[[query` or unlabelled `[[target]]` with `[[target][title]]`, or replace only the target of `[[target][label]]` keeping its label.
     pub fn complete_link(&mut self, query: &LinkQuery, target: &str, title: &str) {
         let target = target.trim();
         if !valid_target(target) {
@@ -297,7 +274,7 @@ impl TextEditor {
         }
     }
 
-    /// Replace a query or selection with an Org link, its target escaped as `org-link-make-string` escapes it; an empty target or a label over lines is refused.
+    /// Escaped as `org-link-make-string` escapes it.
     pub fn insert_link(&mut self, range: Range<usize>, target: &str, label: &str) {
         let target = target.trim();
         if !valid_target(target) || label.contains('\n') {
@@ -315,7 +292,6 @@ impl TextEditor {
         self.replace_text(range, &source, Group::Other);
     }
 
-    /// Drop the link syntax, leaving its description or target as text.
     pub fn remove_link(&mut self) {
         if let Some(link) = self.link_at(self.sel.head).filter(|l| !l.plain) {
             let text = link
@@ -325,7 +301,6 @@ impl TextEditor {
         }
     }
 
-    /// Drop `link`'s syntax without moving the caret to it, leaving its description or target as text.
     pub fn remove_link_at(&mut self, link: &Link) {
         if link.plain {
             return;
@@ -338,7 +313,7 @@ impl TextEditor {
     }
 }
 
-/// `label` as a link description: a zero-width space between two `]` and after a final one, so no `]]` ends the link early. This is what `org-link-make-string` writes, except that it leaves a `]]` in a run of three.
+/// As `org-link-make-string`, except it leaves a `]]` in a run of three.
 pub(crate) fn description(label: &str) -> String {
     let mut out = String::with_capacity(label.len());
     for c in label.chars() {
@@ -353,7 +328,6 @@ pub(crate) fn description(label: &str) -> String {
     out
 }
 
-/// Whether `target` can stand in a link: not empty, and on one line. Brackets are escaped when it is written.
 pub fn valid_target(target: &str) -> bool {
     !target.trim().is_empty() && !target.contains(['\n', '\r'])
 }
@@ -370,7 +344,6 @@ fn inside_object(spans: &[Span], at: usize) -> bool {
         })
 }
 
-/// Every link in `spans`, offsets moved by `base`, looking inside emphasis but not inside links.
 pub(crate) fn collect(spans: Vec<Span>, base: usize, text: &str, out: &mut Vec<Link>) {
     let absolute = |r: Range<usize>| base + r.start..base + r.end;
     for s in spans {

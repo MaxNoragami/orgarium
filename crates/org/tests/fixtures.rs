@@ -1,4 +1,3 @@
-//! What the parser reads in the sample note.
 use org_model::*;
 
 const SAMPLE: &str = include_str!("../../testkit/fixed/sample.org");

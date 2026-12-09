@@ -1,5 +1,3 @@
-//! No layout shift: popovers move no block, and the caret moves only the
-//! blocks it leaves and enters.
 mod common;
 use common::{app, open};
 use gpui::{Entity, Modifiers, Pixels, Point, VisualTestContext, px};
@@ -27,7 +25,6 @@ fn pill(view: &Entity<TextPage>, cx: &mut VisualTestContext, prefix: &str) -> Po
     })
 }
 
-/// Open each popover with the caret at `at`; no block moves.
 fn open_each_popover(at: usize) {
     let mut cx = app();
     let (view, cx) = open(&mut cx, NOTE);
@@ -77,7 +74,6 @@ fn opening_a_menu_or_picker_moves_no_block() {
     open_each_popover(NOTE.find("Last").unwrap());
 }
 
-/// Blocks other than those the caret left and entered keep their boxes.
 fn assert_only_left_and_entered_move(keys: &str, steps: usize) {
     let mut cx = app();
     let (view, cx) = open(&mut cx, NOTE);

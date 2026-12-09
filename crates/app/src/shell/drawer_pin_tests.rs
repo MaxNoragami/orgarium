@@ -1,4 +1,3 @@
-//! The drawer's edge dragged, floating or docked, and the drawer pinned: beside a note, or as the notebook's page.
 use super::drawer_drag::Zone;
 use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, rest, root_of, tab};
 use super::frame::Frame;
@@ -10,7 +9,6 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use ui_kit::Controls;
 
-/// The drawer's edge dragged to `x` across the window, without letting go.
 fn drag_to(cx: &mut VisualTestContext, x: f32) {
     let frame = frame(cx);
     cx.update(|window, cx| frame.update(cx, |f, cx| f.drag_edge(px(x), window, cx)));
@@ -25,14 +23,12 @@ fn let_go(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// The note the window shows, if it shows one.
 fn note(cx: &mut VisualTestContext) -> Option<PathBuf> {
     frame(cx).read_with(cx, |f: &Frame, cx| {
         Some(f.shell()?.read(cx).path.as_path().to_path_buf())
     })
 }
 
-/// What letting go would do now, as the drawer says it.
 fn zone(cx: &mut VisualTestContext) -> Option<super::drawer_drag::Zone> {
     frame(cx).read_with(cx, |f: &Frame, _| f.drawer.drag.and_then(|d| d.zone))
 }
@@ -209,7 +205,6 @@ fn pinned_tabs_move_between_the_notes_their_notebooks_were_left_on_and_the_lit_t
     assert_eq!(drawer(cx), (true, true), "with the drawer beside it");
 }
 
-/// Which way the drawer's list comes in: from below, from above, or in place.
 fn rise(cx: &mut VisualTestContext) -> Ordering {
     frame(cx).read_with(cx, |f: &Frame, _| f.drawer.rise.total_cmp(&0.))
 }

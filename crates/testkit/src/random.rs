@@ -1,4 +1,3 @@
-//! Seeded random Org-like text: lines, documents, inline strings, and mutations.
 use crate::Rng;
 
 const STARTS: &[&str] = &[
@@ -182,7 +181,6 @@ const ENDS: &[&str] = &[
     "\n", "\n", "\n", "\n", "\n", "\r\n", "\r", " \n", "\t\n", "  \n",
 ];
 
-/// One random line, without its newline.
 pub fn line(rng: &mut Rng) -> String {
     let mut s = String::from(rng.pick(STARTS));
     if rng.one_in(6) {
@@ -199,7 +197,6 @@ pub fn line(rng: &mut Rng) -> String {
     s
 }
 
-/// A random document of up to `max` lines.
 pub fn document(rng: &mut Rng, max: usize) -> String {
     let mut s = String::new();
     for _ in 0..rng.below(max + 1) {
@@ -212,7 +209,6 @@ pub fn document(rng: &mut Rng, max: usize) -> String {
     s
 }
 
-/// A random inline string: words with no line structure.
 pub fn inline(rng: &mut Rng) -> String {
     let mut s = String::new();
     for _ in 0..rng.below(8) {
@@ -224,7 +220,6 @@ pub fn inline(rng: &mut Rng) -> String {
     s
 }
 
-/// A char boundary of `s` at random.
 pub fn boundary(rng: &mut Rng, s: &str) -> usize {
     let mut at = rng.below(s.len() + 1);
     while !s.is_char_boundary(at) {
@@ -233,7 +228,6 @@ pub fn boundary(rng: &mut Rng, s: &str) -> usize {
     at
 }
 
-/// A random char-boundary range of `s`, mostly short.
 pub fn range(rng: &mut Rng, s: &str) -> std::ops::Range<usize> {
     let a = boundary(rng, s);
     let most = if rng.one_in(4) { 200 } else { 12 };
@@ -244,7 +238,6 @@ pub fn range(rng: &mut Rng, s: &str) -> std::ops::Range<usize> {
     a..b
 }
 
-/// Text to put into a document: a line, a fragment, a piece of `seeds`.
 pub fn insertion(rng: &mut Rng, seeds: &[String]) -> String {
     match rng.below(6) {
         0 => line(rng) + rng.pick(ENDS),
@@ -259,7 +252,6 @@ pub fn insertion(rng: &mut Rng, seeds: &[String]) -> String {
     }
 }
 
-/// `s` with a few random deletions, splices and duplications.
 pub fn mutate(rng: &mut Rng, s: &str, seeds: &[String]) -> String {
     let mut s = s.to_owned();
     for _ in 0..1 + rng.below(8) {

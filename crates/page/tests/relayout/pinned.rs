@@ -1,6 +1,3 @@
-//! Edits pinned from failures of the relayout test, each typed into a page and checked against a fresh page after every key.
-
-/// A note, the caret, and the keys of each edit pinned from a failure: Backspace, Left, or Right, or text typed.
 pub(super) fn edits() -> Vec<(String, usize, Vec<&'static str>)> {
     let nested = "#+begin_quote\n#+begin_center\nbody\n#+end_center\n#+end_quote\n\nafter\n";
     let code = format!(
@@ -66,7 +63,6 @@ pub(super) fn edits() -> Vec<(String, usize, Vec<&'static str>)> {
     all
 }
 
-/// The caret moving into links and pills and typing there, pinned.
 fn links() -> Vec<(String, usize, Vec<&'static str>)> {
     let at = |text: &str, s: &str| text.find(s).unwrap();
     let mut all = Vec::new();

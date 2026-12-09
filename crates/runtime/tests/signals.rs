@@ -1,4 +1,3 @@
-/// SIGINT and SIGTERM reach a listener moved into another thread's task. SIGHUP neither kills the process nor reaches it.
 #[cfg(unix)]
 #[test]
 fn quit_signals_reach_a_moved_listener_and_sighup_is_dropped() {

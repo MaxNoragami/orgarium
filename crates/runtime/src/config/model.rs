@@ -2,10 +2,8 @@ use super::nest::{Nested, resolve_folder};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-/// Paths have `~` expanded, start from the config's folder, and have `.` and `..` resolved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
-    /// Where New notebook makes folders.
     pub new_notebooks: Option<PathBuf>,
     pub inbox: Option<PathBuf>,
     pub tabs: Vec<Tab>,
@@ -93,7 +91,6 @@ impl Tab {
         }
     }
 
-    /// None: the tab writes into the app's Inbox.
     pub fn own_inbox(&self) -> Option<Folder> {
         match self {
             Tab::Notebook { root, inbox, .. } => inbox.clone().or_else(|| {

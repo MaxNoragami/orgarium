@@ -1,5 +1,3 @@
-//! Reading and changing the parts of a timestamp the picker edits: the
-//! date, the time, and the end of a range.
 use chrono::{NaiveDate, NaiveTime};
 use org_model::{Moment, Timestamp, When};
 
@@ -17,7 +15,6 @@ pub fn time_of(t: &Timestamp) -> Option<NaiveTime> {
     }
 }
 
-/// `t` starting on `day`; the end of a range stays where it is.
 pub fn with_date(t: &Timestamp, day: NaiveDate) -> Timestamp {
     let mut t = t.clone();
     t.when = match t.when {
@@ -32,7 +29,6 @@ pub fn with_date(t: &Timestamp, day: NaiveDate) -> Timestamp {
     t
 }
 
-/// `t` starting at `time`; an end time stays where it is.
 pub fn with_time(t: &Timestamp, time: NaiveTime) -> Timestamp {
     let mut t = t.clone();
     if let When::At(m) | When::Range(m, _) = &mut t.when {
@@ -41,7 +37,6 @@ pub fn with_time(t: &Timestamp, time: NaiveTime) -> Timestamp {
     t
 }
 
-/// `t` all day: no time at either end.
 pub fn all_day(t: &Timestamp) -> Timestamp {
     let mut t = t.clone();
     match &mut t.when {
@@ -52,7 +47,6 @@ pub fn all_day(t: &Timestamp) -> Timestamp {
     t
 }
 
-/// The last day of a date range.
 pub fn end_date(t: &Timestamp) -> Option<NaiveDate> {
     match &t.when {
         When::Range(_, b) => Some(b.date),
@@ -60,7 +54,6 @@ pub fn end_date(t: &Timestamp) -> Option<NaiveDate> {
     }
 }
 
-/// When it ends: a same-day `10:00-11:30`, or a range's last time.
 pub fn end_time(t: &Timestamp) -> Option<NaiveTime> {
     match &t.when {
         When::At(m) => m.until,
@@ -69,7 +62,6 @@ pub fn end_time(t: &Timestamp) -> Option<NaiveTime> {
     }
 }
 
-/// `t` running until `day`, or back to one day.
 pub fn with_end_date(t: &Timestamp, day: Option<NaiveDate>) -> Timestamp {
     let mut t = t.clone();
     t.when = match (t.when, day) {
@@ -91,7 +83,6 @@ pub fn with_end_date(t: &Timestamp, day: Option<NaiveDate>) -> Timestamp {
     t
 }
 
-/// `t` ending at `time`, or with no end time.
 pub fn with_end_time(t: &Timestamp, time: Option<NaiveTime>) -> Timestamp {
     let mut t = t.clone();
     match &mut t.when {
@@ -102,7 +93,6 @@ pub fn with_end_time(t: &Timestamp, time: Option<NaiveTime>) -> Timestamp {
     t
 }
 
-/// Does `t` end before it starts, like `11:30-01:00`?
 pub fn ends_early(t: &Timestamp) -> bool {
     match &t.when {
         When::At(m) => m.time.zip(m.until).is_some_and(|(a, b)| b < a),
@@ -113,12 +103,10 @@ pub fn ends_early(t: &Timestamp) -> bool {
     }
 }
 
-/// Is `t` at 00:00, the very start of its day?
 pub fn at_midnight(t: &Timestamp) -> bool {
     time_of(t) == Some(NaiveTime::MIN)
 }
 
-/// A short line on what looks wrong with `t`, a deadline if `deadline`.
 pub fn warning(t: &Timestamp, deadline: bool) -> Option<&'static str> {
     if ends_early(t) {
         Some("Ends before it starts")

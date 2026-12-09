@@ -1,4 +1,3 @@
-//! The spine and the drawer: a notebook's tree over the page or beside the note, opened by its tab or its key.
 use super::Shell;
 use super::frame::{Frame, Shown};
 use super::notebook_page_tests::{drawn, notebook};
@@ -8,7 +7,6 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use std::path::{Path, PathBuf};
 use ui_kit::Controls;
 
-/// `plan.org` of the work notebook, open in an active window 980 px wide.
 pub(super) fn plan<'a>(
     app: &'a mut TestAppContext,
     root: &Path,
@@ -24,8 +22,6 @@ pub(super) fn plan<'a>(
     });
     let (shell, cx) = open(app, under(&work, "meetings/plan.org"));
     cx.simulate_resize(size(px(980.), px(760.)));
-    // Focus leaves the drawer only in the window that has the keys, as on a desktop; and the drawer comes at once,
-    // as the test's clock does not run its slide.
     cx.update(|window, cx| {
         window.activate_window();
         cx.set_reduce_motion(true);
@@ -58,7 +54,6 @@ pub(super) fn shown(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBu
     shell.read_with(cx, |s, _| s.path.as_path().to_path_buf())
 }
 
-/// Whether the drawer shows, and docked beside the page rather than over it.
 pub(super) fn drawer(cx: &mut VisualTestContext) -> (bool, bool) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -92,7 +87,6 @@ pub(super) fn click(cx: &mut VisualTestContext, name: &str) {
     cx.run_until_parked();
 }
 
-/// The page the window shows: a notebook's, by its folder's name.
 pub(super) fn page_of(cx: &mut VisualTestContext) -> Option<String> {
     frame(cx).read_with(cx, |f: &Frame, cx| match &f.shown {
         Shown::Notebook(p) => Some(p.read(cx).root.file_name()?.to_string_lossy().into_owned()),
@@ -100,7 +94,6 @@ pub(super) fn page_of(cx: &mut VisualTestContext) -> Option<String> {
     })
 }
 
-/// The notebook the drawer shows, by its folder's name.
 pub(super) fn showing(cx: &mut VisualTestContext) -> Option<String> {
     drawer(cx);
     let frame = frame(cx);
@@ -113,7 +106,6 @@ pub(super) fn showing(cx: &mut VisualTestContext) -> Option<String> {
     })
 }
 
-/// The pointer moved to `(x, y)` and left there a while.
 pub(super) fn rest(cx: &mut VisualTestContext, x: f32, y: f32) {
     cx.simulate_mouse_move(gpui::point(px(x), px(y)), None, Modifiers::none());
     cx.executor()
@@ -122,12 +114,10 @@ pub(super) fn rest(cx: &mut VisualTestContext, x: f32, y: f32) {
     drawer(cx);
 }
 
-/// The pointer on the spine, below its tabs.
 pub(super) fn on_spine(cx: &mut VisualTestContext) {
     rest(cx, 20., 600.);
 }
 
-/// The pointer away from the spine and the drawer, over the page.
 pub(super) fn away(cx: &mut VisualTestContext) {
     rest(cx, 900., 600.);
 }
@@ -315,7 +305,6 @@ fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
     assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "");
 }
 
-/// Open the menu of release.org's row in the drawer, with the pointer resting on the row.
 fn row_menu(cx: &mut VisualTestContext, work: &Path) -> Entity<NotebookTree> {
     on_spine(cx);
     let release = row(&work.join("release.org"));
@@ -334,7 +323,6 @@ fn row_menu(cx: &mut VisualTestContext, work: &Path) -> Entity<NotebookTree> {
     tree
 }
 
-/// Whether a hover timer is running for the drawer.
 fn polls(cx: &mut VisualTestContext) -> bool {
     frame(cx).read_with(cx, |f: &Frame, _| f.drawer.hover.is_some())
 }

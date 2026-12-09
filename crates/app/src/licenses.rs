@@ -1,6 +1,3 @@
-//! The licenses and notices of the app and of everything bundled into it, printed by `orgarium --licenses`.
-
-/// Each bundled license or notice: what it covers, and its full text.
 pub const LICENSES: [(&str, &str); 8] = [
     (
         "Orgarium: GNU General Public License v3",
@@ -27,7 +24,6 @@ pub const LICENSES: [(&str, &str); 8] = [
     ),
 ];
 
-/// Every license and notice, one after another, each under a heading.
 pub fn text() -> String {
     LICENSES
         .iter()

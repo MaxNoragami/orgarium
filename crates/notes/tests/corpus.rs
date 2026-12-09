@@ -1,4 +1,3 @@
-//! Resolve ID links across the folders in `NOTES_CORPUS`.
 use org_model::{AtomKind, BlockKind, MarkKind};
 
 #[test]

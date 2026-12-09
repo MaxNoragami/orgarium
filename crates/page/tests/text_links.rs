@@ -196,7 +196,6 @@ fn no_completion_while_composing_and_the_query_as_committed_after() {
     assert!(text.ends_with("[[id:cave][Cave]]\n"), "{text:?}");
 }
 
-/// Scroll the page under the pointer by `dy`.
 fn scroll(cx: &mut gpui::VisualTestContext, dy: f32) {
     let middle = gpui::point(px(450.), px(400.));
     cx.simulate_mouse_move(middle, None, Modifiers::none());
@@ -246,7 +245,6 @@ fn ctrl_k_wraps_a_selection_opens_suggestions_and_keeps_the_label() {
     );
     assert!(!view.read_with(cx, |v, _| v.is_completing()));
 
-    // Ctrl+K on an existing link selects its target; Escape dismisses suggestions keeping edits.
     cx.simulate_keystrokes("ctrl-k");
     assert_eq!(
         view.read_with(cx, |v, _| v.text()[v.editor.sel.range()].to_owned()),

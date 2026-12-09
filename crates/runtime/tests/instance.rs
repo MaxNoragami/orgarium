@@ -39,7 +39,6 @@ fn secondary_launch_hands_off_all_paths_in_one_request_and_releases_lock_on_drop
         _ => panic!("first launch must become primary"),
     };
 
-    // One secondary launch hands off multiple paths in a single IPC request.
     assert!(matches!(
         SingleInstance::acquire_in(&root, &[pb.clone(), pc.clone()]),
         InstanceRole::HandedOff
@@ -47,7 +46,6 @@ fn secondary_launch_hands_off_all_paths_in_one_request_and_releases_lock_on_drop
     assert_eq!(recv_path(&incoming), pb);
     assert_eq!(recv_path(&incoming), pc);
 
-    // Dropping the guard joins the listener and releases the lock so the next launch becomes primary.
     drop(guard);
     assert!(matches!(
         SingleInstance::acquire_in(&root, &[pa]),
@@ -223,7 +221,6 @@ fn the_app_answers_ready_only_once_marked() {
     assert!(SingleInstance::is_ready_in(&root));
 }
 
-/// A launch with no notes asks the running app to show the dashboard, and nothing else; a quit reaches it too; with no app, quitting fails.
 #[test]
 fn show_and_quit_reach_the_running_app() {
     let dir = tempfile::tempdir().unwrap();

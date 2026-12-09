@@ -1,4 +1,3 @@
-//! Runtime primitives: resolved paths, off-thread file I/O, per-note state machine, document store, unified notebook watcher/index, the recent notes, the user's config, and single-instance hand-off.
 mod config;
 mod files;
 mod instance;

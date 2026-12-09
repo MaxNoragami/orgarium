@@ -1,4 +1,3 @@
-//! The window state kept between launches.
 use super::ui_state::{UiState, get, load_for_test, parse, render, update};
 
 #[test]

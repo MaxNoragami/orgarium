@@ -1,4 +1,3 @@
-//! Notebook page file commands.
 use super::frame::{Frame, Shown};
 use super::notebook_page_tests::{dashboard, notebook, open_first_notebook, shows_notebook};
 use super::notebook_tree::NotebookTree;
@@ -9,7 +8,6 @@ use runtime::{CanonicalPath, WatchEvent};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Opens the work notebook with `plan.org` recent and selected, and a test trash folder.
 pub(super) fn page_on_plan<'a>(
     app: &'a mut TestAppContext,
     root: &Path,
@@ -52,7 +50,6 @@ pub(super) fn with_page<R>(
     tree.update(cx, f)
 }
 
-/// Stands in for the file watcher.
 pub(super) fn rescan(frame: &Entity<Frame>, cx: &mut VisualTestContext) {
     with_page(frame, cx, |p, cx| {
         p.notebook().clone().update(cx, |nb, cx| {
@@ -77,7 +74,6 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    // Tree view is active by default and displays filenames: F2 renames the file without changing `#+title:`.
     cx.simulate_keystrokes("f2");
     cx.simulate_input("Q1 plan");
     cx.simulate_keystrokes("enter");
@@ -95,7 +91,6 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     assert_eq!(kept, Some(7), "the recent notes follow, with the caret");
     assert_eq!(selected(&frame, cx), Some(runtime::encode_path(&renamed)));
 
-    // Switch to List view (displays titles): F2 edits `#+title:` without renaming the file on disk.
     with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
     cx.run_until_parked();
     let id = runtime::encode_path(&renamed);
@@ -114,7 +109,6 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     );
     assert_eq!(error(&frame, cx), None);
 
-    // Even when stem matches title (`standup.org` / `#+title: Standup`), Rename title changes only `#+title:`.
     let standup_id = runtime::encode_path(&under(&work, "meetings/standup.org"));
     with_page(&frame, cx, |p, cx| {
         p.rename_file_only = false;
@@ -173,7 +167,6 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     let root = real(&dir);
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &root);
-    // Add an incoming file: link from release.org to meetings/standup.org, and an outgoing link inside standup.org.
     let standup = under(&work, "meetings/standup.org");
     let release = "#+title: Release checklist\nSee [[file:meetings/standup.org][Standup]].\n";
     fs::write(work.join("release.org"), release).unwrap();
@@ -181,11 +174,9 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     fs::write(&standup, back).unwrap();
     rescan(&frame, cx);
 
-    // Open standup.org in a second window AND keep it open while renaming & moving!
     let open = CanonicalPath::resolve(&standup).unwrap();
     cx.update(|_, cx| crate::open_or_focus(open, cx));
     cx.run_until_parked();
-    // Rename file on the open note moves it on disk, rebinds the open window, and rewrites incoming links!
     let standup_id = runtime::encode_path(&standup);
     with_page(&frame, cx, |p, cx| {
         p.rename_file_only = true;
@@ -212,7 +203,6 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
         "open window rebound to new path"
     );
 
-    // Moving the open note into hiring/2025 rewrites BOTH incoming AND outgoing relative links!
     let daily_id = runtime::encode_path(&daily);
     with_page(&frame, cx, |p, cx| {
         p.move_row(&daily_id, Some("folder:hiring/2025"), cx)
@@ -235,7 +225,6 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
         "outgoing relative link rewritten live in open note: {open_text}"
     );
 
-    // Trashing the open note works cleanly and navigates its window away!
     let moved_id = runtime::encode_path(&moved);
     with_page(&frame, cx, |p, cx| p.trash(&moved_id, cx));
     cx.run_until_parked();
@@ -253,7 +242,6 @@ fn new_note_names_in_place_cancels_on_escape_and_creates_with_title_on_enter() {
         Shown::Notebook(p) => p.read(cx).tree.clone(),
         _ => unreachable!(),
     });
-    // Starting New note and pressing Escape cancels cleanly without creating any file.
     cx.update(|window, cx| tree.update(cx, |p, cx| p.new_note(work.clone(), window, cx)));
     cx.run_until_parked();
     assert_eq!(
@@ -268,7 +256,6 @@ fn new_note_names_in_place_cancels_on_escape_and_creates_with_title_on_enter() {
         None
     );
 
-    // Typing a name and pressing Enter creates `<name>.org` with a matching `#+title:` and opens it.
     cx.update(|window, cx| tree.update(cx, |p, cx| p.new_note(work.clone(), window, cx)));
     cx.run_until_parked();
     cx.simulate_input("Sprint plan");

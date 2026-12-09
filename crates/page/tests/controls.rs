@@ -1,9 +1,5 @@
-//! Page and app code build no clickable element of their own: clicks,
-//! pointer cursors, mouse handlers and tooltips come from kit components
-//! (`crates/kit`). The rule and the allowlist are in docs/rendering.md.
 use std::path::{Path, PathBuf};
 
-/// Source text that makes an element clickable without the kit, and why.
 const BANNED: [(&str, &str); 9] = [
     (
         "StatefulInteractiveElement",
@@ -19,16 +15,12 @@ const BANNED: [(&str, &str); 9] = [
     ("on_mouse_event", "raw mouse input"),
 ];
 
-/// Files that may use a banned pattern: the text surface, whose clicks
-/// land on text offsets and widgets, and the window frame, which moves and
-/// resizes the window (docs/rendering.md).
 const ALLOWED: [(&str, &str); 3] = [
     ("page/src/element.rs", "on_mouse_event"),
     ("page/src/text/element.rs", "on_mouse_event"),
     ("app/src/shell/chrome.rs", ".on_mouse_down("),
 ];
 
-/// The banned patterns in `src`, a file at `path` under `crates/`.
 fn offences(path: &str, src: &str) -> Vec<String> {
     let mut found = Vec::new();
     for (n, line) in src.lines().enumerate() {

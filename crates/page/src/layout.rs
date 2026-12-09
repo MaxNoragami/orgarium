@@ -1,4 +1,3 @@
-//! The page laid out from the note's text: each block's shown text shaped into rows, blank lines as rows of their own, and the geometry that caret, clicks, Up/Down and selection share. After an edit only the blocks it changed are laid out again; those below move.
 pub use super::block::Block;
 use super::block::{Pass, Place, glyph, shape};
 use super::breaker::Caches;
@@ -7,29 +6,22 @@ use crate::style;
 use gpui::{Pixels, Window, px};
 use org_text::{Deco, DecoKind, Indent, Look, Note, Reveal};
 
-/// How far a quote's text sits inside its card, and a nested card inside its own.
 pub const QUOTE_INDENT: f32 = 16.;
 
 pub const PAD_TOP: f32 = 40.;
 
-/// The card behind a quote, center, or special block: from the top of its opening fence to the bottom of its closing fence, whose rows are its padding.
 pub struct QuoteCard {
     pub top: Down,
     pub bottom: Down,
-    /// Left and right edges, relative to the text column: around its text, as `quotes::card` puts them.
     pub x: Pixels,
     pub right: Pixels,
-    /// How many cards it lies inside, as drawn: its tint's shade.
     pub shade: usize,
-    /// The blocks that open and close it.
     pub(crate) begin: usize,
     pub(crate) end: usize,
-    /// List-item indentation holding this quote, if any (ignoring bare spaces outside a list).
     pub(crate) list_indent: Option<Pixels>,
 }
 
 impl TextLayout {
-    /// The innermost quote card under point `p` in the page.
     pub(crate) fn quote_under(&self, p: gpui::Point<Pixels>) -> Option<&QuoteCard> {
         (self.quotes.iter())
             .filter(|q| q.top.px() <= p.y && p.y < q.bottom.px() && q.x <= p.x && p.x < q.right)
@@ -37,12 +29,9 @@ impl TextLayout {
     }
 }
 
-/// A blank line: a row where the caret can be, at `source`.
 pub struct Gap {
     pub source: usize,
-    /// Left edge of the row in the column, matching text typed there inside any open quotes.
     pub left: Pixels,
-    /// Where it starts down the page, as drawn: always `down` in pixels.
     pub top: Pixels,
     pub(crate) down: Down,
     pub height: Pixels,
@@ -53,27 +42,22 @@ pub struct Gap {
 pub struct TextLayout {
     pub blocks: Vec<Block>,
     pub gaps: Vec<Gap>,
-    /// The quote cards, in the order of the blocks that open them.
     pub quotes: Vec<QuoteCard>,
     pub height: Pixels,
-    /// Where the page ends, below its last row.
     end: Down,
     pub width: Pixels,
     pub revealed: Reveal,
     revision: u64,
     ids: Vec<u64>,
-    /// The length of the text and its leading blank lines, as laid out.
     len: usize,
     leading: String,
     final_newline: bool,
     pub(crate) today: chrono::NaiveDate,
     caches: Caches,
-    /// How many rows the page has looked at, to find one or to paint, so far.
     #[cfg(feature = "probes")]
     pub(crate) looked: std::cell::Cell<usize>,
 }
 
-/// A row as drawn: in a block's line, or a blank line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
     Text {
@@ -84,20 +68,16 @@ pub enum Row {
     Gap(usize),
 }
 
-/// The blocks to lay out again: `start..old` of the old layout become `start..new` of the note.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Span {
     pub start: usize,
     pub old: usize,
     pub new: usize,
-    /// How many blocks keep their ids from the start of the note and from its end.
     pub same: (usize, usize),
 }
 
-/// How far a list item's text sits right of its parent's.
 const ITEM_INDENT: f32 = 26.;
 
-/// Where a block's text starts, from the indent among its block decorations: under the innermost item that holds it, or by its own indentation outside any list.
 pub(crate) fn indent_x(decos: &[Deco]) -> Option<Pixels> {
     let indent = decos.iter().find_map(|d| match d.kind {
         DecoKind::Indent(n) => Some(n),
@@ -113,7 +93,6 @@ pub(crate) fn indent_x(decos: &[Deco]) -> Option<Pixels> {
     }
 }
 
-/// The list-item indentation of a block, ignoring bare leading spaces outside a list.
 pub(crate) fn list_indent_x(decos: &[Deco]) -> Option<Pixels> {
     let indent = decos.iter().find_map(|d| match d.kind {
         DecoKind::Indent(n) => Some(n),
@@ -122,7 +101,6 @@ pub(crate) fn list_indent_x(decos: &[Deco]) -> Option<Pixels> {
     (indent.items > 0).then(|| px(ITEM_INDENT * indent.items as f32))
 }
 
-/// How a block is set, from its block decorations.
 pub(crate) fn look(decos: &[Deco]) -> Look {
     let look = decos.iter().find_map(|d| match d.kind {
         DecoKind::Look(l) => Some(l),
@@ -131,7 +109,6 @@ pub(crate) fn look(decos: &[Deco]) -> Look {
     look.unwrap_or(Look::Paragraph)
 }
 
-/// Blank lines from `from` up to `to` (exclusive), each an offset.
 pub(crate) fn blank_lines(text: &str, from: usize, to: usize) -> impl Iterator<Item = usize> + '_ {
     text[from..to].split_inclusive('\n').scan(from, |at, s| {
         let start = *at;
@@ -145,7 +122,6 @@ thread_local! {
     static BLOCK_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many blocks this thread's layouts have laid out, kept, or moved so far (for tests and tools).
 #[cfg(feature = "probes")]
 pub fn block_work() -> usize {
     BLOCK_WORK.with(std::cell::Cell::get)
@@ -214,7 +190,6 @@ impl TextLayout {
         self.caches = caches;
     }
 
-    /// The blocks an edit or a change of what is revealed reaches: from the first whose id changed to the last, and the blocks revealed before or now, from the first a revealed range touches to the last. A block keeps its id only while it and the blank lines after it stay the same, so the blocks before the span stay where they were, and those after it move by the edit alone.
     fn span(&self, note: &Note, reveal: &Reveal) -> Span {
         let (old_n, new_n) = (self.blocks.len(), note.doc().blocks.len());
         let ids = note.ids();
@@ -262,7 +237,6 @@ impl TextLayout {
         }
     }
 
-    /// Lay out `span` of the note again and move what follows it.
     fn relay(&mut self, note: &Note, reveal: &Reveal, span: &Span, pass: &Pass, window: &Window) {
         let text = note.text();
         let (y0, from) = match span.start.checked_sub(1).map(|k| &self.blocks[k]) {
@@ -307,7 +281,6 @@ impl TextLayout {
         self.place(part, span, note, next);
     }
 
-    /// Put the blocks laid out again in place, and move the blocks, blank lines and quote cards after them.
     fn place(
         &mut self,
         mut part: super::relay::Part,
@@ -352,7 +325,6 @@ impl TextLayout {
     }
 }
 
-/// How many ids `a` and `b` share from the start, compared a run at a time.
 fn same_from_start(a: &[u64], b: &[u64]) -> usize {
     let n = a.len().min(b.len());
     let mut i = 0;
@@ -365,7 +337,6 @@ fn same_from_start(a: &[u64], b: &[u64]) -> usize {
     i
 }
 
-/// How many ids `a` and `b` share from the end, compared a run at a time.
 fn same_from_end(a: &[u64], b: &[u64]) -> usize {
     let n = a.len().min(b.len());
     let (a, b) = (&a[a.len() - n..], &b[b.len() - n..]);
@@ -379,14 +350,12 @@ fn same_from_end(a: &[u64], b: &[u64]) -> usize {
     k
 }
 
-/// The body line box: blank lines are rows of this height, with the caret where body text puts it.
 pub(crate) fn body_line(window: &Window) -> (Pixels, (Pixels, Pixels)) {
     let paragraph = style::block_style(Look::Paragraph);
     let gap = paragraph.line_height;
     (gap, glyph(&paragraph, gap, window))
 }
 
-/// Shape block `i`, or keep `old` where it shows the same.
 pub(crate) fn block_at(
     note: &Note,
     i: usize,

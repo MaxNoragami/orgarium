@@ -1,10 +1,8 @@
-//! Checks against Emacs: the same elements and inline objects as `org-element`, and tables as `org-table-align` aligns them.
 use crate::{element, exceptions};
 use std::path::{Path, PathBuf};
 use testkit::Check;
 use testkit::emacs::Emacs;
 
-/// Documents Emacs gets at once.
 const BATCH: usize = 1000;
 
 pub fn script(name: &str) -> PathBuf {
@@ -13,7 +11,6 @@ pub fn script(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// We read the same elements and inline objects in a document as Emacs.
 pub struct SameAsEmacs(pub Emacs);
 
 impl Check for SameAsEmacs {
@@ -67,7 +64,6 @@ fn compare_elements(emacs: &Emacs, docs: &[&str]) -> Vec<Option<String>> {
         .collect()
 }
 
-/// Where `ours` and `theirs` part, with a few lines around it, or `None` when they agree.
 fn differ(ours: &str, theirs: &str) -> Option<String> {
     fn elements(s: &str) -> Vec<&str> {
         s.lines()
@@ -87,7 +83,6 @@ fn differ(ours: &str, theirs: &str) -> Option<String> {
     ))
 }
 
-/// Every table in a document, written from its structure, is aligned as `org-table-align` aligns it.
 pub struct AlignedAsEmacs(pub Emacs);
 
 impl Check for AlignedAsEmacs {
@@ -127,7 +122,6 @@ impl Check for AlignedAsEmacs {
     }
 }
 
-/// Compare corresponding lines, allowing only the documented alignment differences.
 fn same_alignment(source: &str, ours: &str, emacs: &str) -> bool {
     if ours == emacs {
         return true;
@@ -175,7 +169,7 @@ fn same_alignment(source: &str, ours: &str, emacs: &str) -> bool {
         && emacs.next().is_none()
 }
 
-/// Whether a cell holds one emphasis character three or more times, as `~m ~t~`, where Org's display and its parser disagree on what is hidden.
+/// Org's display and its parser disagree on what such a cell hides.
 fn crowded_marks(line: &str) -> bool {
     line.split('|').any(|cell| {
         ['*', '/', '_', '+', '~', '=']
@@ -195,7 +189,6 @@ fn same_cell_text(ours: &str, emacs: &str) -> bool {
     }
 }
 
-/// Each table in `doc`: its source and its alignment with existing cell spellings retained.
 fn tables(doc: &str) -> Vec<(String, String)> {
     org_syntax::parse(doc)
         .blocks
@@ -221,7 +214,6 @@ mod tests {
         assert_eq!(aligned[0].1, format!("| x | {date} |\n"));
     }
 
-    /// Each source, our alignment, Emacs's, and whether they count as the same: padding may differ where widths are unusual, cell text and valid separators may not.
     #[test]
     fn padding_exceptions_do_not_hide_changes_to_cells_or_separators() {
         let cases = [

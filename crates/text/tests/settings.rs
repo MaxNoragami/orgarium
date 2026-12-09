@@ -1,9 +1,7 @@
-//! The settings block: which lines Org reads as the note's keywords, and what finding them costs.
 use org_text::Note;
 use std::path::Path;
 use testkit::Rng;
 
-/// The line numbers, from 1, of the settings block's lines.
 fn settings_lines(text: &str) -> String {
     let note = Note::new(text);
     let Some(r) = note.settings_text() else {
@@ -44,7 +42,6 @@ const CASES: [&str; 18] = [
     "Text\n#+title: T\n",
 ];
 
-/// A top of a note from pieces that Org reads as keywords or ties to what follows.
 fn random_top(rng: &mut Rng) -> String {
     const PIECES: [&str; 17] = [
         "#+NAME[x]: n\n",

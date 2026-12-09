@@ -1,4 +1,3 @@
-//! Single-instance process coordination via a lifetime kernel file lock and local socket hand-off.
 use crate::path::{CanonicalPath, decode_path, encode_path};
 use interprocess::local_socket::{ListenerOptions, Name, prelude::*};
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -12,16 +11,13 @@ use std::time::{Duration, Instant};
 const HANDOFF_TIMEOUT: Duration = Duration::from_millis(500);
 const POLL_STEP: Duration = Duration::from_millis(10);
 
-/// What a later launch asks the running app to do.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
     Open(CanonicalPath),
-    /// A launch named no notes: show the dashboard.
     Show,
     Quit,
 }
 
-/// Result of attempting to become (or hand off to) the single running Orgarium process.
 pub enum InstanceRole {
     Primary {
         guard: InstanceGuard,
@@ -31,7 +27,6 @@ pub enum InstanceRole {
     Standalone,
 }
 
-/// Holds the lifetime kernel lock and joins the listener thread before unlinking and releasing the lock.
 pub struct InstanceGuard {
     ready: Arc<AtomicBool>,
     listener_thread: Option<JoinHandle<()>>,
@@ -57,13 +52,11 @@ impl Drop for InstanceGuard {
 }
 
 impl InstanceGuard {
-    /// Tell launches that ask that the app is up, once its first windows are open.
     pub fn mark_ready(&self) {
         self.ready.store(true, Ordering::Release);
     }
 }
 
-/// Coordinates single-instance launch hand-off per user.
 pub struct SingleInstance;
 
 impl SingleInstance {
@@ -71,7 +64,6 @@ impl SingleInstance {
         Self::acquire_in(&default_runtime_dir(), paths)
     }
 
-    /// Hand `paths` to the running app without trying to become it. False when no app answers.
     pub fn open_in_running(paths: &[CanonicalPath]) -> bool {
         Self::open_in_running_in(&default_runtime_dir(), paths)
     }
@@ -85,7 +77,6 @@ impl SingleInstance {
             .is_ok_and(|mut stream| send_open(&mut stream, paths, deadline).is_ok())
     }
 
-    /// Ask the running app to quit as its Quit action does. False when no app answers.
     pub fn ask_to_quit() -> bool {
         Self::ask_to_quit_in(&default_runtime_dir())
     }
@@ -94,7 +85,6 @@ impl SingleInstance {
         Self::ask(dir, b"quit\n", "ok")
     }
 
-    /// Whether a running app answers that it is up.
     pub fn is_ready() -> bool {
         Self::is_ready_in(&default_runtime_dir())
     }

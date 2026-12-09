@@ -1,9 +1,7 @@
-//! Undo and redo replay the edits of each step. Random edits, undos, and redos give the texts and selections of a reference that keeps whole-text snapshots and groups steps by the rule in `docs/editing.org` on its own, and the blocks of a fresh read.
 use org_model::BlockKind;
 use org_text::{Dir, Note, Selection, TextEditor, Unit};
 use testkit::{Rng, random};
 
-/// A run of edits one step holds, as the rule says: its kind, where its next edit must be, and whether the last thing typed was a space.
 #[derive(Clone, Copy, PartialEq)]
 enum Run {
     Typing { at: usize, after_space: bool },
@@ -11,7 +9,6 @@ enum Run {
     Delete { at: usize },
 }
 
-/// The reference: the text and selection before each step, those each undo left, and the run the next edit may continue.
 #[derive(Default)]
 struct Snapshots {
     undo: Vec<(String, Selection)>,
@@ -20,7 +17,6 @@ struct Snapshots {
 }
 
 impl Snapshots {
-    /// An edit made `before` into something else: it continues the run when `next` does, and starts a step otherwise.
     fn edit(&mut self, before: &(String, Selection), continues: bool, next: Option<Run>) {
         if !continues || self.undo.is_empty() {
             self.undo.push(before.clone());
@@ -30,21 +26,15 @@ impl Snapshots {
     }
 }
 
-/// What one action does, for the reference to follow.
 enum Act {
-    /// Typing `s` over the selection.
     Type(String),
-    /// Backspace or Delete, of a grapheme or a word.
     Delete(Dir, Unit),
-    /// Any other command: a step of its own.
     Command,
-    /// The caret moved, or the typing paused: the next edit starts a step.
     Break,
     Undo(bool),
     Redo(bool),
 }
 
-/// One random action on `e`, as a user makes it: keys, commands, caret moves, pauses, undo, and redo.
 fn act(rng: &mut Rng, e: &mut TextEditor, seeds: &[String]) -> (String, Act) {
     let text = e.text().to_owned();
     let typed = |e: &mut TextEditor, s: &str| {
@@ -97,7 +87,6 @@ fn act(rng: &mut Rng, e: &mut TextEditor, seeds: &[String]) -> (String, Act) {
     }
 }
 
-/// Whether Backspace at `at` is one of the commands `docs/editing.org` names: at the start of a list item's text, of a heading's title, or of the first line in a quote, center, or special block.
 fn backspace_command(note: &Note, at: usize) -> bool {
     let Some(i) = note.block_holding(at) else {
         return false;
@@ -119,15 +108,12 @@ fn backspace_command(note: &Note, at: usize) -> bool {
         }
 }
 
-/// Whether a single-unit delete at `at` cut on both sides of the caret (such as
-/// removing an empty emphasis pair or a mark's delimiters with its last char).
 fn mark_delete_command(at: usize, before: &str, after: &str, caret: usize) -> bool {
     let tail_after = after.len().checked_sub(before.len() - at);
     let intact_tail = tail_after.is_some_and(|i| after.get(i..) == before.get(at..));
     !intact_tail && caret < at
 }
 
-/// Follow one action in the reference, with the text and selection `before` it and the note as it was; panics where the editor differs.
 fn follow(s: &mut Snapshots, act: &Act, before: (String, Selection), was: &Note, e: &TextEditor) {
     let changed = e.text() != before.0;
     let sel = before.1;

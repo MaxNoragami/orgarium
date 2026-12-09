@@ -1,5 +1,4 @@
-//! Embed the app icon in Windows builds (GPUI loads icon resource 1 for its windows), and record the commit and
-//! build time for the About card.
+//! GPUI loads icon resource 1 for its windows.
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -21,8 +20,7 @@ fn main() {
     stamp();
 }
 
-/// `ORGARIUM_COMMIT`: the short commit hash, empty outside a git checkout. `ORGARIUM_BUILT`: the build time in Unix
-/// seconds, from `SOURCE_DATE_EPOCH` when set so packaged builds are reproducible.
+/// `SOURCE_DATE_EPOCH`, when set, keeps packaged builds reproducible.
 fn stamp() {
     let git = |args: &[&str]| {
         let out = Command::new("git").args(args).output().ok()?;
@@ -31,7 +29,6 @@ fn stamp() {
             .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
     };
     let commit = git(&["rev-parse", "--short=7", "HEAD"]).unwrap_or_default();
-    // Run again when HEAD moves: on checkout, and on a commit to the current branch.
     for path in ["HEAD", "refs/heads"] {
         if let Some(p) = git(&["rev-parse", "--git-path", path]) {
             println!("cargo:rerun-if-changed={p}");

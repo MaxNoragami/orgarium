@@ -1,4 +1,3 @@
-//! File operations.
 use notebook::{check_name, renamed_path};
 use runtime::{create_folder, create_named_note, create_untitled_note, rename_no_overwrite};
 use std::fs;

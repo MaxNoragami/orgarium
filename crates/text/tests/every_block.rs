@@ -1,7 +1,5 @@
-//! The hard rule: the arrows go through every block, and every block can be edited and deleted as its text.
 use org_text::{Dir, Selection, TextEditor, Unit};
 
-/// One of each kind of block, between paragraphs.
 const NOTE: &str = "\
 #+title: Kinds
 #+author: me
@@ -34,7 +32,6 @@ fn main() {}
 After.
 ";
 
-/// Each block's lines in `NOTE`.
 fn blocks() -> Vec<std::ops::Range<usize>> {
     let e = TextEditor::new(NOTE);
     e.note.blocks().map(|(_, _, r)| r).collect()

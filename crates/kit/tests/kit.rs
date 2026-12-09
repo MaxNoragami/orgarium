@@ -21,8 +21,6 @@ fn weeks_start_on_the_chosen_day_and_cover_the_month() {
     assert_eq!(nov.last().unwrap()[6], d(2026, 12, 6));
     let sun = weeks(d(2026, 11, 1), Weekday::Sun);
     assert_eq!(sun[0][0], d(2026, 11, 1));
-    // March 2026 starts on a Sunday: six weeks from Monday, five from
-    // Sunday.
     assert_eq!(weeks(d(2026, 3, 1), Weekday::Mon).len(), 6);
     assert_eq!(weeks(d(2026, 3, 1), Weekday::Sun).len(), 5);
 }
@@ -87,7 +85,6 @@ fn the_band_is_one_bar_a_week_round_at_its_ends_and_flat_where_it_wraps() {
     let cell = WIDTH / 7.;
     let left = f32::from(grid.left());
     let x = |col: f32| left + cell * (col + 0.5);
-    // Fri 20 in column 4 (from Monday) to Tue 24 in column 1.
     let bars = band_bars(grid, &shown, Some((d(2026, 11, 20), d(2026, 11, 24))));
     let got: Vec<(f32, f32, bool, bool)> = bars
         .iter()
@@ -106,7 +103,6 @@ fn the_band_is_one_bar_a_week_round_at_its_ends_and_flat_where_it_wraps() {
         assert!(near && (g.2, g.3) == (w.2, w.3), "{got:?}");
     }
     assert!(bars.iter().all(|b| b.bounds.size.height == px(DOT)));
-    // One day is no band; it shows as a picked circle alone.
     let one = Some((d(2026, 11, 22), d(2026, 11, 22)));
     assert!(band_bars(grid, &shown, one).is_empty());
     assert_eq!(cap(d(2026, 11, 22), one), (true, true));
@@ -120,7 +116,6 @@ fn every_pixel_of_the_grid_is_on_a_day_and_days_follow_in_order() {
         size(px(WIDTH), px(ROW * rows as f32)),
     );
     for row in 0..rows {
-        // Along the middle, the top and the bottom pixel row of each week.
         for y in [0.5, ROW / 2., ROW - 0.5] {
             let y = grid.top() + px(row as f32 * ROW + y);
             let mut last = 0;
@@ -135,7 +130,6 @@ fn every_pixel_of_the_grid_is_on_a_day_and_days_follow_in_order() {
             assert_eq!(last, 6, "the row reaches Sunday");
         }
     }
-    // Down a column, each pixel is on a day of that column.
     let x = grid.left() + px(WIDTH / 14.);
     for y in 0..(ROW * rows as f32) as usize {
         let p = point(x, grid.top() + px(y as f32 + 0.5));

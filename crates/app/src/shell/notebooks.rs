@@ -1,4 +1,3 @@
-//! The tabs `config.toml` lists: reading them, adding a notebook's, and taking one off.
 use super::registry::{config_file, set_tabs};
 use gpui::{App, Task};
 use runtime::{ConfigFile, Folder, Query, Sources, Tab};
@@ -46,7 +45,6 @@ fn label(tab: &Tab) -> String {
     }
 }
 
-/// `tab` with symbolic links resolved in its notebooks' roots; none if a notebook's tab's folder is not there.
 fn resolved(tab: Tab) -> Option<Tab> {
     let folder = |f: Folder| Folder {
         notebook: runtime::canonicalize(&f.notebook).unwrap_or(f.notebook),
@@ -72,7 +70,6 @@ fn resolved(tab: Tab) -> Option<Tab> {
     })
 }
 
-/// List `folder` in `config.toml`, then read the config again. The folder with symbolic links resolved, once done.
 pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf, String>> {
     let file = config_file(cx);
     let added = runtime::spawn_io(cx, move || {
@@ -88,7 +85,6 @@ pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf,
     })
 }
 
-/// Take the notebook in `root` off `config.toml`, then read the config again. Its folder stays as it is.
 pub(super) fn unlist(root: PathBuf, cx: &mut App) -> Task<Result<(), String>> {
     edit_config(cx, move |file| file.remove_notebook(&root).map(drop))
 }

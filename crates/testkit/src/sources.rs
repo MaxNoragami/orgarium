@@ -1,8 +1,6 @@
-//! Input sources: fixed examples, the repository's docs, random documents, and real notes.
 use crate::{Rng, random, skipped};
 use std::path::{Path, PathBuf};
 
-/// One document to check, with a name that says where it came from.
 #[derive(Clone, Debug)]
 pub struct Input {
     pub name: String,
@@ -20,17 +18,14 @@ impl Input {
     }
 }
 
-/// The repository's top folder.
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The fixed examples in `crates/testkit/fixed`, in path order.
 pub fn fixed() -> Vec<Input> {
     read_all(org_files(&root().join("crates/testkit/fixed"), false))
 }
 
-/// Real notes from `NOTES_CORPUS`, in path order.
 pub fn notes() -> Vec<Input> {
     let mut paths: Vec<_> = corpus_roots()
         .iter()
@@ -53,7 +48,6 @@ pub fn notes() -> Vec<Input> {
         .collect()
 }
 
-/// Corpus folders in `NOTES_CORPUS`; report a skip if no folders were supplied.
 pub fn corpus_roots() -> Vec<PathBuf> {
     let Some(roots) = std::env::var_os("NOTES_CORPUS").filter(|r| !r.is_empty()) else {
         skipped("real notes", "NOTES_CORPUS is not set");
@@ -69,12 +63,10 @@ pub fn corpus_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// `n` random documents for `seed`: Org-like lines, and cuts and splices of `seeds()`.
 pub fn random_documents(seed: u64, n: usize) -> impl Iterator<Item = Input> {
     random_documents_from(seeds(), seed, n)
 }
 
-/// `n` random documents for `seed`: Org-like lines, and cuts and splices of `seeds`.
 pub fn random_documents_from(
     seeds: Vec<String>,
     seed: u64,
@@ -100,7 +92,6 @@ pub fn random_documents_from(
     })
 }
 
-/// Text to cut and splice: fixed examples and paragraph excerpts from `fixed()`.
 pub fn seeds() -> Vec<String> {
     seeds_of(fixed())
 }
@@ -130,7 +121,6 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// Org files under `dir`, in path order. Hidden folders and `node_modules` are left out.
 fn org_files(dir: &Path, private: bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
     walk(dir, private, &mut out);

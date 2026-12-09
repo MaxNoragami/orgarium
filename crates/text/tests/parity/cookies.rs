@@ -1,4 +1,3 @@
-//! Statistics cookies for checkboxes and TODO headings: inline and in elements, in containers, and under COOKIE_DATA.
 use super::{Case, aligned, ok};
 
 fn map(cmd: &'static str, at: &'static str, texts: &[&str]) -> Vec<Case> {
@@ -230,7 +229,6 @@ fn todo_cookie_data_cases() -> Vec<Case> {
     out
 }
 
-/// Every statistics-cookie case.
 pub fn cases() -> Vec<Case> {
     let mut cases = inline_and_element_cases();
     cases.extend(container_cases());

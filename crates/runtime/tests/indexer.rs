@@ -21,13 +21,11 @@ fn live_index_pure_generation_ordering_and_pruning() {
         a.clone(),
         notes_in(&org_syntax::parse("#+title: Live A\n"), &a)
     ));
-    // Identical live edit returns false (no rebuild).
     assert!(!idx.upsert(
         a.clone(),
         notes_in(&org_syntax::parse("#+title: Live A\n"), &a)
     ));
 
-    // Older scan_gen batch cannot overwrite newer live edit on `a`, but adds `b`.
     assert!(idx.apply_changes(
         scan_gen,
         vec![
@@ -43,14 +41,12 @@ fn live_index_pure_generation_ordering_and_pruning() {
     assert_eq!(snap.title_of("file:a.org", &a).as_deref(), Some("Live A"));
     assert_eq!(snap.title_of("file:b.org", &a).as_deref(), Some("B"));
 
-    // Finish scan with only `b` in seen: `a` has newer gen > scan_gen so it is preserved.
     let seen: HashSet<_> = [b.clone()].into_iter().collect();
     assert!(idx.finish_scan(scan_gen, &seen));
     let snap = idx.snapshot();
     assert!(snap.is_ready());
     assert_eq!(snap.notes().len(), 2);
 
-    // Removing `b` at a fresh gen clears it.
     assert!(idx.remove(b.clone()));
     assert!(!idx.remove(b));
     assert_eq!(idx.snapshot().notes().len(), 1);
@@ -366,7 +362,6 @@ async fn older_save_and_queued_refresh_do_not_overwrite_newer_live_edit(cx: &mut
     });
     cx.run_until_parked();
 
-    // Pause write #1 (rev 1) while rev 2 is typed and live-indexed.
     *live.lock().unwrap() = (1, "#+title: Saved Rev 1\n".to_owned());
     store.update(cx, |s, cx| s.send(&path_a, Input::Edited { rev: 1 }, cx));
     let pause = IoPause::after_commit();
@@ -390,7 +385,6 @@ async fn older_save_and_queued_refresh_do_not_overwrite_newer_live_edit(cx: &mut
         Some("Live Rev 2")
     );
 
-    // A queued pending_refresh for `a` behind an in-flight refresh of `b` must not overwrite a newer live edit.
     let pause2 = IoPause::before();
     nb.update(cx, |n, cx| {
         n.dispatch_watch_event(&WatchEvent::Changed(vec![b.clone()]), cx);

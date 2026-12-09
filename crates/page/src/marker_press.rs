@@ -1,4 +1,3 @@
-//! Click targets on the page: chips, date pills, gutter checkboxes, and setting keys.
 use super::pills::pill_rects_sized;
 use super::runs::PillAction;
 use super::view::TextPage;
@@ -135,7 +134,6 @@ impl TextPage {
     }
 }
 
-/// The letter of a key's label nearest `x`, counted in the key's own text: a label cut with an ellipsis shows the key's first letters, and the ellipsis stands for the rest, so a click on it is past every letter.
 fn shown_letter(label: &gpui::ShapedLine, x: Pixels) -> usize {
     let i = label.closest_index_for_x(x);
     let text = label.text.as_ref();
@@ -145,13 +143,11 @@ fn shown_letter(label: &gpui::ShapedLine, x: Pixels) -> usize {
     }
 }
 
-/// Where the name starts in a setting's key at `key`, counted from its block's start at `base`: after its indent and `#+`.
 fn key_name(key: std::ops::Range<usize>, text: &str, base: usize) -> usize {
     let line = &text[base + key.start..base + key.end];
     key.start + line.len() - line.trim_start_matches([' ', '\t']).len() + 2
 }
 
-/// Where the name of tag `n` of `block` starts: past the colons before it in its chip's text.
 fn tag_start(note: &org_text::Note, block: usize, n: usize) -> Option<usize> {
     let decos = note.decorations(block).into_iter();
     let (range, name) = decos

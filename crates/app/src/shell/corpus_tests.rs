@@ -1,4 +1,3 @@
-//! Real notes saved through the app, by Ctrl+S and by the pause, come back byte for byte after an edit and its undo. Each note is copied to a temporary folder first, so the corpus is never written.
 use super::tests::{app, cmd, open, real, text};
 use std::{fs, time::Duration};
 

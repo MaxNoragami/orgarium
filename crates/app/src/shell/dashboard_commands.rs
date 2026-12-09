@@ -1,4 +1,3 @@
-//! The recent notes' commands on the dashboard.
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::registry::forget;
 use gpui::{AppContext, Context, Entity, Pixels, Point, SharedString, Subscription, Window};
@@ -108,7 +107,6 @@ impl Dashboard {
     }
 }
 
-/// Opens `path` in its own window, or focuses the window that has it.
 pub(super) fn open_new_window<T: 'static>(path: PathBuf, cx: &mut Context<T>) {
     let resolve = runtime::spawn_io(cx, move || CanonicalPath::resolve(&path));
     cx.spawn(async move |_, cx| {

@@ -6,7 +6,6 @@ use gpui::{
 };
 use std::{fs, path::Path, path::PathBuf, time::Duration};
 
-/// `key` with the platform's command modifier, as the app binds it: Cmd on macOS, Ctrl elsewhere.
 pub(super) fn cmd(key: &str) -> String {
     let m = if cfg!(target_os = "macos") {
         "cmd"
@@ -16,7 +15,6 @@ pub(super) fn cmd(key: &str) -> String {
     format!("{m}-{key}")
 }
 
-/// The platform's Back or Forward key, as the app binds it.
 pub(super) fn step_key(step: Step) -> &'static str {
     let [back, forward] = super::header::step_keys(cfg!(target_os = "macos"));
     match step {
@@ -25,12 +23,10 @@ pub(super) fn step_key(step: Step) -> &'static str {
     }
 }
 
-/// The temporary folder `dir`, with symbolic links resolved, as the app names the notes in it.
 pub(super) fn real(dir: &tempfile::TempDir) -> PathBuf {
     runtime::canonicalize(dir.path()).unwrap()
 }
 
-/// `rel`, written with `/`, under `root`, with the platform's separator, as the app's own paths have it.
 pub(super) fn under(root: &std::path::Path, rel: &str) -> PathBuf {
     rel.split('/')
         .fold(root.to_path_buf(), |p, part| p.join(part))
@@ -49,7 +45,6 @@ pub(super) fn open(
     path: PathBuf,
 ) -> (Entity<Shell>, &mut VisualTestContext) {
     app.update(crate::init);
-    // A note in no notebook gets its folder listed, as a user would, so links between the test's notes resolve.
     let canon = runtime::CanonicalPath::resolve(&path).unwrap();
     app.update(|cx| {
         let mut listed = super::registry::roots(cx);
@@ -75,7 +70,6 @@ pub(super) fn open(
     (shell, cx)
 }
 
-/// Close every window, so no window outlives its test.
 pub(super) fn close_windows(app: &TestAppContext) {
     app.update(|cx| {
         for w in cx.windows() {
@@ -85,7 +79,6 @@ pub(super) fn close_windows(app: &TestAppContext) {
     app.run_until_parked();
 }
 
-/// The tab of the notebook at `path`, with no name or colour.
 pub(super) fn folder(path: PathBuf) -> runtime::Tab {
     runtime::Tab::Notebook {
         root: path,
@@ -94,12 +87,10 @@ pub(super) fn folder(path: PathBuf) -> runtime::Tab {
     }
 }
 
-/// The window `cx` drives.
 pub(super) fn frame(cx: &mut VisualTestContext) -> Entity<Frame> {
     cx.update(|window, _| window.root::<Frame>().flatten().unwrap())
 }
 
-/// A window that shows a note, reached through the note's view, as tests reached a window before it held other screens.
 #[derive(Clone)]
 pub(super) struct NoteWindow {
     frame: WindowHandle<Frame>,
@@ -125,7 +116,6 @@ impl NoteWindow {
     }
 }
 
-/// The windows that show a note.
 pub(super) fn note_windows(cx: &App) -> Vec<NoteWindow> {
     let windows = cx
         .windows()
@@ -147,7 +137,6 @@ pub(super) fn caret(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> usize 
     shell.read_with(cx, |s, cx| s.page.read(cx).editor.sel.head)
 }
 
-/// Put the caret inside the first `label` of the open note and follow the link there.
 pub(super) fn follow(shell: &Entity<Shell>, cx: &mut VisualTestContext, label: &str) -> usize {
     let at = text(shell, cx).find(label).unwrap() + 1;
     let page = shell.read_with(cx, |s, _| s.page.clone());
@@ -252,7 +241,6 @@ fn an_id_opens_where_its_heading_is_now_and_back_reads_the_note_again() {
     assert_eq!(caret(&shell, cx), grown.find("* New").unwrap());
 }
 
-/// Ways a link's target is gone: what b holds when a opens, and what happens to b after the index is read.
 type Gone = (&'static str, &'static str, fn(&Path));
 
 #[test]
@@ -409,7 +397,6 @@ fn external_change_auto_reloads_clean_note_and_defers_while_leased() {
     cx.run_until_parked();
     assert_eq!(text(&shell, cx), "line 1\nline three\n");
 
-    // A change held back, then undone on disk before the lease ends, is not applied.
     set_leased(&shell, cx, true);
     fs::write(&path, "line 1\nline four\n").unwrap();
     watch_changed(&shell, cx, &path);
@@ -455,7 +442,6 @@ fn conflict_actions_reload_from_disk_or_keep_local_text() {
         assert!(!super::report_tests::save_failed(s, cx));
     });
 
-    // The open note deleted on disk is a conflict too, and Keep mine writes it back.
     fs::remove_file(&path).unwrap();
     watch_changed(&shell, cx, &path);
     shell.read_with(cx, |s, cx| assert!(s.is_conflict(cx), "deleted"));

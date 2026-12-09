@@ -1,4 +1,3 @@
-//! The faint color is for decoration and disabled items only: no text the page or a control paints is set in it, in a note of every kind of block and with each popover open.
 mod common;
 use common::pick::{bounds, click};
 use common::{app, open, put_caret};
@@ -13,7 +12,6 @@ Read *bold*, /italic/, _under_, +strike+, ~code~, =verbatim= on <2026-12-01 Tue 
 #+begin_src sh\nls -la\n#+end_src\n\n| a | b |\n|---+---|\n| 1 | 2 |\n\n\
 :LOGBOOK:\nCLOSED: [2026-11-01 Sun]\n:END:\n# a comment\n#+name: late\n** DONE Done :x:\n";
 
-/// What is painted in the faint color in the last frame: page text, chip labels, and the text of controls and notes that are not disabled.
 fn faint_text(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<String> {
     cx.run_until_parked();
     let faint = style::faint();

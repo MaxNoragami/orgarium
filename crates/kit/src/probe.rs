@@ -1,5 +1,3 @@
-//! Named controls and what was painted, for tests. Only a build with the
-//! `probes` feature records; the app adds no element for it.
 use gpui::{
     App, Bounds, BoxShadow, CursorStyle, Global, Hsla, IntoElement, ParentElement, Pixels,
     SharedString, Styled, canvas,
@@ -9,30 +7,18 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub struct Controls {
     pub drawn: BTreeMap<SharedString, Bounds<Pixels>>,
-    /// Controls in a popover over the others, such as an open dropdown's
-    /// choices: they may cover what is under them.
     pub over: BTreeSet<SharedString>,
-    /// Notes drawn for the eye only, such as a tooltip: no hit targets.
     pub shown: BTreeSet<SharedString>,
-    /// Where each note's element was drawn, by name.
     pub noted: BTreeMap<SharedString, Bounds<Pixels>>,
-    /// The text each button showed, by name.
     pub texts: BTreeMap<SharedString, SharedString>,
-    /// The marks drawn on items, in drawing order, with the item's name.
     pub marks: Vec<(SharedString, Mark)>,
-    /// The bars of a calendar's band, as painted.
     pub band: Vec<Bar>,
-    /// The raised surfaces painted, in painting order.
     pub surfaces: Vec<Surface>,
-    /// The text color each control and note drew its text in, by name, as GPUI hands it down to the text inside.
     pub inks: BTreeMap<SharedString, Hsla>,
-    /// Each button's text, accessible label, and whether it is disabled, by name.
     pub buttons: BTreeMap<SharedString, Labels>,
-    /// The pointer's shape each item set, by name, from [`crate::look::set_pointer`].
     pub cursors: BTreeMap<SharedString, CursorStyle>,
 }
 
-/// What a button shows and says: its text, its accessible label, and whether it is disabled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Labels {
     pub text: SharedString,
@@ -40,20 +26,14 @@ pub struct Labels {
     pub disabled: bool,
 }
 
-/// Why an item shows a mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// The item is the chosen one in its group.
     Chosen,
-    /// The keyboard is on it: keyboard focus, a list's row, or the calendar's cursor.
     Keyboard,
-    /// The keyboard is on the chosen item: the chosen fill one step darker.
     ChosenCursor,
-    /// The pointer is over it.
     Hover,
 }
 
-/// A mark as painted: a fill or a ring of `color` on `ground`, the text on it, its shadow and whether it has a border.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
     pub why: Why,
@@ -63,15 +43,11 @@ pub struct Mark {
     pub text: Option<Hsla>,
     pub shadow: Vec<BoxShadow>,
     pub border: bool,
-    /// The fill the item takes under the pointer, if it changes there.
     pub hover: Option<Hsla>,
-    /// The radii of its corners in pixels: top left, top right, bottom right, bottom left.
     pub corners: [f32; 4],
-    /// The item is not pickable now, and its mark shows faded.
     pub disabled: bool,
 }
 
-/// A quad painted for a calendar's band: where, its corners as in [`Mark`], and its color.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bar {
     pub bounds: Bounds<Pixels>,
@@ -79,7 +55,6 @@ pub struct Bar {
     pub color: Hsla,
 }
 
-/// A raised surface as painted. Edge widths are top, right, bottom, left; corners as in [`Mark`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Surface {
     pub bounds: Bounds<Pixels>,
@@ -93,7 +68,6 @@ pub struct Surface {
 impl Global for Controls {}
 
 impl Controls {
-    /// Forget the last frame's controls; call before drawing a new one.
     pub fn clear(cx: &mut App) {
         if !ON {
             return;
@@ -116,17 +90,14 @@ impl Controls {
         cx.try_global::<Controls>()?.drawn.get(name).copied()
     }
 
-    /// Was the note `name` shown in the last frame?
     pub fn shows(cx: &App, name: &str) -> bool {
         cx.try_global::<Controls>()
             .is_some_and(|c| c.shown.contains(name))
     }
 }
 
-/// Whether this build records what is painted: only with the `probes` feature, which tests turn on.
 pub const ON: bool = cfg!(feature = "probes");
 
-/// A record's name, made only when a record is made: a fixed name, an element's own id, or a closure that makes one.
 pub trait Name {
     fn name(self) -> SharedString;
 }
@@ -149,9 +120,7 @@ impl<F: FnOnce() -> SharedString> Name for F {
     }
 }
 
-/// Without the `probes` feature each returns the element unchanged.
 pub trait Probed: ParentElement + Sized {
-    /// Record this element's bounds and the text color it hands down, under `name`.
     fn probe(self, name: impl Name) -> Self {
         if ON {
             self.child(probe(name.name()))
@@ -160,7 +129,6 @@ pub trait Probed: ParentElement + Sized {
         }
     }
 
-    /// Record the text color this element hands down to its text, under `name`.
     fn inked(self, name: impl Name) -> Self {
         if ON {
             self.child(inked(name.name()))
@@ -169,7 +137,6 @@ pub trait Probed: ParentElement + Sized {
         }
     }
 
-    /// Record the note `name` makes when this element is painted.
     fn painted_note(self, name: impl FnOnce() -> Option<SharedString> + 'static) -> Self {
         if ON {
             self.child(painted_note(name))
@@ -178,17 +145,14 @@ pub trait Probed: ParentElement + Sized {
         }
     }
 
-    /// Record `name` as shown, with this element's bounds, for a note that is not a control.
     fn note(self, name: impl FnOnce() -> SharedString) -> Self {
         if ON { self.child(note(name())) } else { self }
     }
 
-    /// Record the controls `names` in this popover as drawn over the others.
     fn popup(self, names: impl FnOnce() -> Vec<SharedString>) -> Self {
         if ON { self.child(popup(names())) } else { self }
     }
 
-    /// Record the mark on the item `name` when it is painted.
     fn marked(self, name: impl Name, mark: impl FnOnce() -> Mark) -> Self {
         if ON {
             self.child(marked(name.name(), mark()))
@@ -197,7 +161,6 @@ pub trait Probed: ParentElement + Sized {
         }
     }
 
-    /// Record what the button `name` shows and says when it is drawn.
     fn labeled(self, name: impl Name, labels: impl FnOnce() -> Labels) -> Self {
         if ON {
             self.child(labeled(name.name(), labels()))
@@ -206,7 +169,6 @@ pub trait Probed: ParentElement + Sized {
         }
     }
 
-    /// Call after the last style is set: the surface is read from the style as it is now.
     fn surfaced(mut self) -> Self
     where
         Self: Styled,
@@ -221,15 +183,12 @@ pub trait Probed: ParentElement + Sized {
 
 impl<E: ParentElement + Sized> Probed for E {}
 
-/// Run `record` on the controls drawn, in a build that records.
 pub fn record(cx: &mut App, record: impl FnOnce(&mut Controls)) {
     if ON {
         record(cx.default_global::<Controls>());
     }
 }
 
-/// A child of a popover that records the controls `names` in it as
-/// drawn over the others.
 fn popup(names: Vec<SharedString>) -> impl IntoElement {
     canvas(
         move |_, _, cx| cx.default_global::<Controls>().over.extend(names),
@@ -241,7 +200,6 @@ fn popup(names: Vec<SharedString>) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records its parent's bounds under `name` when drawn.
 fn probe(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
@@ -259,7 +217,6 @@ fn probe(name: impl Into<SharedString>) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records `name` as shown, for a note that is not a control.
 fn note(name: impl Into<SharedString>) -> impl IntoElement {
     let name = name.into();
     canvas(
@@ -278,7 +235,6 @@ fn note(name: impl Into<SharedString>) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records `mark` on the item `name` when the item is painted: an item laid out but not painted records nothing.
 fn marked(name: SharedString, mark: Mark) -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -290,7 +246,6 @@ fn marked(name: SharedString, mark: Mark) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records `surface`, its parent's look, with the parent's bounds when it is painted.
 fn surfaced(surface: Surface) -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -305,7 +260,6 @@ fn surfaced(surface: Surface) -> impl IntoElement {
     .size_full()
 }
 
-/// A child that records what the button `name` shows and says when it is drawn.
 fn labeled(name: SharedString, labels: Labels) -> impl IntoElement {
     canvas(
         move |_, _, cx| {
@@ -316,7 +270,6 @@ fn labeled(name: SharedString, labels: Labels) -> impl IntoElement {
     .absolute()
 }
 
-/// A child that records the text color its parent hands down, under `name`.
 fn inked(name: SharedString) -> impl IntoElement {
     canvas(
         move |_, window, cx| {
@@ -328,7 +281,6 @@ fn inked(name: SharedString) -> impl IntoElement {
     .absolute()
 }
 
-/// A child that records, when it is painted after its siblings, the note `name` makes then.
 fn painted_note(name: impl FnOnce() -> Option<SharedString> + 'static) -> impl IntoElement {
     canvas(
         |_, _, _| {},

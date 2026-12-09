@@ -1,6 +1,3 @@
-//! What each picker action should do, written apart from the picker's own
-//! code: dates are read and changed here straight from `org_model`, so a
-//! wrong rule in the picker is not checked against itself.
 use super::oracle_days::{Press, calendar, held_back};
 use super::{Action, Kind, Outcome, PickState, Tab};
 use chrono::{NaiveDate, NaiveTime};
@@ -8,7 +5,6 @@ use org_model::{Moment, PlanningKind, Timestamp, When};
 use ui_kit::calendar::CalendarEvent as Cal;
 use ui_kit::clock::ClockPick;
 
-/// One end of a date: a day and a time.
 pub(super) type End = (Option<NaiveDate>, Option<NaiveTime>);
 
 pub(super) fn start(t: &Timestamp) -> End {
@@ -26,7 +22,6 @@ pub(super) fn end(t: &Timestamp) -> End {
     }
 }
 
-/// Does `t` end before it starts?
 pub(super) fn reversed(t: &Timestamp) -> bool {
     match &t.when {
         When::At(m) => matches!((m.time, m.until), (Some(a), Some(b)) if b < a),
@@ -38,7 +33,6 @@ pub(super) fn reversed(t: &Timestamp) -> bool {
     }
 }
 
-/// Is `t` in order, or the date as opened?
 pub(super) fn fine(t: &Timestamp, base: &Timestamp) -> bool {
     !reversed(t) || t == base
 }
@@ -50,7 +44,6 @@ pub(super) fn when(t: &Timestamp, w: When) -> Timestamp {
     }
 }
 
-/// The date with its start, or its end, on day `d`, if the picker takes it.
 pub(super) fn day_pick(
     t: &Timestamp,
     base: &Timestamp,
@@ -65,7 +58,6 @@ pub(super) fn day_pick(
             time: None,
             until: None,
         }),
-        // An added end date is a later day; the same-day end time moves to it.
         (When::At(m), true) if d > m.date => When::Range(
             Moment { until: None, ..*m },
             Moment {
@@ -80,8 +72,6 @@ pub(super) fn day_pick(
     Some(when(t, w)).filter(|n| fine(n, base))
 }
 
-/// The date with its start's, or its end's, time at `h`, if the picker
-/// takes it; none where that end has no time to set.
 pub(super) fn time_pick(
     t: &Timestamp,
     base: &Timestamp,
@@ -116,9 +106,6 @@ pub(super) fn time_pick(
     Some(when(t, w)).filter(|n| fine(n, base))
 }
 
-/// A time the edited end cannot take moves to the nearest one it can:
-/// the end's own time as opened if `h` is in its hour, else the other end's
-/// time on the same day. None if neither keeps the date in order.
 fn nearest(t: &Timestamp, base: &Timestamp, edit_end: bool, h: NaiveTime) -> Option<Timestamp> {
     use chrono::Timelike;
     let own = if edit_end { end(base).1 } else { start(base).1 };
@@ -140,8 +127,6 @@ fn nearest(t: &Timestamp, base: &Timestamp, edit_end: bool, h: NaiveTime) -> Opt
     time_pick(t, base, edit_end, bound.unwrap_or(h))
 }
 
-/// Shift with an arrow: the end goes to `to`, or the date is one day again
-/// back on its start, keeping a same-day end time that is in order.
 pub(super) fn extend(t: &Timestamp, to: NaiveDate) -> Timestamp {
     let w = match &t.when {
         When::At(m) if to > m.date => When::Range(
@@ -162,7 +147,6 @@ pub(super) fn extend(t: &Timestamp, to: NaiveDate) -> Timestamp {
     when(t, w)
 }
 
-/// Does the card show the start and end row on its tab?
 pub(super) fn ends_row(s: &PickState) -> bool {
     match s.tab {
         Tab::Date => s.kind == Kind::Text && start(&s.stamp).0.is_some(),
@@ -171,7 +155,6 @@ pub(super) fn ends_row(s: &PickState) -> bool {
     }
 }
 
-/// Done: an unchanged date as opened writes nothing; a new one is written.
 pub(super) fn done(s: &PickState, stamp: &Timestamp) -> Outcome {
     match !s.new && *stamp == s.base && s.kind == s.origin {
         true => Outcome::Close,
@@ -179,8 +162,6 @@ pub(super) fn done(s: &PickState, stamp: &Timestamp) -> Outcome {
     }
 }
 
-/// Check what `a` did, from `was` to `now` with outcome `out`, with the
-/// press the reference follows, as it was before `a`.
 pub(super) fn expect(
     was: &PickState,
     a: &Action,
@@ -246,7 +227,6 @@ pub(super) fn expect(
         Action::EditEnd(e) if ends_row(was) => assert_eq!(now.end, e),
         Action::RemoveEnd if ends_row(was) => assert_eq!(start(t), start(n), "the start stays"),
         Action::Tab(_) | Action::NextTab(_) | Action::RepeatKind(_) => {}
-        // A control the card does not show.
         _ => {
             unchanged("a hidden or disabled control");
             assert_eq!((was.end, was.tab, was.kind), (now.end, now.tab, now.kind));
@@ -254,7 +234,6 @@ pub(super) fn expect(
     }
 }
 
-/// The rules that hold after every step.
 pub(super) fn always(was: &PickState, a: &Action, now: &PickState, press: Option<Press>) {
     let (t, n) = (&was.stamp, &now.stamp);
     if reversed(n) {

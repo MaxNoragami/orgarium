@@ -73,7 +73,6 @@ async fn enqueue_racing_worker_exit_is_written(cx: &mut TestAppContext) {
     );
     assert_eq!(load_recent(&file).unwrap().0, mk(1));
 
-    // Enqueue a newer snapshot in the window between the worker seeing an empty queue and exiting.
     exit.disarm();
     writer.enqueue(mk(2), &bg);
     let _ = exit.release.try_send(());

@@ -1,4 +1,3 @@
-//! Real notes keep their exact text through an edit, undo, and copy on the page.
 mod common;
 use common::{app, open};
 
