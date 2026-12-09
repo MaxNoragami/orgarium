@@ -70,10 +70,17 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
         let (frame, cx) = dashboard(&mut app, vec![tab]);
         let made = under(&work, into).join("Idea.org");
         let case = format!("{own:?} at {at:?}");
+        let want = match lit {
+            "Inbox" => Key::Inbox,
+            _ => Key::Notebook(work.clone()),
+        };
         go(&frame, at, &work, cx);
         cx.simulate_keystrokes(&cmd("n"));
         cx.run_until_parked();
         assert_eq!(draft(&frame, cx).as_deref(), place, "{case}");
+        if place.is_some() {
+            assert_eq!(frame.read_with(cx, |f, cx| f.lit(cx)), want, "{case}");
+        }
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert_eq!(draft(&frame, cx), None, "{case}");
@@ -85,16 +92,23 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
         cx.simulate_input("Idea");
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
-        let (shown, key) = frame.read_with(cx, |f, cx| {
-            let shown = f.shell().map(|s| s.read(cx).path.as_path().to_path_buf());
-            (shown, f.lit(cx))
+        let (shown, key, caret) = frame.read_with(cx, |f, cx| {
+            let shell = f.shell().unwrap().read(cx);
+            let caret = shell.page.read(cx).editor.sel.head;
+            (shell.path.as_path().to_path_buf(), f.lit(cx), caret)
         });
-        assert_eq!(shown, Some(made.clone()), "{case}");
-        let want = match lit {
-            "Inbox" => Key::Inbox,
-            _ => Key::Notebook(work.clone()),
-        };
+        assert_eq!(shown, made, "{case}");
         assert_eq!(key, want, "{case}");
+        assert_eq!(caret, "#+title: Idea\n".len(), "{case}");
+        cx.update(|window, cx| {
+            frame.update(cx, |f, cx| {
+                f.tab_menu(Key::Inbox, Default::default(), window, cx)
+            })
+        });
+        cx.run_until_parked();
+        let reveals = frame.read_with(cx, |f, _| f.tab_menu_reveals());
+        let inbox_there = under(&work, "inbox").exists();
+        assert_eq!(reveals, Some(inbox_there), "{case}");
         super::tests::close_windows(&app);
     }
 }
