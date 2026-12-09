@@ -2,7 +2,6 @@
 use org_text::{LinkEdit, LinkQueryKind, Selection, TextEditor};
 use std::path::Path;
 
-/// An editor on `text` with `selected` selected.
 fn selecting(text: &str, selected: &str) -> TextEditor {
     let mut e = TextEditor::new(text);
     let start = text.find(selected).unwrap();

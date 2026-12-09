@@ -6,7 +6,6 @@ use org_model::BlockKind;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     Paragraph,
-    /// A list item.
     Item,
     /// A heading of its level: its state, priority, and tags as chips beside its title, and its tags in the tag column.
     Heading(usize),
@@ -16,7 +15,6 @@ pub enum Look {
     Setting,
     /// A planning line under a heading: its dates as pills.
     Planning,
-    /// A footnote definition.
     Footnote,
     /// A property drawer: a pill set as the planning line's pills are, and its Org text in the code face while it is open.
     Properties,
@@ -48,7 +46,6 @@ impl Note {
         ]
     }
 
-    /// How block `i` is set.
     pub(crate) fn look(&self, i: usize) -> Look {
         let Some((block, _)) = self.block(i) else {
             return Look::Paragraph;

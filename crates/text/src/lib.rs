@@ -48,11 +48,11 @@ pub struct Note {
     lines: Vec<Range<usize>>,
     /// Each block's id, kept while edits leave the block, the blank lines after it, and where it sits among the lists alone.
     ids: Vec<u64>,
-    /// Where each block sits among the lists above it.
     indents: Vec<Indent>,
     /// Whether each block opens a fence and finds no closer, as `org_syntax::open_ended` says.
     open: Vec<bool>,
-    /// The blocks of the settings block, and the last block finding it read.
+    /// The blocks of the settings block, and the last block read while finding
+    /// it.
     settings: Range<usize>,
     settings_reach: usize,
     settings_title: Option<usize>,
@@ -102,7 +102,6 @@ impl Note {
         self.revision
     }
 
-    /// The blocks as read from the text.
     pub fn doc(&self) -> &Document {
         &self.doc
     }

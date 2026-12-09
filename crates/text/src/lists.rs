@@ -257,7 +257,10 @@ impl Note {
     }
 }
 
-/// What the lists read from a block: its kind as they tell kinds apart, the indentation of each line they count, and whether the blank lines after it end every list. Where the blocks an edit read again have the shapes of those they replace, every block sits among the lists as it did.
+/// What the lists read from a block: its kind (only as far as lists tell kinds
+/// apart), the indent of each line they count, and whether the blank lines
+/// after it end every list. If the blocks an edit reads again have the same
+/// shapes as those they replace, every block sits among the lists as before.
 pub(crate) fn shape(b: &org_model::Block) -> (u8, Vec<usize>, bool) {
     let ind = |line: &str| {
         org_syntax::columns(&line[..line.len() - line.trim_start_matches([' ', '\t']).len()])
@@ -306,7 +309,11 @@ fn each_list(rows: &[Row], mut visit: impl FnMut(List, Vec<(usize, usize, Option
     }
 }
 
-/// For the rows from `top`, the first item of `list`, how many of its items hold each block and its innermost holding item, until the list ends; and the row where it ends. An item counts itself and its parents. Other text counts the items it is indented under, each item ending at the first line no deeper than it.
+/// For the rows from `top`, the first item of `list`, until the list ends: how
+/// many of its items hold each block, and the innermost item holding it. Also
+/// returns the row where the list ends. An item is held by itself and its
+/// parents; other text by the items it is indented under, each item ending at
+/// the first line no deeper than it.
 fn held(rows: &[Row], top: usize, list: &List) -> (Vec<(usize, usize, Option<usize>)>, usize) {
     let top_ind = list.items.first().map_or(0, |i| i.1);
     let chain = |k: usize| {

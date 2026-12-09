@@ -41,11 +41,9 @@ fn visit() {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
     Comment,
-    /// The file's property drawer.
     Properties,
     /// A keyword line Org reads as a keyword.
     Keyword,
-    /// A `#+title:` line.
     Title,
     /// An affiliated keyword, such as `#+name:`, which belongs to the element below it, and whether it can stand alone as a keyword: not a dual keyword whose bracketed value holds a space, as `#+caption[a b]:`, which Org reads as a paragraph when nothing takes it.
     Affiliated(bool),
@@ -158,7 +156,6 @@ pub(crate) fn run(blocks: &[Block]) -> Found {
 }
 
 impl Note {
-    /// Whether block `i` is in the settings block.
     pub(crate) fn in_settings(&self, i: usize) -> bool {
         self.settings.contains(&i)
     }

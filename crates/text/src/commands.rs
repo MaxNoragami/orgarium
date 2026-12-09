@@ -305,7 +305,6 @@ impl TextEditor {
     }
 }
 
-/// The word that starts a planning item of `kind`.
 fn keyword(kind: PlanningKind) -> &'static str {
     match kind {
         PlanningKind::Scheduled => "SCHEDULED:",

@@ -136,7 +136,6 @@ fn state_and_logging_cases() -> Vec<Case> {
     out
 }
 
-/// Every repeating-task case.
 pub fn cases() -> Vec<Case> {
     let mut cases = repeater_step_cases();
     cases.extend(scope_and_planning_cases());

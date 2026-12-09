@@ -1,4 +1,6 @@
-//! Where each block sits among the lists above it: how many list items hold its text, as the lists of `lists.rs` say, and how far its first line is indented. Kept with the note, and read again after an edit only between the places around it where every list ends.
+//! How deep each block sits in the lists above it: how many list items hold it,
+//! and how far its first line is indented. After an edit, only the blocks
+//! between the nearest places where every list ends are read again.
 use crate::Note;
 use org_model::BlockKind;
 use std::ops::Range;
@@ -11,7 +13,6 @@ pub struct Indent {
 }
 
 impl Note {
-    /// Where block `i` sits among the lists above it.
     pub(crate) fn indent(&self, i: usize) -> Indent {
         self.indents.get(i).copied().unwrap_or_default()
     }
@@ -25,7 +26,11 @@ impl Note {
         (org_syntax::columns(ws), item)
     }
 
-    /// Whether every list ends at block `j`, with `depth` quotes open above it: a block outside any quote that is no item and not indented, or that two blank lines part from the block above, unless `gap_known` says those lines may have changed.
+    /// Whether every list ends at block `j`, with `depth` quotes open above it.
+    /// That holds for a block outside any quote that is neither an item nor
+    /// indented, or one that two blank lines separate from the block above. The
+    /// blank lines count only with `gap_known`, since otherwise the edit may
+    /// have changed them.
     fn ends_every_list(&self, j: usize, depth: usize, gap_known: bool) -> bool {
         if depth > 0 {
             return false;
@@ -65,7 +70,10 @@ impl Note {
         from..n
     }
 
-    /// Read the indents of the blocks in `changed` again, with those around them up to where every list ends: how many items hold each, from [`Self::holders`], and its own indent. A block outside `changed` whose indent changes is no longer the same block, as [`Self::same_ids`] counts it, and gets a new id.
+    /// Reads again the indents of the blocks in `changed` and of those around
+    /// them, out to where every list ends. A block outside `changed` whose
+    /// indent changes gets a new id, since [`Self::same_ids`] no longer counts
+    /// it as the same block.
     pub(crate) fn read_indents(&mut self, changed: Range<usize>) {
         self.indents
             .resize(self.doc().blocks.len(), Indent::default());

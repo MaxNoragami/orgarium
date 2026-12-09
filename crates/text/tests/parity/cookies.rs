@@ -230,7 +230,6 @@ fn todo_cookie_data_cases() -> Vec<Case> {
     out
 }
 
-/// Every statistics-cookie case.
 pub fn cases() -> Vec<Case> {
     let mut cases = inline_and_element_cases();
     cases.extend(container_cases());

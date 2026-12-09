@@ -30,7 +30,6 @@ impl Link {
 /// What Ctrl+K changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkEdit {
-    /// The target of this link.
     Retarget(Link),
     /// This range, which becomes a new link's label (or empty brackets when empty).
     Wrap(Range<usize>),
@@ -57,7 +56,6 @@ pub enum LinkQueryKind {
         target: Range<usize>,
         /// Byte offset right after the closing `]]`.
         link_end: usize,
-        /// Whether the link already has a `[label]` to keep.
         has_label: bool,
     },
 }
@@ -137,7 +135,6 @@ impl TextEditor {
         self.empty_bracket_query(at, &r).is_some()
     }
 
-    /// Select `link`'s target range in place.
     pub fn select_link_target(&mut self, link: &Link) {
         let target = link.target_range();
         self.set_selection(Selection {

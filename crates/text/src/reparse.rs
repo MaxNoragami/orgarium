@@ -26,7 +26,6 @@ pub(crate) fn trim<'a>(text: &str, range: Range<usize>, with: &'a str) -> (Range
     (range.start + p..range.end - q, &with[..with.len() - q])
 }
 
-/// The whole lines of `text` that `range` touches.
 fn whole_lines(text: &str, range: &Range<usize>) -> Range<usize> {
     let start = text[..range.start].rfind('\n').map_or(0, |n| n + 1);
     let end = text[range.end..]
@@ -197,7 +196,10 @@ impl Note {
         }
     }
 
-    /// Whether the settings block is where it was after `old` blocks became `new`: finding it reads the blocks up to its reach, so it is when the edit starts below that, or leaves what each block up to it is to the settings block alone.
+    /// Whether the settings block is unchanged after `old` blocks became `new`.
+    /// Finding it reads only the blocks up to its reach, so it is unchanged
+    /// when the edit starts below the reach, or leaves every block up to the
+    /// reach in the same role.
     fn settled(&self, old_blocks: &[Block], old: &Range<usize>, new: &Range<usize>) -> bool {
         let reach = self.settings_reach;
         if old.start > reach {
@@ -251,7 +253,12 @@ impl Note {
         }
     }
 
-    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists, and in the settings block where it was and the page title or not as it was, as `settings` and `title` held the old blocks. Every other block gets a new id.
+    /// Ids for the blocks in `new`, which replace the `old` blocks. Matching
+    /// from either end, a new block keeps the id of the old block it matches if
+    /// it is the same block, with the same blank lines after it, in the same
+    /// place among the lists, and in or out of the settings block and the page
+    /// title as before (as `settings` and `title` held them). Every other block
+    /// gets a new id.
     pub(crate) fn same_ids(
         &self,
         (old, indents, ids): (&[Block], &[Indent], &[u64]),

@@ -1,4 +1,7 @@
-//! A checkbox toggled as `org-toggle-checkbox` toggles it: the boxes of parent items follow their children, `:ORDERED:` holds a box until the ones before it are ticked, and the statistics cookies of the section count again. The lists are read once, and only the marks and cookies that end up different are written, in one undo step.
+//! Checkboxes toggled as `org-toggle-checkbox` toggles them: parent boxes
+//! follow their children, `:ORDERED:` holds a box until the ones before it are
+//! ticked, and the section's statistics cookies count again. Only the marks and
+//! cookies that change are written, in one undo step.
 use crate::edit::TextEditor;
 use crate::lists::List;
 use org_model::{BlockKind, DrawerBody, ListItem};
@@ -85,7 +88,6 @@ impl TextEditor {
             })
     }
 
-    /// The box of each item in `list` that has one.
     fn boxes(&self, list: &List) -> HashMap<usize, char> {
         list.items
             .iter()
@@ -135,7 +137,10 @@ fn fix_parents(list: &List, boxes: &mut HashMap<usize, char>) {
     }
 }
 
-/// With `:ORDERED:`, no box is ticked after an unticked one: the boxes after the first unticked one go empty and the parents follow. False when that holds back the box of item `toggled`, an index, as Org refuses it.
+/// With `:ORDERED:`, no box may be ticked after an unticked one, so every box
+/// after the first unticked one is cleared and the parents follow. Returns
+/// false when this would clear the box of item `toggled` (an index), since Org
+/// refuses that toggle.
 fn hold_order(list: &List, boxes: &mut HashMap<usize, char>, toggled: usize) -> bool {
     let order: Vec<(usize, usize)> = list
         .items

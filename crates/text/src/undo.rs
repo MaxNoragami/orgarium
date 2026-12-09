@@ -179,7 +179,6 @@ impl History {
         self.undo.last()
     }
 
-    /// Steps there are to undo.
     pub fn steps(&self) -> usize {
         self.undo.len()
     }

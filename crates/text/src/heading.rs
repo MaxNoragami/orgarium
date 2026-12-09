@@ -1,4 +1,5 @@
-//! A heading's state, priority and tags as text edits at the parts the parser finds; Org's writes where it has them.
+//! Changing a heading's state, priority and tags by editing the text of those
+//! parts, written the way Org's own commands write them where Org has one.
 use crate::edit::TextEditor;
 use org_model::{BlockKind, Moment, PlanningKind, Priority, Timestamp, When};
 use org_syntax::{HeadingParts, TodoKeywords};
@@ -103,7 +104,6 @@ impl TextEditor {
         }
     }
 
-    /// Give heading `h` the priority `p`, or none.
     pub fn set_priority(&mut self, h: usize, p: Option<Priority>) {
         self.one_step(|e| e.keeping_tags(h, |e| e.write_priority(h, p)));
         self.keep_caret();
@@ -153,7 +153,9 @@ impl TextEditor {
 }
 
 impl TextEditor {
-    /// Run `f` on heading `h`, then take spaces from before its tags or give them back, so the tags end in the column they ended in; one space always stays. A gap with a tab that has to change is written again as spaces.
+    /// Runs `f` on heading `h`, then widens or narrows the gap before its tags
+    /// so they still end in the same column, keeping at least one space. A gap
+    /// holding a tab that has to change is rewritten as spaces.
     pub(crate) fn keeping_tags(&mut self, h: usize, f: impl FnOnce(&mut Self)) {
         let column = self.tags_end(h);
         f(self);
@@ -184,7 +186,6 @@ impl TextEditor {
         }
     }
 
-    /// The column heading `h`'s tags end in.
     fn tags_end(&self, h: usize) -> Option<usize> {
         let l = self.heading_line(h)?;
         let t = l.parts.tags?;
@@ -210,7 +211,10 @@ impl TextEditor {
         self.set_todo(h, next.as_deref(), now);
     }
 
-    /// Heading `h`'s priority one higher or lower, as Org's `org-priority-up` and `-down`: none goes to the default, or with `again`, the same key pressed again, to the lowest or highest; past the highest or lowest goes to none. False when Org refuses and nothing changes.
+    /// Raises or lowers heading `h`'s priority as Org's `org-priority-up` and
+    /// `-down` do. No priority goes to the default, or with `again` (the same
+    /// key pressed twice) to the lowest or highest. Past the highest or lowest
+    /// it goes to none. Returns false, changing nothing, where Org refuses.
     pub fn shift_priority(&mut self, h: usize, up: bool, again: bool) -> bool {
         let Some(BlockKind::Heading(head)) = self.note.doc().blocks.get(h).map(|b| &b.kind) else {
             return false;

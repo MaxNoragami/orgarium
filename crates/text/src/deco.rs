@@ -26,7 +26,6 @@ pub struct Deco {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DecoKind {
-    /// The text drawn in a face.
     Style(Face),
     /// Hidden while the caret is outside `element`; shown as text (or as `label`, until the caret comes) otherwise.
     Conceal {

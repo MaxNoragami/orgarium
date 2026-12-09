@@ -2,7 +2,6 @@
 use org_model::{BlockKind, Document, DrawerBody, LiteralKind, Property};
 use std::ops::Range;
 
-/// The level of heading `h`, or `None` when block `h` is no heading.
 pub(crate) fn heading_level(doc: &Document, h: usize) -> Option<usize> {
     match &doc.blocks.get(h)?.kind {
         BlockKind::Heading(head) => Some(head.level),
@@ -54,7 +53,6 @@ pub(crate) fn last_meta_block(doc: &Document, h: usize) -> usize {
         .unwrap_or(h)
 }
 
-/// The properties of drawer block `idx`.
 pub(crate) fn drawer_props(doc: &Document, idx: usize) -> &[Property] {
     match doc.blocks.get(idx).map(|b| &b.kind) {
         Some(BlockKind::Drawer(d)) => match &d.body {
