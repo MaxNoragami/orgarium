@@ -46,9 +46,9 @@ pub struct Note {
     lines: Vec<Range<usize>>,
     ids: Vec<u64>,
     indents: Vec<Indent>,
-    open: Vec<bool>,
+    open_ended: Vec<bool>,
     settings: Range<usize>,
-    settings_reach: usize,
+    settings_read_to: usize,
     settings_title: Option<usize>,
     cx: org_syntax::Context,
     todo: org_syntax::TodoKeywords,
@@ -74,9 +74,9 @@ impl Note {
             lines: Vec::new(),
             ids: Vec::new(),
             indents: Vec::new(),
-            open: Vec::new(),
+            open_ended: Vec::new(),
             settings: 0..0,
-            settings_reach: 0,
+            settings_read_to: 0,
             settings_title: None,
             cx: org_syntax::Context::of(&Default::default()),
             todo: org_syntax::TodoKeywords::of(&Default::default()),
@@ -162,7 +162,7 @@ impl Note {
             self.doc.leading.len(),
             &mut self.lines,
         );
-        self.open = self.doc.blocks.iter().map(org_syntax::open_ended).collect();
+        self.open_ended = self.doc.blocks.iter().map(org_syntax::open_ended).collect();
         let (old_ids, old_indents) = (
             std::mem::take(&mut self.ids),
             std::mem::take(&mut self.indents),
@@ -171,7 +171,7 @@ impl Note {
         self.read_indents(0..self.doc.blocks.len());
         let found = settings::run(&self.doc.blocks);
         let was_title = std::mem::replace(&mut self.settings_title, found.title);
-        self.settings_reach = found.reach;
+        self.settings_read_to = found.reach;
         let was = std::mem::replace(&mut self.settings, found.run);
         let n = self.doc.blocks.len();
         self.ids = if was_todo == self.todo {

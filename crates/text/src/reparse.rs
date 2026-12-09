@@ -95,7 +95,7 @@ impl Note {
         while k > 0 && !matches!(blocks[k].kind, BlockKind::Heading(_)) {
             k -= 1;
             depth += nesting(&blocks[k]);
-            if self.open[k] {
+            if self.open_ended[k] {
                 until = k;
             }
         }
@@ -136,7 +136,7 @@ impl Note {
         let open = doc.blocks[old.start..old.start + n]
             .iter()
             .map(org_syntax::open_ended);
-        self.open.splice(old.clone(), open);
+        self.open_ended.splice(old.clone(), open);
         let old_ids: Vec<u64> = self
             .ids
             .splice(old.clone(), std::iter::repeat_n(0, n))
@@ -152,7 +152,7 @@ impl Note {
         let settled = self.settled(&old_blocks, &old, &new);
         if !settled {
             let found = crate::settings::run(&self.doc.blocks);
-            (self.settings, self.settings_reach) = (found.run, found.reach);
+            (self.settings, self.settings_read_to) = (found.run, found.reach);
             self.settings_title = found.title;
         }
         let rel = was.start.saturating_sub(old.start)..was.end.saturating_sub(old.start);
@@ -190,7 +190,7 @@ impl Note {
     }
 
     fn settled(&self, old_blocks: &[Block], old: &Range<usize>, new: &Range<usize>) -> bool {
-        let reach = self.settings_reach;
+        let reach = self.settings_read_to;
         if old.start > reach {
             return true;
         }
