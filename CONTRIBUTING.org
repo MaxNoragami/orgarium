@@ -13,6 +13,8 @@ If your change affects Org parsing or writing, also run ~make test-corpus~ again
 - New block visuals belong in ~crates/text/src/deco.rs~, not in caret/input handling.
 - Build interactive controls from ~ui-kit~ (~crates/kit~) rather than ad-hoc clickable elements in ~note-page~ or ~app~.
 - Use plain crate/module names in code (~org-text~, ~note-page~); keep the product name to the binary and window title.
+- Comment only what the code can't say: a reason that isn't obvious, or a constraint from outside (the OS, a library, Org, Emacs). Write it in plain words a newcomer understands.
+- Never restate a name, a signature, or the next line. A comment that only describes what the code does goes; if the code needs explaining, rename or simplify it instead.
 
 * UI
 
