@@ -144,12 +144,18 @@ fn start_primary(dir: &Path, lock: File) -> InstanceRole {
     if let Some(p) = &sock_path {
         let _ = fs::remove_file(p);
     }
-    let Ok(listener) = ListenerOptions::new()
-        .name(sock_name.borrow())
-        .reclaim_name(false)
-        .create_sync()
-    else {
-        return InstanceRole::Standalone;
+    // The lock proves no other app serves the name, so a name still taken is a quit app's pipe draining.
+    let deadline = Instant::now() + HANDOFF_TIMEOUT;
+    let listener = loop {
+        match ListenerOptions::new()
+            .name(sock_name.borrow())
+            .reclaim_name(false)
+            .create_sync()
+        {
+            Ok(l) => break l,
+            Err(_) if Instant::now() < deadline => std::thread::sleep(POLL_STEP),
+            Err(_) => return InstanceRole::Standalone,
+        }
     };
     let (tx, rx) = async_channel::unbounded();
     let ready = Arc::new(AtomicBool::new(false));
