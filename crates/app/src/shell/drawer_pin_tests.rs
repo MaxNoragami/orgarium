@@ -64,12 +64,10 @@ fn the_drawer_s_edge_dragged_holds_it_and_far_enough_unpins_it_or_opens_the_page
     cx.simulate_keystrokes(step_key(Step::Back));
     cx.run_until_parked();
     assert_eq!(page_of(cx), None);
-    let docked = (true, true);
-    assert_eq!(
-        drawer(cx),
-        docked,
-        "the page pinned it, so Back docks it beside the note"
-    );
+    let unpinned = "the page left it unpinned, so Back shows the note alone";
+    assert_eq!(drawer(cx), (false, false), "{unpinned}");
+    cx.simulate_keystrokes(key());
+    assert_eq!(drawer(cx), (true, true));
     rest(cx, 150., 400.);
     drag_to(cx, 360.);
     assert_eq!(zone(cx), None, "an ordinary width says nothing");
