@@ -133,9 +133,6 @@ impl Drawer {
 
 impl Frame {
     pub(super) fn lit(&self, cx: &gpui::App) -> Key {
-        if let Some(draft) = &self.draft {
-            return draft.tab.clone();
-        }
         let spine = tabs::spine(cx);
         let tab = match &self.shown {
             Shown::Note(shell) => {
@@ -279,6 +276,7 @@ impl Frame {
             NotebookEvent::Lock(true) => return self.lock_drawer(),
             NotebookEvent::Lock(false) => return self.unlock_drawer(window, cx),
         };
+        let tab = tree.read(cx).tab.clone();
         let (path, tree) = (path.clone(), tree.downgrade());
         let there = runtime::spawn_io(cx, {
             let path = path.clone();
@@ -288,7 +286,7 @@ impl Frame {
             let there = there.await;
             let _ = this.update_in(cx, |f, window, cx| match (there, f.shell().cloned()) {
                 (false, _) => _ = tree.update(cx, |t, cx| t.gone(&path, cx)),
-                (true, _) => f.open_here_from_drawer(path, window, cx),
+                (true, _) => f.open_from(path, tab, window, cx),
             });
         })
         .detach();
