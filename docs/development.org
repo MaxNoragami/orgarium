@@ -28,6 +28,24 @@ FUZZ_SEED=42 make fuzz
 FUZZ_CASES=1000000 cargo test --release -p org-syntax --test checks random_documents_pass_the_parser_checks
 #+end_src
 
+* Drive the real app
+
+~tools/ui~ runs the debug app in a private Xvfb display with the software Vulkan driver, a throwaway config and state, and no other instance to hand off to. It sends clicks and keys through XTest (~tools/xin.py~) and saves screenshots to ~target/ui/~ once the frame stops changing, without the pointer. It needs ~Xvfb~, ~ffmpeg~ and ~python3~, as ~make look~ does, and shares its display and capture code in ~tools/xvfb.sh~. ~tools/ui help~ lists every command.
+
+#+begin_src sh
+tools/ui start --config scratch.toml
+tools/ui click 88 125
+tools/ui click 600 58
+tools/ui type groc
+tools/ui key Escape
+tools/ui shot filtered
+tools/ui shot filtered-field --crop 300x40+480+38 --zoom 2
+tools/ui stop
+tools/ui publish my-branch target/ui/filtered.png
+#+end_src
+
+~publish~ commits the shots to the orphan ~screenshots~ branch without checking it out, pushes it, and prints the raw.githubusercontent.com links for a pull request.
+
 * Releases
 
 - ~make dist~ builds the release package for the OS you are on in ~target/dist~, as a release does. On Linux, ~packaging/linux/dist.sh~ builds the tarball (needs ~rsvg-convert~). On Windows, ~packaging/windows/dist.ps1~ builds the installer (needs PowerShell 7 and Inno Setup). Without ~make~, run it with ~pwsh~.
