@@ -52,12 +52,8 @@ pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {
     edit_recent(cx, |list| list.left(path.as_path(), caret));
 }
 
-pub(super) fn moved(from: &Path, to: &Path, cx: &mut App) {
-    edit_recent(cx, |list| list.moved(from, to));
-}
-
-pub(super) fn forget_under(path: &Path, cx: &mut App) {
-    edit_recent(cx, |list| _ = list.remove_under(path));
+pub(super) fn changed(change: notebook::PathChange, cx: &mut App) {
+    edit_recent(cx, |list| list.changed(change));
 }
 
 pub(super) fn forget(path: &Path, cx: &mut App) {

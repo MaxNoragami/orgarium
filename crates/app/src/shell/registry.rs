@@ -4,7 +4,7 @@ pub use super::quit::{quit_on_signal, request_quit, watch_exit_status};
 #[cfg(test)]
 pub(super) use super::recent_notes::set_recent_file_for_test;
 pub use super::recent_notes::{caret_of, read_recent, set_recent};
-pub(super) use super::recent_notes::{forget, forget_under, left, moved, opened, recent};
+pub(super) use super::recent_notes::{changed, forget, left, opened, recent};
 use super::{Arrival, Shell, doc::find};
 use gpui::{AnyWindowHandle, App, AppContext, Entity, EntityId, Global, Task, WeakEntity};
 use notebook::Scope;

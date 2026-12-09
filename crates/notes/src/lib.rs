@@ -2,7 +2,7 @@ mod rewrite;
 mod scope;
 mod title;
 use org_model::{BlockKind, Document, DrawerBody};
-pub use rewrite::{file_target, remap_path, rewrite_links_edits};
+pub use rewrite::{PathChange, file_target, remap_path, rewrite_links_edits};
 pub use scope::{Filter, Scan, Scope};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};

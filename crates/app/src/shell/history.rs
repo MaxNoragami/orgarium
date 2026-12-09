@@ -4,9 +4,9 @@ use super::tabs::Key;
 use super::{Arrival, Shell};
 use gpui::{App, AsyncWindowContext, Context, EventEmitter, WeakEntity, Window};
 use gpui_base::History;
-use notebook::{LinkTarget, parse_link};
+use notebook::{LinkTarget, PathChange, parse_link};
 use runtime::{CanonicalPath, SaveError};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Visit {
@@ -113,44 +113,31 @@ impl Trail {
         });
     }
 
-    pub fn moved(&mut self, from: &Path, to: &Path) {
-        let remap_screen = |s: &Screen| match s {
-            Screen::Note(v) => match notebook::remap_path(v.path.as_path(), from, to) {
-                Some(next) => Screen::Note(Visit {
-                    path: CanonicalPath::from_resolved(next),
-                    caret: v.caret,
-                }),
-                None => s.clone(),
-            },
-            Screen::Notebook(l) => {
-                match l.tab.root().and_then(|r| notebook::remap_path(r, from, to)) {
-                    Some(next) => Screen::Notebook(Listing {
-                        tab: Key::Notebook(next),
-                        ..l.clone()
-                    }),
-                    None => s.clone(),
-                }
-            }
-            Screen::Dashboard => Screen::Dashboard,
+    pub fn changed(&mut self, change: PathChange) {
+        let screen = |s: &Screen| match s {
+            Screen::Note(v) => Some(Screen::Note(Visit {
+                path: CanonicalPath::from_resolved(change.apply(v.path.as_path())?),
+                caret: v.caret,
+            })),
+            Screen::Notebook(l) => Some(Screen::Notebook(match l.tab.root() {
+                Some(root) => Listing {
+                    tab: Key::Notebook(change.apply(root).unwrap_or_else(|| root.to_path_buf())),
+                    ..l.clone()
+                },
+                None => l.clone(),
+            })),
+            Screen::Dashboard => Some(Screen::Dashboard),
         };
-        let back: Vec<Screen> = self.0.entries().map(remap_screen).collect();
-        let fwd: Vec<Screen> = self.0.forward_entries().map(remap_screen).collect();
+        let back: Vec<Screen> = self.0.entries().filter_map(screen).collect();
+        let ahead: Vec<Screen> = self.0.forward_entries().filter_map(screen).collect();
         let mut next = History::new();
-        for s in back {
+        for s in back.into_iter().chain(ahead.iter().cloned()) {
             next.push(s);
         }
-        for s in &fwd {
-            next.push(s.clone());
-        }
-        for _ in 0..fwd.len() {
+        for _ in 0..ahead.len() {
             let _ = next.back();
         }
         self.0 = next;
-    }
-
-    pub fn forget_under(&mut self, path: &Path) {
-        self.0
-            .retain(|s| !matches!(s, Screen::Note(v) if v.path.as_path().starts_with(path)));
     }
 
     #[cfg(test)]

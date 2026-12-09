@@ -1,12 +1,11 @@
 use super::dashboard::Dashboard;
 use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
-use super::registry::{
-    all_live_shells, bin, forget_under, live_notebooks, live_shell_at, moved, roots, store,
-};
+use super::registry::{all_live_shells, bin, changed, live_notebooks, live_shell_at, roots, store};
 use super::shown;
 use super::tabs::Key;
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Task, Window};
+use notebook::PathChange;
 use runtime::CanonicalPath;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -193,8 +192,11 @@ async fn move_path_async(
         for nb in live_notebooks(cx) {
             nb.update(cx, |n, cx| _ = n.record_moved(&from, &to, cx));
         }
-        moved(&from, &to, cx);
-        notify_path_moved(&from, &to, cx);
+        let change = PathChange::Moved {
+            from: &from,
+            to: &to,
+        };
+        paths_changed(change, &root, cx);
         rewrite_open_links(&open_shells, &from, &to, home.as_deref(), cx);
         refresh_dashboards(cx);
     });
@@ -315,27 +317,19 @@ pub(super) fn trash_path(root: PathBuf, path: PathBuf, cx: &mut App) -> Task<Res
             for nb in live_notebooks(cx) {
                 nb.update(cx, |n, cx| _ = n.record_removed(&path, cx));
             }
-            forget_under(&path, cx);
-            notify_path_removed(&path, &root, cx);
+            paths_changed(PathChange::Removed(&path), &root, cx);
             refresh_dashboards(cx);
         });
         Ok(())
     })
 }
 
-fn notify_path_moved(from: &Path, to: &Path, cx: &mut App) {
-    for w in cx.windows() {
-        if let Some(frame) = w.downcast::<Frame>() {
-            let _ = frame.update(cx, |f, window, cx| f.on_path_moved(from, to, window, cx));
-        }
-    }
-}
-
-fn notify_path_removed(path: &Path, root: &Path, cx: &mut App) {
+fn paths_changed(change: PathChange, root: &Path, cx: &mut App) {
+    changed(change, cx);
     for w in cx.windows() {
         if let Some(frame) = w.downcast::<Frame>() {
             let _ = frame.update(cx, |f, window, cx| {
-                f.on_path_removed(path, root, window, cx)
+                f.on_path_changed(change, root, window, cx)
             });
         }
     }
@@ -350,14 +344,24 @@ pub(super) fn refresh_dashboards(cx: &mut App) {
 }
 
 impl Frame {
-    pub(super) fn on_path_moved(
+    fn on_path_changed(
         &mut self,
-        from: &Path,
-        to: &Path,
-        _: &mut Window,
+        change: PathChange,
+        root: &Path,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.history.moved(from, to);
+        self.history.changed(change);
+        self.drawer
+            .left_on_note
+            .retain(|_, note| change.follow(note));
+        match change {
+            PathChange::Moved { from, to } => self.follow_move(from, to, cx),
+            PathChange::Removed(path) => self.leave_removed(path, root, window, cx),
+        }
+    }
+
+    fn follow_move(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         match &self.shown {
             Shown::Note(shell) => shell.update(cx, |s, cx| s.on_path_moved(from, to, cx)),
             Shown::Notebook(page) => {
@@ -369,23 +373,16 @@ impl Frame {
         for tree in self.drawer.all_trees() {
             tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
         }
-        for note in self.drawer.left_on_note.values_mut() {
-            if let Some(next) = notebook::remap_path(note, from, to) {
-                *note = next;
-            }
-        }
         cx.notify();
     }
 
-    pub(super) fn on_path_removed(
+    fn leave_removed(
         &mut self,
         path: &Path,
         root: &Path,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.history.forget_under(path);
-        self.drawer.left_on_note.retain(|_, n| !n.starts_with(path));
         let affected = matches!(
             &self.shown,
             Shown::Note(shell) if shell.read(cx).path.as_path().starts_with(path)
