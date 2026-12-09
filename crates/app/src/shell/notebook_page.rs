@@ -101,7 +101,7 @@ impl NotebookPage {
     }
 }
 
-pub(super) const NO_NOTEBOOK: &str = "New notes go to an inbox/ folder in your first notebook. Add a notebook with the + tab at the foot of the spine.";
+pub(super) const NO_NOTEBOOK: &str = "Add a notebook with + to start.";
 
 impl Render for NotebookPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
