@@ -114,12 +114,12 @@ fn a_launch_right_after_quitting_becomes_primary_while_the_old_pipe_drains() {
     let client = runtime::test_support::unread_request(&root);
     assert_eq!(recv(&incoming), Request::Show);
     drop(guard);
-    let closer = std::thread::spawn(move || {
+    let reader = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
-        drop(client);
+        runtime::test_support::read_reply(client)
     });
     let role = SingleInstance::acquire_in(&root, &[]);
-    closer.join().unwrap();
+    assert_eq!(reader.join().unwrap(), "ok\n");
     assert!(matches!(role, InstanceRole::Primary { .. }));
 }
 
