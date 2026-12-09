@@ -51,9 +51,7 @@ impl Frame {
     ) -> Self {
         let shell = new_shell(loaded, caret, window, cx);
         let here = Screen::Note(shell.read(cx).here(cx));
-        let mut frame = Self::showing(Shown::Note(shell), here, window, cx);
-        frame.sync_drawer(window, cx);
-        frame
+        Self::showing(Shown::Note(shell), here, window, cx)
     }
 
     pub fn dashboard(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -62,7 +60,7 @@ impl Frame {
     }
 
     fn showing(shown: Shown, here: Screen, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let frame = Frame {
+        let mut frame = Frame {
             _shown_events: Self::listen(&shown, window, cx),
             shown,
             history: Trail::new(here),
@@ -74,6 +72,7 @@ impl Frame {
             sidebar_works: true,
             about: None,
         };
+        frame.sync_drawer(window, cx);
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
         }
