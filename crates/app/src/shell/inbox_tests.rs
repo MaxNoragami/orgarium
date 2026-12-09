@@ -63,7 +63,7 @@ fn naming(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<(&'static
                 == Some(super::notebook_commands::NEW_NOTE_ID)
         };
         if let Shown::Notebook(page) = &f.shown
-            && page.read(cx).tree.as_ref().is_some_and(editing)
+            && editing(&page.read(cx).tree)
         {
             return Some(("page", page.read(cx).tab.clone(), false));
         }
@@ -83,6 +83,7 @@ fn screen(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> (String, bool) {
                 _ => "Inbox".to_owned(),
             },
             Shown::Note(shell) => shell.read(cx).name(),
+            Shown::Empty(_) => "Inbox".to_owned(),
         };
         (name, f.history.can(Step::Forward))
     })
@@ -256,10 +257,7 @@ fn with_no_notebook_ctrl_n_and_new_note_open_the_inbox_s_page_which_says_why() {
             false => cx.simulate_keystrokes(&press),
         }
         cx.run_until_parked();
-        let page = frame.read_with(cx, |f, cx| match &f.shown {
-            Shown::Notebook(p) => Some((p.read(cx).tab.clone(), p.read(cx).tree.is_some())),
-            _ => None,
-        });
-        assert_eq!(page, Some((Key::Inbox, false)), "{press:?}");
+        let empty = frame.read_with(cx, |f, _| matches!(&f.shown, Shown::Empty(Key::Inbox)));
+        assert!(empty, "{press:?}");
     }
 }

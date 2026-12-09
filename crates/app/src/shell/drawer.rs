@@ -120,6 +120,7 @@ impl Frame {
             }
             Shown::Notebook(page) => return page.read(cx).tab.clone(),
             Shown::Dashboard(_) => return Key::Home,
+            Shown::Empty(tab) => return tab.clone(),
         };
         tab.key().clone()
     }

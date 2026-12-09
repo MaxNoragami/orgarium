@@ -39,7 +39,7 @@ impl Frame {
 
     fn page_tree(&self, tab: &Key, cx: &gpui::App) -> Option<Entity<NotebookTree>> {
         match &self.shown {
-            Shown::Notebook(page) if page.read(cx).tab == *tab => page.read(cx).tree.clone(),
+            Shown::Notebook(page) if page.read(cx).tab == *tab => Some(page.read(cx).tree.clone()),
             _ => None,
         }
     }

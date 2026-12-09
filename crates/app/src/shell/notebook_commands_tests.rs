@@ -44,7 +44,7 @@ pub(super) fn with_page<R>(
     f: impl FnOnce(&mut NotebookTree, &mut gpui::Context<NotebookTree>) -> R,
 ) -> R {
     let tree = frame.read_with(cx, |f, cx| match &f.shown {
-        Shown::Notebook(p) => p.read(cx).tree.clone().unwrap(),
+        Shown::Notebook(p) => p.read(cx).tree.clone(),
         _ => panic!("the window shows no notebook"),
     });
     tree.update(cx, f)
@@ -239,7 +239,7 @@ fn new_note_names_in_place_cancels_on_escape_and_creates_with_title_on_enter() {
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     let tree = frame.read_with(cx, |f, cx| match &f.shown {
-        Shown::Notebook(p) => p.read(cx).tree.clone().unwrap(),
+        Shown::Notebook(p) => p.read(cx).tree.clone(),
         _ => unreachable!(),
     });
     cx.update(|window, cx| tree.update(cx, |p, cx| p.new_note(work.clone(), window, cx)));

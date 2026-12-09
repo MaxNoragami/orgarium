@@ -5,6 +5,7 @@ use super::header::{Control, SwitchFocus};
 use super::history::{Failed, Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
+use super::tabs::Key;
 use super::{GoBack, GoForward, GoHome, NewNote, Quit, SaveNow, Shell, ToggleDrawer, chrome};
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
@@ -19,6 +20,7 @@ pub(super) enum Shown {
     Note(Entity<Shell>),
     Dashboard(Entity<Dashboard>),
     Notebook(Entity<NotebookPage>),
+    Empty(Key),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,6 +93,7 @@ impl Frame {
             ],
             Shown::Dashboard(d) => vec![cx.subscribe_in(d, window, Self::on_dashboard)],
             Shown::Notebook(p) => vec![cx.subscribe_in(p, window, Self::on_notebook)],
+            Shown::Empty(_) => Vec::new(),
         }
     }
 
@@ -242,10 +245,7 @@ impl Frame {
                 return self.open_here(path, how, Some(v.caret), here, window, cx);
             }
             Screen::Dashboard => Shown::Dashboard(cx.new(|cx| Dashboard::new(window, cx))),
-            Screen::Notebook(listing) => {
-                let listing = listing.clone();
-                Shown::Notebook(cx.new(|cx| NotebookPage::new(listing, window, cx)))
-            }
+            Screen::Notebook(listing) => self.page_of(listing.clone(), window, cx),
         };
         self.show(shown, window, cx);
         self.record(how, here, to);
@@ -340,6 +340,7 @@ impl Frame {
             Shown::Note(shell) => Screen::Note(shell.read(cx).here(cx)),
             Shown::Dashboard(_) => Screen::Dashboard,
             Shown::Notebook(page) => Screen::Notebook(page.read(cx).listing(cx)),
+            Shown::Empty(tab) => Screen::Notebook(super::history::Listing::of(tab.clone())),
         }
     }
 
@@ -361,6 +362,7 @@ impl Render for Frame {
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
+            Shown::Empty(tab) => super::notebook_page::empty(tab, cx),
         };
         let below = div()
             .relative()

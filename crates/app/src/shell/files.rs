@@ -1,7 +1,6 @@
 use super::dashboard::Dashboard;
 use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
-use super::notebook_page::NotebookPage;
 use super::registry::{
     all_live_shells, bin, forget_under, live_notebooks, live_shell_at, moved, roots, store,
 };
@@ -362,11 +361,10 @@ impl Frame {
         match &self.shown {
             Shown::Note(shell) => shell.update(cx, |s, cx| s.on_path_moved(from, to, cx)),
             Shown::Notebook(page) => {
-                if let Some(tree) = page.read(cx).tree.clone() {
-                    tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
-                }
+                let tree = page.read(cx).tree.clone();
+                tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
             }
-            Shown::Dashboard(_) => {}
+            Shown::Dashboard(_) | Shown::Empty(_) => {}
         }
         for tree in self.drawer.all_trees() {
             tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
@@ -396,8 +394,10 @@ impl Frame {
             let is_listed = roots(cx).iter().any(|r| r == root);
             let (shown, screen) = if is_listed {
                 let listing = Listing::of(Key::Notebook(root.to_path_buf()));
-                let page = cx.new(|cx| NotebookPage::new(listing.clone(), window, cx));
-                (Shown::Notebook(page), Screen::Notebook(listing))
+                (
+                    self.page_of(listing.clone(), window, cx),
+                    Screen::Notebook(listing),
+                )
             } else {
                 let dash = cx.new(|cx| Dashboard::new(window, cx));
                 (Shown::Dashboard(dash), Screen::Dashboard)

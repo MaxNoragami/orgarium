@@ -139,6 +139,7 @@ impl Frame {
             Shown::Note(shell) => window.focus(&shell.read(cx).page.focus_handle(cx), cx),
             Shown::Dashboard(d) => Dashboard::focus(d, window, cx),
             Shown::Notebook(p) => NotebookPage::focus(p, window, cx),
+            Shown::Empty(_) => {}
         }
         cx.notify();
     }
