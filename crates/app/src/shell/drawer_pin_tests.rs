@@ -1,6 +1,8 @@
 //! The drawer's edge dragged, floating or docked, and the drawer pinned: beside a note, or as the notebook's page.
 use super::drawer_drag::Zone;
-use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, rest, root_of, tab};
+use super::drawer_tests::{
+    away, click, drawer, key, on_spine, page_of, plan, rest, root_of, shown, tab,
+};
 use super::frame::Frame;
 use super::history::Step;
 use super::notebook_page_tests::drawn;
@@ -156,5 +158,13 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
     assert!(
         !drawn(cx, "contract"),
         "Home's page has no notes of its own to contract to"
+    );
+    click(cx, &tab(&work));
+    assert_eq!(page_of(cx), None, "its tab shows the note it was left on");
+    assert_eq!(shown(&shell, cx), plan);
+    assert_eq!(
+        drawer(cx),
+        (true, true),
+        "still contracted, the drawer beside it"
     );
 }
