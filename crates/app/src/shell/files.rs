@@ -31,11 +31,14 @@ fn create_named_note(
     cx: &mut App,
 ) -> Task<Result<PathBuf, String>> {
     let made = runtime::spawn_io(cx, move || {
-        let (path, _) = runtime::create_named_note(&dir, &name)?;
-        CanonicalPath::resolve(&path).map_err(|e| e.to_string())
+        let (path, text) = runtime::create_named_note(&dir, &name)?;
+        let below_title = text.find('\n').map_or(text.len(), |at| at + 1);
+        let canon = CanonicalPath::resolve(&path).map_err(|e| e.to_string())?;
+        Ok::<_, String>((canon, below_title))
     });
     cx.spawn(async move |cx| {
-        let canon = made.await?;
+        let (canon, caret) = made.await?;
+        cx.update(|cx| super::registry::opened(&canon, caret, cx));
         let path = canon.into_path_buf();
         refresh_indexed(Some(&root), vec![path.clone()], cx).await;
         Ok(path)
