@@ -195,9 +195,9 @@ The drawer has three sizes, and each control moves it one step:
 |------------------+------------------------------------------------------------------+-------------------------------------------------------|
 | Floating         | the pointer on the spine or the sidebar button, or a tab         | the pointer going away, or Escape                     |
 | Docked by a note | the sidebar button or Ctrl+\ beside a note                         | the sidebar button again, or its divider dragged left |
-| The book's page  | the expand button, its edge dragged right, or its tab clicked again | the contract button, back to a note with it docked   |
+| The book's page  | the expand button, its edge dragged right, or its tab clicked again | the contract button, back to a note, docked if pinned |
 
-A page is the drawer at full width with no note beside it. So no drawer ever opens over a page, the sidebar button does nothing there, and showing a page pins. A tab's page contracts to the note opened last under that tab, which is the note it was expanded from if it was; its button names the note. With no note opened under it yet there is nothing to contract to, and no button; Home has no notes of its own, so its page has none either.
+A page is the drawer at full width with no note beside it. So no drawer ever opens over a page, and the sidebar button does nothing there. A page leaves the drawer pinned or unpinned as it was, so back beside a note it docks only if it was pinned. A tab's page contracts to the note opened last under that tab, which is the note it was expanded from if it was; its button names the note. With no note opened under it yet there is nothing to contract to, and no button; Home has no notes of its own, so its page has none either.
 
 Beside a note, unpinned, the drawer floats, a card over the page: flush with the spine, where its tab runs into it, and on its other sides inset from the window's edges, rounded, outlined, and shadowed, fading in and out.
 
@@ -208,9 +208,9 @@ Beside a note, unpinned, the drawer floats, a card over the page: flush with the
 
 The sidebar button, left of Back, or Ctrl+\, pins and unpins beside a note. The button does not stay pressed: it is drawn once over the headers, so it stays one button as the drawer comes and goes.
 
-- Beside a note, it pins the drawer, docked, flat, level with the page; it stays while the window moves between notes. Pressed again, it unpins.
+- Beside a note, it pins the drawer, docked, flat, level with the page; it stays while the window moves between notes and pages, and is kept for the next launch. Pressed again, it unpins.
 - On a page, it does nothing.
-- Pinned, a click on another tab shows that tab as it was left: the note it was left on, with the drawer docked beside it, or its page. Beside a note, its own tab opens its page. A note opened from a page shows with the drawer docked beside it.
+- Pinned, a click on another tab shows that tab as it was left: the note it was left on, with the drawer docked beside it, or its page. Beside a note, its own tab opens its page. A note opened from a page shows with the drawer docked beside it. Unpinned, a tab clicked on a page shows its page, and a note opened from a page shows alone.
 - A window narrower than 640 px docks none: there, pinning beside a note opens the drawer floating with the keys.
 
 The drawer's edge, floating or docked, drags its width, and the drawer shows the columns that width has room for: for a tab of one notebook the title alone, then Modified from 380 px, Tags from 540 px, and Folder in the list from 700 px; for Home, and a view over several notebooks, the title, then Modified, Notebook, and Tags at the same widths. Past a point, letting go does more, and the drawer says what while the pointer is there, and says nothing again once it is back:
