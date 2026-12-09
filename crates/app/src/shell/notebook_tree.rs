@@ -152,7 +152,12 @@ impl NotebookTree {
             l.set_columns(columns(view), cx);
         });
         let within = page.list.read(cx).focus_handle();
-        page._blur = Some(cx.on_focus_out(&within, window, |p, _, _, cx| p.back_to_current(cx)));
+        let blur = cx.on_focus_out(&within, window, |p, _, window, cx| {
+            if window.is_window_active() {
+                p.back_to_current(cx);
+            }
+        });
+        page._blur = Some(blur);
         page.show(cx);
         page
     }
