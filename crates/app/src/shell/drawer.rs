@@ -6,8 +6,8 @@
 //!
 //! Pinned, by the sidebar button or Ctrl+\\, the notebook's view always shows: docked beside a note, or as the
 //! notebook's page when no note shows. Then a click on another tab opens that notebook as it was left, its page or
-//! its note with the drawer docked; on its own tab, its page. The pointer opens nothing. Reaching a notebook's page
-//! pins. Its edge drags its width, and dragged far, into the page or out of the dock (`drawer_drag`).
+//! its note with the drawer docked, and the note's own tab keeps the note. The pointer opens nothing. Reaching a
+//! notebook's page pins. Its edge drags its width, and dragged far, into the page or out of the dock (`drawer_drag`).
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::drawer_drag::Drag;
 use super::frame::{Frame, Move, Shown};
@@ -232,7 +232,8 @@ impl Frame {
         match event {
             DashboardEvent::Open(paths) => {
                 if let Some(path) = paths.first() {
-                    self.open_here_from_drawer(path.clone(), window, cx);
+                    let tab = self.drawer.chosen.clone();
+                    self.open_here_from(path.clone(), tab, window, cx);
                 }
             }
             DashboardEvent::Lock(true) => self.lock_drawer(),
@@ -240,14 +241,15 @@ impl Frame {
         }
     }
 
-    /// Open the note at `path` in place of what the window shows, as a link does.
-    fn open_here_from_drawer(
+    /// Open the note at `path`, from `tab`, in place of what the window shows, as a link does.
+    fn open_here_from(
         &mut self,
         path: PathBuf,
+        tab: Key,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.drawer.from = Some((path.clone(), self.drawer.chosen.clone()));
+        self.drawer.from = Some((path.clone(), tab));
         match self.shell().cloned() {
             Some(shell) => shell.update(cx, |s, cx| s.open(path, window, cx)),
             None => self.open_note(path, window, cx),
@@ -277,7 +279,10 @@ impl Frame {
             let there = there.await;
             let _ = this.update_in(cx, |f, window, cx| match (there, f.shell().cloned()) {
                 (false, _) => _ = tree.update(cx, |t, cx| t.gone(&path, cx)),
-                (true, _) => f.open_here_from_drawer(path, window, cx),
+                (true, _) => {
+                    let tab = f.drawer.chosen.clone();
+                    f.open_here_from(path, tab, window, cx)
+                }
             });
         })
         .detach();
@@ -346,13 +351,17 @@ impl Frame {
         self.on_page() || (self.drawer.pinned && self.docks(window))
     }
 
-    /// A click on `tab`. Pinned, it opens that tab as it was left: the note it was left on, or its page. Unpinned,
-    /// the drawer shows that tab, opening if it is not shown; if it shows that tab already, its page opens.
+    /// A click on `tab`. Pinned, it opens that tab as it was left: the note it was left on, or its page; docked
+    /// beside a note, the note's own tab keeps it. Unpinned, the drawer shows that tab, opening if it is not shown;
+    /// if it shows that tab already, its page opens.
     pub(super) fn toggle_tab(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
-        let left_on_note =
-            self.drawer.pinned && self.drawer.left_on_note.contains(tab) && self.lit(cx) != *tab;
+        let lit = self.lit(cx) == *tab;
+        if lit && self.docks(window) {
+            return;
+        }
+        let left_on_note = self.drawer.pinned && !lit && self.drawer.left_on_note.contains(tab);
         if let Some(note) = left_on_note.then(|| self.latest_note(tab, cx)).flatten() {
-            return self.open_note(note, window, cx);
+            return self.open_here_from(note, tab.clone(), window, cx);
         }
         let showing = self.drawer_shown(window) && self.drawer.chosen == *tab;
         if self.drawer.pinned || self.on_page() || showing {
