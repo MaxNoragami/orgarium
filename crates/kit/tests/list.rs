@@ -273,6 +273,10 @@ fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAp
 fn marked(cx: &mut VisualTestContext, name: &str) -> bool {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+    marked_now(cx, name)
+}
+
+fn marked_now(cx: &mut VisualTestContext, name: &str) -> bool {
     cx.update(|_, cx| {
         cx.global::<Controls>()
             .marks
@@ -296,6 +300,35 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
         selected(&h, cx).as_deref(),
         Some("a"),
         "and the list still knows which"
+    );
+}
+
+#[gpui::test]
+fn a_row_selected_to_name_it_is_marked_in_the_first_frame_that_draws_its_field(
+    cx: &mut TestAppContext,
+) {
+    let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
+    cx.update(|window, cx| {
+        let elsewhere = cx.focus_handle();
+        window.focus(&elsewhere, cx);
+    });
+    assert!(!marked(cx, "row-b"));
+    h.update_in(cx, |h, window, cx| {
+        h.list.update(cx, |l, cx| {
+            l.select(&"b".into(), cx);
+            l.edit(
+                "b".into(),
+                "",
+                ui_kit::Hint::new("Name", "rename", "keep"),
+                window,
+                cx,
+            );
+        })
+    });
+    cx.run_until_parked();
+    assert!(
+        marked_now(cx, "row-b"),
+        "not a frame later, which may wait for the caret to blink"
     );
 }
 
