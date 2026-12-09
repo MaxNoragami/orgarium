@@ -229,8 +229,10 @@ fn the_drawer_s_list_comes_from_the_side_of_the_tab_clicked_and_back_on_its_note
         "personal is below work: from below"
     );
     click(cx, &tab(&work));
-    assert_eq!(page_of(cx).as_deref(), Some("work"));
+    assert_eq!(drawer(cx), (true, true), "back on work's note");
     assert_eq!(rise(cx), Ordering::Less, "work is above: from above");
+    click(cx, "drawer-notebook");
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
     click(cx, "contract");
     assert_eq!(drawer(cx), (true, true), "docked beside work's note");
     let back = "back on the notebook it showed, no tab between: in place";
