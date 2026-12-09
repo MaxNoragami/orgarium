@@ -49,6 +49,7 @@ mod notebook_tree;
 #[cfg(test)]
 mod notebook_tree_tests;
 mod notebooks;
+mod quit;
 mod recent_notes;
 #[cfg(test)]
 mod recent_tests;
