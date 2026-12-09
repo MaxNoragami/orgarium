@@ -70,6 +70,8 @@ mod spine_menu;
 mod spine_tests;
 mod tabs;
 #[cfg(test)]
+mod tabs_tests;
+#[cfg(test)]
 mod tests;
 pub mod ui_state;
 #[cfg(test)]
