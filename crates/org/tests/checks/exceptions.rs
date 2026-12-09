@@ -1,12 +1,7 @@
-//! Where we read Org differently from Emacs on purpose: each exception rewrites only the odd construct, before both sides read the text.
-//!
-//! `docs/org-rules.org` gives the reading behind each one.
 use org_model::{Block, BlockKind, LiteralKind};
 
-/// An exception: its name, and how it rewrites one block's source given the block before it.
 type Rewrite = fn(&Block, Option<&Block>, &str) -> Option<String>;
 
-/// Every exception, in the order they apply.
 pub const EXCEPTIONS: &[(&str, Rewrite)] = &[
     ("a link description that starts with ]", link_bracket),
     ("priority cookies we do not read", unread_priority),
@@ -31,7 +26,6 @@ pub const EXCEPTIONS: &[(&str, Rewrite)] = &[
     ),
 ];
 
-/// `doc` with every exception applied, for both readers, until none changes it.
 pub fn normalize(doc: &str) -> String {
     let mut doc = doc.replace('\r', "");
     for _ in 0..8 {
@@ -44,7 +38,6 @@ pub fn normalize(doc: &str) -> String {
     doc
 }
 
-/// `doc` with every exception applied once.
 fn round(doc: &str) -> String {
     let doc = clock_lines(&loose_timestamps(&uppercase_fn(&script_commands(doc))));
     let read = org_syntax::parse(&doc);
@@ -66,7 +59,6 @@ fn round(doc: &str) -> String {
     out
 }
 
-/// The heading line `source`, and the parts we read in it.
 fn heading_line(b: &Block, source: &str) -> Option<(String, org_syntax::HeadingParts)> {
     let BlockKind::Heading(h) = &b.kind else {
         return None;
@@ -76,7 +68,6 @@ fn heading_line(b: &Block, source: &str) -> Option<(String, org_syntax::HeadingP
     Some((line, parts))
 }
 
-/// Org 9.8 finds `[#A]` anywhere in a title and drops the text before it.
 fn unread_priority(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     let (line, parts) = heading_line(b, source)?;
     let ours = parts.priority.map(|p| p.start);
@@ -90,7 +81,6 @@ fn unread_priority(b: &Block, _: Option<&Block>, source: &str) -> Option<String>
     (last > 0).then(|| format!("{out}{}\n", &line[last..]))
 }
 
-/// We read `:a::b:` as text, Org as the tags `a` and `b`.
 fn empty_tag(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     let (line, parts) = heading_line(b, source)?;
     let token_start = line.trim_end().rfind([' ', '\t'])? + 1;
@@ -101,7 +91,6 @@ fn empty_tag(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     (odd && token.contains("::")).then_some(fixed)
 }
 
-/// We read a planning line only with a date and the words in capitals; Org also without a date and in any case.
 fn planning_as_text(b: &Block, before: Option<&Block>, source: &str) -> Option<String> {
     let after_heading = before.is_some_and(|p| matches!(p.kind, BlockKind::Heading(_)));
     let word = source.trim_start().to_ascii_uppercase();
@@ -112,7 +101,6 @@ fn planning_as_text(b: &Block, before: Option<&Block>, source: &str) -> Option<S
         .then(|| format!("x{source}"))
 }
 
-/// We read a line starting `CLOCK:` as a clock; Org reads one in any case that has a clock time or a duration.
 fn clock_lines(doc: &str) -> String {
     let mut out = String::with_capacity(doc.len());
     for line in doc.split_inclusive('\n') {
@@ -129,7 +117,7 @@ fn clock_lines(doc: &str) -> String {
     out
 }
 
-/// Whether `rest`, after `CLOCK:`, is a clock time with an optional end and duration, or a duration, as `org-element-clock-line-re` reads it.
+/// As `org-element-clock-line-re`.
 fn org_clock(rest: &str) -> bool {
     let rest = rest.trim_end_matches(['\n', ' ', '\t']);
     let spaced = rest.starts_with([' ', '\t']);
@@ -161,7 +149,6 @@ fn org_clock(rest: &str) -> bool {
     }
 }
 
-/// We read `#+begin:` to a line starting `#+end:` as a dynamic block; Org needs a name and a bare `#+end:`.
 fn odd_dynamic_block(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     let BlockKind::Literal(l) = &b.kind else {
         return None;
@@ -174,7 +161,6 @@ fn odd_dynamic_block(b: &Block, _: Option<&Block>, source: &str) -> Option<Strin
     (l.kind == LiteralKind::Dynamic && (nameless || !bare_end)).then(|| format!("x{source}"))
 }
 
-/// Org reads `:END:` followed by `:END:` as a drawer named END; we read text.
 fn end_drawer(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     let first = source.trim_start();
     let end = first
@@ -183,7 +169,6 @@ fn end_drawer(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     (end && !matches!(b.kind, BlockKind::Drawer(_))).then(|| format!("x{source}"))
 }
 
-/// Org reads `#+::x` as a keyword named `:`, and `#+:[fn:e]` as one named `:[fn`, also where it ends a paragraph; we read text.
 fn colon_keyword(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     let text = matches!(
         b.kind,
@@ -208,7 +193,6 @@ fn colon_keyword(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// We read `#+begin: x` with no `#+end:` as a keyword; Org reads an unclosed block opener as a paragraph.
 fn unclosed_begin_keyword(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     let BlockKind::Keyword(k) = &b.kind else {
         return None;
@@ -219,7 +203,6 @@ fn unclosed_begin_keyword(b: &Block, _: Option<&Block>, source: &str) -> Option<
         .then(|| format!("x{source}"))
 }
 
-/// We end a paragraph at a line that starts like a block, a LaTeX environment, a drawer or a footnote; Org only when that element is complete.
 fn paragraph_split(b: &Block, before: Option<&Block>, source: &str) -> Option<String> {
     let follows = before.is_some_and(|p| {
         matches!(
@@ -231,14 +214,12 @@ fn paragraph_split(b: &Block, before: Option<&Block>, source: &str) -> Option<St
     (follows && paragraph).then(|| format!("\n{source}"))
 }
 
-/// Org reads `[[a][]]]` as a link described by `]`; we read text, as the description ends at the first `]]`.
 fn link_bracket(_: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     source
         .contains("][]")
         .then(|| source.replace("][]", "] []"))
 }
 
-/// Org reads `d_x\a{}`, `d_http:/x` and `d_{{{m}}}` as subscripts, which we don't read; a space after `_` or `^` makes both read text.
 fn script_commands(doc: &str) -> String {
     let mut out = String::with_capacity(doc.len());
     let mut last = None;
@@ -265,7 +246,6 @@ fn script_commands(doc: &str) -> String {
     out
 }
 
-/// Org reads `[FN:1]` as a footnote too; we read only `[fn:`, so both read it in lower case.
 fn uppercase_fn(doc: &str) -> String {
     let mut out = String::with_capacity(doc.len());
     let mut rest = doc;
@@ -281,7 +261,6 @@ fn uppercase_fn(doc: &str) -> String {
     out + rest
 }
 
-/// Org reads any `<2026-02-30 x]` as a date; we read only real dates, and keep the rest as text.
 fn loose_timestamps(doc: &str) -> String {
     let mut out = String::with_capacity(doc.len());
     let mut rest = doc;
@@ -299,7 +278,7 @@ fn loose_timestamps(doc: &str) -> String {
     out + rest
 }
 
-/// Whether `s` starts as `org-ts-regexp-both` reads a timestamp: a bracket, `YYYY-MM-DD`, anything on the line, and a closing bracket.
+/// As `org-ts-regexp-both`.
 fn loose_date(s: &str) -> bool {
     let b = s.as_bytes();
     let digits =

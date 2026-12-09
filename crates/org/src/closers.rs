@@ -1,18 +1,12 @@
-//! Finding the closing delimiters of inline objects. Each search is remembered
-//! and reused by every opener before the closer, so a long line is scanned in
-//! linear time, not quadratic.
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// Deeper contents read as text. Emacs stops at `max-lisp-eval-depth` near 200 nested footnotes.
+/// Emacs stops at `max-lisp-eval-depth` near 200 nested footnotes.
 pub(crate) const MAX_DEPTH: usize = 100;
 
 pub(crate) struct Text<'a> {
     root: &'a str,
-    /// For each closer, its last search: where it started, and where it found
-    /// the closer, or `None` if nowhere after.
     found: Vec<(Closer, usize, Option<usize>)>,
-    /// Per opening bracket kind, open offset to its paired close.
     pairs: Vec<(u8, HashMap<usize, usize>)>,
 }
 
@@ -45,7 +39,6 @@ impl<'a> Text<'a> {
         }
     }
 
-    /// Reuses the last answer when no closer can lie between.
     fn first(
         &mut self,
         key: Closer,
@@ -78,15 +71,12 @@ impl<'a> Text<'a> {
     }
 }
 
-/// One object's contents; its closers come from the whole text it lies in.
 pub(crate) struct Source<'t, 'a> {
     pub(crate) s: &'a str,
     base: usize,
     pub(crate) depth: usize,
     text: &'t mut Text<'a>,
-    /// Where a path continuing from each offset may last end, as `link::plain_path_end` reads it.
     pub(crate) tails: HashMap<usize, Option<usize>>,
-    /// The last plain path run's end, and its last character that may end a path.
     pub(crate) run_ok: Option<(usize, Option<usize>)>,
 }
 
@@ -150,7 +140,7 @@ impl<'a> Source<'_, 'a> {
         self.local(found, 1).or(last)
     }
 
-    /// Closing `>` of an angle link whose path starts at `from`, as `org-link-angle-re` reads it.
+    /// As `org-link-angle-re`.
     pub(crate) fn angle_close(&mut self, from: usize) -> Option<usize> {
         let gfrom = self.base + from;
         let found = self.text.first(Closer::AngleEnd, gfrom, |s| {
@@ -178,7 +168,7 @@ impl<'a> Source<'_, 'a> {
         (self.s.as_bytes()[at] == b'>').then_some(at)
     }
 
-    /// Counts only this kind of bracket, as `org-element--parse-paired-brackets` does.
+    /// As `org-element--parse-paired-brackets`: only this kind of bracket counts.
     pub(crate) fn pair(&mut self, at: usize, open: u8) -> Option<usize> {
         if self.s.as_bytes().get(at) != Some(&open) {
             return None;
@@ -209,7 +199,6 @@ fn pairs(b: &[u8], open: u8) -> HashMap<usize, usize> {
     out
 }
 
-/// Bytes the look-aheads read, counted in tests.
 pub(crate) mod work {
     #[cfg(test)]
     thread_local! {
@@ -236,7 +225,6 @@ mod tests {
         BYTES.with(|b| b.get())
     }
 
-    /// Shapes that each once read quadratically.
     fn shapes(n: usize) -> Vec<(&'static str, String)> {
         let repeated = [
             "{{{m( ",

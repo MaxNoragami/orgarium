@@ -1,22 +1,16 @@
-//! Heading lines, read as `org-element-headline-parser` reads them.
+//! As `org-element-headline-parser`.
 use org_model::Heading;
 use std::ops::Range;
 
-/// Where the parts of a heading line are, as byte offsets into the line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeadingParts {
     pub keyword: Option<Range<usize>>,
-    /// `[#A]`, with its brackets.
     pub priority: Option<Range<usize>>,
-    /// The title without the spaces around it.
     pub title: Range<usize>,
-    /// `:a:b:`, with its colons.
     pub tags: Option<Range<usize>>,
-    /// Where the trailing whitespace starts.
     pub tail: usize,
 }
 
-/// The parts of `line`, a heading of `level` stars without its newline.
 pub fn heading_parts(line: &str, level: usize, is_keyword: impl Fn(&str) -> bool) -> HeadingParts {
     let blank = |at: usize| line.len() - line[at..].trim_start_matches([' ', '\t']).len();
     let mut i = blank(level);
@@ -53,7 +47,6 @@ pub fn heading_parts(line: &str, level: usize, is_keyword: impl Fn(&str) -> bool
     }
 }
 
-/// Whether `[#text]` holds a priority Org reads: a letter in either case, or a number from 0 to 64.
 pub fn priority_text(text: &str) -> bool {
     org_model::Priority::parse(text).is_some()
 }
@@ -67,7 +60,6 @@ fn is_tags(token: &str) -> bool {
             .all(|t| !t.is_empty() && t.chars().all(|c| c.is_alphanumeric() || "_@#%".contains(c)))
 }
 
-/// A heading of `level` stars whose line is not read yet.
 pub fn unread(level: usize) -> Heading {
     Heading {
         level,

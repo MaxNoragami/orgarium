@@ -1,10 +1,9 @@
-//! Objects Org reads as one piece with no objects inside: export snippets, macros, inline Babel calls and inline source blocks. The parser keeps them as text, but nothing inside them is read as an object.
 use crate::closers::{Source, work};
 use crate::inline::{Found, prev_char};
 use crate::link::joins_latin_word;
 use crate::spans::Opaque;
 
-/// `@@backend:value@@`: its value runs to the next `@@`, across lines, as `org-element-export-snippet-parser` reads it.
+/// As `org-element-export-snippet-parser`.
 pub(crate) fn export_snippet(src: &mut Source, i: usize) -> Option<Found> {
     let rest = &src.s[i..];
     let after = rest.strip_prefix("@@")?;
@@ -21,7 +20,7 @@ pub(crate) fn export_snippet(src: &mut Source, i: usize) -> Option<Found> {
     Some(Found::Opaque(Opaque::ExportSnippet, end + 2))
 }
 
-/// `{{{name}}}` or `{{{name(args)}}}`, as `org-element-macro-parser` reads it: the name is an ASCII letter, then letters, digits, `-` and `_`, and the arguments run to the first `)}}}`, across lines.
+/// As `org-element-macro-parser`.
 pub(crate) fn macro_call(src: &mut Source, i: usize) -> Option<Found> {
     let rest = &src.s[i..];
     let after = rest.strip_prefix("{{{")?;
@@ -43,7 +42,7 @@ pub(crate) fn macro_call(src: &mut Source, i: usize) -> Option<Found> {
     Some(Found::Opaque(Opaque::Macro, 3 + name + len))
 }
 
-/// `call_name[header](args)[header]` at `s[i..]`, as `org-element-inline-babel-call-parser` reads it, or `src_lang[header]{body}`, as `org-element-inline-src-block-parser` does: at a word start, with brackets that pair up, across lines.
+/// As `org-element-inline-babel-call-parser` and `org-element-inline-src-block-parser`.
 pub(crate) fn babel(src: &mut Source, i: usize) -> Option<Found> {
     let s = src.s;
     let rest = &s[i..];

@@ -1,19 +1,14 @@
-//! Inline Org objects with their places in the source: what the page
-//! draws over the text (a date as a pill, emphasis delimiters hidden
-//! away from the caret), found by the same scanner the parser uses.
 use crate::closers::{MAX_DEPTH, Source, Text};
 use crate::inline::{Found, Scope, object_at};
 use org_model::{AtomKind, MarkKind};
 use std::ops::Range;
 
-/// An inline object at `range` of the text it was found in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     pub range: Range<usize>,
     pub kind: SpanKind,
 }
 
-/// An object Org reads with no objects inside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opaque {
     ExportSnippet,
@@ -25,10 +20,7 @@ pub enum Opaque {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpanKind {
     Opaque(Opaque),
-    /// Drawn as one thing: a date, a plain link, math, an entity.
     Atom(AtomKind),
-    /// Text with a style, between delimiters: `inner` is the text, the
-    /// rest of `range` its delimiters (or a link's target).
     Mark {
         kind: MarkKind,
         inner: Range<usize>,
@@ -36,14 +28,13 @@ pub enum SpanKind {
     },
 }
 
-/// Inline objects in `s`, outermost first, offsets into `s`.
 pub fn spans(s: &str) -> Vec<Span> {
     let mut out = Vec::new();
     scan(&mut Text::new(s).source(), 0, Scope::Text, &mut out);
     out
 }
 
-/// Inline objects in a table cell's text `s`, as `spans` finds them, without the inline Babel calls and source blocks Org leaves out of cells.
+/// Org leaves inline Babel calls and source blocks out of cells.
 pub fn cell_spans(s: &str) -> Vec<Span> {
     let mut out = Vec::new();
     scan(&mut Text::new(s).source(), 0, Scope::Cell, &mut out);

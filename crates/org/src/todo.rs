@@ -1,7 +1,6 @@
-//! TODO states, declared by `#+TODO:` style keywords as `org-set-regexps-and-options` reads them.
+//! As `org-set-regexps-and-options`.
 use org_model::{Block, BlockKind, Document, DrawerBody, Keyword, LiteralKind};
 
-/// `word` without a trailing `(…)` key and logging suffix, as `WAIT` from `WAIT(w@/!)`.
 pub fn todo_name(word: &str) -> &str {
     match word.find('(') {
         Some(open) if word.len() - open >= 2 && word.ends_with(')') => &word[..open],
@@ -9,7 +8,6 @@ pub fn todo_name(word: &str) -> &str {
     }
 }
 
-/// The open and done states of one `#+TODO:` value: done after the first `|`, or else the last word.
 pub fn todo_line(value: &str) -> (Vec<String>, Vec<String>) {
     let words: Vec<&str> = value.split_whitespace().collect();
     let names = |ws: &[&str]| -> Vec<String> {
@@ -33,7 +31,6 @@ pub fn todo_line(value: &str) -> (Vec<String>, Vec<String>) {
     (open, done)
 }
 
-/// The `#+TODO:`, `#+SEQ_TODO:` and `#+TYP_TODO:` keywords among `blocks` and inside their dynamic blocks and drawers, in order.
 pub fn todo_declarations(blocks: &[Block]) -> Vec<Keyword> {
     let mut out = Vec::new();
     for b in blocks {
@@ -61,7 +58,6 @@ fn declares(k: &Keyword) -> bool {
         .any(|t| k.key.eq_ignore_ascii_case(t))
 }
 
-/// The declarations in `text`, the body of a dynamic block or a drawer, read as the blocks it holds.
 fn inside(text: &str, out: &mut Vec<Keyword>) {
     if !text.to_ascii_lowercase().contains("todo:") {
         return;
@@ -75,7 +71,7 @@ fn inside(text: &str, out: &mut Vec<Keyword>) {
     out.extend(todo_declarations(&doc.blocks));
 }
 
-/// TODO states: the open ones, the done ones, and all of them in the order Org reads the declarations: every `#+TYP_TODO:` line, then every `#+TODO:`, then every `#+SEQ_TODO:`, each in file order.
+/// Org reads every `#+TYP_TODO:`, then `#+TODO:`, then `#+SEQ_TODO:`, each in file order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TodoKeywords {
     pub open: Vec<String>,
@@ -84,7 +80,6 @@ pub struct TodoKeywords {
 }
 
 impl TodoKeywords {
-    /// The states the document declares, or TODO and DONE when it declares none.
     pub fn of(doc: &Document) -> Self {
         Self::declared(&doc.blocks).unwrap_or_else(|| Self {
             open: vec!["TODO".into()],
@@ -93,7 +88,6 @@ impl TodoKeywords {
         })
     }
 
-    /// The states the declarations among `blocks` give, or `None` without any; an empty one gives none.
     pub fn declared(blocks: &[Block]) -> Option<Self> {
         let declarations = todo_declarations(blocks);
         if declarations.is_empty() {
@@ -116,12 +110,11 @@ impl TodoKeywords {
         Some(Self { open, done, order })
     }
 
-    /// Every state, in declaration order.
     pub fn words(&self) -> Vec<String> {
         self.order.clone()
     }
 
-    /// The state after `current` in declaration order, across every declaration, then none, as `org-todo` with `right` and `left` cycles.
+    /// As `org-todo` with `right` and `left`.
     pub fn next(&self, current: Option<&str>, forward: bool) -> Option<String> {
         let all: Vec<&String> = self.order.iter().collect();
         let at = current.and_then(|c| all.iter().position(|k| *k == c));

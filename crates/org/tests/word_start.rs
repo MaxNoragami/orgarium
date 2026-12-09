@@ -1,4 +1,4 @@
-//! Where a plain link, an inline source block and an inline call start, against what Org reads after a sample of characters from many scripts, recorded in `word_start.txt` by `word_start.el`.
+//! Recorded in `word_start.txt` by `word_start.el`.
 use org_model::MarkKind;
 use org_syntax::spans::{Opaque, Span, SpanKind, spans};
 
@@ -9,7 +9,6 @@ fn starts(spans: &[Span], at: usize, kind: &dyn Fn(&SpanKind) -> bool) -> bool {
     })
 }
 
-/// Whether we read an object `kind` accepts right after `c` in `a {c}{tail}`, as the generator asks Org.
 fn found(c: char, tail: &str, kind: &dyn Fn(&SpanKind) -> bool) -> bool {
     let s = format!("a {c}{tail}\n");
     starts(&spans(&s), 2 + c.len_utf8(), kind)
