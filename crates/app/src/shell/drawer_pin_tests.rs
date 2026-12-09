@@ -1,13 +1,12 @@
 //! The drawer's edge dragged, floating or docked, and the drawer pinned: beside a note, or as the notebook's page.
 use super::drawer_drag::Zone;
-use super::drawer_tests::{
-    away, click, drawer, key, on_spine, page_of, plan, rest, root_of, shown, tab,
-};
+use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, rest, root_of, tab};
 use super::frame::Frame;
 use super::history::Step;
 use super::notebook_page_tests::drawn;
 use super::tests::{app, frame, real, step_key, under};
 use gpui::{Modifiers, VisualTestContext, px};
+use std::path::PathBuf;
 use ui_kit::Controls;
 
 /// The drawer's edge dragged to `x` across the window, without letting go.
@@ -23,6 +22,13 @@ fn let_go(cx: &mut VisualTestContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(500));
     cx.run_until_parked();
+}
+
+/// The note the window shows, if it shows one.
+fn note(cx: &mut VisualTestContext) -> Option<PathBuf> {
+    frame(cx).read_with(cx, |f: &Frame, cx| {
+        Some(f.shell()?.read(cx).path.as_path().to_path_buf())
+    })
 }
 
 /// What letting go would do now, as the drawer says it.
@@ -160,11 +166,44 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
         "Home's page has no notes of its own to contract to"
     );
     click(cx, &tab(&work));
-    assert_eq!(page_of(cx), None, "its tab shows the note it was left on");
-    assert_eq!(shown(&shell, cx), plan);
+    let left_on = "its tab shows the note it was left on";
+    assert_eq!(note(cx), Some(plan), "{left_on}");
     assert_eq!(
         drawer(cx),
         (true, true),
         "still contracted, the drawer beside it"
     );
+}
+
+#[test]
+fn pinned_tabs_move_between_the_notes_their_notebooks_were_left_on_and_the_lit_tab_keeps_its_note()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let (plan, personal) = (
+        under(&work, "meetings/plan.org"),
+        root_of(&work).join("personal"),
+    );
+    let ideas = under(&personal, "ideas.org");
+    cx.simulate_keystrokes(key());
+    click(cx, &tab(&personal));
+    let row = format!("row-{}", runtime::encode_path(&ideas));
+    let at = cx.update(|_, cx| Controls::get(cx, &row)).unwrap();
+    cx.simulate_click(at.center(), Modifiers::none());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(note(cx).as_ref(), Some(&ideas));
+    click(cx, &tab(&work));
+    assert_eq!(
+        note(cx),
+        Some(plan),
+        "from a note, another notebook's tab shows its note"
+    );
+    assert_eq!(drawer(cx), (true, true));
+    click(cx, &tab(&personal));
+    assert_eq!(note(cx).as_ref(), Some(&ideas), "and back");
+    click(cx, &tab(&personal));
+    assert_eq!(note(cx), Some(ideas), "the lit tab keeps its note");
+    assert_eq!(drawer(cx), (true, true), "with the drawer beside it");
 }
