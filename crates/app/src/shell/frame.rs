@@ -201,7 +201,7 @@ impl Frame {
             return;
         };
         let tab = page.read(cx).tab.clone();
-        self.open_from(path.clone(), tab, window, cx);
+        self.open_here_from(path.clone(), tab, window, cx);
     }
 
     /// Back or Forward, to whatever the window showed there.

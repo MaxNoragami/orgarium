@@ -5,9 +5,9 @@
 //! click on the tab of the one it shows opens that notebook's page.
 //!
 //! Pinned, by the sidebar button or Ctrl+\\, the notebook's view always shows: docked beside a note, or as the
-//! notebook's page when no note shows. Then a click on a tab opens that notebook's page, and the pointer opens
-//! nothing. Reaching a notebook's page pins. Its edge drags its width, and dragged far, into the page or out of the
-//! dock (`drawer_drag`).
+//! notebook's page when no note shows. Then a click on another tab opens that notebook as it was left, its page or
+//! its note with the drawer docked, and the note's own tab keeps the note. The pointer opens nothing. Reaching a
+//! notebook's page pins. Its edge drags its width, and dragged far, into the page or out of the dock (`drawer_drag`).
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::drawer_drag::Drag;
 use super::frame::{Frame, Move, Shown};
@@ -21,7 +21,7 @@ use gpui::{
 };
 use notebook::Scope;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -47,6 +47,8 @@ pub(super) struct Drawer {
     pub chosen: Key,
     /// The note opened from the drawer last, and the tab it was opened from.
     pub from: Option<(PathBuf, Key)>,
+    /// The notebooks last left showing a note, not their page.
+    left_on_note: HashSet<Key>,
     /// Shown floating over the page.
     pub open: bool,
     /// Opened by the pointer or a tab: it goes once the pointer is away from the spine and the drawer.
@@ -70,8 +72,11 @@ pub(super) struct Drawer {
     pub spine: Area,
     pub button: Area,
     pub(super) hover: Option<Task<()>>,
-    /// Which way the tree comes in when the book shown changes: from below, or from above if negative.
+    /// Which way the tree comes in when the book shown changes: from below, or from above if negative; in place,
+    /// fading, when it comes back on the same book.
     pub rise: f32,
+    /// Whether the drawer was drawn last frame.
+    pub drawn: Cell<bool>,
     pub focus: FocusHandle,
     _events: Vec<Subscription>,
 }
@@ -84,6 +89,7 @@ impl Drawer {
             home: None,
             chosen: Key::Home,
             from: None,
+            left_on_note: HashSet::new(),
             open: false,
             peeking: false,
             stay: false,
@@ -98,6 +104,7 @@ impl Drawer {
             button: Rc::default(),
             hover: None,
             rise: RISE,
+            drawn: Cell::new(false),
             focus: cx.focus_handle(),
             _events: Vec::new(),
         }
@@ -171,6 +178,11 @@ impl Frame {
             ui_state::update(|s| s.pinned = true, cx);
         }
         let tab = self.lit(cx);
+        if self.on_page() {
+            self.drawer.left_on_note.remove(&tab);
+        } else if tab.root().is_some() {
+            self.drawer.left_on_note.insert(tab.clone());
+        }
         self.choose(&tab, window, cx);
         if let (Some(tree), Shown::Note(shell)) = (self.drawer.tree(), &self.shown) {
             let path = shell.read(cx).path.as_path().to_path_buf();
@@ -215,6 +227,8 @@ impl Frame {
             let at = |k: &Key| spine.iter().position(|t| t.key() == k).unwrap_or(0);
             let below = at(tab) >= at(&self.drawer.chosen);
             self.drawer.rise = if below { RISE } else { -RISE };
+        } else if !self.drawer.drawn.get() {
+            self.drawer.rise = 0.;
         }
         self.drawer.chosen = tab.clone();
     }
@@ -230,7 +244,8 @@ impl Frame {
         match event {
             DashboardEvent::Open(paths) => {
                 if let Some(path) = paths.first() {
-                    self.open_here_from_drawer(path.clone(), window, cx);
+                    let tab = self.drawer.chosen.clone();
+                    self.open_here_from(path.clone(), tab, window, cx);
                 }
             }
             DashboardEvent::Lock(true) => self.lock_drawer(),
@@ -238,17 +253,7 @@ impl Frame {
         }
     }
 
-    /// Open the note at `path` in place of what the window shows, as a link does.
-    fn open_here_from_drawer(
-        &mut self,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_from(path, self.drawer.chosen.clone(), window, cx);
-    }
-
-    pub(super) fn open_from(
+    pub(super) fn open_here_from(
         &mut self,
         path: PathBuf,
         tab: Key,
@@ -287,7 +292,7 @@ impl Frame {
             let there = there.await;
             let _ = this.update_in(cx, |f, window, cx| match (there, f.shell().cloned()) {
                 (false, _) => _ = tree.update(cx, |t, cx| t.gone(&path, cx)),
-                (true, _) => f.open_from(path, tab, window, cx),
+                (true, _) => f.open_here_from(path, tab, window, cx),
             });
         })
         .detach();
@@ -356,9 +361,18 @@ impl Frame {
         self.on_page() || (self.drawer.pinned && self.docks(window))
     }
 
-    /// A click on `tab`. Pinned, it opens that tab's page. Unpinned, the drawer shows that tab,
-    /// opening if it is not shown; if it shows that tab already, its page opens.
+    /// A click on `tab`. Pinned, it opens that tab as it was left: the note it was left on, or its page; docked
+    /// beside a note, the note's own tab keeps it. Unpinned, the drawer shows that tab, opening if it is not shown;
+    /// if it shows that tab already, its page opens.
     pub(super) fn toggle_tab(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
+        let lit = self.lit(cx) == *tab;
+        if lit && self.docks(window) {
+            return;
+        }
+        let left_on_note = self.drawer.pinned && !lit && self.drawer.left_on_note.contains(tab);
+        if let Some(note) = left_on_note.then(|| self.latest_note(tab, cx)).flatten() {
+            return self.open_here_from(note, tab.clone(), window, cx);
+        }
         let showing = self.drawer_shown(window) && self.drawer.chosen == *tab;
         if self.drawer.pinned || self.on_page() || showing {
             return self.show_page(tab.clone(), window, cx);
