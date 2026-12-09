@@ -68,7 +68,6 @@ impl Dropdown {
         self
     }
 
-    /// Which item is the current choice.
     pub fn current(mut self, n: usize) -> Self {
         self.current = n;
         self
@@ -80,7 +79,6 @@ impl Dropdown {
         self
     }
 
-    /// What picking item `n` does.
     pub fn on_pick(mut self, f: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_pick = Some(Rc::new(f));
         self

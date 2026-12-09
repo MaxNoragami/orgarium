@@ -20,7 +20,6 @@ pub(crate) fn apply_style(state: &Entity<InputState>, p: &Palette, cx: &mut App)
     state.update(cx, |s, _| s.set_editor_style(style));
 }
 
-/// The field for `state`, in the colours and face of `p`.
 pub fn field(
     state: &Entity<InputState>,
     p: &Palette,

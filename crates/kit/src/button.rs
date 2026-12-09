@@ -53,7 +53,6 @@ pub struct Button {
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
     pub(crate) drawn: Option<Drawn>,
-    /// Custom content replacing the text; set `label` for accessibility.
     body: Option<AnyElement>,
     /// Layer drawn over `body` while hovered.
     lit: Option<AnyElement>,
@@ -214,7 +213,6 @@ impl Button {
         self
     }
 
-    /// What a click, Enter or Space does.
     /// Tell `f` where the button is drawn, each frame.
     pub(crate) fn on_drawn(
         mut self,

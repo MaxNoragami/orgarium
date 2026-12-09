@@ -24,7 +24,6 @@ pub fn cell_at(bounds: Bounds<Pixels>, rows: usize, p: Point<Pixels>) -> Option<
     Some((row, col))
 }
 
-/// The day under `p`, of `weeks` drawn in `bounds`.
 pub fn day_at(
     bounds: Bounds<Pixels>,
     weeks: &[[NaiveDate; 7]],

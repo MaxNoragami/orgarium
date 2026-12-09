@@ -10,7 +10,6 @@ pub const PAD: f32 = 7.;
 /// The space between two chips.
 pub const GAP: f32 = 6.;
 
-/// A chip reading `label`, in `fg` on `bg`.
 pub fn chip(label: impl Into<SharedString>, (fg, bg): (Hsla, Hsla)) -> Div {
     div()
         .flex_none()

@@ -104,7 +104,6 @@ pub struct Row {
     pub folder: bool,
 }
 
-/// What a row draws.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Drawn {
     pub cells: Vec<Cell>,
@@ -243,7 +242,6 @@ impl ListState {
             .children(children)
     }
 
-    /// The selected row's id.
     pub fn selected(&self, cx: &App) -> Option<SharedString> {
         self.tree.read(cx).selected_item().map(|i| i.id.clone())
     }
@@ -295,7 +293,6 @@ impl ListState {
         }
     }
 
-    /// Select no row.
     pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
         self.tree
             .update(cx, |tree, cx| tree.set_selected_index(None, cx));
@@ -318,7 +315,6 @@ impl ListState {
         self.within.contains_focused(window, cx)
     }
 
-    /// Give the list the keys.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.tree.update(cx, |tree, cx| tree.focus(window, cx));
     }
@@ -369,7 +365,6 @@ impl ListState {
         }
     }
 
-    /// The row being renamed, if one is.
     pub fn editing(&self) -> Option<SharedString> {
         self.editing.borrow().as_ref().map(|e| e.id.clone())
     }
@@ -394,7 +389,6 @@ impl ListState {
         self.expanded.borrow().contains(id)
     }
 
-    /// Toggle an empty folder's expanded state.
     pub(crate) fn toggle_empty_folder(&mut self, id: &SharedString, cx: &mut Context<Self>) {
         if !self.folders.contains(id) {
             return;

@@ -133,7 +133,6 @@ impl Calendar {
         !disabled.contains(&day)
     }
 
-    /// The pointer's shape over `day`.
     fn pointer(&self, day: NaiveDate, keyboard: bool) -> CursorStyle {
         match () {
             _ if self.grabbing => CursorStyle::ClosedHand,

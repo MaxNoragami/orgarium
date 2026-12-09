@@ -2,7 +2,6 @@
 //! the binary and drawn in the color of the text around them.
 use gpui::{Hsla, Styled, Svg, px, svg};
 
-/// An icon the controls draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Check,
@@ -61,7 +60,6 @@ impl Icon {
         Icon::X,
     ];
 
-    /// The SVG source.
     pub fn bytes(self) -> &'static [u8] {
         match self {
             Icon::Check => include_bytes!("../icons/check.svg"),

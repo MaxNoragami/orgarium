@@ -105,7 +105,6 @@ impl ListState {
         (self.parents().get(id) != into.as_ref()).then_some(into)
     }
 
-    /// Whether dropping `id` onto `onto` would perform a valid move.
     pub(crate) fn can_drop_onto(&self, id: &SharedString, onto: Option<&SharedString>) -> bool {
         self.drop_target(id, onto).is_some()
     }

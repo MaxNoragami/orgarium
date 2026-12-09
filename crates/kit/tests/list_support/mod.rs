@@ -101,7 +101,6 @@ pub fn events(h: &Entity<Harness>, cx: &mut VisualTestContext) -> Vec<ListEvent>
     h.update(cx, |h, _| std::mem::take(&mut h.events))
 }
 
-/// Whether the row or title `name` is drawn, after the whole window draws again.
 pub fn set_rows(h: &Entity<Harness>, rows: Vec<Row>, cx: &mut VisualTestContext) {
     h.update(cx, |h, cx| h.list.update(cx, |l, cx| l.set_rows(&rows, cx)));
     cx.run_until_parked();

@@ -56,7 +56,6 @@ impl Dialog {
         cx.emit(PromptResponse(index));
     }
 
-    /// Index of the cancel answer, if any.
     fn cancel(&self) -> Option<usize> {
         self.answers.iter().position(PromptButton::is_cancel)
     }

@@ -14,7 +14,6 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-/// The list `state` draws, in the colours of `p`.
 #[derive(IntoElement)]
 pub struct List {
     state: Entity<ListState>,
@@ -29,7 +28,6 @@ pub struct List {
     open_on_click: bool,
 }
 
-/// Draw `state` in `p`.
 pub fn list(state: &Entity<ListState>, p: Palette) -> List {
     List {
         state: state.clone(),

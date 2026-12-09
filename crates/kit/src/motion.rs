@@ -14,7 +14,6 @@ pub const SLIDE: Duration = Duration::from_millis(160);
 
 type OnHover = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
-/// An area that tells `on_hover` when the pointer comes onto it and leaves it.
 #[derive(IntoElement)]
 pub struct HoverZone {
     id: ElementId,

@@ -1,6 +1,6 @@
 //! Text turned a quarter turn: read down, with the letters' tops to the right, as on an English book's spine; or read
-//! up, with their tops to the left, as on a label down a window's left edge. GPUI lays text out only across, so the text is drawn from the font's own outlines as an SVG path, which
-//! GPUI then paints in the text's colour, as an icon.
+//! up, with their tops to the left, as on a label down a window's left edge. GPUI lays text out only across, so the
+//! text is drawn from the font's own outlines as an SVG path, which GPUI then paints in the text's colour, as an icon.
 use gpui::{AnyElement, Hsla, IntoElement, Styled, px, svg};
 use std::fmt::Write;
 use ttf_parser::{Face, OutlineBuilder};

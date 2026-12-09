@@ -99,7 +99,6 @@ impl Place {
     }
 }
 
-/// Where each tab of `tabs` lies, from `top` down, with names drawn in `font`.
 pub fn layout(tabs: &[Tab], font: &[u8], top: f32) -> Vec<Place> {
     let mut at = top;
     let mut places = Vec::new();

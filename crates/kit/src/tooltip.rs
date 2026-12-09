@@ -6,7 +6,6 @@ use gpui::{
 };
 use std::panic::AssertUnwindSafe;
 
-/// The note a tooltip shows.
 pub struct Tip {
     text: SharedString,
     palette: Palette,
