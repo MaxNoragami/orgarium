@@ -1,17 +1,14 @@
-//! The per-user state folder: the recent notes and the log of an app started in the background.
 use std::path::PathBuf;
 
-/// The recent notes: `$XDG_STATE_HOME/orgarium/recent` on Unix, `%LOCALAPPDATA%\orgarium\recent` on Windows.
+/// `$XDG_STATE_HOME` on Unix, `%LOCALAPPDATA%` on Windows.
 pub fn default_recent_path() -> Option<PathBuf> {
     state_dir().map(|d| d.join("recent"))
 }
 
-/// What the window's frame keeps between launches, in the same folder.
 pub fn default_ui_path() -> Option<PathBuf> {
     state_dir().map(|d| d.join("ui"))
 }
 
-/// The log of an app started in the background, in the same folder.
 pub fn default_log_path() -> Option<PathBuf> {
     state_dir().map(|d| d.join("log"))
 }

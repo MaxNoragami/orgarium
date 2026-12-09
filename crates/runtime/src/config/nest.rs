@@ -21,7 +21,6 @@ impl std::fmt::Display for Nested {
     }
 }
 
-/// The folders left out, each with the first one it is inside or repeats.
 pub fn nested(folders: &[PathBuf]) -> Vec<Nested> {
     left_out(folders)
         .into_iter()
@@ -48,7 +47,6 @@ pub(super) fn left_out(folders: &[PathBuf]) -> Vec<(usize, Nested)> {
     out
 }
 
-/// Resolves symlinks through the nearest existing ancestor, so a folder not made yet resolves too.
 pub fn resolve_folder(folder: &Path) -> PathBuf {
     let folder = normalize(&std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()));
     for base in folder.ancestors() {

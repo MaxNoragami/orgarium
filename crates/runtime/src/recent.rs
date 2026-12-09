@@ -1,4 +1,3 @@
-//! The notes opened lately, newest first, each with its caret, so a note opens again where it was left.
 use crate::io::{atomic_write, unblock};
 use crate::path::{decode_path, encode_path};
 use gpui::{BackgroundExecutor, Task};
@@ -9,19 +8,16 @@ use std::{fs, io};
 
 pub const RECENT_LIMIT: usize = 100;
 
-/// A note opened lately: its path with symbolic links resolved, and its caret's byte offset when last seen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecentNote {
     pub path: PathBuf,
     pub caret: usize,
 }
 
-/// The list, newest first, each note once.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecentNotes(pub Vec<RecentNote>);
 
 impl RecentNotes {
-    /// Put `path` first with `caret`, and drop what falls past [`RECENT_LIMIT`].
     pub fn opened(&mut self, path: &Path, caret: usize) {
         self.0.retain(|n| n.path != path);
         let path = path.to_path_buf();
@@ -29,7 +25,6 @@ impl RecentNotes {
         self.0.truncate(RECENT_LIMIT);
     }
 
-    /// Keep `caret` for `path` where it stands in the list, or put it first if the list has lost it.
     pub fn left(&mut self, path: &Path, caret: usize) {
         match self.0.iter_mut().find(|n| n.path == path) {
             Some(note) => note.caret = caret,
@@ -37,14 +32,12 @@ impl RecentNotes {
         }
     }
 
-    /// Take `path` off the list. True if it was on it.
     pub fn remove(&mut self, path: &Path) -> bool {
         let before = self.0.len();
         self.0.retain(|n| n.path != path);
         self.0.len() != before
     }
 
-    /// Rewrites paths at or under `from` to `to`.
     pub fn moved(&mut self, from: &Path, to: &Path) {
         for note in &mut self.0 {
             if let Ok(rest) = note.path.strip_prefix(from) {
@@ -57,7 +50,6 @@ impl RecentNotes {
         }
     }
 
-    /// Removes `path` and everything under it. True if anything was removed.
     pub fn remove_under(&mut self, path: &Path) -> bool {
         let before = self.0.len();
         self.0.retain(|n| !n.path.starts_with(path));
@@ -90,7 +82,6 @@ impl Drop for ClearInFlight {
     }
 }
 
-/// Latest-wins background writer for the list.
 pub struct RecentWriter {
     file: PathBuf,
     state: Arc<Mutex<WriterInner>>,
@@ -148,12 +139,10 @@ impl RecentWriter {
         }));
     }
 
-    /// Queue `entries` to write; replaces any unstarted snapshot while a write is in flight.
     pub fn enqueue(&mut self, entries: Vec<RecentNote>, bg: &BackgroundExecutor) {
         self.enqueue_inner(entries, None, bg);
     }
 
-    /// Queue `entries` and return a task that completes once the latest snapshot is on disk.
     pub fn flush(&mut self, entries: Vec<RecentNote>, bg: &BackgroundExecutor) -> Task<()> {
         let (tx, rx) = async_channel::bounded(1);
         self.enqueue_inner(entries, Some(tx), bg);
@@ -163,7 +152,6 @@ impl RecentWriter {
     }
 }
 
-/// Write `notes` atomically as `<caret>\t<encoded path>` lines.
 pub fn save_recent(file: &Path, notes: &[RecentNote]) -> io::Result<()> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent)?;
@@ -175,7 +163,6 @@ pub fn save_recent(file: &Path, notes: &[RecentNote]) -> io::Result<()> {
     atomic_write(file, out.as_bytes())
 }
 
-/// Read the list in `file` without touching the notes: a missing file is empty, and a broken line is skipped.
 pub fn load_recent(file: &Path) -> io::Result<RecentNotes> {
     let raw = match fs::read_to_string(file) {
         Ok(s) => s,

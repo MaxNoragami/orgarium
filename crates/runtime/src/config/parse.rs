@@ -55,7 +55,6 @@ enum RawFolders {
     Many(Vec<String>),
 }
 
-/// A notebook tab's root, and that folder resolved.
 type Root = (PathBuf, PathBuf);
 
 impl ConfigFile {

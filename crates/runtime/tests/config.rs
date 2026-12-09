@@ -1,4 +1,3 @@
-//! The user's config: reading the listed notebooks, reporting a broken file, and editing in place.
 #[path = "config/tabs.rs"]
 mod tabs;
 
@@ -8,7 +7,6 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use testkit::{Rng, cases};
 
-/// A config at `<tmp>/config/orgarium/config.toml`, with `<tmp>/home` as `~`.
 fn setup() -> (tempfile::TempDir, ConfigFile) {
     let dir = tempfile::tempdir().unwrap();
     let file = ConfigFile {
@@ -226,8 +224,6 @@ fn a_folder_outside_the_home_is_written_in_full() {
     assert_eq!(listed(&no_home), [dir.path().join("elsewhere")]);
 }
 
-/// Random adds and removes leave the file listing what a plain list says, once each, in the order added,
-/// with the user's comment and setting still there.
 #[test]
 fn random_edits_list_what_a_model_lists() {
     for case in 0..cases(20, 200) {
@@ -267,7 +263,6 @@ fn random_edits_list_what_a_model_lists() {
     }
 }
 
-/// The same folder, sometimes spelled with `.` and `..`.
 fn respell(folder: &Path, rng: &mut Rng) -> PathBuf {
     match rng.below(3) {
         0 => folder.join("."),

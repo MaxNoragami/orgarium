@@ -1,4 +1,3 @@
-//! The config as tabs: notebook tabs and views, and the spine's edits.
 use super::setup;
 use runtime::{Config, ConfigFile, Folder, Look, Query, Removal, Sources, Tab};
 use std::fs;
@@ -48,7 +47,6 @@ fn view(sources: Sources, filter: Option<&str>, inbox: Option<Folder>, look: Loo
     }
 }
 
-/// The tabs by name, else by notebook, else by filter.
 fn names(config: &Config) -> Vec<String> {
     let name = |tab: &Tab| match tab {
         Tab::Notebook { look, root, .. } => look

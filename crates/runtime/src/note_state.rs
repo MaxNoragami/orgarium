@@ -1,10 +1,7 @@
-//! The save state of one open note. At most one read or write runs at a time,
-//! and each is numbered so a late result from an older one is ignored.
 use crate::io::ContentHash;
 use std::fmt;
 use std::sync::Arc;
 
-/// Snapshot of a note's state on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiskState {
     Present { text: Arc<str>, hash: ContentHash },
@@ -20,7 +17,6 @@ impl DiskState {
     }
 }
 
-/// Write mode: normal hash-checked save or forced overwrite ("Keep mine").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveMode {
     Normal,
@@ -35,7 +31,6 @@ pub enum Phase {
     Error(String),
 }
 
-/// Why a save or leave operation failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {
     Leased,
@@ -53,7 +48,6 @@ impl fmt::Display for SaveError {
     }
 }
 
-/// Active disk operation slot; at most one read or write runs at a time per note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IoSlot {
     Idle,
@@ -93,7 +87,6 @@ pub enum IoOutcome {
     Aborted,
 }
 
-/// Side effects requested by [`NoteState::apply`] and executed by the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     ArmDebounce,
@@ -125,7 +118,6 @@ pub enum Effect {
     NotifyPhase,
 }
 
-/// Does no I/O itself; the store carries out the effects `apply` returns.
 #[derive(Clone, Debug)]
 pub struct NoteState {
     pub epoch: u64,
@@ -156,7 +148,6 @@ impl NoteState {
         }
     }
 
-    /// Re-initialize on reopen while keeping `op_seq` so stale completions stay rejected.
     pub fn reset(&mut self, base: DiskState, rev: u64) {
         self.epoch += 1;
         (self.base, self.live_rev, self.saved_rev, self.leased) = (base, rev, rev, false);
@@ -164,8 +155,6 @@ impl NoteState {
             (Phase::Synced, IoSlot::Idle, None, false);
     }
 
-    /// Clear any in-flight read after this note's file moved to a new path, bumping `op_seq`
-    /// so stale completions for the old path are ignored.
     pub fn rebound(&mut self) {
         self.op_seq += 1;
         if matches!(self.io, IoSlot::Reading { .. }) {

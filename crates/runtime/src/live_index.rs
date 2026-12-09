@@ -1,5 +1,3 @@
-//! A notebook's index as it changes. Each change gets a generation number, so a
-//! late scan result can't overwrite a newer edit.
 use notebook::{Index, Note};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -36,20 +34,16 @@ impl LiveIndex {
         self.gen_seq
     }
 
-    /// Records a live edit of `path` at a new generation, so older scan results
-    /// don't overwrite it. True only if its entries changed.
     pub fn upsert(&mut self, path: PathBuf, entries: Vec<Note>) -> bool {
         let g = self.next_gen();
         self.apply_changes(g, vec![(path, entries)], Vec::new())
     }
 
-    /// Remove `path` at a fresh generation; returns `true` if it held indexed entries.
     pub fn remove(&mut self, path: PathBuf) -> bool {
         let g = self.next_gen();
         self.apply_changes(g, Vec::new(), vec![path])
     }
 
-    /// Apply parsed files and removals from `op_gen`, ignoring any path with a newer generation.
     pub fn apply_changes(
         &mut self,
         op_gen: u64,
@@ -75,7 +69,6 @@ impl LiveIndex {
         changed
     }
 
-    /// Record a new folder (and its ancestors inside root) at a fresh generation.
     pub fn add_folder(&mut self, dir: PathBuf) -> bool {
         if !dir.starts_with(&self.root) || dir == self.root {
             return false;
@@ -93,7 +86,6 @@ impl LiveIndex {
         changed
     }
 
-    /// Update indexed files and folders in place when `from` moves to `to`.
     pub fn moved(&mut self, from: &Path, to: &Path) -> bool {
         let g = self.next_gen();
         let moved_files = self.remap_files(from, to, g);
@@ -147,7 +139,6 @@ impl LiveIndex {
         changed
     }
 
-    /// Remove every file and folder at or under `path` at a fresh generation.
     pub fn remove_under(&mut self, path: &Path) -> bool {
         let g = self.next_gen();
         let files: Vec<PathBuf> = self
@@ -172,7 +163,6 @@ impl LiveIndex {
         changed
     }
 
-    /// Takes the folders a scan found at `op_gen`; returns `true` if they changed.
     pub fn set_folders(&mut self, op_gen: u64, folders: Vec<PathBuf>) -> bool {
         let seen: HashSet<PathBuf> = folders.into_iter().collect();
         let mut changed = false;
@@ -200,7 +190,6 @@ impl LiveIndex {
         changed
     }
 
-    /// Prune entries absent from `seen` at or before `scan_gen` and mark the index ready.
     pub fn finish_scan(&mut self, scan_gen: u64, seen: &HashSet<PathBuf>) -> bool {
         let mut changed = false;
         self.scan_floor = self.scan_floor.max(scan_gen);

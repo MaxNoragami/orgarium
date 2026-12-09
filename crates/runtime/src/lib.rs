@@ -1,6 +1,3 @@
-//! What the app does off screen: paths, file I/O, saving open notes, notebooks
-//! and their watchers, the recent notes, the user's config, and handing off to
-//! a running app.
 mod config;
 mod files;
 mod instance;

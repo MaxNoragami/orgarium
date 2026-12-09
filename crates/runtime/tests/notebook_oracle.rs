@@ -1,4 +1,3 @@
-//! Oracle and ordering tests for unified `Notebook` (watcher + index + store routing).
 use gpui::{AppContext, TestAppContext};
 use notebook::{Index, Scope};
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
@@ -333,7 +332,6 @@ async fn live_update_before_initial_scan_finishes_is_not_dropped(cx: &mut TestAp
             cx,
         )
     });
-    // Record a live note and folder synchronously before the initial scan runs.
     let unsaved = CanonicalPath::from_resolved(root.join("fresh.org"));
     let sub = root.join("sub");
     nb.update(cx, |n, cx| {
@@ -382,7 +380,6 @@ async fn stale_save_event_cannot_overwrite_newer_watcher_refresh(cx: &mut TestAp
         });
         cx.run_until_parked();
 
-        // Pause the save right after committing "Stale Save" to disk, before StoreEvent::Saved delivers.
         *live.lock().unwrap() = (1, "#+title: Stale Save\n".to_owned());
         store.update(cx, |s, cx| s.send(&path, Input::Edited { rev: 1 }, cx));
         let pause = IoPause::after_commit();
@@ -391,7 +388,6 @@ async fn stale_save_event_cannot_overwrite_newer_watcher_refresh(cx: &mut TestAp
         assert!(pause.try_take_started(), "save paused after disk commit");
         pause.disarm();
 
-        // External change arrives and watcher refreshes the index before the late save event delivers.
         if deleted {
             fs::remove_file(&file).unwrap();
         } else {
@@ -418,7 +414,6 @@ async fn stale_save_event_cannot_overwrite_newer_watcher_refresh(cx: &mut TestAp
             })
         });
 
-        // Release the late save; StoreEvent::Saved must never revert the index to "Stale Save".
         pause.release();
         cx.run_until_parked();
         assert_eq!(flush.await.is_ok(), !deleted);

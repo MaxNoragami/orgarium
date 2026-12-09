@@ -392,7 +392,6 @@ async fn rebind_under_preserves_dirty_edits_and_avoids_missing_conflict(cx: &mut
         s
     });
 
-    // Rename on disk and rebind open doc; watcher firing on old path must not cause Missing conflict.
     fs::rename(old.as_path(), next.as_path()).unwrap();
     let moved = store.update(cx, |s, cx| {
         s.rebind_under(old.as_path(), next.as_path(), cx)
@@ -410,7 +409,6 @@ async fn rebind_under_preserves_dirty_edits_and_avoids_missing_conflict(cx: &mut
         assert_eq!(s.state(&next).map(|st| &st.phase), Some(&Phase::Synced));
     });
 
-    // Subsequent edits save to the new path.
     *buf.lock().unwrap() = (1, "v1".to_owned());
     store.update(cx, |s, cx| s.send(&next, Input::Edited { rev: 1 }, cx));
     cx.executor().advance_clock(AUTOSAVE_DELAY);

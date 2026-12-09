@@ -1,5 +1,3 @@
-//! A notebook: its file watcher, its index, and passing file changes on to the
-//! open notes.
 use crate::io::unblock;
 pub use crate::live_index::LiveIndex;
 use crate::path::CanonicalPath;
@@ -15,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// How many notes each background batch reads.
 const INDEX_BATCH_SIZE: usize = 32;
 struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
@@ -26,7 +23,6 @@ impl Drop for CancelOnDrop {
 
 pub struct Notebook {
     scope: Scope,
-    /// Which changes count: by the scope alone until the first scan reads the ignore files.
     filter: Arc<Filter>,
     index: LiveIndex,
     snapshot: Arc<Index>,
@@ -44,7 +40,6 @@ pub struct Notebook {
 impl EventEmitter<Arc<Index>> for Notebook {}
 
 impl Notebook {
-    /// Open the notebook `scope` covers, activating `source` before the initial scan and routing events to `store`.
     pub fn open(
         scope: Scope,
         store: Entity<DocumentStore>,
@@ -177,7 +172,6 @@ impl Notebook {
         changed
     }
 
-    /// Queue `paths` through the serialized refresh pipeline shared by saves and the watcher.
     pub fn refresh_paths(
         &mut self,
         paths: impl IntoIterator<Item = PathBuf>,
@@ -195,7 +189,6 @@ impl Notebook {
         }
     }
 
-    /// Resolves once all currently queued refresh batches have finished applying to the snapshot.
     pub fn when_refreshed(&mut self, cx: &mut Context<Self>) -> Task<()> {
         if self.refresh_task.is_none() && self.pending_refresh.is_empty() {
             return Task::ready(());
@@ -226,7 +219,6 @@ impl Notebook {
         self.refresh_paths(std::iter::once(path.as_path().to_path_buf()), cx);
     }
 
-    /// Route one coalesced watcher event to both the index and the document store.
     pub fn dispatch_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
         match event {
             WatchEvent::Rescan => self.start_scan(cx),

@@ -1,18 +1,14 @@
-//! Creating, renaming, moving and trashing notes and folders, and rewriting
-//! notes that aren't open.
 use crate::io::{compare_and_write, hash_bytes, rename_with_retry};
 use crate::path::CanonicalPath;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// Fails if `to` exists, unless only the case differs.
 pub fn rename_no_overwrite(from: &Path, to: &Path) -> io::Result<()> {
     check_free(from, to)?;
     rename_with_retry(from, to)
 }
 
-/// Fails if `to` exists, unless it is `from` with only the case changed.
 pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
     let same = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
     if to.exists() && !same {
@@ -24,8 +20,6 @@ pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Creates a note named `raw` (adding `.org` if missing) in `dir` with a matching `#+title:` line.
-/// Fails without overwriting if a file of that name already exists.
 pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), String> {
     let path = notebook::renamed_path(&dir.join("_"), raw, true)?;
     let title = notebook::stem(&path);
@@ -44,7 +38,6 @@ pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), Str
     Ok((path, content))
 }
 
-/// Creates `Untitled.org` (or `Untitled N.org`) in `dir` with a matching `#+title:` line.
 pub fn create_untitled_note(dir: &Path) -> io::Result<(PathBuf, String)> {
     let mut created_content = String::new();
     let path = first_free(dir, "Untitled", ".org", |path, stem| {
@@ -58,12 +51,10 @@ pub fn create_untitled_note(dir: &Path) -> io::Result<(PathBuf, String)> {
     Ok((path, created_content))
 }
 
-/// Creates `Untitled folder` in `dir`, or `Untitled folder N` if taken.
 pub fn create_folder(dir: &Path) -> io::Result<PathBuf> {
     first_free(dir, "Untitled folder", "", |path, _| fs::create_dir(path))
 }
 
-/// Runs `create` on `stem` + `ext` in `dir`, then on `stem 2` + `ext` and on, until one is not taken.
 fn first_free(
     dir: &Path,
     stem: &str,
@@ -85,7 +76,6 @@ fn first_free(
     unreachable!("a free name comes before the numbers run out")
 }
 
-/// Moves `path` to the OS trash, or into `bin` when a test sets one.
 pub fn to_trash(path: &Path, bin: Option<&Path>) -> Result<(), String> {
     match bin {
         Some(bin) => fs::rename(path, bin.join(name(path))).map_err(|e| e.to_string()),
@@ -93,8 +83,6 @@ pub fn to_trash(path: &Path, bin: Option<&Path>) -> Result<(), String> {
     }
 }
 
-/// Sets the `#+title:` of a note that isn't open, writing only if the file
-/// hasn't changed since it was read.
 pub fn rewrite_closed_title(path: &Path, new_title: &str) -> io::Result<Option<String>> {
     let src = fs::read_to_string(path)?;
     let edits = notebook::set_title_edits(&src, new_title);
@@ -110,8 +98,6 @@ pub fn rewrite_closed_title(path: &Path, new_title: &str) -> io::Result<Option<S
     }
 }
 
-/// Rewrite affected `file:` links in closed notes `(old_path, new_path_on_disk)` after moving `from` to `to`.
-/// Returns `(new_path, updated_text)` for each note that actually changed.
 pub fn rewrite_closed_links(
     notes: Vec<(PathBuf, PathBuf)>,
     from: &Path,

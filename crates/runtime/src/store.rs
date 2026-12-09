@@ -1,5 +1,3 @@
-//! The open notes, on the UI thread: runs the effects each note's `NoteState`
-//! asks for, with file I/O off the thread.
 use crate::io::{ContentHash, read_outcome, unblock, write_outcome};
 use crate::note_state::{
     DiskState, Effect, Input, IoOutcome, NoteState, Phase, SaveError, SaveMode,
@@ -11,14 +9,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Pause after the last edit before autosave writes the note.
 pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(500);
 
 type RevReader = Box<dyn Fn(&App) -> Option<u64>>;
 type SnapshotReader = Box<dyn Fn(&App) -> Option<(u64, String)>>;
 pub type FlushResult = Result<Vec<(CanonicalPath, u64)>, (CanonicalPath, SaveError)>;
 
-/// Live buffer callbacks owned by [`DocumentStore`]; return `None` once the view is dropped.
 pub struct NoteReader {
     rev: RevReader,
     snapshot: SnapshotReader,
@@ -36,7 +32,6 @@ impl NoteReader {
     }
 }
 
-/// Events emitted by [`DocumentStore`] to open windows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreEvent {
     Saved {
@@ -148,7 +143,6 @@ impl DocumentStore {
         }
     }
 
-    /// Write every unsaved note in the returned future itself, for a quit that runs no other task.
     pub fn write_on_exit(&self, cx: &App) -> impl Future<Output = ()> + use<> {
         let bg = cx.background_executor().clone();
         let writes: Vec<_> = self
@@ -168,7 +162,6 @@ impl DocumentStore {
         }
     }
 
-    /// Forget `path` and its unsaved changes, leaving the file as it is on disk.
     pub fn discard(&mut self, path: &CanonicalPath) {
         self.docs.remove(path);
     }
@@ -181,7 +174,6 @@ impl DocumentStore {
             .collect()
     }
 
-    /// Forget every open note at or under `path` (e.g. after moving it to the trash).
     pub fn discard_under(&mut self, path: &std::path::Path) -> Vec<CanonicalPath> {
         let targets = self.open_paths_under(path);
         for p in &targets {
@@ -190,8 +182,6 @@ impl DocumentStore {
         targets
     }
 
-    /// Rebind every open note at or under `from` to its new canonical location under `to`,
-    /// preserving live edits, base hash, and reader without triggering a false disk conflict.
     pub fn rebind_under(
         &mut self,
         from: &std::path::Path,
@@ -249,7 +239,6 @@ impl DocumentStore {
         }
     }
 
-    /// Flush `path` (forcing overwrite if `force`, refusing if `check_lease` and leased).
     pub fn flush_one(
         &mut self,
         path: &CanonicalPath,
@@ -263,7 +252,6 @@ impl DocumentStore {
         })
     }
 
-    /// Flush all listed notes concurrently, enforcing leases if `check_lease`.
     pub fn flush(
         &mut self,
         paths: Vec<CanonicalPath>,

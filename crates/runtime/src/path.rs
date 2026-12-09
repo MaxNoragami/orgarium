@@ -1,17 +1,12 @@
-//! Resolved file paths, and paths encoded on one line for the recent notes and
-//! the hand-off between launches.
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Like `std::fs::canonicalize`, but on Windows drops the `\\?\` prefix
-/// wherever the path means the same without it, so it matches the paths people
-/// and Org write.
+/// Drops Windows' `\\?\` prefix where it isn't needed, so paths match those people and Org write.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
     dunce::canonicalize(path)
 }
 
-/// A note's path with symbolic links resolved, or its parent folder resolved when the file does not exist yet.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CanonicalPath(PathBuf);
 
@@ -28,7 +23,6 @@ impl CanonicalPath {
         }
     }
 
-    /// Construct from an already-canonicalized path (e.g., remapped from a canonical move).
     pub fn from_resolved(path: PathBuf) -> Self {
         Self(path)
     }
@@ -67,7 +61,6 @@ impl fmt::Display for CanonicalPath {
     }
 }
 
-/// Encode `path` losslessly into one line with no control bytes, spaces, or non-ASCII bytes.
 pub fn encode_path(path: &Path) -> String {
     #[cfg(unix)]
     let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
@@ -101,7 +94,6 @@ pub fn encode_path(path: &Path) -> String {
     out
 }
 
-/// Decode a single-line path produced by [`encode_path`] (also handles `file://` percent-escapes).
 pub fn decode_path(raw: &str) -> Option<PathBuf> {
     if raw.is_empty() {
         return None;

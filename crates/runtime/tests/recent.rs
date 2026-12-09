@@ -1,4 +1,3 @@
-//! The recent notes: the file, what opening and leaving a note do to the list, and the writer.
 use gpui::TestAppContext;
 use runtime::test_support::IoPause;
 use runtime::{RECENT_LIMIT, RecentNote, RecentNotes, RecentWriter, load_recent, save_recent};

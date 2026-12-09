@@ -6,7 +6,6 @@ use std::path::Path;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 impl ConfigFile {
-    /// True if the file changed.
     pub fn add_notebook(&self, folder: &Path) -> io::Result<bool> {
         let mut doc = self.read()?;
         let folder = normalize(folder);
@@ -62,8 +61,6 @@ impl ConfigFile {
         }
     }
 
-    /// Removing a notebook tab also drops that notebook from the views that
-    /// read from it, and removes a view left with nothing to read.
     pub fn remove_tab(&self, index: usize) -> io::Result<Removal> {
         let mut doc = self.read()?;
         let loaded = self.parse(&doc)?;
@@ -128,7 +125,6 @@ impl ConfigFile {
         index.map(|i| self.remove_tab(i)).transpose()
     }
 
-    /// True if the file changed.
     pub fn move_tab(&self, from: usize, to: usize) -> io::Result<bool> {
         let mut doc = self.read()?;
         let at = self.parse(&doc)?.at;
@@ -153,7 +149,6 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
-    /// True if the file changed.
     pub fn set_name(&self, folder: &Path, name: Option<&str>) -> io::Result<bool> {
         let mut doc = self.read()?;
         let loaded = self.parse(&doc)?;
@@ -209,7 +204,6 @@ impl ConfigFile {
     }
 }
 
-/// None when nothing the view reads is left; else whether it changed.
 fn narrow(table: &mut Table, view: &Tab, root: &Path) -> Option<bool> {
     let Tab::View { query, inbox, .. } = view else {
         return Some(false);
@@ -237,8 +231,7 @@ fn narrow(table: &mut Table, view: &Tab, root: &Path) -> Option<bool> {
     Some(changed)
 }
 
-/// `toml_edit` writes tables in the order of their positions, not their order
-/// in the list, so the tabs get the existing positions in list order.
+/// toml_edit writes tables by position, not list order.
 fn order(list: &mut ArrayOfTables) {
     let mut slots: Vec<_> = list.iter().filter_map(Table::position).collect();
     slots.sort_unstable();
