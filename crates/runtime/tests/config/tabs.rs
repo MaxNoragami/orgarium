@@ -213,10 +213,7 @@ fn an_entry_with_a_problem_is_reported_and_left_out() {
             Some("tab 3: inbox names an empty path"),
         ),
         ("notebook = \"~/a/.\"", Some(" has a tab already")),
-        (
-            "notebook = \"~/b/in\"",
-            Some(" is inside the notebook"),
-        ),
+        ("notebook = \"~/b/in\"", Some(" is inside the notebook")),
     ];
     let (_dir, file) = setup();
     for (tab, says) in cases {
