@@ -5,27 +5,21 @@ use note_page::theme::{self, Theme};
 use runtime::{Look, Sources};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug)]
-pub(super) enum Tab {
+/// Which tab, whatever its name and theme. A view is known by its place in the config until it has an identity of
+/// its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Key {
     Home,
-    User(runtime::Tab),
+    Notebook(PathBuf),
+    View(usize),
 }
 
-// A notebook's tab stays the same tab when its name or theme changes, as the drawer and the page hold on to it.
-impl PartialEq for Tab {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Tab::User(a), Tab::User(b)) => match (a.root(), b.root()) {
-                (Some(a), Some(b)) => a == b,
-                _ => a == b,
-            },
-            _ => matches!((self, other), (Tab::Home, Tab::Home)),
-        }
-    }
+#[derive(Clone, Debug)]
+pub(super) struct Tab {
+    key: Key,
+    user: Option<runtime::Tab>,
 }
-impl Eq for Tab {}
 
-/// A note, by its path and its notebook's root.
 #[derive(Clone, Copy)]
 pub(super) struct Note<'a> {
     pub path: &'a Path,
@@ -33,29 +27,46 @@ pub(super) struct Note<'a> {
 }
 
 impl Tab {
-    /// A notebook's tab with nothing set.
-    pub(super) fn notebook(root: PathBuf) -> Tab {
-        Tab::User(runtime::Tab::Notebook {
-            root,
+    pub(super) const HOME: Tab = Tab {
+        key: Key::Home,
+        user: None,
+    };
+
+    fn notebook(root: PathBuf) -> Tab {
+        let user = runtime::Tab::Notebook {
+            root: root.clone(),
             inbox: None,
             look: Look::default(),
-        })
-    }
-
-    /// The root of the notebook a notebook's tab shows.
-    pub(super) fn root(&self) -> Option<&Path> {
-        match self {
-            Tab::User(tab) => tab.root(),
-            Tab::Home => None,
+        };
+        Tab {
+            key: Key::Notebook(root),
+            user: Some(user),
         }
     }
 
-    /// Home lights only the notes no other tab shows. A saved filter keeps nothing yet.
-    pub(super) fn shows(&self, note: Note, spine: &[Tab]) -> bool {
-        let Tab::User(tab) = self else {
-            return false;
+    pub(super) fn of_config(at: usize, tab: runtime::Tab) -> Tab {
+        let key = match tab.root() {
+            Some(root) => Key::Notebook(root.to_path_buf()),
+            None => Key::View(at),
         };
-        let Some(notebook) = note.notebook else {
+        Tab {
+            key,
+            user: Some(tab),
+        }
+    }
+
+    pub(super) fn key(&self) -> &Key {
+        &self.key
+    }
+
+    pub(super) fn root(&self) -> Option<&Path> {
+        self.key.root()
+    }
+
+    /// Home lights only the notes no other tab shows, so it shows none. A saved filter keeps nothing until filters
+    /// have a meaning.
+    pub(super) fn shows(&self, note: Note, spine: &[Tab]) -> bool {
+        let (Some(tab), Some(notebook)) = (&self.user, note.notebook) else {
             return false;
         };
         match tab {
@@ -70,9 +81,9 @@ impl Tab {
         }
     }
 
-    /// The theme the config names, else a notebook's by its folder's name, and a view's its notebook's.
+    /// A view without a theme draws in its notebook's.
     pub(super) fn theme(&self, spine: &[Tab]) -> Theme {
-        let Tab::User(tab) = self else {
+        let Some(tab) = &self.user else {
             return Theme::warm();
         };
         let named = tab.look().theme.as_deref().and_then(theme::named);
@@ -89,11 +100,23 @@ impl Tab {
                     Sources::All => None,
                 };
                 match one {
-                    Some(folder) => of_notebook(&folder.notebook, spine).theme(spine),
+                    Some(folder) => {
+                        let key = Key::Notebook(folder.notebook.clone());
+                        find(&key, spine).theme(spine)
+                    }
                     None => theme::for_folder(look.name.as_deref().unwrap_or_default()),
                 }
             }
         })
+    }
+}
+
+impl Key {
+    pub(super) fn root(&self) -> Option<&Path> {
+        match self {
+            Key::Notebook(root) => Some(root),
+            Key::Home | Key::View(_) => None,
+        }
     }
 }
 
@@ -105,22 +128,24 @@ pub(super) fn lit(note: Note, from: Option<&Tab>, spine: &[Tab]) -> Tab {
         .find(|t| t.shows(note, spine))
         .cloned()
         .or_else(|| note.notebook.map(|n| Tab::notebook(n.to_path_buf())))
-        .unwrap_or(Tab::Home)
+        .unwrap_or(Tab::HOME)
 }
 
-/// The tab of the notebook at `root` on `spine`, else one for the session.
-pub(super) fn of_notebook(root: &Path, spine: &[Tab]) -> Tab {
-    let on_spine = spine.iter().find(|t| t.root() == Some(root));
-    on_spine
-        .cloned()
-        .unwrap_or_else(|| Tab::notebook(root.to_path_buf()))
+/// A notebook off the spine, removed or a session's, still has its own tab; a view off it falls back to Home.
+pub(super) fn find(key: &Key, spine: &[Tab]) -> Tab {
+    let on_spine = spine.iter().find(|t| t.key == *key).cloned();
+    on_spine.unwrap_or_else(|| match key.root() {
+        Some(root) => Tab::notebook(root.to_path_buf()),
+        None => Tab::HOME,
+    })
 }
 
-/// Home, then the config's notebook tabs. Views are held but not shown yet.
+/// Views are held but not shown yet.
 pub(super) fn spine(cx: &App) -> Vec<Tab> {
     let config = config_tabs(cx);
-    let notebooks = config.iter().filter(|t| t.root().is_some()).cloned();
-    std::iter::once(Tab::Home)
-        .chain(notebooks.map(Tab::User))
-        .collect()
+    let tabs = config.iter().cloned().enumerate();
+    let notebooks = tabs
+        .map(|(at, t)| Tab::of_config(at, t))
+        .filter(|t| t.root().is_some());
+    std::iter::once(Tab::HOME).chain(notebooks).collect()
 }

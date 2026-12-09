@@ -106,8 +106,8 @@ pub(super) fn showing(cx: &mut VisualTestContext) -> Option<String> {
     let frame = frame(cx);
     cx.update(|_, cx| {
         let root = match &frame.read(cx).drawer.chosen {
-            super::tabs::Tab::Home => return Some("Home".to_owned()),
-            tab => tab.root()?.to_path_buf(),
+            super::tabs::Key::Home => return Some("Home".to_owned()),
+            key => key.root()?.to_path_buf(),
         };
         Some(root.file_name()?.to_string_lossy().into_owned())
     })

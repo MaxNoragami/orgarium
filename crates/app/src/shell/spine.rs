@@ -49,7 +49,8 @@ impl Frame {
                         format!("tab-{}", runtime::encode_path(root)),
                     ),
                 };
-                let (click, hover, weak) = (tab.clone(), tab.clone(), cx.weak_entity());
+                let key = tab.key();
+                let (click, hover, weak) = (key.clone(), key.clone(), cx.weak_entity());
                 let mut drawn = ui_kit::Tab::new(
                     id,
                     name,
@@ -69,9 +70,9 @@ impl Frame {
                 } else {
                     drawn.icon = Some(Icon::House);
                 }
-                drawn.front = hovered.as_ref() == Some(tab);
-                drawn.joined = shown.as_ref() == Some(tab);
-                drawn.merged = page == *tab && !drawn.joined;
+                drawn.front = hovered.as_ref() == Some(key);
+                drawn.joined = shown.as_ref() == Some(key);
+                drawn.merged = page == *key && !drawn.joined;
                 drawn
             })
             .collect();

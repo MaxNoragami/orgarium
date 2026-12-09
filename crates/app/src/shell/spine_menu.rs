@@ -66,12 +66,12 @@ impl Frame {
             let done = task.await;
             let _ = this.update_in(cx, |f, window, cx| match done {
                 Ok(()) => {
-                    let gone = super::tabs::Tab::notebook(root);
+                    let gone = super::tabs::Key::Notebook(root);
                     if f.on_page() && f.lit(cx) == gone {
                         f.go_home(window, cx);
                     }
                     if f.drawer.chosen == gone {
-                        f.drawer.chosen = super::tabs::Tab::Home;
+                        f.drawer.chosen = super::tabs::Key::Home;
                     }
                     cx.notify();
                 }

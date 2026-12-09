@@ -14,7 +14,7 @@ use super::frame::{Frame, Move, Shown};
 use super::history::{Listing, Screen};
 use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::registry::recent;
-use super::tabs::{self, Note, Tab};
+use super::tabs::{self, Key, Note};
 use super::ui_state;
 use gpui::{
     AppContext, Bounds, Context, Entity, FocusHandle, Pixels, Subscription, Task, Window, px,
@@ -44,9 +44,9 @@ pub(super) struct Drawer {
     /// Home's drawer: the recent notes.
     home: Option<Entity<Dashboard>>,
     /// What it shows: the book of what the window shows, or the one whose tab was clicked.
-    pub chosen: Tab,
+    pub chosen: Key,
     /// The note opened from the drawer last, and the tab the drawer showed then.
-    pub from: Option<(PathBuf, Tab)>,
+    pub from: Option<(PathBuf, Key)>,
     /// Shown floating over the page.
     pub open: bool,
     /// Opened by the pointer or a tab: it goes once the pointer is away from the spine and the drawer.
@@ -61,7 +61,7 @@ pub(super) struct Drawer {
     /// Its edge is being dragged.
     pub drag: Option<Drag>,
     /// The tab under the pointer, which stands out; and whether it is the last tab, which adds a notebook.
-    pub hovered: Option<Tab>,
+    pub hovered: Option<Key>,
     pub over_add: bool,
     /// Where the drawer, the spine, and the sidebar button were last drawn, to tell whether the pointer is on them:
     /// the drawer moves between floating and docked under a still pointer, so their own enter and leave cannot be
@@ -82,7 +82,7 @@ impl Drawer {
         Drawer {
             trees: HashMap::new(),
             home: None,
-            chosen: Tab::Home,
+            chosen: Key::Home,
             from: None,
             open: false,
             peeking: false,
@@ -110,7 +110,7 @@ impl Drawer {
 
     /// Home's drawer, if the drawer shows Home.
     pub(super) fn home(&self) -> Option<Entity<Dashboard>> {
-        (self.chosen == Tab::Home)
+        (self.chosen == Key::Home)
             .then(|| self.home.clone())
             .flatten()
     }
@@ -133,9 +133,9 @@ impl Drawer {
 
 impl Frame {
     /// The tab lit for what the window shows: the note's, or the page's.
-    pub(super) fn lit(&self, cx: &gpui::App) -> Tab {
+    pub(super) fn lit(&self, cx: &gpui::App) -> Key {
         let spine = tabs::spine(cx);
-        match &self.shown {
+        let tab = match &self.shown {
             Shown::Note(shell) => {
                 let shell = shell.read(cx);
                 let note = Note {
@@ -145,13 +145,14 @@ impl Frame {
                         Scope::Loose(_) => None,
                     },
                 };
-                let from = self.drawer.from.as_ref();
-                let from = from.filter(|(p, _)| p == note.path).map(|(_, t)| t);
+                let from = self.drawer.from.as_ref().filter(|(p, _)| p == note.path);
+                let from = from.and_then(|(_, key)| spine.iter().find(|t| t.key() == key));
                 tabs::lit(note, from, &spine)
             }
-            Shown::Notebook(page) => tabs::of_notebook(&page.read(cx).root, &spine),
-            Shown::Dashboard(_) => Tab::Home,
-        }
+            Shown::Notebook(page) => return Key::Notebook(page.read(cx).root.clone()),
+            Shown::Dashboard(_) => return Key::Home,
+        };
+        tab.key().clone()
     }
 
     /// Whether the window shows a book's page: the dashboard, or a notebook's page. A page is the drawer pinned,
@@ -179,14 +180,14 @@ impl Frame {
     }
 
     /// The view of `tab`, made the first time the drawer shows it.
-    fn view_of(&mut self, tab: &Tab, window: &mut Window, cx: &mut Context<Self>) {
+    fn view_of(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         if self.drawer._events.is_empty() {
             let focus = self.drawer.focus.clone();
             let left =
                 cx.on_focus_out(&focus, window, |f, _, window, cx| f.drawer_left(window, cx));
             self.drawer._events.push(left);
         }
-        if *tab == Tab::Home && self.drawer.home.is_none() {
+        if *tab == Key::Home && self.drawer.home.is_none() {
             let home = cx.new(|cx| Dashboard::side(window, cx));
             let events = cx.subscribe_in(&home, window, Self::on_home);
             self.drawer._events.push(events);
@@ -201,12 +202,12 @@ impl Frame {
     }
 
     /// Show `tab` in the drawer from now on.
-    pub(super) fn choose(&mut self, tab: &Tab, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         self.view_of(tab, window, cx);
         if self.drawer.chosen != *tab {
             // A tab not on the spine rises as Home does.
             let spine = tabs::spine(cx);
-            let at = |t: &Tab| spine.iter().position(|x| x == t).unwrap_or(0);
+            let at = |k: &Key| spine.iter().position(|t| t.key() == k).unwrap_or(0);
             let below = at(tab) >= at(&self.drawer.chosen);
             self.drawer.rise = if below { RISE } else { -RISE };
         }
@@ -309,12 +310,12 @@ impl Frame {
     pub(super) fn docks(&self, window: &Window) -> bool {
         self.drawer.pinned
             && self.room_to_dock(window)
-            && self.drawer.chosen != Tab::Home
+            && self.drawer.chosen != Key::Home
             && self.drawer.has_view()
     }
 
     /// The book the sidebar button would pin: the one the floating drawer shows, else the note's.
-    fn tab_to_pin(&self, window: &Window, cx: &gpui::App) -> Tab {
+    fn tab_to_pin(&self, window: &Window, cx: &gpui::App) -> Key {
         match self.drawer_shown(window) && !self.docks(window) {
             true => self.drawer.chosen.clone(),
             false => self.lit(cx),
@@ -324,7 +325,7 @@ impl Frame {
     /// Whether the sidebar button does something: beside a note, pinning a notebook's drawer or unpinning it. A page
     /// is the drawer already, and Home's drawer does not dock.
     pub(super) fn sidebar_works(&self, window: &Window, cx: &gpui::App) -> bool {
-        !self.on_page() && (self.docks(window) || self.tab_to_pin(window, cx) != Tab::Home)
+        !self.on_page() && (self.docks(window) || self.tab_to_pin(window, cx) != Key::Home)
     }
 
     /// Whether the drawer is shown now, docked or floating.
@@ -340,7 +341,7 @@ impl Frame {
 
     /// A click on `tab`. Pinned, it opens that tab's page. Unpinned, the drawer shows that tab,
     /// opening if it is not shown; if it shows that tab already, its page opens.
-    pub(super) fn toggle_tab(&mut self, tab: &Tab, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_tab(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         let showing = self.drawer_shown(window) && self.drawer.chosen == *tab;
         if self.drawer.pinned || self.on_page() || showing {
             return self.show_page(tab.clone(), window, cx);
@@ -368,7 +369,7 @@ impl Frame {
     /// expanded from if it was. Home has none, as it has no notes of its own.
     pub(super) fn contract_to(&self, cx: &gpui::App) -> Option<PathBuf> {
         match (&self.shown, self.lit(cx)) {
-            (Shown::Notebook(_), tab @ Tab::User(_)) => self.latest_note(&tab, cx),
+            (Shown::Notebook(_), tab @ Key::Notebook(_)) => self.latest_note(&tab, cx),
             _ => None,
         }
     }
@@ -381,7 +382,7 @@ impl Frame {
     }
 
     /// The note of `tab` opened last: any for Home.
-    pub(super) fn latest_note(&self, tab: &Tab, cx: &gpui::App) -> Option<PathBuf> {
+    pub(super) fn latest_note(&self, tab: &Key, cx: &gpui::App) -> Option<PathBuf> {
         let recent = recent(cx).0;
         let mut notes = recent.into_iter().map(|n| n.path);
         match tab.root() {
@@ -415,7 +416,7 @@ impl Frame {
     }
 
     /// The pointer came onto `tab`, or left it: the tab stands out.
-    pub(super) fn hover_tab(&mut self, tab: Tab, over: bool, cx: &mut Context<Self>) {
+    pub(super) fn hover_tab(&mut self, tab: Key, over: bool, cx: &mut Context<Self>) {
         match over {
             true => self.drawer.hovered = Some(tab),
             false if self.drawer.hovered.as_ref() == Some(&tab) => self.drawer.hovered = None,
@@ -427,7 +428,7 @@ impl Frame {
 
     /// The page of `tab` in place of what the window shows: the dashboard for Home, else the notebook's page, as a
     /// tree. The page is the drawer at full width, so the drawer is pinned, and a floating one closes.
-    pub(super) fn show_page(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_page(&mut self, tab: Key, window: &mut Window, cx: &mut Context<Self>) {
         (self.drawer.open, self.drawer.peeking) = (false, false);
         if !self.drawer.pinned {
             self.drawer.pinned = true;
@@ -438,7 +439,7 @@ impl Frame {
             return cx.notify();
         }
         let to = match tab.root() {
-            None if tab != Tab::Home => return,
+            None if tab != Key::Home => return,
             None => Screen::Dashboard,
             Some(root) => Screen::Notebook(Listing {
                 root: root.to_path_buf(),
@@ -456,7 +457,6 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let tab = tabs::of_notebook(&root, &tabs::spine(cx));
-        self.show_page(tab, window, cx);
+        self.show_page(Key::Notebook(root), window, cx);
     }
 }
