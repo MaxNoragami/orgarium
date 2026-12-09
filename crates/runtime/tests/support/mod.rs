@@ -95,3 +95,20 @@ pub(crate) async fn run_io<T: Send + 'static>(
     wait_at(hook.as_ref(), true).await;
     res
 }
+
+/// Sends a request and leaves the reply unread, which keeps a Windows pipe open.
+pub fn unread_request(dir: &std::path::Path) -> interprocess::local_socket::Stream {
+    use interprocess::local_socket::prelude::*;
+    use std::io::Write;
+    let (name, _) = crate::instance::socket_name(dir).unwrap();
+    let mut stream = interprocess::local_socket::Stream::connect(name).unwrap();
+    stream.write_all(b"open\n").unwrap();
+    stream
+}
+
+pub fn read_reply(mut stream: interprocess::local_socket::Stream) -> String {
+    use std::io::Read;
+    let mut reply = [0u8; 3];
+    stream.read_exact(&mut reply).unwrap();
+    String::from_utf8_lossy(&reply).into_owned()
+}

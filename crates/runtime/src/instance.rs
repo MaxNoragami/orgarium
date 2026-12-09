@@ -144,12 +144,18 @@ fn start_primary(dir: &Path, lock: File) -> InstanceRole {
     if let Some(p) = &sock_path {
         let _ = fs::remove_file(p);
     }
-    let Ok(listener) = ListenerOptions::new()
-        .name(sock_name.borrow())
-        .reclaim_name(false)
-        .create_sync()
-    else {
-        return InstanceRole::Standalone;
+    // On Windows, the pipe of an app that just quit can stay open for a moment.
+    let deadline = Instant::now() + HANDOFF_TIMEOUT;
+    let listener = loop {
+        match ListenerOptions::new()
+            .name(sock_name.borrow())
+            .reclaim_name(false)
+            .create_sync()
+        {
+            Ok(l) => break l,
+            Err(_) if Instant::now() < deadline => std::thread::sleep(POLL_STEP),
+            Err(_) => return InstanceRole::Standalone,
+        }
     };
     let (tx, rx) = async_channel::unbounded();
     let ready = Arc::new(AtomicBool::new(false));
@@ -309,7 +315,7 @@ fn read_line_until(stream: &mut LocalSocketStream, deadline: Instant) -> io::Res
 }
 
 #[cfg(unix)]
-fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
+pub(crate) fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
     use interprocess::local_socket::GenericFilePath;
     let path = dir.join("orgarium.sock");
     Ok((
@@ -319,7 +325,7 @@ fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
 }
 
 #[cfg(windows)]
-fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
+pub(crate) fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
     use interprocess::local_socket::GenericNamespaced;
     let pipe = format!(
         "orgarium-{:x?}",
