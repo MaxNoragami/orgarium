@@ -173,7 +173,7 @@ fn opening_a_marker_keeps_an_overlong_first_word_on_its_row() {
 
 #[test]
 fn a_date_pill_breaks_before_itself_and_wraps_flush_under_a_todo_chip() {
-    let org = "** TODO buy coffee <2026-12-10 Thu 07:10 +1w>\n** plain heading\n";
+    let org = "** TODO buy coffee <2020-12-10 Thu 07:10 +1w>\n** plain heading\n";
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
     cx.simulate_resize(size(px(400.), px(800.)));
