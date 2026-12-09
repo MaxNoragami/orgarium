@@ -1,6 +1,7 @@
 mod list_support;
 mod support;
 use list_support::*;
+use ui_kit::Hint;
 
 #[gpui::test]
 fn no_row_starts_selected_down_starts_at_the_first_and_enter_opens_another(
@@ -230,8 +231,15 @@ fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAp
     let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
     let edit = |h: &Entity<Harness>, cx: &mut VisualTestContext| {
         h.update_in(cx, |h, window, cx| {
-            h.list
-                .update(cx, |l, cx| l.edit("a".into(), "Old", window, cx))
+            h.list.update(cx, |l, cx| {
+                l.edit(
+                    "a".into(),
+                    "Old",
+                    Hint::new("Name", "rename", "cancel"),
+                    window,
+                    cx,
+                )
+            })
         });
         cx.run_until_parked();
     };

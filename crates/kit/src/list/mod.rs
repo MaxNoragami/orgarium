@@ -1,7 +1,7 @@
 mod drag;
 mod row;
 mod view;
-use crate::{Icon, InputEvent, InputState};
+use crate::{Hint, Icon, Prompt, PromptEvent};
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Pixels, Point, ScrollStrategy,
     SharedString, Subscription, Window, actions,
@@ -115,7 +115,7 @@ pub enum ListEvent {
 
 pub(crate) struct Editing {
     pub id: SharedString,
-    pub field: Entity<InputState>,
+    pub field: Entity<Prompt>,
     _events: Subscription,
 }
 
@@ -285,26 +285,26 @@ impl ListState {
         &mut self,
         id: SharedString,
         text: &str,
+        hint: Hint,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field = cx.new(|cx| InputState::new(window, cx));
-        field.update(cx, |f, cx| {
-            f.set_value(text.to_owned(), window, cx);
-            f.focus(window, cx);
-            f.select_all(window, cx);
-        });
+        let field = cx.new(|cx| Prompt::new(text, hint, window, cx));
         let named = id.clone();
-        let _events = cx.subscribe_in(&field, window, move |l, field, e: &InputEvent, w, cx| {
-            if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                let to = field.read(cx).value().trim().to_owned();
-                l.stop_editing(w, cx);
-                cx.emit(ListEvent::Renamed {
-                    id: named.clone(),
-                    to,
-                });
-            }
-        });
+        let _events = cx.subscribe_in(
+            &field,
+            window,
+            move |l, _, e: &PromptEvent, w, cx| match e {
+                PromptEvent::Commit(to) => {
+                    l.stop_editing(w, cx);
+                    cx.emit(ListEvent::Renamed {
+                        id: named.clone(),
+                        to: to.clone(),
+                    });
+                }
+                PromptEvent::Cancel => l.cancel_editing(w, cx),
+            },
+        );
         *self.editing.borrow_mut() = Some(Editing { id, field, _events });
         cx.notify();
     }
@@ -316,7 +316,7 @@ impl ListState {
         }
     }
 
-    pub(crate) fn cancel_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn cancel_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing.borrow_mut().take().is_some() {
             self.focus(window, cx);
             cx.emit(ListEvent::EditCancelled);

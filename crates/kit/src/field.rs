@@ -46,26 +46,6 @@ pub fn field(
 
 const IN_PLACE_PAD: f32 = 3.;
 
-pub fn in_place(state: &Entity<InputState>, p: &Palette) -> impl IntoElement {
-    div()
-        .flex_1()
-        .min_w(px(80.))
-        .max_w(px(320.))
-        .h(px(22.))
-        .ml(px(-(IN_PLACE_PAD + 1.)))
-        .px(px(IN_PLACE_PAD))
-        .flex()
-        .items_center()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(p.ring)
-        .bg(p.paper)
-        .font_family(p.font)
-        .text_size(px(13.))
-        .text_color(p.ink)
-        .child(Input::new(state))
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hint {
     pub what: SharedString,

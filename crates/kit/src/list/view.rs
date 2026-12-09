@@ -131,14 +131,10 @@ impl RenderOnce for List {
         let within = s.within.clone();
         let current = s.current.clone();
         let focused = s.held || within.contains_focused(window, cx);
-        let edit_field = look.editing.borrow().as_ref().map(|e| e.field.clone());
-        if let Some(f) = edit_field {
-            crate::field::apply_style(&f, &p, cx);
-        }
         let rows = Tree::new(&tree)
             .size_full()
             .list_style(StyleRefinement::default().size_full())
-            .item(move |_, entry, at, _, _| {
+            .item(move |_, entry, at, _, cx| {
                 let drawn = drawn
                     .borrow()
                     .get(&entry.item().id)
@@ -146,7 +142,7 @@ impl RenderOnce for List {
                     .unwrap_or_default();
                 let selected = focused && at.is_selected();
                 let here = !focused && current.as_ref() == Some(&entry.item().id);
-                row(entry, (selected, here), &drawn, &state, &look).into_any_element()
+                row(entry, (selected, here), &drawn, &state, &look, cx).into_any_element()
             });
         let empty = (!has_rows).then(|| {
             div()
@@ -212,11 +208,6 @@ impl RenderOnce for List {
             .on_action(window.listener_for(&self.state, move |s, _: &Menu, _, cx| {
                 s.ask(|id, at| menu.then_some(ListEvent::Menu { id, at: at? }), cx)
             }))
-            .on_action(
-                window.listener_for(&self.state, |s, _: &crate::field::Escape, w, cx| {
-                    s.cancel_editing(w, cx)
-                }),
-            )
             .when(!self.headless, |d| d.child(header))
             .child(body)
     }

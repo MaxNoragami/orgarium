@@ -7,6 +7,7 @@ use gpui::{
 };
 use note_page::style;
 use std::path::PathBuf;
+use ui_kit::Hint;
 use ui_kit::menu::{Commands, MenuEvent};
 
 pub(super) struct Open {
@@ -173,8 +174,15 @@ impl NotebookTree {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                self.list
-                    .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+                self.list.update(cx, |l, cx| {
+                    l.edit(
+                        id.to_owned().into(),
+                        &name,
+                        Hint::new("Folder name", "rename", "cancel"),
+                        window,
+                        cx,
+                    )
+                });
                 cx.emit(NotebookEvent::Lock(true));
             }
             None => {}
@@ -197,8 +205,15 @@ impl NotebookTree {
             .find(|n| n.path == p)
             .map(|n| n.title.clone())
             .unwrap_or_else(|| notebook::stem(&p));
-        self.list
-            .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+        self.list.update(cx, |l, cx| {
+            l.edit(
+                id.to_owned().into(),
+                &name,
+                Hint::new("Title", "rename", "cancel"),
+                window,
+                cx,
+            )
+        });
         cx.emit(NotebookEvent::Lock(true));
     }
 
@@ -213,8 +228,15 @@ impl NotebookTree {
         };
         self.rename_file_only = true;
         let name = notebook::stem(&p);
-        self.list
-            .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+        self.list.update(cx, |l, cx| {
+            l.edit(
+                id.to_owned().into(),
+                &name,
+                Hint::new("File name", "rename", "cancel"),
+                window,
+                cx,
+            )
+        });
         cx.emit(NotebookEvent::Lock(true));
     }
 
@@ -316,7 +338,13 @@ impl NotebookTree {
         let id: SharedString = NEW_NOTE_ID.into();
         self.list.update(cx, |l, cx| {
             l.select(&id, cx);
-            l.edit(id, "", window, cx);
+            l.edit(
+                id,
+                "",
+                Hint::new("Note title", "create", "discard"),
+                window,
+                cx,
+            );
         });
         cx.emit(NotebookEvent::Lock(true));
     }
