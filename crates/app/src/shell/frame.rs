@@ -6,7 +6,7 @@ use super::header::{Control, SwitchFocus};
 use super::history::{Failed, Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
-use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleDrawer, chrome};
+use super::{GoBack, GoForward, GoHome, NewNote, Quit, SaveNow, Shell, ToggleDrawer, chrome};
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds,
@@ -48,6 +48,7 @@ pub struct Frame {
     pub(super) sidebar_works: bool,
     /// The About card, while open.
     pub(super) about: Option<super::about::Open>,
+    pub(super) draft: Option<super::draft::Draft>,
 }
 
 impl Frame {
@@ -83,6 +84,7 @@ impl Frame {
             work: None,
             sidebar_works: true,
             about: None,
+            draft: None,
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -112,6 +114,7 @@ impl Frame {
     }
 
     fn show(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft = None;
         self._shown_events = Self::listen(&shown, window, cx);
         self.shown = shown;
         self.sync_drawer(window, cx);
@@ -139,6 +142,7 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.draft = None;
         match moved.clone() {
             Moved::Followed { from, to } => {
                 self.history.followed(Screen::Note(from), Screen::Note(to))
@@ -190,11 +194,11 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let NotebookEvent::Open(path) = event else {
+        let (NotebookEvent::Open(path), Shown::Notebook(page)) = (event, &self.shown) else {
             return;
         };
-        let here = self.here(cx);
-        self.open_here(path.clone(), Move::New, None, here, window, cx);
+        let tab = page.read(cx).tab.clone();
+        self.open_from(path.clone(), tab, window, cx);
     }
 
     /// Back or Forward, to whatever the window showed there.
@@ -369,6 +373,7 @@ impl Render for Frame {
         note_page::theme::set(super::tabs::find(&self.lit(cx), &spine).theme(&spine));
         self.sidebar_works = self.sidebar_works(window, cx);
         let body = match &self.shown {
+            _ if self.draft.is_some() => self.draft_page(cx),
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
@@ -391,6 +396,7 @@ impl Render for Frame {
             .on_action(cx.listener(|f, _: &GoForward, w, cx| f.step(Step::Forward, w, cx)))
             .on_action(cx.listener(|f, _: &GoHome, w, cx| f.go_home(w, cx)))
             .on_action(cx.listener(|f, _: &ToggleDrawer, w, cx| f.toggle_drawer(w, cx)))
+            .on_action(cx.listener(|f, _: &NewNote, w, cx| f.new_note(f.lit(cx), w, cx)))
             .on_action(cx.listener(|f, _: &SwitchFocus, w, cx| f.switch_focus(w, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.defer(super::registry::request_quit)))
             .child(page);

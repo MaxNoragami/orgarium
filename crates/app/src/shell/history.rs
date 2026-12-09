@@ -1,6 +1,7 @@
 //! Back and forward through the screens a window showed, as in a browser.
 use super::doc::{LoadedNote, load_note};
 use super::registry::focus_open_note;
+use super::tabs::Key;
 use super::{Arrival, Shell};
 use gpui::{App, AsyncWindowContext, Context, EventEmitter, WeakEntity, Window};
 use gpui_base::History;
@@ -30,13 +31,24 @@ pub enum Screen {
     Notebook(Listing),
 }
 
-/// A notebook's page as it was left: its folder, the filter typed, the tree or the list, and the row selected.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// A tab's page as it was left: the tab, the filter typed, the tree or the list, and the row selected.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listing {
-    pub root: PathBuf,
+    pub tab: Key,
     pub filter: String,
     pub tree: bool,
     pub selected: Option<gpui::SharedString>,
+}
+
+impl Listing {
+    pub fn of(tab: Key) -> Listing {
+        Listing {
+            tab,
+            filter: String::new(),
+            tree: true,
+            selected: None,
+        }
+    }
 }
 
 /// A move a note's view made on its own, which the window's trail records.
@@ -123,13 +135,15 @@ impl Trail {
                 }),
                 None => s.clone(),
             },
-            Screen::Notebook(l) => match notebook::remap_path(&l.root, from, to) {
-                Some(next) => Screen::Notebook(Listing {
-                    root: next,
-                    ..l.clone()
-                }),
-                None => s.clone(),
-            },
+            Screen::Notebook(l) => {
+                match l.tab.root().and_then(|r| notebook::remap_path(r, from, to)) {
+                    Some(next) => Screen::Notebook(Listing {
+                        tab: Key::Notebook(next),
+                        ..l.clone()
+                    }),
+                    None => s.clone(),
+                }
+            }
             Screen::Dashboard => Screen::Dashboard,
         };
         let back: Vec<Screen> = self.0.entries().map(remap_screen).collect();

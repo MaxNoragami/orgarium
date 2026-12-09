@@ -22,6 +22,7 @@ pub(super) struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
     /// With symbolic links resolved.
     tabs: Arc<Vec<runtime::Tab>>,
+    inbox: Option<PathBuf>,
     /// The config the app edits: the user's, unless a test gives another.
     config: Option<ConfigFile>,
     /// Trash folder that tests use in place of the OS trash.
@@ -138,11 +139,16 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-/// Take `tabs` as the config's, for the notes opened from now on.
-pub fn set_tabs(tabs: Vec<runtime::Tab>, cx: &mut App) {
+/// Take `tabs` and `inbox` as the config's, for the notes opened from now on.
+pub fn set_tabs(tabs: Vec<runtime::Tab>, inbox: Option<PathBuf>, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
         n.tabs = Arc::new(tabs);
+        n.inbox = inbox;
     }
+}
+
+pub(super) fn config_inbox(cx: &App) -> Option<PathBuf> {
+    cx.try_global::<Notebooks>().and_then(|n| n.inbox.clone())
 }
 
 pub(super) fn config_tabs(cx: &App) -> Arc<Vec<runtime::Tab>> {

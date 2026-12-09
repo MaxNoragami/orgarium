@@ -5,6 +5,7 @@ use super::drawer_drag::{MIN, PAGE_ROOM, Zone};
 use super::frame::Frame;
 use super::notebook_tree::NotebookTree;
 use super::spine::{FONT, TOP, WIDTH};
+use super::tabs::Key;
 use gpui::{
     AnyElement, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled, Window,
     canvas, div, px,
@@ -155,6 +156,21 @@ impl Frame {
             ))
     }
 
+    fn home_tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let new = Button::new("drawer-new-note", "", style::palette())
+            .icon(Icon::Plus)
+            .label("New note")
+            .on_click(cx.listener(|f, _, window, cx| f.new_note(Key::Home, window, cx)));
+        div()
+            .flex_none()
+            .h(px(32.))
+            .px(px(4.))
+            .pb(px(4.))
+            .flex()
+            .justify_end()
+            .child(new)
+    }
+
     /// The drawer: its header over its tree, coming in from below or above as the notebook shown changes.
     pub(super) fn drawer_panel(
         &self,
@@ -181,7 +197,7 @@ impl Frame {
             }
             (None, Some(home)) => (
                 "drawer-home".to_owned(),
-                None,
+                Some(self.home_tools(cx).into_any_element()),
                 None,
                 home.into_any_element(),
             ),

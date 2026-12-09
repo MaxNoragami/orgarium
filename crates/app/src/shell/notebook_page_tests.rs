@@ -47,7 +47,7 @@ pub(super) fn dashboard<'a>(
     };
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_tabs(vec![listed], cx);
+        super::registry::set_tabs(vec![listed], None, cx);
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.simulate_resize(size(px(980.), px(760.)));
@@ -62,7 +62,7 @@ pub(super) fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<Strin
         let Shown::Notebook(p) = &frame.read(cx).shown else {
             panic!("the window shows no notebook");
         };
-        let mut notes = p.read(cx).tree.read(cx).notes.clone();
+        let mut notes = p.read(cx).tree.as_ref().unwrap().read(cx).notes.clone();
         notes.sort_by(|a, b| a.title.cmp(&b.title));
         notes
             .into_iter()
@@ -172,7 +172,7 @@ fn a_page_opens_as_the_tree_and_back_from_a_note_returns_to_it_with_its_filter_a
         "the list has no folder rows"
     );
     let tree = frame.read_with(cx, |f, cx| match &f.shown {
-        Shown::Notebook(p) => p.read(cx).tree.clone(),
+        Shown::Notebook(p) => p.read(cx).tree.clone().unwrap(),
         _ => unreachable!(),
     });
     let filter = tree.read_with(cx, |t, _| t.filter.clone());
@@ -201,7 +201,7 @@ fn a_page_opens_as_the_tree_and_back_from_a_note_returns_to_it_with_its_filter_a
         let Shown::Notebook(p) = &f.shown else {
             unreachable!()
         };
-        let p = p.read(cx).tree.read(cx);
+        let p = p.read(cx).tree.as_ref().unwrap().read(cx);
         (
             p.filter.read(cx).value().to_string(),
             p.list.read(cx).selected(cx),

@@ -1,12 +1,13 @@
 //! Row commands on the notebook page and drawer, delegating all disk/state mutations to `files`.
 use super::files;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
+use super::tabs;
 use gpui::{
-    AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
+    App, AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
     SharedString, Styled, Subscription, Task, Window, div,
 };
 use note_page::style;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use ui_kit::menu::{Commands, MenuEvent};
 
 pub(super) struct Open {
@@ -63,7 +64,7 @@ impl NotebookTree {
             Some(rel) => Some(Row::Folder(
                 rel.split('/')
                     .filter(|s| !s.is_empty())
-                    .fold(self.root.clone(), |p, part| p.join(part)),
+                    .fold(self.folder.clone(), |p, part| p.join(part)),
             )),
             None => runtime::decode_path(id).map(Row::Note),
         }
@@ -159,7 +160,7 @@ impl NotebookTree {
         match row {
             Row::Note(p) => runtime::encode_path(p).into(),
             Row::Folder(p) => {
-                let rel = p.strip_prefix(&self.root).unwrap_or(p);
+                let rel = p.strip_prefix(&self.folder).unwrap_or(p);
                 let rel: Vec<_> = rel.iter().map(|n| n.to_string_lossy()).collect();
                 format!("{FOLDER_ID}{}", rel.join("/")).into()
             }
@@ -249,13 +250,13 @@ impl NotebookTree {
         );
     }
 
-    /// Moves the row's file or folder into the folder row `into`, or to the notebook's top.
+    /// Moves the row's file or folder into the folder row `into`, or to the top of the tree's folder.
     pub(super) fn move_row(&mut self, id: &str, into: Option<&str>, cx: &mut Context<Self>) {
         let (Some(row), dir) = (self.row(id), into.map(|i| self.row(i))) else {
             return;
         };
         let dir = match dir {
-            None => self.root.clone(),
+            None => self.folder.clone(),
             Some(Some(Row::Folder(dir))) => dir,
             Some(_) => return,
         };
@@ -287,6 +288,37 @@ impl NotebookTree {
         self.after(task, |_, _| {}, cx);
     }
 
+    /// Directory where `New note` / `New folder` creates items: selected folder, selected note's
+    /// folder in tree view, else the tab's inbox.
+    pub(super) fn target_dir(&self, cx: &App) -> PathBuf {
+        let Some(selected) = self.list.read(cx).selected(cx) else {
+            return self.inbox.clone();
+        };
+        if let Some(rel) = selected.strip_prefix(FOLDER_ID) {
+            return self.folder.join(rel);
+        }
+        if self.view.tree
+            && let Some(path) = runtime::decode_path(&selected)
+            && let Some(parent) = path.parent()
+            && parent.starts_with(&self.folder)
+        {
+            return parent.to_path_buf();
+        }
+        self.inbox.clone()
+    }
+
+    pub(super) fn lists(&self, dir: &Path) -> bool {
+        dir.starts_with(&self.folder)
+    }
+
+    pub(super) fn current(&self, cx: &App) -> bool {
+        let spine = tabs::spine(cx);
+        let reach = tabs::find(&self.tab, &spine).reach(&spine);
+        reach.is_some_and(|r| {
+            r.root == self.root && r.folder == self.folder && r.inbox == self.inbox
+        })
+    }
+
     /// Starts naming a new note in place inside `dir`. Creating and opening happen on Enter; Escape cancels cleanly.
     pub(super) fn new_note(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
@@ -315,7 +347,7 @@ impl NotebookTree {
         view: super::notebook_rows::View,
     ) -> Option<(String, ui_kit::Row)> {
         let dir = self.pending_new_note.as_ref()?;
-        let folder = super::notebook_rows::relative(&self.root, dir);
+        let folder = super::notebook_rows::relative(&self.folder, dir);
         let row = ui_kit::Row {
             id: NEW_NOTE_ID.into(),
             cells: vec!["".into()],
@@ -329,11 +361,9 @@ impl NotebookTree {
         let Some(dir) = self.pending_new_note.take() else {
             return;
         };
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
+        let Some(task) = files::name_new_note(self.root.clone(), dir, raw, cx) else {
             return self.show(cx);
-        }
-        let task = files::create_named_note(self.root.clone(), dir, trimmed.to_owned(), cx);
+        };
         self.show(cx);
         self.after_path(
             task,

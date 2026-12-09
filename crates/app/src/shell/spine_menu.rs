@@ -1,5 +1,6 @@
-//! The spine's commands: a notebook's tab's menu, on a right click, and the "+" tab that lists one more notebook.
+//! The spine's commands: a tab's menu, on a right click, and the "+" tab that lists one more notebook.
 use super::frame::Frame;
+use super::tabs::{self, Key};
 use gpui::{
     AppContext, Context, Entity, PathPromptOptions, Pixels, Point, SharedString, Subscription,
     Window,
@@ -8,37 +9,42 @@ use note_page::style;
 use std::path::PathBuf;
 use ui_kit::menu::{Commands, MenuEvent};
 
-/// The commands of a notebook's tab.
+/// The commands of a tab.
 const ITEMS: [&str; 3] = ["Open page", "Show in file manager", "Remove from notebooks"];
 
-/// A tab's menu, open, and the notebook it is for.
+/// A tab's menu, open, and the tab it is for with its folder.
 pub(super) struct TabMenu {
     pub menu: Entity<Commands>,
-    root: PathBuf,
+    tab: Key,
+    folder: Option<PathBuf>,
     _events: Subscription,
 }
 
 impl Frame {
-    /// Show the commands of the tab of the notebook at `root`, at `at`.
+    /// Show the commands of `tab`, at `at`.
     pub(super) fn tab_menu(
         &mut self,
-        root: PathBuf,
+        tab: Key,
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let items = ITEMS
-            .iter()
-            .map(|l| (SharedString::from(*l), true))
+        let spine = tabs::spine(cx);
+        let folder = tabs::find(&tab, &spine).reach(&spine).map(|r| r.folder);
+        let removable = tab.root().is_some();
+        let items = ITEMS.iter().enumerate().take(if removable { 3 } else { 2 });
+        let items = items
+            .map(|(n, l)| (SharedString::from(*l), n != 1 || folder.is_some()))
             .collect();
         let p = style::palette();
-        let menu = cx.new(|cx| Commands::new("Notebook", items, at, p, window, cx));
+        let menu = cx.new(|cx| Commands::new("Tab", items, at, p, window, cx));
         let _events = cx.subscribe_in(&menu, window, |f, _, e: &MenuEvent, w, cx| {
             f.on_tab_menu(e, w, cx)
         });
         self.tab_menu = Some(TabMenu {
             menu,
-            root,
+            tab,
+            folder,
             _events,
         });
         self.lock_drawer();
@@ -49,11 +55,12 @@ impl Frame {
         let Some(open) = self.tab_menu.take() else {
             return;
         };
-        match event {
-            MenuEvent::Picked(0) => self.show_notebook_page(open.root, window, cx),
-            MenuEvent::Picked(1) => cx.reveal_path(&open.root),
-            MenuEvent::Picked(_) => self.unlist(open.root, window, cx),
-            MenuEvent::Closed => self.focus_page(window, cx),
+        match (event, open.tab.root()) {
+            (MenuEvent::Picked(0), _) => self.show_page(open.tab, window, cx),
+            (MenuEvent::Picked(1), _) => open.folder.iter().for_each(|f| cx.reveal_path(f)),
+            (MenuEvent::Picked(_), Some(root)) => self.unlist(root.to_path_buf(), window, cx),
+            (MenuEvent::Picked(_), None) => {}
+            (MenuEvent::Closed, _) => self.focus_page(window, cx),
         }
         self.unlock_drawer(window, cx);
         cx.notify();

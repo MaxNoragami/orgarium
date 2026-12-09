@@ -40,7 +40,7 @@ pub(super) type Area = Rc<Cell<Option<Bounds<Pixels>>>>;
 
 /// The drawer of a window.
 pub(super) struct Drawer {
-    trees: HashMap<PathBuf, Entity<NotebookTree>>,
+    trees: HashMap<Key, Entity<NotebookTree>>,
     /// Home's drawer: the recent notes.
     home: Option<Entity<Dashboard>>,
     /// What it shows: the book of what the window shows, or the one whose tab was clicked.
@@ -103,9 +103,9 @@ impl Drawer {
         }
     }
 
-    /// The tree the drawer shows, if it shows a notebook's.
+    /// The tree the drawer shows, if its tab has one.
     pub(super) fn tree(&self) -> Option<Entity<NotebookTree>> {
-        self.trees.get(self.chosen.root()?).cloned()
+        self.trees.get(&self.chosen).cloned()
     }
 
     /// Home's drawer, if the drawer shows Home.
@@ -148,7 +148,7 @@ impl Frame {
                 let from = from.and_then(|(_, key)| spine.iter().find(|t| t.key() == key));
                 tabs::lit(note, from, &spine)
             }
-            Shown::Notebook(page) => return Key::Notebook(page.read(cx).root.clone()),
+            Shown::Notebook(page) => return page.read(cx).tab.clone(),
             Shown::Dashboard(_) => return Key::Home,
         };
         tab.key().clone()
@@ -192,11 +192,17 @@ impl Frame {
             self.drawer._events.push(events);
             self.drawer.home = Some(home);
         }
-        if let Some(root) = tab.root().filter(|r| !self.drawer.trees.contains_key(*r)) {
-            let tree = cx.new(|cx| NotebookTree::side(root.to_path_buf(), window, cx));
+        let made = self.drawer.trees.get(tab);
+        if made.is_some_and(|t| t.read(cx).current(cx)) {
+            return;
+        }
+        self.drawer.trees.remove(tab);
+        let spine = tabs::spine(cx);
+        if let Some(reach) = tabs::find(tab, &spine).reach(&spine) {
+            let tree = cx.new(|cx| NotebookTree::side(tab.clone(), reach, window, cx));
             let events = cx.subscribe_in(&tree, window, Self::on_drawer);
             self.drawer._events.push(events);
-            self.drawer.trees.insert(root.to_path_buf(), tree);
+            self.drawer.trees.insert(tab.clone(), tree);
         }
     }
 
@@ -239,7 +245,17 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.drawer.from = Some((path.clone(), self.drawer.chosen.clone()));
+        self.open_from(path, self.drawer.chosen.clone(), window, cx);
+    }
+
+    pub(super) fn open_from(
+        &mut self,
+        path: PathBuf,
+        tab: Key,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drawer.from = Some((path.clone(), tab));
         match self.shell().cloned() {
             Some(shell) => shell.update(cx, |s, cx| s.open(path, window, cx)),
             None => self.open_note(path, window, cx),
@@ -346,6 +362,9 @@ impl Frame {
             return self.show_page(tab.clone(), window, cx);
         }
         self.choose(tab, window, cx);
+        if !self.drawer.has_view() {
+            return self.show_page(tab.clone(), window, cx);
+        }
         (self.drawer.open, self.drawer.peeking) = (true, true);
         cx.notify();
     }
@@ -364,11 +383,11 @@ impl Frame {
         self.set_pinned(true, window, cx);
     }
 
-    /// The note a notebook's page contracts to: the notebook's note opened last, which is the note the page was
-    /// expanded from if it was. Home has none, as it has no notes of its own.
+    /// The note a tab's page contracts to: the tab's note opened last, which is the note the page was expanded from
+    /// if it was. Home has none, as it has no notes of its own.
     pub(super) fn contract_to(&self, cx: &gpui::App) -> Option<PathBuf> {
-        match (&self.shown, self.lit(cx)) {
-            (Shown::Notebook(_), tab @ Key::Notebook(_)) => self.latest_note(&tab, cx),
+        match &self.shown {
+            Shown::Notebook(_) => self.latest_note(&self.lit(cx), cx),
             _ => None,
         }
     }
@@ -384,9 +403,11 @@ impl Frame {
     pub(super) fn latest_note(&self, tab: &Key, cx: &gpui::App) -> Option<PathBuf> {
         let recent = recent(cx).0;
         let mut notes = recent.into_iter().map(|n| n.path);
-        match tab.root() {
-            None => notes.next(),
-            Some(root) => notes.find(|p| p.starts_with(root)),
+        let spine = tabs::spine(cx);
+        match (tab, tabs::find(tab, &spine).reach(&spine)) {
+            (Key::Home, _) => notes.next(),
+            (_, Some(reach)) => notes.find(|p| p.starts_with(&reach.folder)),
+            (_, None) => None,
         }
     }
 
@@ -437,14 +458,10 @@ impl Frame {
             self.focus_page(window, cx);
             return cx.notify();
         }
-        let to = match tab.root() {
-            None if tab != Key::Home => return,
-            None => Screen::Dashboard,
-            Some(root) => Screen::Notebook(Listing {
-                root: root.to_path_buf(),
-                tree: true,
-                ..Listing::default()
-            }),
+        let to = match tab {
+            Key::Home => Screen::Dashboard,
+            Key::View(_) => return,
+            tab => Screen::Notebook(Listing::of(tab)),
         };
         self.go(to, Move::New, window, cx);
     }

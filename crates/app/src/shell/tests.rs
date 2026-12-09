@@ -55,7 +55,7 @@ pub(super) fn open(
         let mut listed = super::registry::roots(cx);
         if let notebook::Scope::Loose(_) = notebook::Scope::for_note(canon.as_path(), &listed) {
             listed.push(canon.as_path().parent().unwrap().to_path_buf());
-            super::registry::set_tabs(listed.into_iter().map(folder).collect(), cx);
+            super::registry::set_tabs(listed.into_iter().map(folder).collect(), None, cx);
         }
     });
     let listed = app.update(|cx| super::registry::roots(cx));

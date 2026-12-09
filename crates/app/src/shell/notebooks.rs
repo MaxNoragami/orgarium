@@ -1,41 +1,64 @@
 //! The tabs `config.toml` lists: reading them, adding a notebook's, and taking one off.
 use super::registry::{config_file, set_tabs};
 use gpui::{App, Task};
-use runtime::{ConfigFile, Folder, Query, Sources, Tab};
+use runtime::{Config, ConfigFile, Folder, Query, Sources, Tab};
 use std::path::PathBuf;
 
-pub fn read_tabs() -> Vec<Tab> {
-    read_tabs_in(ConfigFile::user())
+pub fn read_config() -> Config {
+    read_config_in(ConfigFile::user())
 }
 
-pub(super) fn read_tabs_in(file: Option<ConfigFile>) -> Vec<Tab> {
+pub(super) fn read_config_in(file: Option<ConfigFile>) -> Config {
     let Some(file) = file else {
-        return Vec::new();
+        return Config::default();
     };
     let config = match file.load() {
         Ok(config) => config,
         Err(e) => {
             crate::report(e);
-            return Vec::new();
+            return Config::default();
         }
     };
     for problem in &config.problems {
         crate::report(format!("config.toml: {problem}"));
     }
-    let tabs = config.tabs.into_iter();
-    tabs.filter_map(|tab| {
-        if let Some(theme) = &tab.look().theme
-            && note_page::theme::named(theme).is_none()
-        {
-            crate::report(format!(
-                "config.toml: {}: theme {theme:?} is not one of {}",
-                label(&tab),
-                note_page::theme::names().join(", ")
-            ));
-        }
-        resolved(tab)
-    })
-    .collect()
+    let tabs: Vec<Tab> = config.tabs.into_iter().filter_map(checked).collect();
+    let inbox = config.inbox.map(|w| inside_a_notebook(w, &tabs));
+    Config {
+        tabs,
+        inbox: inbox.flatten(),
+        problems: Vec::new(),
+        ..config
+    }
+}
+
+fn inside_a_notebook(written: PathBuf, tabs: &[Tab]) -> Option<PathBuf> {
+    let inbox = runtime::canonicalize(&written).unwrap_or(written);
+    if tabs
+        .iter()
+        .filter_map(Tab::root)
+        .any(|r| inbox.starts_with(r))
+    {
+        return Some(inbox);
+    }
+    crate::report(format!(
+        "config.toml: inbox {} is not inside a notebook with a tab, so the Inbox is inbox/ in the first one",
+        inbox.display()
+    ));
+    None
+}
+
+fn checked(tab: Tab) -> Option<Tab> {
+    if let Some(theme) = &tab.look().theme
+        && note_page::theme::named(theme).is_none()
+    {
+        crate::report(format!(
+            "config.toml: {}: theme {theme:?} is not one of {}",
+            label(&tab),
+            note_page::theme::names().join(", ")
+        ));
+    }
+    resolved(tab)
 }
 
 fn label(tab: &Tab) -> String {
@@ -79,11 +102,11 @@ pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf,
         let file = file.ok_or("no folder for config.toml")?;
         file.add_notebook(&folder).map_err(|e| e.to_string())?;
         let root = runtime::canonicalize(&folder).map_err(|e| e.to_string())?;
-        Ok::<(PathBuf, Vec<Tab>), String>((root, read_tabs_in(Some(file))))
+        Ok::<(PathBuf, Config), String>((root, read_config_in(Some(file))))
     });
     cx.spawn(async move |cx| {
-        let (root, tabs) = added.await?;
-        cx.update(|cx| set_tabs(tabs, cx));
+        let (root, config) = added.await?;
+        cx.update(|cx| set_tabs(config.tabs, config.inbox, cx));
         Ok(root)
     })
 }
@@ -101,11 +124,11 @@ fn edit_config(
     let edited = runtime::spawn_io(cx, move || {
         let file = file.ok_or("no folder for config.toml")?;
         edit(&file).map_err(|e| e.to_string())?;
-        Ok::<_, String>(read_tabs_in(Some(file)))
+        Ok::<_, String>(read_config_in(Some(file)))
     });
     cx.spawn(async move |cx| {
-        let tabs = edited.await?;
-        cx.update(|cx| set_tabs(tabs, cx));
+        let config = edited.await?;
+        cx.update(|cx| set_tabs(config.tabs, config.inbox, cx));
         Ok(())
     })
 }

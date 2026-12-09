@@ -7,13 +7,24 @@ use super::registry::{
     all_live_shells, bin, forget_under, live_notebooks, live_shell_at, moved, roots, store,
 };
 use super::shown;
+use super::tabs::Key;
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Task, Window};
 use runtime::CanonicalPath;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+pub(super) fn name_new_note(
+    root: PathBuf,
+    dir: PathBuf,
+    raw: &str,
+    cx: &mut App,
+) -> Option<Task<Result<PathBuf, String>>> {
+    let name = raw.trim();
+    (!name.is_empty()).then(|| create_named_note(root, dir, name.to_owned(), cx))
+}
+
 /// Create a new note named `name` in `dir` (with a matching `#+title:` line) and record it in the live index.
-pub(super) fn create_named_note(
+fn create_named_note(
     root: PathBuf,
     dir: PathBuf,
     name: String,
@@ -359,8 +370,9 @@ impl Frame {
         match &self.shown {
             Shown::Note(shell) => shell.update(cx, |s, cx| s.on_path_moved(from, to, cx)),
             Shown::Notebook(page) => {
-                let tree = page.read(cx).tree.clone();
-                tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
+                if let Some(tree) = page.read(cx).tree.clone() {
+                    tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
+                }
             }
             Shown::Dashboard(_) => {}
         }
@@ -385,11 +397,7 @@ impl Frame {
         if affected {
             let is_listed = roots(cx).iter().any(|r| r == root);
             let (shown, screen) = if is_listed {
-                let listing = Listing {
-                    root: root.to_path_buf(),
-                    tree: true,
-                    ..Listing::default()
-                };
+                let listing = Listing::of(Key::Notebook(root.to_path_buf()));
                 let page = cx.new(|cx| NotebookPage::new(listing.clone(), window, cx));
                 (Shown::Notebook(page), Screen::Notebook(listing))
             } else {

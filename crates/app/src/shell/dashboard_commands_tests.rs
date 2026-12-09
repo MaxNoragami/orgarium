@@ -29,8 +29,8 @@ fn dashboard<'a>(
         crate::init(cx);
         set_recent_file_for_test(recent, cx);
         set_config_file_for_test(config.clone(), cx);
-        let tabs = super::notebooks::read_tabs_in(Some(config.clone()));
-        super::registry::set_tabs(tabs, cx);
+        let config = super::notebooks::read_config_in(Some(config.clone()));
+        super::registry::set_tabs(config.tabs, config.inbox, cx);
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.simulate_resize(size(px(980.), px(760.)));

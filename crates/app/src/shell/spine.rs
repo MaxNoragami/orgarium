@@ -1,7 +1,7 @@
 //! The spine: the binder down the window's left, full height, on every screen. Its header holds the mark button
-//! (opens About); the rest of the header drags the window. Below, the binder's tabs: Home as its cover, then each
-//! notebook's in its colour, then a tab that adds a notebook. The open tab, or the one under the pointer, stands out
-//! in front; the tab of an open drawer runs into it.
+//! (opens About); the rest of the header drags the window. Below, the binder's tabs: Home as its cover, the Inbox,
+//! then each notebook's in its colour, then a tab that adds a notebook. The open tab, or the one under the pointer,
+//! stands out in front; the tab of an open drawer runs into it.
 use super::chrome;
 use super::frame::Frame;
 use super::registry::names;
@@ -37,17 +37,29 @@ impl Frame {
         let mut drawn: Vec<ui_kit::Tab> = spine
             .iter()
             .map(|tab| {
-                let (name, tint, id) = match tab.root() {
-                    None => (
+                let quiet = (style::muted(), style::chip());
+                let (name, tint, id, icon) = match tab.key() {
+                    tabs::Key::Home => (
                         "Home".to_owned(),
-                        (style::muted(), style::chip()),
+                        quiet,
                         "tab-home".to_owned(),
+                        Some(Icon::House),
                     ),
-                    Some(root) => (
-                        shown::notebook(root, &names, home_dir.as_deref()),
-                        tab.theme(&spine).tab(),
-                        format!("tab-{}", runtime::encode_path(root)),
+                    tabs::Key::Inbox => (
+                        "Inbox".to_owned(),
+                        quiet,
+                        "tab-inbox".to_owned(),
+                        Some(Icon::Inbox),
                     ),
+                    key => {
+                        let root = key.root().unwrap_or_else(|| std::path::Path::new(""));
+                        (
+                            shown::notebook(root, &names, home_dir.as_deref()),
+                            tab.theme(&spine).tab(),
+                            format!("tab-{}", runtime::encode_path(root)),
+                            None,
+                        )
+                    }
                 };
                 let key = tab.key();
                 let (click, hover, weak) = (key.clone(), key.clone(), cx.weak_entity());
@@ -61,14 +73,13 @@ impl Frame {
                         _ = weak.update(cx, |f, cx| f.hover_tab(tab, over, cx));
                     },
                 );
-                if let Some(root) = tab.root() {
-                    let (menu, weak) = (root.to_path_buf(), cx.weak_entity());
+                drawn.icon = icon;
+                if *key != tabs::Key::Home {
+                    let (menu, weak) = (key.clone(), cx.weak_entity());
                     drawn.on_menu = Some(std::rc::Rc::new(move |at, window, cx| {
-                        let root = menu.clone();
-                        _ = weak.update(cx, |f, cx| f.tab_menu(root, at, window, cx));
+                        let tab = menu.clone();
+                        _ = weak.update(cx, |f, cx| f.tab_menu(tab, at, window, cx));
                     }));
-                } else {
-                    drawn.icon = Some(Icon::House);
                 }
                 drawn.front = hovered.as_ref() == Some(key);
                 drawn.joined = shown.as_ref() == Some(key);
