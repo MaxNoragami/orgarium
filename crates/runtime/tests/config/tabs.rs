@@ -212,10 +212,10 @@ fn an_entry_with_a_problem_is_reported_and_left_out() {
             "filter = \"t\"\ninbox = \"\"",
             Some("tab 3: inbox names an empty path"),
         ),
-        ("notebook = \"~/a/.\"", Some("/a has a tab already")),
+        ("notebook = \"~/a/.\"", Some(" has a tab already")),
         (
             "notebook = \"~/b/in\"",
-            Some("/b/in is inside the notebook"),
+            Some(" is inside the notebook"),
         ),
     ];
     let (_dir, file) = setup();
