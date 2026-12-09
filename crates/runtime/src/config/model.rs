@@ -16,11 +16,12 @@ pub struct Config {
 pub enum Tab {
     Notebook {
         root: PathBuf,
+        inbox: Option<Folder>,
         look: Look,
     },
     View {
         query: Query,
-        inbox: Option<Inbox>,
+        inbox: Option<Folder>,
         look: Look,
     },
 }
@@ -39,12 +40,12 @@ pub struct Query {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sources {
-    Folders(Vec<Inbox>),
+    Folders(Vec<Folder>),
     All,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Inbox {
+pub struct Folder {
     pub notebook: PathBuf,
     pub dir: PathBuf,
 }
@@ -80,7 +81,7 @@ pub struct Removal {
     pub inbox_moves: bool,
 }
 
-impl Inbox {
+impl Folder {
     pub fn path(&self) -> PathBuf {
         self.notebook.join(&self.dir)
     }
@@ -88,11 +89,13 @@ impl Inbox {
 
 impl Tab {
     /// None: the tab writes into the app's Inbox.
-    pub fn own_inbox(&self) -> Option<Inbox> {
+    pub fn own_inbox(&self) -> Option<Folder> {
         match self {
-            Tab::Notebook { root, .. } => Some(Inbox {
-                notebook: root.clone(),
-                dir: PathBuf::new(),
+            Tab::Notebook { root, inbox, .. } => inbox.clone().or_else(|| {
+                Some(Folder {
+                    notebook: root.clone(),
+                    dir: PathBuf::new(),
+                })
             }),
             Tab::View { inbox, .. } => inbox.clone(),
         }
@@ -104,7 +107,7 @@ impl Config {
         self.tabs
             .iter()
             .filter_map(|t| match t {
-                Tab::Notebook { root, look } => Some(ListedNotebook {
+                Tab::Notebook { root, look, .. } => Some(ListedNotebook {
                     path: root.clone(),
                     name: look.name.clone(),
                     theme: look.theme.clone(),

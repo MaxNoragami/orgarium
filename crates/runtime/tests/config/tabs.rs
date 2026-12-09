@@ -1,13 +1,13 @@
 //! The config as tabs: notebook tabs and views, and the spine's edits.
 use super::setup;
-use runtime::{Config, ConfigFile, Inbox, Look, Query, Removal, Sources, Tab};
+use runtime::{Config, ConfigFile, Folder, Look, Query, Removal, Sources, Tab};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
 const NOTEBOOKS: &str = "new_notebooks = \"~/Notes\"\ninbox = \"~/notes/inbox\"\n\n\
     [[tab]]\nnotebook = \"~/notes\"\nname = \"Notes\"\ntheme = \"orange\"\n\n\
-    [[tab]]\nnotebook = \"~/school\"\n";
+    [[tab]]\nnotebook = \"~/school\"\ninbox = \"~/school/new\"\n";
 
 const VIEWS: &str = "\n[[tab]]\nin = \"~/notes/work\"\n\n\
     [[tab]]\nin = \"~/notes\"\nfilter = \"#travel\"\ninbox = \"~/notes/travel\"\nname = \"Travel\"\n\n\
@@ -25,8 +25,8 @@ fn text(file: &ConfigFile) -> String {
     fs::read_to_string(&file.path).unwrap()
 }
 
-fn inbox(notebook: &Path, dir: &str) -> Option<Inbox> {
-    Some(Inbox {
+fn inbox(notebook: &Path, dir: &str) -> Option<Folder> {
+    Some(Folder {
         notebook: notebook.to_path_buf(),
         dir: dir.into(),
     })
@@ -39,7 +39,7 @@ fn look(name: Option<&str>, theme: Option<&str>) -> Look {
     }
 }
 
-fn view(sources: Sources, filter: Option<&str>, inbox: Option<Inbox>, look: Look) -> Tab {
+fn view(sources: Sources, filter: Option<&str>, inbox: Option<Folder>, look: Look) -> Tab {
     let filter = filter.map(Into::into);
     Tab::View {
         query: Query { sources, filter },
@@ -51,7 +51,7 @@ fn view(sources: Sources, filter: Option<&str>, inbox: Option<Inbox>, look: Look
 /// The tabs by name, else by notebook, else by filter.
 fn names(config: &Config) -> Vec<String> {
     let name = |tab: &Tab| match tab {
-        Tab::Notebook { look, root } => look
+        Tab::Notebook { look, root, .. } => look
             .name
             .clone()
             .unwrap_or_else(|| root.file_name().unwrap().to_string_lossy().into_owned()),
@@ -79,10 +79,12 @@ fn the_tabs_read_as_written_and_views_written_by_the_app_read_back_the_same() {
         tabs: vec![
             Tab::Notebook {
                 root: notes.clone(),
+                inbox: None,
                 look: look(Some("Notes"), Some("orange")),
             },
             Tab::Notebook {
                 root: school.clone(),
+                inbox: inbox(&school, "new"),
                 look: Look::default(),
             },
             view(
@@ -123,6 +125,7 @@ fn the_tabs_read_as_written_and_views_written_by_the_app_read_back_the_same() {
     assert_eq!(config, want);
     let own: Vec<_> = config.tabs.iter().map(Tab::own_inbox).collect();
     assert_eq!(own[0], inbox(&notes, ""));
+    assert_eq!(own[1], inbox(&school, "new"));
     assert_eq!(
         (own[5].clone(), own[6].clone()),
         (None, None),
@@ -159,9 +162,9 @@ fn a_one_item_list_reads_as_the_plain_string() {
 
 #[test]
 fn an_entry_with_a_problem_is_reported_and_left_out() {
-    let serde = "tab 3: a tab is a notebook (notebook, name, theme) or a view";
+    let serde = "tab 3: a tab is a notebook (notebook, inbox, name, theme) or a view";
     let no_notebook = "\"~/c\" is not inside any notebook";
-    let cases: [(&str, Option<&str>); 24] = [
+    let cases: [(&str, Option<&str>); 28] = [
         ("in = \"~/a/x/y\"", None),
         ("in = \"~/a\"", None),
         ("filter = \"t\"", None),
@@ -178,7 +181,20 @@ fn an_entry_with_a_problem_is_reported_and_left_out() {
         ("in = []", Some("tab 3: a view needs in or filter")),
         ("notebook = \"~/c\"\nin = \"~/a\"", Some(serde)),
         ("notebook = \"~/c\"\nfilter = \"t\"", Some(serde)),
-        ("notebook = \"~/c\"\ninbox = \"~/c/p\"", Some(serde)),
+        ("notebook = \"~/c\"\ninbox = \"~/c/p\"", None),
+        ("notebook = \"~/c\"\ninbox = \"~/c\"", None),
+        (
+            "notebook = \"~/c\"\ninbox = \"~/a/x\"",
+            Some("tab 3: inbox \"~/a/x\" is not inside this notebook"),
+        ),
+        (
+            "notebook = \"~/c\"\ninbox = \"~/d\"",
+            Some("tab 3: \"~/d\" is not inside any notebook"),
+        ),
+        (
+            "notebook = \"~/c\"\ninbox = \"\"",
+            Some("tab 3: inbox names an empty path"),
+        ),
         ("in = \"~/a\"\nfolder = \"x\"", Some(serde)),
         ("notebook = \"~/c\"\nname = true", Some(serde)),
         ("in = [\"~/a\", 1]", Some(serde)),
@@ -257,7 +273,7 @@ fn tabs_are_added_moved_and_removed_and_a_bad_entry_stays_in_the_file() {
         ErrorKind::InvalidInput
     );
     let bad = Query {
-        sources: Sources::Folders(vec![Inbox {
+        sources: Sources::Folders(vec![Folder {
             notebook: home.join("c"),
             dir: "".into(),
         }]),
@@ -296,7 +312,7 @@ fn removing_a_notebook_s_tab_drops_what_its_views_read_there_and_rewrites_no_pat
     put(&file, before_text);
     let before = file.load().unwrap();
     let tab = |i: usize| before.tabs[i].clone();
-    let with = |i: usize, sources: Option<Sources>, inbox: Option<Inbox>| match tab(i) {
+    let with = |i: usize, sources: Option<Sources>, inbox: Option<Folder>| match tab(i) {
         Tab::View { query, look, .. } => Tab::View {
             query: Query {
                 sources: sources.unwrap_or(query.sources),

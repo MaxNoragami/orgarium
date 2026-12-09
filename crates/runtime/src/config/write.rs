@@ -1,4 +1,4 @@
-use super::model::{Config, Inbox, Look, Problem, Query, Removal, Sources, Tab, inside};
+use super::model::{Config, Folder, Look, Problem, Query, Removal, Sources, Tab, inside};
 use super::nest::{nested, resolve_folder};
 use super::{ConfigFile, normalize};
 use std::io::{self, ErrorKind};
@@ -48,7 +48,7 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
-    pub fn add_view(&self, query: &Query, inbox: Option<&Inbox>, look: &Look) -> io::Result<()> {
+    pub fn add_view(&self, query: &Query, inbox: Option<&Folder>, look: &Look) -> io::Result<()> {
         let mut doc = self.read()?;
         self.parse(&doc)?;
         let entry = self.view_entry(query, inbox, look)?;
@@ -177,7 +177,7 @@ impl ConfigFile {
         self.write(&doc).map(|()| true)
     }
 
-    fn view_entry(&self, query: &Query, inbox: Option<&Inbox>, look: &Look) -> io::Result<Table> {
+    fn view_entry(&self, query: &Query, inbox: Option<&Folder>, look: &Look) -> io::Result<Table> {
         let mut t = Table::new();
         let mut default = None;
         match &query.sources {

@@ -17,8 +17,8 @@ pub mod test_support;
 mod watch;
 
 pub use config::{
-    Config, ConfigFile, Inbox, ListedNotebook, Look, Nested, Problem, Query, Removal, Sources, Tab,
-    nested, resolve_folder,
+    Config, ConfigFile, Folder, ListedNotebook, Look, Nested, Problem, Query, Removal, Sources,
+    Tab, nested, resolve_folder,
 };
 pub use files::{
     check_free, create_folder, create_named_note, create_untitled_note, rename_no_overwrite,

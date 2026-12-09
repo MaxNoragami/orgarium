@@ -1,5 +1,5 @@
 use super::ConfigFile;
-use super::model::{Config, Inbox, Look, Problem, Query, Sources, Tab};
+use super::model::{Config, Folder, Look, Problem, Query, Sources, Tab};
 use super::nest::{left_out, resolve_folder};
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
@@ -21,7 +21,7 @@ struct Top {
 #[derive(Deserialize)]
 #[serde(
     untagged,
-    expecting = "a tab is a notebook (notebook, name, theme) or a view (in, filter, inbox, name, theme)"
+    expecting = "a tab is a notebook (notebook, inbox, name, theme) or a view (in, filter, inbox, name, theme)"
 )]
 enum RawTab {
     Notebook(RawNotebook),
@@ -32,6 +32,7 @@ enum RawTab {
 #[serde(deny_unknown_fields)]
 struct RawNotebook {
     notebook: String,
+    inbox: Option<String>,
     name: Option<String>,
     theme: Option<String>,
 }
@@ -40,7 +41,7 @@ struct RawNotebook {
 #[serde(deny_unknown_fields)]
 struct RawView {
     #[serde(rename = "in")]
-    sources: Option<Folders>,
+    sources: Option<RawFolders>,
     filter: Option<String>,
     inbox: Option<String>,
     name: Option<String>,
@@ -49,7 +50,7 @@ struct RawView {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum Folders {
+enum RawFolders {
     One(String),
     Many(Vec<String>),
 }
@@ -129,24 +130,30 @@ impl ConfigFile {
     }
 
     fn resolve(&self, raw: RawTab, roots: &[Root]) -> Result<Tab, String> {
-        let view = match raw {
-            RawTab::Notebook(n) => {
-                let look = Look {
-                    name: n.name,
-                    theme: n.theme,
-                };
-                let root = self.expand(&n.notebook);
-                return Ok(Tab::Notebook { root, look });
-            }
-            RawTab::View(view) => view,
-        };
         let resolve = |written: &String| {
             locate(&self.expand(written), roots)
                 .ok_or_else(|| format!("{written:?} is not inside any notebook"))
         };
+        let view = match raw {
+            RawTab::Notebook(n) => {
+                let root = self.expand(&n.notebook);
+                let inbox = n.inbox.as_ref().map(resolve).transpose()?;
+                if let (Some(written), Some(folder)) = (&n.inbox, &inbox)
+                    && folder.notebook != root
+                {
+                    return Err(format!("inbox {written:?} is not inside this notebook"));
+                }
+                let look = Look {
+                    name: n.name,
+                    theme: n.theme,
+                };
+                return Ok(Tab::Notebook { root, inbox, look });
+            }
+            RawTab::View(view) => view,
+        };
         let folders = view.sources.map(|f| match f {
-            Folders::One(one) => vec![one],
-            Folders::Many(many) => many,
+            RawFolders::One(one) => vec![one],
+            RawFolders::Many(many) => many,
         });
         let sources = match (folders, &view.filter) {
             (Some(list), _) if !list.is_empty() => {
@@ -176,10 +183,15 @@ impl ConfigFile {
 
 fn no_empty_path(raw: RawTab) -> Result<RawTab, String> {
     let empty = match &raw {
-        RawTab::Notebook(n) => n.notebook.is_empty().then_some("notebook"),
+        RawTab::Notebook(n) if n.notebook.is_empty() => Some("notebook"),
+        RawTab::Notebook(n) => n
+            .inbox
+            .as_ref()
+            .is_some_and(String::is_empty)
+            .then_some("inbox"),
         RawTab::View(v) => match &v.sources {
-            Some(Folders::One(f)) if f.is_empty() => Some("in"),
-            Some(Folders::Many(list)) if list.iter().any(String::is_empty) => Some("in"),
+            Some(RawFolders::One(f)) if f.is_empty() => Some("in"),
+            Some(RawFolders::Many(list)) if list.iter().any(String::is_empty) => Some("in"),
             _ => v
                 .inbox
                 .as_ref()
@@ -193,10 +205,10 @@ fn no_empty_path(raw: RawTab) -> Result<RawTab, String> {
     }
 }
 
-fn locate(folder: &Path, roots: &[Root]) -> Option<Inbox> {
+fn locate(folder: &Path, roots: &[Root]) -> Option<Folder> {
     let resolved = resolve_folder(folder);
     roots.iter().find_map(|(root, real)| {
-        Some(Inbox {
+        Some(Folder {
             notebook: root.clone(),
             dir: resolved.strip_prefix(real).ok()?.to_path_buf(),
         })
