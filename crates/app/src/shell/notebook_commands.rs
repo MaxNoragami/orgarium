@@ -7,7 +7,7 @@ use gpui::{
     SharedString, Styled, Subscription, Task, Window, div,
 };
 use note_page::style;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use ui_kit::menu::{Commands, MenuEvent};
 
 pub(super) struct Open {
@@ -305,10 +305,6 @@ impl NotebookTree {
             return parent.to_path_buf();
         }
         self.inbox.clone()
-    }
-
-    pub(super) fn lists(&self, dir: &Path) -> bool {
-        dir.starts_with(&self.folder)
     }
 
     pub(super) fn current(&self, cx: &App) -> bool {

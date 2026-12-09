@@ -48,7 +48,6 @@ pub struct Frame {
     pub(super) sidebar_works: bool,
     /// The About card, while open.
     pub(super) about: Option<super::about::Open>,
-    pub(super) draft: Option<super::draft::Draft>,
 }
 
 impl Frame {
@@ -84,7 +83,6 @@ impl Frame {
             work: None,
             sidebar_works: true,
             about: None,
-            draft: None,
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -114,7 +112,6 @@ impl Frame {
     }
 
     fn show(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
-        self.draft = None;
         self._shown_events = Self::listen(&shown, window, cx);
         self.shown = shown;
         self.sync_drawer(window, cx);
@@ -142,7 +139,6 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.draft = None;
         match moved.clone() {
             Moved::Followed { from, to } => {
                 self.history.followed(Screen::Note(from), Screen::Note(to))
@@ -373,7 +369,6 @@ impl Render for Frame {
         note_page::theme::set(super::tabs::find(&self.lit(cx), &spine).theme(&spine));
         self.sidebar_works = self.sidebar_works(window, cx);
         let body = match &self.shown {
-            _ if self.draft.is_some() => self.draft_page(cx),
             Shown::Note(shell) => shell.clone().into_any_element(),
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),

@@ -150,11 +150,6 @@ impl Frame {
 
     /// Give the keys to what the window shows: the note's page, or the dashboard's list.
     pub fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(draft) = &self.draft {
-            let title = draft.title.clone();
-            title.update(cx, |t, cx| t.focus(window, cx));
-            return cx.notify();
-        }
         match &self.shown {
             Shown::Note(shell) => window.focus(&shell.read(cx).page.focus_handle(cx), cx),
             Shown::Dashboard(d) => Dashboard::focus(d, window, cx),
@@ -271,12 +266,7 @@ impl Frame {
 
     /// The note's title (plus its file name when `show_file` is true and it differs), on the header's drag area.
     pub(super) fn title(&self, named: bool, show_file: bool, cx: &App) -> impl IntoElement + use<> {
-        let draft = self.draft.as_ref();
         let (title, file) = match &self.shown {
-            _ if let Some(draft) = draft => (
-                Some("New note".to_owned()),
-                Some(format!("in {}", draft.place)),
-            ),
             Shown::Note(shell) => {
                 let s = shell.read(cx);
                 let title = s.title(cx);

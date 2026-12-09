@@ -9,6 +9,8 @@ enum At {
     Home,
     Page(&'static str),
     Note,
+    Pinned,
+    HomeButton,
 }
 
 fn dashboard(
@@ -35,26 +37,114 @@ fn go(frame: &Entity<Frame>, at: At, work: &Path, cx: &mut VisualTestContext) {
         frame.update(cx, |f, cx| match at {
             At::Home => {}
             At::Page(key) => f.show_page(page(key), window, cx),
-            At::Note => f.open_note(note, window, cx),
+            At::Note | At::Pinned | At::HomeButton => f.open_note(note, window, cx),
         })
     });
     cx.run_until_parked();
+    if let At::Pinned = at {
+        cx.update(|window, cx| frame.update(cx, |f, cx| f.set_pinned(true, window, cx)));
+        cx.run_until_parked();
+    }
 }
-fn draft(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<String> {
-    frame.read_with(cx, |f, _| f.draft.as_ref().map(|d| d.place.clone()))
+fn naming(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<(&'static str, Key, bool)> {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let f = frame.read(cx);
+        let editing = |t: &Entity<super::notebook_tree::NotebookTree>| {
+            t.read(cx).list.read(cx).editing().as_deref()
+                == Some(super::notebook_commands::NEW_NOTE_ID)
+        };
+        if let Shown::Notebook(page) = &f.shown
+            && page.read(cx).tree.as_ref().is_some_and(editing)
+        {
+            return Some(("page", page.read(cx).tab.clone(), false));
+        }
+        f.drawer
+            .tree()
+            .filter(|t| f.drawer_shown(window) && editing(t))?;
+        Some(("drawer", f.drawer.chosen.clone(), f.docks(window)))
+    })
 }
 
 #[test]
 fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
     let cases = [
-        (None, At::Home, "inbox", Some("Inbox"), "Inbox"),
-        (Some("new"), At::Home, "inbox", Some("Inbox"), "Inbox"),
-        (None, At::Page("Inbox"), "inbox", None, "Inbox"),
-        (None, At::Page("work"), "", None, "work"),
-        (Some("new"), At::Page("work"), "new", None, "work"),
-        (Some("new"), At::Note, "new", Some("work"), "work"),
+        (
+            None,
+            At::Home,
+            980.,
+            "inbox",
+            ("page", "Inbox", false),
+            "Inbox",
+        ),
+        (
+            Some("new"),
+            At::Home,
+            980.,
+            "inbox",
+            ("page", "Inbox", false),
+            "Inbox",
+        ),
+        (
+            None,
+            At::Page("Inbox"),
+            980.,
+            "inbox",
+            ("page", "Inbox", false),
+            "Inbox",
+        ),
+        (
+            None,
+            At::Page("work"),
+            980.,
+            "",
+            ("page", "work", false),
+            "work",
+        ),
+        (
+            Some("new"),
+            At::Page("work"),
+            980.,
+            "new",
+            ("page", "work", false),
+            "work",
+        ),
+        (
+            Some("new"),
+            At::Note,
+            980.,
+            "new",
+            ("drawer", "work", false),
+            "work",
+        ),
+        (None, At::Pinned, 980., "", ("drawer", "work", true), "work"),
+        (
+            Some("new"),
+            At::Pinned,
+            500.,
+            "new",
+            ("drawer", "work", false),
+            "work",
+        ),
+        (
+            None,
+            At::HomeButton,
+            980.,
+            "inbox",
+            ("drawer", "Inbox", false),
+            "Inbox",
+        ),
+        (
+            None,
+            At::Home,
+            500.,
+            "inbox",
+            ("page", "Inbox", false),
+            "Inbox",
+        ),
     ];
-    for (own, at, into, place, lit) in cases {
+    for (own, at, width, into, (named, named_tab, docked), lit) in cases {
         let dir = tempfile::tempdir().unwrap();
         let work = runtime::canonicalize(&notebook(&real(&dir))).unwrap();
         let inbox = own.map(|d| runtime::Folder {
@@ -68,27 +158,34 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
         };
         let mut app = app();
         let (frame, cx) = dashboard(&mut app, vec![tab]);
+        cx.simulate_resize(size(px(width), px(760.)));
         let made = under(&work, into).join("Idea.org");
-        let case = format!("{own:?} at {at:?}");
-        let want = match lit {
+        let case = format!("{own:?} at {at:?} {width}");
+        let key = |name: &str| match name {
             "Inbox" => Key::Inbox,
             _ => Key::Notebook(work.clone()),
         };
         go(&frame, at, &work, cx);
-        cx.simulate_keystrokes(&cmd("n"));
-        cx.run_until_parked();
-        assert_eq!(draft(&frame, cx).as_deref(), place, "{case}");
-        if place.is_some() {
-            assert_eq!(frame.read_with(cx, |f, cx| f.lit(cx)), want, "{case}");
-        }
+        let press = |cx: &mut VisualTestContext| {
+            match at {
+                At::HomeButton => cx.update(|window, cx| {
+                    frame.update(cx, |f, cx| f.new_note(Key::Home, window, cx))
+                }),
+                _ => cx.simulate_keystrokes(&cmd("n")),
+            }
+            cx.run_until_parked();
+        };
+        press(cx);
+        let want = Some((named, key(named_tab), docked));
+        assert_eq!(naming(&frame, cx), want, "{case}");
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
-        assert_eq!(draft(&frame, cx), None, "{case}");
+        assert_eq!(naming(&frame, cx), None, "{case}");
         let inbox_made = !into.is_empty() && under(&work, into).exists();
         assert!(!made.exists() && !inbox_made, "{case}");
+        let want = key(lit);
 
-        cx.simulate_keystrokes(&cmd("n"));
-        cx.run_until_parked();
+        press(cx);
         cx.simulate_input("Idea");
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
@@ -132,6 +229,5 @@ fn with_no_notebook_ctrl_n_and_new_note_open_the_inbox_s_page_which_says_why() {
             _ => None,
         });
         assert_eq!(page, Some((Key::Inbox, false)), "{press:?}");
-        assert_eq!(draft(&frame, cx), None);
     }
 }

@@ -12,7 +12,6 @@ mod dashboard_commands_tests;
 #[cfg(test)]
 mod dashboard_tests;
 mod doc;
-mod draft;
 mod drawer;
 mod drawer_drag;
 mod drawer_hover;
@@ -41,6 +40,7 @@ mod labels_tests;
 mod leave_tests;
 #[cfg(test)]
 mod nav_tests;
+mod new_note;
 mod notebook_commands;
 #[cfg(test)]
 mod notebook_commands_tests;
