@@ -252,3 +252,34 @@ fn the_drawer_s_list_comes_from_the_side_of_the_tab_clicked_and_back_on_its_note
     let back = "back on the notebook it showed, no tab between: in place";
     assert_eq!(rise(cx), Ordering::Equal, "{back}");
 }
+
+#[test]
+fn a_window_launched_on_home_s_page_pins_the_drawer_so_a_recent_note_opens_with_it_docked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = super::notebook_page_tests::notebook(&root);
+    let plan = under(&work, "meetings/plan.org");
+    let recent = root.join("recent");
+    std::fs::write(&recent, format!("0\t{}\n", plan.display())).unwrap();
+    let mut app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        super::registry::set_recent_file_for_test(recent, cx);
+        let config = runtime::Config {
+            tabs: vec![super::tests::folder(work.clone())],
+            ..Default::default()
+        };
+        super::registry::set_config(config, cx);
+    });
+    let (_, cx) = app.add_window_view(Frame::dashboard);
+    cx.simulate_resize(gpui::size(px(980.), px(760.)));
+    cx.update(|window, cx| {
+        window.activate_window();
+        cx.set_reduce_motion(true);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    assert_eq!(note(cx), Some(plan), "the recent note opens");
+    assert_eq!(drawer(cx), (true, true), "with the drawer docked beside it");
+}

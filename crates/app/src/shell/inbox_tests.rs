@@ -48,8 +48,9 @@ fn go(frame: &Entity<Frame>, at: At, work: &Path, cx: &mut VisualTestContext) {
         })
     });
     cx.run_until_parked();
-    if let At::Pinned = at {
-        cx.update(|window, cx| frame.update(cx, |f, cx| f.set_pinned(true, window, cx)));
+    if let At::Note | At::Pinned | At::HomeButton = at {
+        let pinned = matches!(at, At::Pinned);
+        cx.update(|window, cx| frame.update(cx, |f, cx| f.set_pinned(pinned, window, cx)));
         cx.run_until_parked();
     }
 }
