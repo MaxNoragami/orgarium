@@ -176,7 +176,7 @@ fn a_page_is_the_drawer_pinned_so_no_drawer_opens_over_it_and_it_contracts_to_it
 }
 
 #[test]
-fn pinned_tabs_move_between_the_notes_their_notebooks_were_left_on_and_the_lit_tab_keeps_its_note()
+fn pinned_tabs_move_between_the_notes_their_notebooks_were_left_on_and_the_lit_tab_opens_its_page()
 {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
@@ -204,8 +204,9 @@ fn pinned_tabs_move_between_the_notes_their_notebooks_were_left_on_and_the_lit_t
     click(cx, &tab(&personal));
     assert_eq!(note(cx).as_ref(), Some(&ideas), "and back");
     click(cx, &tab(&personal));
-    assert_eq!(note(cx), Some(ideas), "the lit tab keeps its note");
-    assert_eq!(drawer(cx), (true, true), "with the drawer beside it");
+    assert_eq!(note(cx), None);
+    assert_eq!(page_of(cx).as_deref(), Some("personal"));
+    assert_eq!(drawer(cx), (false, false));
 }
 
 fn rise(cx: &mut VisualTestContext) -> Ordering {

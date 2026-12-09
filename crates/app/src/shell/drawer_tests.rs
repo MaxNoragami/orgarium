@@ -244,8 +244,8 @@ fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_
     assert_eq!(page_of(cx), None, "{from_home}");
     assert_eq!(drawer(cx), (true, true), "with the drawer docked beside it");
     click(cx, &tab(&work));
-    assert_eq!(page_of(cx), None, "its tab again keeps the note");
-    assert_eq!(drawer(cx), (true, true));
+    assert_eq!(page_of(cx).as_deref(), Some("work"));
+    assert_eq!(drawer(cx), (false, false));
 }
 
 #[test]

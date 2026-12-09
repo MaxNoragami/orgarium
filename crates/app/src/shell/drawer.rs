@@ -6,7 +6,7 @@
 //!
 //! Pinned, by the sidebar button or Ctrl+\\, the notebook's view always shows: docked beside a note, or as the
 //! notebook's page when no note shows. Then a click on another tab opens that notebook as it was left, its page or
-//! its note with the drawer docked, and the note's own tab keeps the note. The pointer opens nothing. Reaching a
+//! its note with the drawer docked, and the note's own tab opens its page. The pointer opens nothing. Reaching a
 //! notebook's page pins. Its edge drags its width, and dragged far, into the page or out of the dock (`drawer_drag`).
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::drawer_drag::Drag;
@@ -358,14 +358,11 @@ impl Frame {
         self.on_page() || (self.drawer.pinned && self.docks(window))
     }
 
-    /// A click on `tab`. Pinned, it opens that tab as it was left: the note it was left on, or its page; docked
-    /// beside a note, the note's own tab keeps it. Unpinned, the drawer shows that tab, opening if it is not shown;
+    /// A click on `tab`. Pinned, it opens that tab as it was left: the note it was left on, or its page; beside a
+    /// note, the note's own tab opens its page. Unpinned, the drawer shows that tab, opening if it is not shown;
     /// if it shows that tab already, its page opens.
     pub(super) fn toggle_tab(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         let lit = self.lit(cx) == *tab;
-        if lit && self.docks(window) {
-            return;
-        }
         let left_on_note = self.drawer.pinned && !lit && self.drawer.left_on_note.contains(tab);
         if let Some(note) = left_on_note.then(|| self.latest_note(tab, cx)).flatten() {
             return self.open_here_from(note, tab.clone(), window, cx);
