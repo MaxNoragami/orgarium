@@ -20,13 +20,12 @@ pub struct Note {
     /// True when `title` comes from an explicit `#+title:` line rather than the file stem.
     pub titled: bool,
     pub id: Option<String>,
-    /// Whether the destination is a heading rather than the whole note.
     pub heading: bool,
     /// The note's `#+filetags:`, each once, in order. A heading has none of its own here.
     pub tags: Vec<String>,
 }
 
-/// Read-only, O(1)-indexed snapshot of a notebook with zero disk I/O on lookup.
+/// A snapshot of a notebook. Lookups never read the disk.
 #[derive(Clone, Debug, Default)]
 pub struct Index {
     root: PathBuf,
@@ -96,7 +95,6 @@ pub struct Summary {
     pub tags: Vec<String>,
 }
 
-/// The title and file tags of the note in the file at `path`, read from disk.
 pub fn read_summary(path: &Path) -> std::io::Result<Summary> {
     let doc = org_syntax::parse(&std::fs::read_to_string(path)?);
     let explicit = explicit_title(&doc);
@@ -181,7 +179,6 @@ fn heading_title(doc: &Document, i: usize) -> String {
 }
 
 impl Index {
-    /// Build an indexed snapshot from `notes`, constructing an O(1) ID lookup table.
     pub fn from_notes(root: PathBuf, mut notes: Vec<Note>, ready: bool) -> Self {
         notes.sort_by(|a, b| a.path.cmp(&b.path));
         let mut by_id = HashMap::new();
@@ -204,7 +201,8 @@ impl Index {
         self
     }
 
-    /// Synchronously read every note the folder `root` covers (used by tests and reference checks).
+    /// Reads every note `root` covers, all at once. Tests and reference checks
+    /// use it.
     pub fn scan(root: &Path) -> Self {
         let mut notes = Vec::new();
         let scan = Scope::Folder(root.to_path_buf()).scan(|| false);
@@ -233,13 +231,14 @@ impl Index {
         self.ready
     }
 
-    /// Look up the note path holding `id` (case-insensitive) in O(1).
+    /// The note that defines `id`, matched without ASCII case.
     pub fn lookup_id(&self, id: &str) -> Option<&Path> {
         let &i = self.by_id.get(&id.to_ascii_lowercase())?;
         Some(self.notes[i].path.as_path())
     }
 
-    /// Title of the note or heading `target` leads to, strictly in memory (zero disk I/O).
+    /// Title of the note or heading `target` leads to, without reading the
+    /// disk.
     pub fn title_of(&self, target: &str, from: &Path) -> Option<String> {
         match parse_link(target, from)? {
             LinkTarget::Id(id) => {

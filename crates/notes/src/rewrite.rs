@@ -1,4 +1,4 @@
-//! Pure Org `file:` link rewriting for note and folder moves/renames.
+//! Rewriting `file:` links when a note or folder is moved or renamed.
 use crate::{normalize, relative};
 use org_model::{AtomKind, BlockKind, MarkKind};
 use org_syntax::spans::{Span, SpanKind, cell_spans, spans};

@@ -23,7 +23,6 @@ pub fn explicit_title(doc: &Document) -> Option<String> {
     (!joined.is_empty()).then_some(joined)
 }
 
-/// Parse `src` and return its explicit `#+title:`, if present.
 pub fn explicit_title_in(src: &str) -> Option<String> {
     explicit_title(&org_syntax::parse(src))
 }
@@ -44,7 +43,6 @@ pub(crate) fn plain(r: &org_model::Rich) -> String {
     r.text.replace(org_model::ATOM, "").trim().to_owned()
 }
 
-/// Default content of a newly created note with `title`.
 pub fn new_note_content(title: &str) -> String {
     format!("#+title: {title}\n\n")
 }
