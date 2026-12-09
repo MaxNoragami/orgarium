@@ -1,5 +1,5 @@
 //! The dashboard: the notes opened lately, newest first, and a way to open others. Notebooks are the spine's tabs.
-use super::registry::{indexed_note, listed, names, recent};
+use super::registry::{indexed_note, names, recent, roots};
 use super::shown;
 use crate::banner::Banner;
 use gpui::{
@@ -151,7 +151,7 @@ impl Dashboard {
                 (e.path.clone(), cached)
             })
             .collect();
-        let (folders, names) = (listed(cx), names(cx));
+        let (folders, names) = (roots(cx), names(cx));
         let read = runtime::spawn_io(cx, move || {
             let home = shown::home();
             items
@@ -326,7 +326,7 @@ fn unread(path: &Path) -> Entry {
 fn entry(
     path: &Path,
     cached: Option<CachedSummary>,
-    listed: &[PathBuf],
+    roots: &[PathBuf],
     names: &std::collections::HashMap<PathBuf, String>,
     home: Option<&Path>,
 ) -> Entry {
@@ -340,7 +340,7 @@ fn entry(
         }
     }
     e.modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    if let Scope::Folder(root) = Scope::for_note(path, listed) {
+    if let Scope::Folder(root) = Scope::for_note(path, roots) {
         e.notebook = shown::notebook(&root, names, home);
     }
     e

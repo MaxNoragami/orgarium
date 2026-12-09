@@ -14,8 +14,7 @@ impl ConfigFile {
             .parse(&doc)?
             .config
             .notebooks()
-            .into_iter()
-            .map(|n| resolve_folder(&n.path))
+            .map(resolve_folder)
             .collect();
         let resolved = resolve_folder(&folder);
         if paths.contains(&resolved) {
@@ -250,10 +249,10 @@ fn order(list: &mut ArrayOfTables) {
 }
 
 fn move_inbox(doc: &mut DocumentMut, config: &Config, root: &Path) -> bool {
-    let first = config.notebooks().into_iter().next().map(|n| n.path);
+    let first = config.notebooks().next();
     let moves = match &config.inbox {
         Some(inbox) => inside(inbox, root),
-        None => first.as_deref() == Some(root),
+        None => first == Some(root),
     };
     if moves && config.inbox.is_some() {
         doc.remove("inbox");

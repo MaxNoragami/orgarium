@@ -65,14 +65,6 @@ impl fmt::Display for Problem {
     }
 }
 
-/// A notebook tab, as the app takes them until the shell holds tabs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ListedNotebook {
-    pub path: PathBuf,
-    pub name: Option<String>,
-    pub theme: Option<String>,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Removal {
     pub tab: Tab,
@@ -88,6 +80,19 @@ impl Folder {
 }
 
 impl Tab {
+    pub fn root(&self) -> Option<&Path> {
+        match self {
+            Tab::Notebook { root, .. } => Some(root),
+            Tab::View { .. } => None,
+        }
+    }
+
+    pub fn look(&self) -> &Look {
+        match self {
+            Tab::Notebook { look, .. } | Tab::View { look, .. } => look,
+        }
+    }
+
     /// None: the tab writes into the app's Inbox.
     pub fn own_inbox(&self) -> Option<Folder> {
         match self {
@@ -103,18 +108,8 @@ impl Tab {
 }
 
 impl Config {
-    pub fn notebooks(&self) -> Vec<ListedNotebook> {
-        self.tabs
-            .iter()
-            .filter_map(|t| match t {
-                Tab::Notebook { root, look, .. } => Some(ListedNotebook {
-                    path: root.clone(),
-                    name: look.name.clone(),
-                    theme: look.theme.clone(),
-                }),
-                Tab::View { .. } => None,
-            })
-            .collect()
+    pub fn notebooks(&self) -> impl Iterator<Item = &Path> {
+        self.tabs.iter().filter_map(Tab::root)
     }
 }
 

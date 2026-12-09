@@ -212,7 +212,7 @@ impl Frame {
 
     /// Home's page, the dashboard, as a new screen after this one.
     pub fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_page(super::drawer::Book::Home, window, cx);
+        self.show_page(super::tabs::Key::Home, window, cx);
     }
 
     /// Show `to` in place of what the window shows, saving the note there and letting it go first.
@@ -365,11 +365,8 @@ impl Frame {
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
-        // The window draws in the theme of the book it shows: its notebook's, or the warm one for Home.
-        note_page::theme::set(match self.context_book(cx) {
-            super::drawer::Book::Folder(root) => super::registry::notebook_theme(&root, cx),
-            super::drawer::Book::Home => note_page::theme::Theme::warm(),
-        });
+        let spine = super::tabs::spine(cx);
+        note_page::theme::set(super::tabs::find(&self.lit(cx), &spine).theme(&spine));
         self.sidebar_works = self.sidebar_works(window, cx);
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),

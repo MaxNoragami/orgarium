@@ -10,7 +10,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use toml_edit::DocumentMut;
 
-pub use model::{Config, Folder, ListedNotebook, Look, Problem, Query, Removal, Sources, Tab};
+pub use model::{Config, Folder, Look, Problem, Query, Removal, Sources, Tab};
 pub use nest::{Nested, nested, resolve_folder};
 
 /// A config file, and the home folder that `~` in it stands for.

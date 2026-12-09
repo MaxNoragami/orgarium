@@ -2,7 +2,7 @@
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_tree::{Note, matches};
-use super::tests::{app, folder, frame, real, step_key, under};
+use super::tests::{app, frame, real, step_key, under};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,13 +37,17 @@ pub(super) fn dashboard<'a>(
     app: &'a mut TestAppContext,
     work: &Path,
 ) -> (Entity<Frame>, &'a mut VisualTestContext) {
-    let listed = runtime::ListedNotebook {
-        name: Some("Work".into()),
-        ..folder(work.to_path_buf())
+    let listed = runtime::Tab::Notebook {
+        root: work.to_path_buf(),
+        inbox: None,
+        look: runtime::Look {
+            name: Some("Work".into()),
+            theme: None,
+        },
     };
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_listed(vec![listed], cx);
+        super::registry::set_tabs(vec![listed], cx);
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.simulate_resize(size(px(980.), px(760.)));
@@ -82,7 +86,7 @@ pub(super) fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
 pub(super) fn open_first_notebook(cx: &mut VisualTestContext) {
     let frame = frame(cx);
     cx.update(|window, cx| {
-        let root = super::registry::listed(cx)[0].clone();
+        let root = super::registry::roots(cx)[0].clone();
         frame.update(cx, |f, cx| f.show_notebook_page(root, window, cx))
     });
     cx.run_until_parked();
@@ -235,8 +239,7 @@ fn a_folder_added_from_the_spine_is_listed_in_the_config_and_its_page_shows() {
         .load()
         .unwrap()
         .notebooks()
-        .into_iter()
-        .map(|n| n.path)
+        .map(Path::to_path_buf)
         .collect();
     assert_eq!(listed, std::slice::from_ref(&work), "the config lists it");
     assert!(shows_notebook(cx), "and its page shows");

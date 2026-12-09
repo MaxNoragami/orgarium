@@ -4,7 +4,7 @@ use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
 use super::notebook_page::NotebookPage;
 use super::registry::{
-    all_live_shells, bin, forget_under, listed, live_notebooks, live_shell_at, moved, store,
+    all_live_shells, bin, forget_under, live_notebooks, live_shell_at, moved, roots, store,
 };
 use super::shown;
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Task, Window};
@@ -383,7 +383,7 @@ impl Frame {
             Shown::Note(shell) if shell.read(cx).path.as_path().starts_with(path)
         );
         if affected {
-            let is_listed = listed(cx).iter().any(|r| r == root);
+            let is_listed = roots(cx).iter().any(|r| r == root);
             let (shown, screen) = if is_listed {
                 let listing = Listing {
                     root: root.to_path_buf(),
