@@ -1,7 +1,7 @@
 use crate::Palette;
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, Focusable, InteractiveElement, IntoElement,
-    ParentElement, SharedString, Styled, Subscription, Window, div, px,
+    ParentElement, SharedString, Styled, Subscription, Window, anchored, deferred, div, px,
 };
 pub use gpui_base::input::Escape;
 use gpui_base::input::{Input, InputEditorStyle};
@@ -122,8 +122,19 @@ pub fn prompt(prompt: &Entity<Prompt>, p: &Palette, cx: &mut App) -> impl IntoEl
     };
     apply_style(&input, p, cx);
     let keys = format!("Enter {} \u{b7} Esc {}", hint.enter, hint.escape);
+    let caption = crate::raised(div(), p)
+        .px(px(6.))
+        .py(px(2.))
+        .whitespace_nowrap()
+        .text_size(px(11.))
+        .text_color(p.muted)
+        .child(keys);
+    let caption = div().absolute().top_full().left_0().pt(px(3.)).child(
+        deferred(anchored().snap_to_window_with_margin(px(8.)).child(caption)).with_priority(1),
+    );
     let cancel = prompt.downgrade();
     div()
+        .relative()
         .flex_1()
         .min_w(px(80.))
         .max_w(px(320.))
@@ -132,7 +143,6 @@ pub fn prompt(prompt: &Entity<Prompt>, p: &Palette, cx: &mut App) -> impl IntoEl
         .px(px(IN_PLACE_PAD))
         .flex()
         .items_center()
-        .gap(px(6.))
         .rounded(px(4.))
         .border_1()
         .border_color(p.ring)
@@ -143,12 +153,6 @@ pub fn prompt(prompt: &Entity<Prompt>, p: &Palette, cx: &mut App) -> impl IntoEl
         .on_action(move |_: &Escape, _, cx| {
             _ = cancel.update(cx, |p, cx| p.cancel(cx));
         })
-        .child(div().flex_1().min_w(px(40.)).child(Input::new(&input)))
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(11.))
-                .text_color(p.muted)
-                .child(keys),
-        )
+        .child(Input::new(&input))
+        .child(caption)
 }
