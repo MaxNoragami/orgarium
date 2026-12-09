@@ -1,4 +1,3 @@
-//! A side panel beside the main view, with a divider that drags to resize it, on GPUI Kit's resizable panels.
 use crate::Palette;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
@@ -9,7 +8,6 @@ use std::rc::Rc;
 
 type OnResize = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
-/// The panels' widths, kept while the split is drawn again.
 pub type SplitState = gpui_base::ResizableState;
 
 #[derive(IntoElement)]
@@ -25,7 +23,6 @@ pub struct Split {
     on_resize: Option<OnResize>,
 }
 
-/// `side` on the left of `main`, 260 px wide to start.
 pub fn split(
     id: impl Into<SharedString>,
     state: &Entity<SplitState>,
@@ -47,13 +44,11 @@ pub fn split(
 }
 
 impl Split {
-    /// Tell `f` the side panel's width once a drag changes it.
     pub fn on_resize(mut self, f: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_resize = Some(Rc::new(f));
         self
     }
 
-    /// The side panel starts `width` px wide, and drags between `min` and `max`.
     pub fn width(mut self, width: f32, min: f32, max: f32) -> Self {
         (self.width, self.min, self.max) = (width, min, max);
         self

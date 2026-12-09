@@ -1,5 +1,3 @@
-//! Icons: SVG from Lucide (ISC, see icons/LICENSE-LUCIDE), bundled into
-//! the binary and drawn in the color of the text around them.
 use gpui::{Hsla, Styled, Svg, px, svg};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +88,7 @@ impl Icon {
         }
     }
 
-    /// The icon `size` px square, in `color`; an SVG takes no color from its parent.
+    /// An SVG takes no color from its parent.
     pub fn draw(self, size: f32, color: Hsla) -> Svg {
         svg()
             .data(self.bytes())
@@ -100,24 +98,20 @@ impl Icon {
     }
 }
 
-/// Whether a control's `text` uses a character as an icon: a mark alone or at its start or end, such as `×`, `+ Add` or `Type ▾`; prose such as `2 × 3` is not.
 pub fn is_glyph(text: &str) -> bool {
     edges(text).any(|word| !word.chars().any(char::is_alphanumeric))
 }
 
-/// Whether `text` starts or ends with an arrow, shape or sign that only an icon should draw, such as `↻ weekly`.
 pub fn has_edge_symbol(text: &str) -> bool {
     edges(text).any(|word| word.chars().any(symbol) && !word.chars().any(char::is_alphanumeric))
 }
 
-/// The first and last words of `text`.
 fn edges(text: &str) -> impl Iterator<Item = &str> {
     let mut words = text.split_whitespace();
     let first = words.next();
     first.into_iter().chain(words.next_back())
 }
 
-/// Arrows, math and technical signs, shapes, dingbats, single angle quotes, and the multiplication sign.
 fn symbol(c: char) -> bool {
     matches!(c as u32, 0x2190..=0x2BFF | 0x2039 | 0x203A | 0xD7)
 }

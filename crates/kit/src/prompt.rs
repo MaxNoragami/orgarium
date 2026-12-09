@@ -1,6 +1,3 @@
-//! Renderer for `window.prompt`: a modal card over a dimmed window with the message, wrapped detail, and kit
-//! buttons. Answer 0 is primary and placed rightmost. Enter picks answer 0, Escape picks the cancel answer if
-//! there is one, and Tab/arrows cycle focus among the dialog's buttons.
 use crate::{Button, Palette, card};
 use gpui::{
     App, AppContext, Context, EventEmitter, FocusHandle, Focusable, FontWeight, InteractiveElement,
@@ -11,10 +8,8 @@ use std::rc::Rc;
 
 actions!(kit_prompt, [Confirm, Dismiss, Next, Prev]);
 
-/// Key context of an open dialog.
 pub const PROMPT: &str = "KitPrompt";
 
-/// Install this dialog as the prompt renderer. `palette` is read on each render.
 pub fn install(palette: impl Fn(&App) -> Palette + 'static, cx: &mut App) {
     let palette: Rc<dyn Fn(&App) -> Palette> = Rc::new(palette);
     cx.set_prompt_builder(
@@ -38,7 +33,6 @@ struct Dialog {
     detail: Option<SharedString>,
     answers: Vec<PromptButton>,
     focus: FocusHandle,
-    /// Focus handle per answer, by answer index.
     buttons: Vec<FocusHandle>,
     palette: Rc<dyn Fn(&App) -> Palette>,
 }
@@ -60,14 +54,12 @@ impl Dialog {
         self.answers.iter().position(PromptButton::is_cancel)
     }
 
-    /// Answer indices in display order, left to right, with the primary answer last.
     fn order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (1..self.answers.len()).collect();
         order.extend((!self.answers.is_empty()).then_some(0));
         order
     }
 
-    /// Move focus `by` one button in display order, wrapping. Focus stays inside the dialog.
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         let stops: Vec<FocusHandle> = self
             .order()

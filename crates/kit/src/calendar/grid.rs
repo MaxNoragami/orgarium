@@ -1,17 +1,10 @@
-//! Where the days sit: the grid of weeks and which day a point is on.
 use chrono::NaiveDate;
 use gpui::{Bounds, Pixels, Point};
 
-/// The calendar's width; each day is a seventh of it.
 pub const WIDTH: f32 = 252.;
-/// The height of a week's row. The rows touch, so the days tile the grid.
 pub const ROW: f32 = 32.;
-/// The circle drawn for a day, centred in its cell.
 pub const DOT: f32 = 30.;
 
-/// The week and the weekday column under `p` in a grid of `rows` weeks
-/// drawn in `bounds`. The cells tile the grid, each covering half the gap
-/// to its neighbours, so every point inside the grid is on a day.
 pub fn cell_at(bounds: Bounds<Pixels>, rows: usize, p: Point<Pixels>) -> Option<(usize, usize)> {
     let x = f32::from(p.x - bounds.left());
     let y = f32::from(p.y - bounds.top());

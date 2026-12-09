@@ -1,6 +1,3 @@
-//! The clock's state: the hour and minute shown, the field in focus, typed
-//! digits and a drag on the dial. The owner keeps it, applies the clock's
-//! events to it, and decides which proposed times it takes.
 use chrono::{NaiveTime, Timelike};
 use std::f32::consts::PI;
 
@@ -14,32 +11,20 @@ pub enum Mode {
     Minute,
 }
 
-/// What the clock tells its owner: one event per press, move, release,
-/// key or digit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClockEvent {
-    /// The dial pressed at an hour (0–23) or a minute, for the mode.
     Press(u32),
-    /// The pointer moved over an hour or a minute with the button down.
     Drag(u32),
-    /// The dial let go.
     Release,
-    /// A digit typed.
     Digit(u32),
-    /// Up or Down: the field in focus stepped by this much.
     Step(i32),
-    /// The hour or the minute field chosen.
     Mode(Mode),
-    /// Enter or Space.
     Enter,
 }
 
-/// A time the clock proposes; the owner shows the one it takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClockPick {
-    /// The time changed (dial, arrows or digits).
     Changed(NaiveTime),
-    /// Enter on the minutes: this time, and done.
     Done(NaiveTime),
 }
 
@@ -48,11 +33,8 @@ pub struct ClockState {
     hour: u32,
     minute: u32,
     mode: Mode,
-    /// Digits typed so far in the current field.
     typed: String,
     dragging: bool,
-    /// Has a time been chosen? Until then the shown time is only a
-    /// suggestion, drawn in grey.
     chosen: bool,
 }
 
@@ -82,19 +64,16 @@ impl ClockState {
         self.minute
     }
 
-    /// Show `time` as chosen, keeping digits being typed.
     pub fn show(&mut self, time: NaiveTime) {
         (self.hour, self.minute) = (time.hour(), time.minute());
         self.chosen = true;
     }
 
-    /// Show `time` as chosen, starting a new entry.
     pub fn set_time(&mut self, time: NaiveTime) {
         self.show(time);
         self.typed.clear();
     }
 
-    /// Suggest `time` without choosing it: shown in grey until changed.
     pub fn suggest(&mut self, time: NaiveTime) {
         self.set_time(time);
         self.chosen = false;
@@ -111,7 +90,6 @@ impl ClockState {
         self.typed.clear();
     }
 
-    /// The time with the field in focus set to `value`.
     fn with(&self, value: u32) -> NaiveTime {
         match self.mode {
             Mode::Hour => hm(value, self.minute),
@@ -119,8 +97,6 @@ impl ClockState {
         }
     }
 
-    /// Follow `e`: change the field, take digits, and propose a time.
-    /// The shown time changes only when the owner shows one.
     pub fn apply(&mut self, e: &ClockEvent) -> Option<ClockPick> {
         let changed = |t| Some(ClockPick::Changed(t));
         match *e {
@@ -131,8 +107,6 @@ impl ClockState {
             }
             ClockEvent::Drag(v) if self.dragging => changed(self.with(v)),
             ClockEvent::Drag(_) => None,
-            // An hour let go moves on to the minutes; a minute stays until
-            // Done, so the choice can be checked first.
             ClockEvent::Release => {
                 if std::mem::take(&mut self.dragging) && self.mode == Mode::Hour {
                     self.set_mode(Mode::Minute);
@@ -162,7 +136,6 @@ impl ClockState {
         }
     }
 
-    /// A typed digit: two make an hour (or one above 2), then the minutes.
     fn digit(&mut self, d: u32) -> Option<ClockPick> {
         self.typed.push(char::from_digit(d % 10, 10).unwrap_or('0'));
         let n: u32 = self.typed.parse().unwrap_or(0);
@@ -184,7 +157,6 @@ impl ClockState {
     }
 }
 
-/// The hour (0–23) or minute at `(dx, dy)` from the dial's centre.
 pub fn dial_value(dx: f32, dy: f32, mode: Mode) -> u32 {
     let angle = dx.atan2(-dy).rem_euclid(2. * PI);
     let r = (dx * dx + dy * dy).sqrt();

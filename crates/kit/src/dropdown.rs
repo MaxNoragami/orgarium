@@ -1,6 +1,3 @@
-//! A dropdown: a button showing the current choice, which opens the
-//! choices as a popover anchored under it. Up and Down move, Enter or
-//! Space picks, Escape or a press outside closes it.
 use crate::{Close, Down, Icon, Palette, Pick, Probed, Up, button::Button, raised};
 use gpui::{
     App, Bounds, Entity, FocusHandle, Hsla, InteractiveElement, IntoElement, MouseDownEvent,
@@ -9,12 +6,9 @@ use gpui::{
 };
 use std::rc::Rc;
 
-/// Key context of an open dropdown's list.
 pub const LIST: &str = "KitList";
-/// Key context of a dropdown's button.
 pub const DROPDOWN: &str = "KitDropdown";
 
-/// One choice: named `id`, showing `label`, explained by `about`.
 pub struct Item {
     pub id: SharedString,
     pub label: SharedString,
@@ -31,7 +25,6 @@ pub struct Dropdown {
     palette: Palette,
     items: Vec<Item>,
     current: usize,
-    /// Items shown but not pickable; their `about` says why.
     off: Vec<usize>,
     on_pick: Option<PickHandler>,
 }
@@ -41,12 +34,10 @@ struct State {
     at: usize,
     list: FocusHandle,
     button: FocusHandle,
-    /// A press on the button toggles the list instead of closing it as a press outside.
     area: Bounds<Pixels>,
 }
 
 impl Dropdown {
-    /// A dropdown named `id`, read out as `name`.
     pub fn new(
         id: impl Into<SharedString>,
         name: impl Into<SharedString>,
@@ -73,7 +64,6 @@ impl Dropdown {
         self
     }
 
-    /// Show item `n` but let nothing pick it.
     pub fn disable(mut self, n: usize) -> Self {
         self.off.push(n);
         self

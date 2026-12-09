@@ -1,7 +1,3 @@
-//! Controls: a calendar derived from GPUI Kit 0.6.6 (Longbridge,
-//! Apache-2.0, see NOTICE), a clock-face time picker, and buttons,
-//! segmented controls, dropdowns, menus, tooltips, a text field, a
-//! list, a modal and a dialog on GPUI Kit's headless parts. Page code builds its controls from these.
 pub mod binder;
 pub mod button;
 pub mod calendar;
@@ -42,17 +38,14 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, actions, div, point, px,
 };
 
-/// A column named `id` that scrolls when its content is taller than it.
 pub fn scrolling(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
     div().id(id).overflow_y_scroll()
 }
 
-/// A popover card, named `id` and read out as a dialog called `label`.
 pub fn dialog(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
     div().id(id).probe(id).role(Role::Dialog).aria_label(label)
 }
 
-/// Colors and face the pickers draw with, given by the app.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub ink: Hsla,
@@ -60,22 +53,15 @@ pub struct Palette {
     pub faint: Hsla,
     pub accent: Hsla,
     pub paper: Hsla,
-    /// The quiet 1 px border of a popover or a card at rest.
     pub edge: Hsla,
-    /// The focus ring: 3:1 against the paper.
     pub ring: Hsla,
-    /// Text on the accent color.
     pub on_accent: Hsla,
-    /// A segmented control's track and the dial's face.
     pub hover: Hsla,
-    /// Days between the ends of a range.
     pub range: Hsla,
-    /// A chosen thing, text and background: a soft pastel, as the chips.
     pub chosen: (Hsla, Hsla),
     pub font: &'static str,
 }
 
-/// `c` laid over `under` by its alpha, as one opaque color.
 pub fn solid(c: Hsla, under: Hsla) -> Hsla {
     let (f, b) = (gpui::Rgba::from(c), gpui::Rgba::from(under));
     let mix = |x: f32, y: f32| x * f.a + y * (1. - f.a);
@@ -88,7 +74,6 @@ pub fn solid(c: Hsla, under: Hsla) -> Hsla {
     .into()
 }
 
-/// A small soft shadow under a popover, a menu or a tooltip.
 pub fn lift(p: &Palette) -> Vec<BoxShadow> {
     let shade = |a: f32, y: f32, blur: f32, spread: f32| BoxShadow {
         color: p.ink.opacity(a),
@@ -100,18 +85,13 @@ pub fn lift(p: &Palette) -> Vec<BoxShadow> {
     vec![shade(0.05, 1., 2., 0.), shade(0.07, 4., 10., -2.)]
 }
 
-/// The radius of a popover, a menu, a list, or a tooltip.
 pub const RADIUS: f32 = 6.;
-/// The radius of a dialog's card, such as the date picker's.
 pub const CARD_RADIUS: f32 = 8.;
 
-/// Paper, a quiet 1 px edge, a 6 px radius and a small soft shadow: what a
-/// popover sits on. While it shows, the wheel counts as the pointer.
 pub fn raised<E: Styled + ParentElement>(el: E, p: &Palette) -> E {
     raised_at(el, p, RADIUS)
 }
 
-/// A dialog's card: [`raised`], with the card's radius.
 pub fn card<E: Styled + ParentElement>(el: E, p: &Palette) -> E {
     raised_at(el, p, CARD_RADIUS)
 }
@@ -125,11 +105,8 @@ fn raised_at<E: Styled + ParentElement>(el: E, p: &Palette, radius: f32) -> E {
         .shadow(lift(p))
 }
 
-/// Transitions between a picker's views. Off by default: a view
-/// changes in one frame, with nothing to flicker; an app may turn them on.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Motion {
-    /// Cross-fade when the dial changes between hours and minutes.
     pub step: Option<std::time::Duration>,
 }
 
@@ -153,7 +130,6 @@ actions!(
     ]
 );
 
-/// Key context of a focused calendar or clock.
 pub const CONTEXT: &str = "Kit";
 
 pub fn bind_keys(cx: &mut App) {

@@ -1,4 +1,3 @@
-//! The harness the list's tests draw a list in, and what they read from it.
 #![allow(dead_code, unused_imports)]
 pub use super::support::{drawn, palette};
 pub use gpui::{
@@ -13,9 +12,7 @@ gpui::actions!(harness, [Outer]);
 pub struct Harness {
     pub list: Entity<ListState>,
     pub events: Vec<ListEvent>,
-    /// How many times a key bound around the list reached it.
     pub outer: usize,
-    /// Drawn as a sidebar: no titles, and one click opens.
     pub side: bool,
 }
 

@@ -1,10 +1,8 @@
-//! The list's rows dragged onto folders, and a list drawn as a sidebar.
 use list_support::*;
 
 mod list_support;
 mod support;
 
-/// Press on the row `from`, move onto `to`, and let go there.
 fn drag(cx: &mut VisualTestContext, from: &str, to: Point<Pixels>) {
     let at = center(cx, from);
     let none = Modifiers::none();

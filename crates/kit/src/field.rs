@@ -1,12 +1,9 @@
-//! A one-line text field: GPUI Kit's headless input, framed in the palette, with the focus ring while it has the keys.
 use crate::Palette;
 use gpui::{App, Entity, Focusable, IntoElement, ParentElement, Styled, Window, div, px};
-/// The field's Escape, which it passes on when it has nothing of its own to undo, such as a selection.
 pub use gpui_base::input::Escape;
 use gpui_base::input::{Input, InputEditorStyle};
 pub use gpui_base::input::{InputEvent, InputState};
 
-/// Apply `p` to an [`InputState`] so its text, caret, placeholder, and selection highlight match the palette.
 pub(crate) fn apply_style(state: &Entity<InputState>, p: &Palette, cx: &mut App) {
     let style = InputEditorStyle {
         foreground: p.ink,
@@ -44,11 +41,8 @@ pub fn field(
         .child(Input::new(state))
 }
 
-/// How far a name typed in place sits in from its ring: the ring's 1 px and this make the text stay where it was.
 const IN_PLACE_PAD: f32 = 3.;
 
-/// The field for a name typed in its place, as in a list's row: the text stays where the name was, a thin ring
-/// hugs it, and it fits inside the row.
 pub fn in_place(state: &Entity<InputState>, p: &Palette) -> impl IntoElement {
     div()
         .flex_1()

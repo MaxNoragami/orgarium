@@ -1,8 +1,3 @@
-//! Calendar state: the shown month, the view (days, months or years), the
-//! keyboard cursor and the day under the pointer. The owner keeps it and
-//! applies the calendar's events to it; which days are picked, and which
-//! can be, is the owner's.
-//!
 //! Derived from GPUI Kit's `gpui-base` calendar (Apache-2.0); see NOTICE.
 use chrono::{Datelike, Days, Months, NaiveDate, Weekday};
 
@@ -13,7 +8,6 @@ pub enum CalendarView {
     Year,
 }
 
-/// Keys the calendar understands, independent of the key bindings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nav {
     Left,
@@ -27,34 +21,18 @@ pub enum Nav {
     Pick,
 }
 
-/// What the calendar tells its owner: one event per press, move, release
-/// or key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CalendarEvent {
-    /// The pointer moved onto a day with no button down, or off the days.
     Hover(Option<NaiveDate>),
-    /// The button went down on a day.
     Press(NaiveDate),
-    /// The pointer moved onto a day with the button down, once it has gone
-    /// a few pixels from the press.
     Drag(NaiveDate),
-    /// The button came up on a day, or off the days. With no drag since
-    /// the press, the owner takes it as a click on the pressed day.
     Release(Option<NaiveDate>),
-    /// The press ended with no release on the calendar: the button was up
-    /// when the pointer moved, or the window lost the pointer or the keys.
     Cancel,
-    /// A day activated without the pointer, as by a screen reader.
     Activate(NaiveDate),
-    /// A key, with Shift held or not.
     Key(Nav, bool),
-    /// The previous or next month (or year page).
     Page(bool),
-    /// The month or year toggle in the header.
     View(CalendarView),
-    /// A month picked in the month view.
     Month(u32),
-    /// A year picked in the year view.
     Year(i32),
 }
 
@@ -63,18 +41,14 @@ pub struct CalendarState {
     view: CalendarView,
     year: i32,
     month: u32,
-    /// The first year of the twenty shown in the year view.
     year_page: i32,
     today: NaiveDate,
     first_day: Weekday,
-    /// The day, month or year the keyboard is on.
     cursor: NaiveDate,
-    /// The day under the pointer.
     hover: Option<NaiveDate>,
 }
 
 impl CalendarState {
-    /// The month of `today`, with the cursor on it.
     pub fn new(today: NaiveDate) -> Self {
         let mut s = Self {
             view: CalendarView::Day,
@@ -95,7 +69,6 @@ impl CalendarState {
         self
     }
 
-    /// Show the month of `d` and put the cursor on it.
     pub fn show(&mut self, d: NaiveDate) {
         self.cursor = d;
         self.year = d.year();
@@ -128,9 +101,6 @@ impl CalendarState {
         self.year_page..self.year_page + 20
     }
 
-    /// Move through months and years and keep the hover and the cursor as
-    /// `e` says. Picking a day is the owner's: this returns the day a
-    /// Pick key is on, in the day view.
     pub fn apply(&mut self, e: &CalendarEvent) -> Option<NaiveDate> {
         match *e {
             CalendarEvent::Hover(d) => self.hover = d,
@@ -151,7 +121,6 @@ impl CalendarState {
         None
     }
 
-    /// Step the shown month (in the day view) or year page.
     fn page(&mut self, forward: bool) {
         match self.view {
             CalendarView::Day => {
@@ -182,12 +151,10 @@ impl CalendarState {
         NaiveDate::from_ymd_opt(self.year, self.month, 1).unwrap_or(self.today)
     }
 
-    /// The weeks of the shown month, from the first day of the week.
     pub fn weeks(&self) -> Vec<[NaiveDate; 7]> {
         weeks(self.first_shown(), self.first_day)
     }
 
-    /// Where `nav` takes the day `d` in the day view; none for Pick.
     pub fn step(&self, d: NaiveDate, nav: Nav) -> Option<NaiveDate> {
         let back =
             (7 + d.weekday().num_days_from_monday() - self.first_day.num_days_from_monday()) % 7;
@@ -204,7 +171,6 @@ impl CalendarState {
         }
     }
 
-    /// Move the keyboard cursor; returns the day Pick is on.
     fn nav(&mut self, nav: Nav) -> Option<NaiveDate> {
         match self.view {
             CalendarView::Day => {
@@ -265,8 +231,6 @@ fn days_in(first: NaiveDate) -> u32 {
     (next - first).num_days() as u32
 }
 
-/// The weeks covering the month that starts at `first`, each starting on
-/// `first_day`. Five or six weeks, as the month needs.
 pub fn weeks(first: NaiveDate, first_day: Weekday) -> Vec<[NaiveDate; 7]> {
     let back = (7 + first.weekday().num_days_from_monday() - first_day.num_days_from_monday()) % 7;
     let start = first - Days::new(back.into());

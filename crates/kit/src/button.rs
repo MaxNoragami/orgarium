@@ -1,6 +1,3 @@
-//! A button: an action, or one choice among others shown in a pastel tint.
-//! Built on GPUI Kit's headless button, which brings focus, Enter and
-//! Space, and the accessible role.
 use crate::{Icon, Palette, Probed, look, solid, tooltip::tip};
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement,
@@ -10,19 +7,16 @@ use gpui::{
 };
 use std::rc::Rc;
 
-/// Key context of a focused button: Enter and Space are its own.
 pub const BUTTON: &str = "KitButton";
 
 pub(crate) type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub(crate) type Drawn = Rc<dyn Fn(gpui::Bounds<gpui::Pixels>, &mut App)>;
 
-/// How loud a button is: the one main action, or everything else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone {
     #[default]
     Quiet,
     Primary,
-    /// A filled button in the palette's soft grey: a card's main action when it is not a confirmation.
     Secondary,
 }
 
@@ -38,7 +32,6 @@ pub struct Button {
     tone: Tone,
     pub(crate) on: bool,
     pointed: bool,
-    /// Given a chosen state or a list row: keyboard focus shows as a fill, not a ring.
     choice: bool,
     disabled: bool,
     grow: bool,
@@ -47,14 +40,12 @@ pub struct Button {
     focusable: bool,
     pub(crate) role: Role,
     tint: Option<(Hsla, Hsla)>,
-    /// What the button sits on, for its focus ring; the paper by default.
     pub(crate) ground: Option<Hsla>,
     palette: Palette,
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
     pub(crate) drawn: Option<Drawn>,
     body: Option<AnyElement>,
-    /// Layer drawn over `body` while hovered.
     lit: Option<AnyElement>,
     style: StyleRefinement,
 }
@@ -66,7 +57,6 @@ impl Styled for Button {
 }
 
 impl Button {
-    /// A button named `id` (for tests and checks) showing `text`.
     pub fn new(
         id: impl Into<SharedString>,
         text: impl Into<SharedString>,
@@ -102,13 +92,11 @@ impl Button {
         }
     }
 
-    /// Render `body` instead of the text. Set `label` for accessibility.
     pub fn body(mut self, body: impl IntoElement) -> Self {
         self.body = Some(body.into_any_element());
         self
     }
 
-    /// Fade `lit` in over the body on hover and out on leave. It should match the body's size.
     pub fn lit(mut self, lit: impl IntoElement) -> Self {
         self.lit = Some(lit.into_any_element());
         self
@@ -124,14 +112,12 @@ impl Button {
         self
     }
 
-    /// Show it chosen: the current state, a picked option, the open tab.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
         self.choice = true;
         self
     }
 
-    /// Highlighted by the keyboard in a list.
     pub fn pointed(mut self, pointed: bool) -> Self {
         self.pointed = pointed;
         self.choice = true;
@@ -143,43 +129,36 @@ impl Button {
         self
     }
 
-    /// Share a row's width equally with its siblings.
     pub fn grow(mut self) -> Self {
         self.grow = true;
         self
     }
 
-    /// An icon before the text; with no text, give it a `label`.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
 
-    /// An icon at the right end, such as a dropdown's chevron.
     pub fn end_icon(mut self, icon: Icon) -> Self {
         self.end_icon = Some((icon, true));
         self
     }
 
-    /// The accessible name, when the button shows an icon or a value.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
     }
 
-    /// What it does: a tooltip and the accessible description.
     pub fn about(mut self, about: impl Into<SharedString>) -> Self {
         self.about = Some(about.into());
         self
     }
 
-    /// Secondary text at the right end.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());
         self
     }
 
-    /// The tint when chosen: text and background, as the state chips.
     pub fn tint(mut self, tint: (Hsla, Hsla)) -> Self {
         self.tint = Some(tint);
         self
@@ -190,19 +169,16 @@ impl Button {
         self
     }
 
-    /// For a button that opens a popover: whether it is open; open, it shows no tooltip.
     pub fn expanded(mut self, open: bool) -> Self {
         self.expanded = Some(open);
         self
     }
 
-    /// Whether Tab stops on it; it can still take focus otherwise.
     pub fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.tab_stop = tab_stop;
         self
     }
 
-    /// Whether a press moves focus onto it; a list row leaves it on the list.
     pub fn focusable(mut self, focusable: bool) -> Self {
         self.focusable = focusable;
         self
@@ -213,7 +189,6 @@ impl Button {
         self
     }
 
-    /// Tell `f` where the button is drawn, each frame.
     pub(crate) fn on_drawn(
         mut self,
         f: impl Fn(gpui::Bounds<gpui::Pixels>, &mut App) + 'static,
@@ -227,7 +202,6 @@ impl Button {
         self
     }
 
-    /// The button's mark from the one look, given whether the keyboard is in use and the button has focus.
     fn state(&self, keyboard: bool, focused: bool) -> look::State {
         let quiet = self.tone == Tone::Quiet && !self.disabled;
         look::State {
@@ -238,11 +212,9 @@ impl Button {
         }
     }
 
-    /// Its text, its chosen text and fill, and the cursor's fill: the hover's, as a list's row.
     fn fills(&self) -> look::Fills {
         let p = self.palette;
         let chosen = self.tint.unwrap_or(p.chosen);
-        // A choice with its own tint keeps its color when not chosen.
         let text = match (self.tone, self.disabled) {
             (_, true) => p.faint,
             (Tone::Primary, _) => p.on_accent,
@@ -257,7 +229,6 @@ impl Button {
     }
 }
 
-/// The button's chosen state, as its role reads it out.
 fn aria_state(b: gpui_base::Button, role: Role, on: bool) -> gpui_base::Button {
     match role {
         Role::RadioButton | Role::MenuItemRadio => {
@@ -328,7 +299,6 @@ impl RenderOnce for Button {
             (_, true) => p.hover,
             _ => transparent_black(),
         };
-        // A plain button has no chosen state, so keyboard focus is its ring.
         let ring = focused && !self.choice;
         let strong = self.on || self.tone != Tone::Quiet;
         let label = self.label.clone().unwrap_or_else(|| self.text.clone());
@@ -362,7 +332,6 @@ impl RenderOnce for Button {
             .text_color(fg)
             .bg(bg)
             .when(strong, |b| b.font_weight(FontWeight::MEDIUM))
-            // A filled button needs room under the text for descenders.
             .when(primary || secondary, |b| b.min_h(px(28.)).px(px(12.)))
             .when(primary, |b| {
                 let hover = p.accent.opacity(0.85);
@@ -422,8 +391,6 @@ impl RenderOnce for Button {
     }
 }
 
-/// Hover state for the lit layer. `ever` keeps the layer out until the first hover, so it does not fade out on
-/// the first frame.
 #[derive(Default)]
 struct Hover {
     on: bool,
@@ -439,10 +406,8 @@ impl Hover {
     }
 }
 
-/// Fade duration of the lit layer.
 const FADE: std::time::Duration = std::time::Duration::from_millis(160);
 
-/// The lit layer positioned over the body with its fade animation, and its hover state.
 fn lit_over(
     lit: AnyElement,
     id: &SharedString,

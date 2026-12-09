@@ -1,4 +1,3 @@
-//! Buttons, segmented controls and dropdowns, by mouse and by keys.
 mod support;
 use gpui::{
     Context, InteractiveElement, IntoElement, Modifiers, ParentElement, Render, Styled,
@@ -89,7 +88,6 @@ fn a_dropdown_opens_a_popover_and_picks_by_mouse(cx: &mut TestAppContext) {
     assert!(!drawn(cx, "kind-b"), "picking closes it");
 }
 
-/// Rest the pointer on control `name` long enough for its tooltip.
 fn rest_on(cx: &mut VisualTestContext, name: &str) {
     cx.run_until_parked();
     let b = cx.update(|_, cx| Controls::get(cx, name)).unwrap();

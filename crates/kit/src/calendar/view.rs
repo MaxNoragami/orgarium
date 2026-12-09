@@ -1,12 +1,4 @@
-//! The calendar element: header with month and year toggles, then days,
-//! months or years. It draws the state, the picked days, the band and the
-//! disabled days its owner gives it, and sends every press, move, release
-//! and key to the owner as one [`CalendarEvent`]. Over a day the owner
-//! calls a grip, the pointer is an open hand; while the owner says an end
-//! is held, it is a closed hand everywhere.
-//!
-//! Derived from GPUI Kit's `gpui-base` calendar and the `gpui-component`
-//! styled facade (Apache-2.0); see NOTICE.
+//! Derived from GPUI Kit's `gpui-base` calendar and the `gpui-component` styled facade (Apache-2.0); see NOTICE.
 use super::day::{SQUIRCLE, band_bars, cap, shades};
 use super::grid::{DOT, ROW, WIDTH, day_at};
 use super::pointer::{Held, Press, follow};
@@ -21,7 +13,6 @@ use gpui::{
 };
 use std::{cell::Cell, rc::Rc};
 
-/// The days of the months before and after: muted beside this month's ink.
 pub fn other_month(p: &Palette) -> Hsla {
     p.muted
 }
@@ -40,7 +31,6 @@ pub(super) const FULL_MONTHS: [&str; 12] = [
     "November",
     "December",
 ];
-/// The days' grid, by name, for the pointer's shape over it.
 const NAME: &str = "calendar-days";
 
 const WEEKDAYS: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
@@ -86,45 +76,36 @@ impl Calendar {
         }
     }
 
-    /// The picked days, drawn filled.
     pub fn marks(mut self, days: impl IntoIterator<Item = NaiveDate>) -> Self {
         self.marks = days.into_iter().collect();
         self
     }
 
-    /// The days drawn as one band, ends included.
     pub fn band(mut self, band: Option<(NaiveDate, NaiveDate)>) -> Self {
         self.band = band;
         self
     }
 
-    /// Days drawn as not pickable.
     pub fn disabled(mut self, days: impl IntoIterator<Item = NaiveDate>) -> Self {
         self.disabled = days.into_iter().collect();
         self
     }
 
-    /// Days drawn as not pickable while the keyboard is in use, where they
-    /// differ from the pointer's.
     pub fn keys_disabled(mut self, days: impl IntoIterator<Item = NaiveDate>) -> Self {
         self.keys_disabled = Some(days.into_iter().collect());
         self
     }
 
-    /// Days a press grabs to drag, such as the ends of a range.
     pub fn grips(mut self, days: impl IntoIterator<Item = NaiveDate>) -> Self {
         self.grips = days.into_iter().collect();
         self
     }
 
-    /// Whether a drag holds a grip now.
     pub fn grabbing(mut self, on: bool) -> Self {
         self.grabbing = on;
         self
     }
 
-    /// Can `day` be picked: by the keys while they are in use, else by
-    /// the pointer.
     fn allowed(&self, day: NaiveDate, keyboard: bool) -> bool {
         let disabled = match (&self.keys_disabled, keyboard) {
             (Some(keys), true) => keys,
@@ -142,7 +123,6 @@ impl Calendar {
         }
     }
 
-    /// What the owner does with each event.
     pub fn on_event(mut self, f: impl Fn(&CalendarEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_event = Rc::new(f);
         self
@@ -233,9 +213,6 @@ impl Calendar {
             .child(self.grid(weeks.clone(), keyboard).children(rows))
     }
 
-    /// The weeks as one surface: the pointer is always on a day inside it,
-    /// so moving between days never leaves the grid. The band is painted
-    /// on it, under the days.
     fn grid(&self, weeks: Vec<[NaiveDate; 7]>, keyboard: bool) -> Stateful<Div> {
         let shapes: Vec<_> = weeks
             .iter()
@@ -332,7 +309,6 @@ impl Calendar {
             })
     }
 
-    /// One day: its number, with at most one mark over the band.
     fn day(&self, day: NaiveDate, keyboard: bool) -> Stateful<Div> {
         let s = &self.state;
         let p = self.palette;
@@ -351,8 +327,6 @@ impl Calendar {
             disabled: !allowed,
         };
         let name = move || format!("day-{day}").into();
-        // Days inside a band keep the ink, as on the paper. A disabled day
-        // fades its number; the fade is in the color the look paints and records.
         let text = match () {
             _ if day == s.today() => p.accent,
             _ if day.month() != s.month() && !banded => other_month(&p),

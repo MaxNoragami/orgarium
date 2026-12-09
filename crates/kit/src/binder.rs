@@ -1,7 +1,3 @@
-//! A binder: the tabs of its notebooks down the window's left, stacked as the tabs of pages one over the other, and
-//! the sheet a tab opens. Each tab is a trapezoid with smooth corners, fixed to the page's side and narrowing toward
-//! the window's edge, its name turned up it. The front tab, open or under the pointer, stands out a little further
-//! and over its neighbours. A tab whose drawer is open is drawn by [`sheet`] instead, as one shape with the drawer.
 use crate::shape::{Corner, corner, smooth};
 use crate::sideways::{Reading, turn};
 use crate::{Icon, Probed};
@@ -14,46 +10,32 @@ use gpui_base::motion::{Transition, transition};
 use std::rc::Rc;
 use std::time::Duration;
 
-/// The name's size, and the most of its length a tab shows.
 pub const TEXT: f32 = 11.;
 pub const ROOM: f32 = 110.;
-/// The space across a tab on each side of its name, and how much further the front tab stands out.
 const ACROSS: f32 = 6.;
 const FORWARD: f32 = 5.;
-/// The slope of a tab's top and bottom: how far they come in along the tab for each px across it.
 const SLOPE: f32 = 0.36;
-/// The space along a tab past its slopes, at each end of its name.
 const ENDS: f32 = 7.;
-/// How far each tab runs under the next.
 const OVERLAP: f32 = 5.;
-/// The round of a tab's free corners, and of its feet where it runs into its sheet.
 const ROUND: f32 = 5.;
 const FOOT: f32 = 4.;
-/// The side of the icon on a tab with no name.
 const ICON: f32 = 13.;
-/// How long a tab takes to come forward or go back.
 pub const MOVE: Duration = Duration::from_millis(180);
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type Hover = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
-/// A tab: its name or icon, its colour's deeper shade and pastel, and what it does.
 #[derive(Clone)]
 pub struct Tab {
     pub id: SharedString,
     pub name: SharedString,
-    /// Drawn in place of the name, as on the binder's cover.
     pub icon: Option<Icon>,
     pub tint: (Hsla, Hsla),
-    /// Open, or under the pointer: it stands out over its neighbours.
     pub front: bool,
-    /// Its drawer is open: [`sheet`] draws it, as one shape with the drawer.
     pub joined: bool,
-    /// It is the tab of the page shown: it runs into the page, in the page's colour, in front of the others.
     pub merged: bool,
     pub on_click: Handler,
     pub on_hover: Hover,
-    /// A right click on it, at the pointer: it shows the tab's commands.
     pub on_menu: Option<OnMenu>,
 }
 
@@ -82,8 +64,6 @@ impl Tab {
     }
 }
 
-/// Where a tab lies in its binder: its top and length along the spine, and how far it stands out at rest and in
-/// front.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     pub top: f32,
@@ -93,7 +73,6 @@ pub struct Place {
 }
 
 impl Place {
-    /// How far its top and bottom come in at its free edge, `width` px out.
     pub fn slope(width: f32) -> f32 {
         width * SLOPE
     }
@@ -123,8 +102,6 @@ pub fn layout(tabs: &[Tab], font: &[u8], top: f32) -> Vec<Place> {
     places
 }
 
-/// The tabs of a binder, `width` px wide, starting `top` px down, names drawn in `font`; the page's tab in `page`,
-/// its fill and its outline.
 #[derive(IntoElement)]
 pub struct Binder {
     tabs: Vec<Tab>,
@@ -153,8 +130,6 @@ pub fn binder(
 impl RenderOnce for Binder {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let places = layout(&self.tabs, self.font, self.top);
-        // Back to front: the tabs in order, then the page's, then the one under the pointer over them all.
-        // The tabs from the bottom up, so each lies over the one below and casts its shadow on it.
         let rank = |t: &Tab| (t.merged as u8) + 2 * (t.front as u8);
         let mut order: Vec<usize> = (0..self.tabs.len()).rev().collect();
         order.sort_by_key(|i| rank(&self.tabs[*i]));
@@ -185,8 +160,6 @@ impl RenderOnce for Binder {
     }
 }
 
-/// The outline of a tab `w` px out and `p.length` long, fixed on its right at `right`, its top at `top`; with feet
-/// when it runs into a sheet.
 fn outline(right: f32, top: f32, w: f32, length: f32, feet: bool) -> Vec<Corner> {
     let s = Place::slope(w);
     let foot = if feet { FOOT } else { 0. };
@@ -198,8 +171,7 @@ fn outline(right: f32, top: f32, w: f32, length: f32, feet: bool) -> Vec<Corner>
     ]
 }
 
-/// `corners` moved half a pixel in, so a 1 px line along a whole-pixel edge covers one column rather than smearing
-/// over two.
+/// Half a pixel in, so a 1 px line covers one column, not two.
 fn crisp(corners: &[Corner]) -> Vec<Corner> {
     let half = px(0.5);
     corners
@@ -208,8 +180,6 @@ fn crisp(corners: &[Corner]) -> Vec<Corner> {
         .collect()
 }
 
-/// One tab, laid at `p` and `w` px out: its shade and outline, its name, and its click and hover. The page's tab, in
-/// `page`'s fill and outline, runs into the page on soft feet, outlined round the tab alone.
 fn tab(
     t: &Tab,
     p: Place,
@@ -225,9 +195,7 @@ fn tab(
         move |b: Bounds<Pixels>, _, window, _| {
             let (right, top) = (f32::from(b.right()), f32::from(b.top()));
             let edge = outline(right, top, w, p.length, false);
-            // No outline, as paper tabs have none: a soft shadow below and toward the window's edge, built of
-            // copies of the tab each a little further and fainter, as GPUI blurs boxes alone. The front tab and the
-            // page's lift a little more.
+            // GPUI blurs only boxes, so the shadow is built of fading copies of the tab.
             let lifted = front || page.is_some();
             let fall: &[(f32, f32, f32)] = match lifted {
                 true => &[
@@ -279,7 +247,6 @@ fn tab(
         .into_any_element()
 }
 
-/// The name turned up a tab `w` px out, or its icon, in the middle of it.
 fn label(t: &Tab, p: Place, w: f32, font: &[u8], color: Hsla) -> AnyElement {
     let inner = match t.icon {
         Some(icon) => Some(icon.draw(ICON, color).into_any_element()),
@@ -298,7 +265,6 @@ fn label(t: &Tab, p: Place, w: f32, font: &[u8], color: Hsla) -> AnyElement {
         .into_any_element()
 }
 
-/// Where a sheet's card lies in its container: from the left and the top, how wide, and how far from the bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Card {
     pub left: f32,
@@ -307,9 +273,6 @@ pub struct Card {
     pub bottom: f32,
 }
 
-/// The sheet a tab opens: one shape with its tab, filled in `fill` and outlined in `edge`, its content laid in
-/// `card`. The tab is fixed at the card's left edge at its place; floating, the card's free corners round off and it
-/// casts a shadow, docked it lies flat.
 #[derive(IntoElement)]
 pub struct Sheet {
     tab: Option<(Tab, Place)>,
@@ -317,13 +280,11 @@ pub struct Sheet {
     floating: bool,
     fill: Hsla,
     edge: Hsla,
-    /// Its shadow is the ink, laid thinly, as every shadow in the kit is.
     ink: Hsla,
     font: &'static [u8],
     content: Option<AnyElement>,
 }
 
-/// The card's round, floating.
 const CARD_ROUND: f32 = 9.;
 
 pub fn sheet(
@@ -431,7 +392,6 @@ impl RenderOnce for Sheet {
             .w(px(card.width))
             .rounded(px(round))
             .overflow_hidden()
-            // A press on the sheet is the sheet's, not the page's under it.
             .occlude()
             .children(self.content);
         div()
