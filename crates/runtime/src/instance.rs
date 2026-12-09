@@ -144,7 +144,7 @@ fn start_primary(dir: &Path, lock: File) -> InstanceRole {
     if let Some(p) = &sock_path {
         let _ = fs::remove_file(p);
     }
-    // The lock proves no other app serves the name, so a name still taken is a quit app's pipe draining.
+    // On Windows, the pipe of an app that just quit can stay open for a moment.
     let deadline = Instant::now() + HANDOFF_TIMEOUT;
     let listener = loop {
         match ListenerOptions::new()

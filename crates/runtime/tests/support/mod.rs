@@ -96,8 +96,7 @@ pub(crate) async fn run_io<T: Send + 'static>(
     res
 }
 
-/// Asks the running app to show itself without reading the reply. On Windows the server's end of the pipe
-/// then stays open until the reply is read, or until this process exits.
+/// Sends a request and leaves the reply unread, which keeps a Windows pipe open.
 pub fn unread_request(dir: &std::path::Path) -> interprocess::local_socket::Stream {
     use interprocess::local_socket::prelude::*;
     use std::io::Write;
