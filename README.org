@@ -6,12 +6,12 @@ Orgarium is a native app that treats your ~.org~ files as documents with rich te
 #+html: <p align="center"><img src="assets/screenshots/notebook-pinned.png" alt="A note with its notebook's drawer pinned beside it" width="49%"/> <img src="assets/screenshots/picker-range.png" alt="A note with the date picker open on a date range" width="49%"/><br><img src="assets/screenshots/notebook-page.png" alt="A notebook's page, listing its notes with their tags" width="49%"/> <img src="assets/screenshots/notebook-floating.png" alt="A notebook's drawer floating over a note" width="49%"/></p>
 
 Key points:
-- Orgarium tries its best to write  ~.org~ files close to how Emacs does, including syntax it does not understand. This is tested with a fuzzer against Emacs.
-- supports org-roam IDs and ~id:~ links.
+- Orgarium tries its best to write ~.org~ files close to how Emacs does, including syntax it does not understand. This is tested with a fuzzer against Emacs.
+- It supports org-roam IDs and ~id:~ links.
 - It's multi-threaded. Saving, file watching and indexing run on background threads, so the window stays responsive.
--  While Emacs shows Org as a text buffer with faces and overlays; Orgarium draws TODO states, tags, checkboxes and dates as UI controls, with a date picker for timestamps and ranges and so on, while the file underneath stays plain text. The look is inspired by [[https://github.com/minad/org-modern][org-modern]].
+- While Emacs shows Org as a text buffer with faces and overlays, Orgarium draws TODO states, tags, checkboxes and dates as UI controls, with a date picker for timestamps and ranges and so on, while the file underneath stays plain text. The look is inspired by [[https://github.com/minad/org-modern][org-modern]].
 
-Orgarium is in early development and many things may break and change between releases.
+Orgarium is in early development, and many things may break and change between releases.
 * Install
 Get the [[https://github.com/andyp1xe1/orgarium/releases/latest][latest release]].
 ** Windows
@@ -38,10 +38,10 @@ inputs.orgarium.url = "github:andyp1xe1/orgarium/vX.Y.Z";
 environment.systemPackages = [ inputs.orgarium.packages.${pkgs.system}.default ];
 #+end_src
 
-Nix builds it from source, which could take a while the first time. To use a cached build, you have to add [[https://andyp1xe1.cachix.org][andyp1xe1.cachix.org]] to ~nix.settings.substituters~ and   the key in ~flake.nix~ to  ~nix.settings.trusted-public-keys~ .
+Nix builds it from source, which could take a while the first time. To use a cached build, you have to add [[https://andyp1xe1.cachix.org][andyp1xe1.cachix.org]] to ~nix.settings.substituters~ and the key in ~flake.nix~ to ~nix.settings.trusted-public-keys~.
 ** From source
-You need Rust and the libraries GPUI uses;
-The easiest way (and recommended) to get started is to use a nix dev shell with  ~nix develop~.
+You need Rust and the libraries GPUI uses.
+The easiest (and recommended) way to get started is to use a Nix dev shell with ~nix develop~.
 #+begin_src sh
 git clone https://github.com/andyp1xe1/orgarium
 cd orgarium
@@ -54,7 +54,7 @@ orgarium             # open the app
 orgarium notes.org   # open a note
 #+end_src
 * Documentation
-*Disclamer:* docs are AI-generated for now: [[file:./docs/README.org][Docs]].
+*Disclaimer:* docs are AI-generated for now: [[file:./docs/README.org][Docs]].
 * License
 GPL-3.0-or-later; see [[file:./LICENSE][LICENSE]].
 
