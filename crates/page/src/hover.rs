@@ -1,13 +1,10 @@
-//! The tint behind the setting under the pointer.
 use super::view::TextPage;
 use gpui::{Bounds, Context, Pixels, Point, point, px};
 use org_text::Look;
 
-/// How far the tint reaches past the text column at either side.
 const BLEED: f32 = 8.;
 
 impl TextPage {
-    /// The pointer moved to `p` in the window, or left the page: paint again when another setting is under it than the last frame tinted.
     pub(crate) fn hover(&mut self, p: Option<Point<Pixels>>, cx: &mut Context<Self>) {
         self.pointer = p;
         if self.hovered_block() != self.hovered {
@@ -24,7 +21,6 @@ impl TextPage {
         (inside && b.place.look == Look::Setting).then_some(k)
     }
 
-    /// The tint behind the setting under the pointer, in page coordinates. What a frame paints is the only record of what is tinted, so the next pointer move compares against what was painted, even after a scroll or an edit moved a setting under a still pointer.
     pub(crate) fn paint_hover(&mut self) -> Option<Bounds<Pixels>> {
         self.hovered = self.hovered_block();
         let b = self.layout.blocks.get(self.hovered?)?;

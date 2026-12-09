@@ -1,4 +1,3 @@
-//! Soft wraps on the text page: a selection is drawn on every row it takes in, each from the row's own range, and rows break only where a line may break, never inside code but after a space.
 mod common;
 use common::{app, open};
 use gpui::{Entity, Modifiers, Pixels, VisualTestContext, px, size};
@@ -9,7 +8,6 @@ fn paragraph() -> String {
     format!("{}\n", ["wrapping words"; 40].join(" "))
 }
 
-/// Where each row starts in the text, for a note that is one paragraph.
 fn row_starts(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<usize> {
     let rows = view.read_with(cx, |v, _| v.row_texts());
     let mut at = 0;
@@ -22,14 +20,12 @@ fn row_starts(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<usize>
     starts
 }
 
-/// The page x of text offset `at`, drawn where a row starts.
 fn x_of(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize) -> Pixels {
     view.read_with(cx, |v, _| {
         v.point_of(at).unwrap().x - v.row_point(0, px(0.)).unwrap().x
     })
 }
 
-/// The selection's rectangles, top to bottom.
 fn boxes(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<[Pixels; 4]> {
     cx.run_until_parked();
     let mut b = view.read_with(cx, |v, _| v.selection_boxes());
@@ -37,7 +33,6 @@ fn boxes(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> Vec<[Pixels; 4]
     b
 }
 
-/// Row `n`'s box runs from `left` to at least `last`, the start of its last character; a space ending a wrapped row takes no width.
 fn covers(b: [Pixels; 4], left: Pixels, last: Pixels, n: usize) {
     assert!(
         (b[0] - left).abs() < px(1.),
@@ -64,7 +59,6 @@ fn a_selection_over_wrapped_rows_or_three_clicks_tints_each_row() {
     let head_x = x_of(&view, cx, head);
     covers(b[2], px(0.), head_x - px(1.), 2);
     assert!((b[2][2] - head_x).abs() < px(1.), "row 2 ends at the head");
-    // Three clicks take the paragraph: every row is tinted.
     let p = view.read_with(cx, |v, _| v.row_point(1, px(100.)).unwrap());
     for n in 1..=3 {
         cx.simulate_event(gpui::MouseDownEvent {

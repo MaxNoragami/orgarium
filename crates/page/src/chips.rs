@@ -1,4 +1,3 @@
-//! Chips and shared pill drawing primitives: TODO state, priority, tags, setting keys, and inline/range pills.
 use crate::style;
 use gpui::{
     Bounds, Corners, FontWeight, Hsla, Pixels, ShapedLine, SharedString, TextRun, Window, fill,
@@ -10,25 +9,20 @@ pub enum ChipKind {
     Todo,
     Priority,
     Tags(usize),
-    /// A setting's key: a click puts the caret on it.
     Key,
 }
 
 pub struct Chip {
     pub kind: ChipKind,
     pub label: ShapedLine,
-    /// The label in the deeper colour it takes on a selected chip.
     marked: ShapedLine,
-    /// Relative to the block: x within the text column, y from its top.
     pub bounds: Bounds<Pixels>,
     pub fg: Hsla,
     pub bg: Hsla,
-    /// The Org text it stands for, in the note.
     pub source: Option<std::ops::Range<usize>>,
 }
 
 use ui_kit::chip::PAD;
-/// A chip's measures, which the kit's chips share.
 pub use ui_kit::chip::{GAP, HEIGHT, LABEL, RADIUS};
 
 impl Chip {
@@ -53,7 +47,6 @@ impl Chip {
         }
     }
 
-    /// A chip no wider than `most`: its text cut at the last letter that fits, with an ellipsis after it.
     pub fn fitting(
         window: &Window,
         text: &str,
@@ -82,20 +75,17 @@ impl Chip {
         cut(lo)
     }
 
-    /// The chip stands for `source` in the note.
     pub fn of(mut self, source: std::ops::Range<usize>) -> Self {
         self.source = Some(source);
         self
     }
 
-    /// Does the selection `sel` take in some of what the chip stands for, in a block that starts at `base`?
     pub fn selected(&self, sel: &std::ops::Range<usize>, base: usize) -> bool {
         self.source
             .as_ref()
             .is_some_and(|s| sel.start < base + s.end && base + s.start < sel.end)
     }
 
-    /// Its text and background colours as drawn, selected or not.
     pub fn colors(&self, selected: bool) -> (Hsla, Hsla) {
         match (selected, self.bg.a > 0.) {
             (true, true) => (selected_fg(self.fg), selected_bg(self.bg)),
@@ -104,7 +94,6 @@ impl Chip {
         }
     }
 
-    /// Paint at `bounds` (in window coordinates), with the selection's tint if `selected`; returns the colours drawn.
     pub fn paint(
         &self,
         bounds: Bounds<Pixels>,
@@ -122,7 +111,6 @@ impl Chip {
         (fg, bg)
     }
 
-    /// As tall as `h`, its label centred in it.
     pub fn tall(mut self, h: Pixels) -> Self {
         self.bounds.size.height = h;
         self
@@ -186,12 +174,10 @@ fn shape(window: &Window, text: SharedString, color: Hsla, weight: FontWeight) -
         .shape_line(text, px(LABEL), &[run], None)
 }
 
-/// A chip's text colour on a selected chip: deep enough to read on the selection's tint.
 pub fn selected_fg(fg: Hsla) -> Hsla {
     hsla(fg.h, fg.s, fg.l.min(0.25), fg.a)
 }
 
-/// A chip's background with the selection's tint laid over it.
 pub fn selected_bg(bg: Hsla) -> Hsla {
     let (f, b) = (gpui::Rgba::from(style::selection()), gpui::Rgba::from(bg));
     let mix = |x: f32, y: f32| x * f.a + y * (1. - f.a);
@@ -204,17 +190,14 @@ pub fn selected_bg(bg: Hsla) -> Hsla {
     .into()
 }
 
-/// A chip's colours in `hue`, in the theme's tone: deep text on a pale fill in a light theme.
 pub fn tint(hue: f32) -> (Hsla, Hsla) {
     crate::theme::current().tone.of(hue)
 }
 
-/// A setting's key: muted text, no box.
 pub fn setting() -> (Hsla, Hsla) {
     (style::muted(), gpui::transparent_black())
 }
 
-/// The space before a chip's text; a label without a box lines up with the text column by shifting left by it.
 pub fn text_pad() -> f32 {
     PAD
 }
@@ -223,7 +206,6 @@ pub fn neutral() -> (Hsla, Hsla) {
     (style::muted(), style::chip())
 }
 
-/// Open states are warm, done states green or grey, in the theme's own shades of them.
 pub fn todo(keyword: &str, done: bool) -> (Hsla, Hsla) {
     let t = crate::theme::current();
     match (done, keyword) {
@@ -252,7 +234,6 @@ pub fn due_today() -> (Hsla, Hsla) {
     tint(crate::theme::current().today)
 }
 
-/// A chosen option in a control: the theme's hue, as a pastel.
 pub fn chosen() -> (Hsla, Hsla) {
     crate::theme::current().chosen
 }

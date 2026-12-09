@@ -1,4 +1,3 @@
-//! How timestamps read on the page.
 use chrono::{Datelike, NaiveDate};
 use org_model::{Moment, RepeatKind, Repeater, Timestamp, Unit, When};
 
@@ -56,7 +55,6 @@ pub fn repeat(r: &Repeater) -> String {
     format!("↻ {every}{from}")
 }
 
-/// One `(head, tail)` pair for a single date or same-day range, or two for a multi-day range.
 pub fn pill_parts(t: &Timestamp, today: NaiveDate) -> Vec<(String, String)> {
     let time = |m: &Moment| {
         m.time.map_or_else(String::new, |t| {
@@ -99,7 +97,6 @@ pub fn pill_parts(t: &Timestamp, today: NaiveDate) -> Vec<(String, String)> {
     parts
 }
 
-/// A compact, readable label, e.g. `Thu 29 May 23:00 ↻ weekly`.
 pub fn label(t: &Timestamp, today: NaiveDate) -> String {
     let mut s = match &t.when {
         When::At(m) => moment(m, today),

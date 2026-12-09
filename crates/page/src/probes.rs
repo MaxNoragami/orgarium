@@ -1,18 +1,14 @@
-//! What the page draws, read back for tests and tools: rows, blocks, chips, pastels, quote cards, and the points to press.
 use super::pills::{pill_rects_sized, span_rects};
 use super::view::TextPage;
 use gpui::{Bounds, Hsla, Pixels, Point, point, px};
 
-/// One drawn part of a pill: its window bounds and background colour.
 pub type PillPart = (Bounds<Pixels>, Hsla);
 
 impl TextPage {
-    /// Rows as drawn: top and height in the page (for tests and tools).
     pub fn rows(&self) -> Vec<(Pixels, Pixels)> {
         self.layout.rows().iter().map(|&(t, h, _)| (t, h)).collect()
     }
 
-    /// The selection as drawn: each rectangle's left, top, right and bottom in the page (for tests and tools).
     pub fn selection_boxes(&self) -> Vec<[Pixels; 4]> {
         let all = px(f32::MIN)..px(f32::MAX);
         let rects = self.layout.selection(self.editor.sel.range(), &all);
@@ -22,7 +18,6 @@ impl TextPage {
             .collect()
     }
 
-    /// The text each row shows, top to bottom; blank lines show nothing (for tests and tools).
     pub fn row_texts(&self) -> Vec<String> {
         let rows = self.layout.rows().into_iter();
         rows.map(|(_, _, row)| match row {
@@ -37,13 +32,11 @@ impl TextPage {
         .collect()
     }
 
-    /// How many rows the page has looked at so far, to find one or to paint (for tests and tools).
     #[cfg(feature = "probes")]
     pub fn rows_looked_at(&self) -> usize {
         self.layout.looked.get()
     }
 
-    /// Where each row's text starts across the column, top to bottom; blank lines start where text typed on them would (for tests and tools).
     pub fn row_lefts(&self) -> Vec<Pixels> {
         let rows = self.layout.rows().into_iter();
         rows.map(|(_, _, row)| match row {
@@ -57,7 +50,6 @@ impl TextPage {
         .collect()
     }
 
-    /// The marker drawn in the margin of the block at text offset `at`, named, and the window point at its centre (for tests and tools).
     pub fn margin_marker(&self, at: usize) -> Option<(String, Point<Pixels>)> {
         use crate::markers::Marker;
         let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
@@ -71,12 +63,10 @@ impl TextPage {
         Some((name, self.to_window(g.center + point(px(0.), b.top))))
     }
 
-    /// Window point `p` in the page, where rows and chips are measured (for tests and tools).
     pub fn to_page_point(&self, p: Point<Pixels>) -> Point<Pixels> {
         self.to_page(p)
     }
 
-    /// The pastels drawn behind widgets, in window coordinates (for tests and tools).
     pub fn pills_drawn(&self) -> Vec<Bounds<Pixels>> {
         let blocks = self.layout.blocks.iter();
         let rects = blocks.flat_map(|b| {
@@ -89,7 +79,6 @@ impl TextPage {
             .collect()
     }
 
-    /// Each drawn pill segment's head rect and background color, plus its optional inverted tail rect and color, in window coordinates (for tests and tools).
     pub fn pill_parts(&self) -> Vec<(PillPart, Option<PillPart>)> {
         let mut out = Vec::new();
         for b in &self.layout.blocks {
@@ -116,7 +105,6 @@ impl TextPage {
         out
     }
 
-    /// Drawn inline `~code~` and `=verbatim=` background rectangles, in page coordinates (for tests and tools).
     pub fn inline_code_boxes(&self) -> Vec<Bounds<Pixels>> {
         let mut out = Vec::new();
         for b in &self.layout.blocks {
@@ -128,7 +116,6 @@ impl TextPage {
         out
     }
 
-    /// Each quote card's top, bottom, left and right in the page, as painted, top to bottom (for tests and tools).
     pub fn quote_cards(&self) -> Vec<[Pixels; 4]> {
         let mut bars: Vec<[Pixels; 4]> = (self.layout.quotes.iter())
             .map(|q| [q.top.px(), q.bottom.px(), q.x, q.right])
@@ -137,7 +124,6 @@ impl TextPage {
         bars
     }
 
-    /// Each block's top and height in the page (for tests and tools).
     pub fn block_boxes(&self) -> Vec<(Pixels, Pixels)> {
         self.layout
             .blocks
@@ -146,14 +132,12 @@ impl TextPage {
             .collect()
     }
 
-    /// Window point at the middle of chip `n` of block `block`.
     pub fn chip_point(&self, block: usize, n: usize) -> Option<Point<Pixels>> {
         let b = self.layout.blocks.get(block)?;
         let c = b.chips.get(n)?;
         Some(self.to_window(c.bounds.center() + point(px(0.), b.top)))
     }
 
-    /// The row the caret is in, by index into [`Self::rows`].
     pub fn caret_row(&self) -> Option<usize> {
         let (p, h) = self.layout.caret_at(self.head())?;
         let y = p.y + h / 2.;
@@ -162,13 +146,11 @@ impl TextPage {
             .position(|(t, rh)| y >= *t && y < *t + *rh)
     }
 
-    /// Window point at the middle of row `n`, `x` into the column.
     pub fn row_point(&self, n: usize, x: Pixels) -> Option<Point<Pixels>> {
         let (t, h) = *self.rows().get(n)?;
         Some(self.to_window(point(x, t + h / 2.)))
     }
 
-    /// Text the page shows for the block at text offset `at`.
     pub fn shown_at(&self, at: usize) -> String {
         self.layout
             .blocks
@@ -177,7 +159,6 @@ impl TextPage {
             .map_or_else(String::new, |b| b.shown.text.clone())
     }
 
-    /// Window point of text offset `at` (for tests and tools).
     pub fn point_of(&self, at: usize) -> Option<Point<Pixels>> {
         self.layout
             .caret(at)
@@ -186,7 +167,6 @@ impl TextPage {
 }
 
 impl TextPage {
-    /// Each chip's box in the page, block by block in order (for tests and tools).
     pub fn chip_boxes(&self) -> Vec<Bounds<Pixels>> {
         let blocks = self.layout.blocks.iter();
         let chips =
@@ -194,14 +174,12 @@ impl TextPage {
         chips.collect()
     }
 
-    /// The tint behind the setting under the pointer as the last frame painted it, in the page (for tests and tools).
     pub fn hover_tint(&self) -> Option<Bounds<Pixels>> {
         self.painted_hover
     }
 }
 
 impl TextPage {
-    /// The family and size that text offset `at` is set in, as the page shapes and paints it (for tests and tools).
     pub fn face_at(&self, at: usize) -> Option<(String, Pixels)> {
         let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
         let d = b.to_shown(at);
@@ -224,7 +202,6 @@ impl TextPage {
 }
 
 impl TextPage {
-    /// Where each setting's value starts across the column, the key column's width when it is in place (for tests and tools).
     pub fn setting_value_xs(&self) -> Vec<Pixels> {
         let settings =
             (self.layout.blocks.iter()).filter(|b| b.place.look == org_text::Look::Setting);
@@ -245,7 +222,6 @@ impl TextPage {
             .collect()
     }
 
-    /// Where each row of each heading's tags ends across the column (for tests and tools).
     pub fn heading_tag_ends(&self) -> Vec<Pixels> {
         let headings = (self.layout.blocks.iter())
             .filter(|b| matches!(b.place.look, org_text::Look::Heading(_)));
@@ -268,19 +244,16 @@ impl TextPage {
         out
     }
 
-    /// How wide the text column is (for tests and tools).
     pub fn column_width(&self) -> Pixels {
         self.layout.width
     }
 }
 
 impl TextPage {
-    /// How far the page is scrolled (for tests and tools).
     pub fn scrolled(&self) -> Pixels {
         self.scroll
     }
 
-    /// Scroll the page to `y`, as the wheel does: the caret is not brought back into view (for tests and tools).
     pub fn scroll_to(&mut self, y: Pixels, cx: &mut gpui::Context<Self>) {
         self.scroll = y;
         self.follow = false;
@@ -289,7 +262,6 @@ impl TextPage {
 }
 
 impl TextPage {
-    /// The row that shows text offset `at`: its block, line and row.
     fn row_at(&self, at: usize) -> Option<(&crate::layout::Block, &crate::line::Line, usize)> {
         let b = self
             .layout
@@ -301,7 +273,6 @@ impl TextPage {
         Some((b, line, line.row_of(d - line.start, false)))
     }
 
-    /// Where each segment of the row that shows `at` has its baseline, in the window (for tests and tools).
     pub fn baselines_at(&self, at: usize) -> Vec<Pixels> {
         let Some((b, line, r)) = self.row_at(at) else {
             return Vec::new();
@@ -317,7 +288,6 @@ impl TextPage {
             .collect()
     }
 
-    /// The underlines of the row that shows `at`, as drawn: each span's left, right, and height, in the window (for tests and tools).
     pub fn underlines_at(&self, at: usize) -> Vec<[Pixels; 3]> {
         let Some((b, line, r)) = self.row_at(at) else {
             return Vec::new();
@@ -337,7 +307,6 @@ impl TextPage {
 }
 
 impl TextPage {
-    /// Where the glyph of text offset `at` is painted across the window: its place in the shaped segment the page paints (for tests and tools).
     pub fn glyph_x(&self, at: usize) -> Option<Pixels> {
         let (b, line, r) = self.row_at(at)?;
         let i = b.to_shown(at) - line.start;
@@ -349,7 +318,6 @@ impl TextPage {
         Some(self.to_window(point(x, px(0.))).x)
     }
 
-    /// Where the grapheme that starts at text offset `at` is drawn, in the window (for tests and tools).
     pub fn grapheme_box(&self, at: usize) -> Option<gpui::Bounds<Pixels>> {
         let (b, line, r) = self.row_at(at)?;
         let d = b.to_shown(at) - line.start;
@@ -365,7 +333,6 @@ impl TextPage {
 }
 
 impl TextPage {
-    /// Which overlay holds the keys (for tests and tools).
     pub fn overlay(&self) -> Option<&'static str> {
         if self.menu.is_some() {
             Some("menu")
@@ -378,7 +345,6 @@ impl TextPage {
         }
     }
 
-    /// The records of chips and text kept since asked, emptied for the frame about to paint.
     pub(crate) fn take_records(&mut self) -> (Option<super::view::Painted>, Option<Inks>) {
         let mut chips = self.painted_chips.take();
         let mut text = self.painted_text.take();
@@ -388,10 +354,8 @@ impl TextPage {
     }
 }
 
-/// Painted text: each piece with its color.
 pub(crate) type Inks = Vec<(gpui::SharedString, gpui::Hsla)>;
 
-/// The text `seg` paints, piece by piece in the colors of the runs it was shaped with, added to `out`; nothing in a build without the `probes` feature.
 pub(crate) fn inks(seg: &crate::line::Segment, out: &mut Inks) {
     #[cfg(feature = "probes")]
     {

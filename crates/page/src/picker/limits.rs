@@ -1,11 +1,7 @@
-//! How far each end of a date may go: the start no later than the end,
-//! the end no earlier than the start, both inclusive. A date that already
-//! ends before its start keeps only the values that give it back as it was.
 use super::stamp::*;
 use chrono::{NaiveDate, NaiveTime, Timelike};
 use org_model::{Timestamp, When};
 
-/// `t` with the start's day, or the end's, moved to `d`.
 pub(crate) fn with_day(t: &Timestamp, end: bool, d: NaiveDate) -> Timestamp {
     match end {
         true => with_end_date(t, Some(d)),
@@ -13,7 +9,6 @@ pub(crate) fn with_day(t: &Timestamp, end: bool, d: NaiveDate) -> Timestamp {
     }
 }
 
-/// `t` with the start's time, or the end's, moved to `h`.
 pub(crate) fn with_hour(t: &Timestamp, end: bool, h: NaiveTime) -> Timestamp {
     match end {
         true => with_end_time(t, Some(h)),
@@ -21,13 +16,10 @@ pub(crate) fn with_hour(t: &Timestamp, end: bool, h: NaiveTime) -> Timestamp {
     }
 }
 
-/// Is `moved` in order, or the date as it was opened?
 pub(crate) fn fits(moved: &Timestamp, base: &Timestamp) -> bool {
     !ends_early(moved) || moved == base
 }
 
-/// Can the start, or the end, of `t` take day `d`? An added end date is a
-/// later day.
 pub(crate) fn allows_day(t: &Timestamp, base: &Timestamp, end: bool, d: NaiveDate) -> bool {
     let added = end && end_date(t).is_none();
     if added && date_of(t).is_none_or(|s| d <= s) {
@@ -36,12 +28,10 @@ pub(crate) fn allows_day(t: &Timestamp, base: &Timestamp, end: bool, d: NaiveDat
     fits(&with_day(t, end, d), base)
 }
 
-/// Can the start, or the end, of `t` take time `h`?
 pub(crate) fn allows_time(t: &Timestamp, base: &Timestamp, end: bool, h: NaiveTime) -> bool {
     fits(&with_hour(t, end, h), base)
 }
 
-/// The times the other end leaves on the same day, inclusive.
 fn bounds(t: &Timestamp, end: bool) -> (Option<NaiveTime>, Option<NaiveTime>) {
     let same_day = match &t.when {
         When::At(_) => true,
@@ -55,9 +45,6 @@ fn bounds(t: &Timestamp, end: bool) -> (Option<NaiveTime>, Option<NaiveTime>) {
     }
 }
 
-/// The time the start, or the end, takes when `h` is proposed: `h` if it
-/// fits; the end's original time if `h` is in its hour, so an hour open
-/// only for it takes its exact time; else the nearest time that fits.
 pub(crate) fn clamp(t: &Timestamp, base: &Timestamp, end: bool, h: NaiveTime) -> Option<NaiveTime> {
     let fits = |h: NaiveTime| allows_time(t, base, end, h);
     if fits(h) {
@@ -89,7 +76,6 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
     }
 
-    /// The days from the 1st to the 9th that the start or end may take.
     fn days(t: &Timestamp, end: bool) -> Vec<u32> {
         (1..10).filter(|d| allows_day(t, t, end, ymd(*d))).collect()
     }

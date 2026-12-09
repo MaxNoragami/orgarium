@@ -1,7 +1,3 @@
-//! The date picker: tabs for the date (a calendar), the time (a clock
-//! face) and repeat and reminder options. [`PickState`] holds what it
-//! shows and every rule; this file opens it, sends it actions, and writes
-//! what it returns. Typed dates belong in the text itself.
 mod days;
 mod limits;
 #[cfg(test)]
@@ -22,33 +18,26 @@ use chrono::NaiveDate;
 use gpui::{Context, FocusHandle, Subscription, Window};
 use org_model::{BlockKind, Timestamp};
 
-/// What the picker edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickTarget {
-    /// A stamp of a heading's planning line; set or added on apply.
     Planning {
         heading: usize,
         kind: org_model::PlanningKind,
     },
-    /// A timestamp's byte offsets on the source-first page; an empty range
-    /// inserts a new date there.
-    Source { start: usize, end: usize },
+    Source {
+        start: usize,
+        end: usize,
+    },
 }
 
 pub struct Picker {
-    /// Where the date is, as opened; the type to write is in the state.
     pub target: PickTarget,
-    /// The note's revision when the picker opened; its target holds offsets into that text.
     pub revision: u64,
     pub state: PickState,
-    /// The card, for the keyboard on the repeat tab, and the calendar and clock.
     pub(crate) focus: FocusHandle,
     pub(crate) calendar: FocusHandle,
     pub(crate) clock: FocusHandle,
-    /// The Done button, which takes the keys after All day.
     pub(crate) done: FocusHandle,
-    /// The window going inactive and the calendar losing the keys, each
-    /// of which lets go of a press on the days.
     _watch: [Subscription; 2],
 }
 
@@ -57,9 +46,6 @@ pub fn today() -> NaiveDate {
 }
 
 impl TextPage {
-    /// Open the picker on `base` at `target`. A target with no date yet,
-    /// such as a planning item the heading lacks, is written on Done even
-    /// unchanged.
     pub(crate) fn open_picker(
         &mut self,
         target: PickTarget,
@@ -103,7 +89,6 @@ impl TextPage {
         cx.notify();
     }
 
-    /// The planning types heading `h` has.
     fn planning_kinds(&self, h: usize) -> Vec<org_model::PlanningKind> {
         match self.editor.note.block(h + 1) {
             Some((b, _)) => match &b.kind {
@@ -114,7 +99,6 @@ impl TextPage {
         }
     }
 
-    /// Apply `a` to the open picker, then keep it open, close it, or write.
     pub(crate) fn pick(&mut self, a: Action, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.picker.as_mut() else {
             return;
@@ -142,13 +126,10 @@ impl TextPage {
         }
     }
 
-    /// A press outside the card.
     pub(crate) fn dismiss_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pick(Action::Outside, window, cx);
     }
 
-    /// Close the picker, writing `write` if given and the text is still
-    /// the one it opened on. The page keeps its scroll position.
     fn close_picker(
         &mut self,
         write: Option<Option<Timestamp>>,
@@ -172,7 +153,6 @@ impl TextPage {
         });
     }
 
-    /// Give the keyboard to the tab's control.
     pub(crate) fn focus_step(&self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.picker.as_ref() else {
             return;

@@ -1,7 +1,3 @@
-//! Grabbing an end of a range in the calendar: a press on the start or the
-//! end day holds that end, the band follows it, and the other end stays.
-//! The rules for each end are checked against the picker's oracle in
-//! `src/picker/props.rs`; these tests hold what the window adds.
 mod common;
 use chrono::NaiveDate;
 use common::app;
@@ -78,7 +74,6 @@ fn grabbing_the_end_moves_only_the_end_and_the_band_follows() {
     );
 }
 
-/// The pointer's shape the calendar set with the pointer over `name`.
 fn hand(cx: &mut VisualTestContext, name: &'static str) -> Option<CursorStyle> {
     let p = center(cx, name);
     cx.simulate_mouse_move(p, None, Modifiers::none());
@@ -117,11 +112,9 @@ fn the_pointer_is_an_open_hand_over_an_end_and_closed_while_holding_one() {
         "<2026-11-20 Fri>--<2026-11-25 Wed>",
         "back in place"
     );
-    // A time range on one day has its day as both ends.
     let mut cx = app();
     let (_, cx) = open_on(&mut cx, "Meet <2026-11-20 Fri 10:00-11:00> here\n");
     assert_eq!(hand(cx, "day-2026-11-20"), Some(CursorStyle::OpenHand));
-    // A lone day has no ends to grab.
     let mut cx = app();
     let (_, cx) = open_on(&mut cx, "Trip <2026-11-20 Fri> here\n");
     assert_eq!(hand(cx, "day-2026-11-20"), Some(CursorStyle::PointingHand));
@@ -162,14 +155,11 @@ fn an_end_drops_on_the_next_months_days_and_page_down_turns_the_month_while_hold
     assert_eq!(now(&view, cx), "<2026-11-20 Fri>--<2026-12-16 Wed>");
 }
 
-/// Hold the end of `TRIP` and drag it to the 27th.
 fn hold(cx: &mut VisualTestContext) {
     press(cx, "day-2026-11-25");
     over(cx, "day-2026-11-27");
 }
 
-/// The hold is over: the range as it was, no closed hand, and a release
-/// now changes nothing.
 fn let_go_of(view: &gpui::Entity<TextPage>, cx: &mut VisualTestContext, why: &str) {
     assert_ne!(
         cursor_on(cx, "calendar-days"),
@@ -185,7 +175,6 @@ fn let_go_of(view: &gpui::Entity<TextPage>, cx: &mut VisualTestContext, why: &st
     assert_eq!(now(view, cx), "<2026-11-20 Fri>--<2026-11-25 Wed>", "{why}");
 }
 
-/// A way to end a hold on the end of `TRIP`, and whether the picker must stay open.
 type Way = (&'static str, fn(&mut VisualTestContext), bool);
 
 const WAYS: [Way; 5] = [

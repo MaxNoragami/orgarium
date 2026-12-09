@@ -1,5 +1,3 @@
-//! Picking a range in the calendar: a press, a drag and a release; Shift
-//! with the arrows; and a pointer that is always on a day.
 mod common;
 use chrono::NaiveDate;
 use common::app;
@@ -10,7 +8,6 @@ fn day(d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 11, d).unwrap()
 }
 
-/// Press on one day, move over others, and let go on the last.
 fn drag(cx: &mut VisualTestContext, days: &[&'static str]) {
     let none = Modifiers::none();
     let first = center(cx, days[0]);
@@ -51,7 +48,6 @@ fn a_drag_across_days_picks_the_range_and_shows_it_while_dragging() {
         view.read_with(cx, |v, _| v.picking()).unwrap(),
         "<2026-11-23 Mon>--<2026-11-27 Fri>"
     );
-    // Backwards, over a day the start alone could not take.
     drag(cx, &["day-2026-11-30", "day-2026-11-26", "day-2026-11-25"]);
     click(cx, "date-done");
     assert_eq!(
@@ -114,7 +110,6 @@ fn the_pointer_is_on_a_day_at_every_pixel_between_days() {
         (23..30).map(day).collect::<Vec<_>>(),
         "each day in turn"
     );
-    // Down from one week to the next, between the rows.
     let below = bounds(cx, "day-2026-11-30").unwrap();
     let mut y = a.top() + px(0.5);
     while y < below.bottom() {

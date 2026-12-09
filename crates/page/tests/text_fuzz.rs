@@ -1,4 +1,3 @@
-//! Random notes laid out and edited in a real window: no panic, and every block laid out with a height.
 mod common;
 
 use common::{app, open};

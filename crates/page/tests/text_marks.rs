@@ -1,4 +1,3 @@
-//! Ctrl+B, Ctrl+I, Ctrl+U, and Ctrl+E toggle bold, italic, underline, and code on the selection or at the caret, from the keys on the page, each as one undo step; typing at a mark's inner edge stays inside it. Typing at outer edges and deleting a mark's last character are held in `org_text`'s marks tests.
 mod common;
 use common::{app, open, put_caret, reload};
 use gpui::{Entity, VisualTestContext};
@@ -19,7 +18,6 @@ fn selected(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> String {
     view.read_with(cx, |v, _| v.text()[v.editor.sel.range()].to_owned())
 }
 
-/// The first row as drawn with the caret at the note's start, away from the mark.
 fn drawn(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize) -> String {
     put_caret(view, cx, at);
     view.read_with(cx, |v, _| v.row_texts()[0].clone())
@@ -94,7 +92,6 @@ fn typing_at_a_marks_inner_edges_stays_inside() {
     }
 }
 
-/// The places a mark key is pressed twice at the caret, for delimiter `d`: the note, the offset, and what the place is.
 fn places(d: char) -> [(String, usize, &'static str); 9] {
     [
         (" word\n".into(), 0, "before a space at the line's start"),

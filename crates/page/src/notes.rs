@@ -1,17 +1,12 @@
-//! Notes a link can lead to, and how `[[` completion ranks them for a query.
 use gpui::SharedString;
 
-/// A note the page can link to.
 #[derive(Clone, Debug)]
 pub struct NoteRef {
     pub title: SharedString,
-    /// Link target to write, e.g. `id:…` or `file:…`.
     pub target: String,
-    /// Where the note lives, shown dimmed.
     pub detail: SharedString,
 }
 
-/// Rank of `title` for `query`: prefix, word start, substring, subsequence.
 fn rank(title: &str, query: &str) -> Option<u8> {
     if query.is_empty() {
         return Some(0);
@@ -28,7 +23,6 @@ fn rank(title: &str, query: &str) -> Option<u8> {
     if t.contains(&q) {
         return Some(2);
     }
-    // Initials: "ks" finds "Kant's Synthesis".
     let initials: String = t
         .split(|c: char| !c.is_alphanumeric())
         .filter_map(|w| w.chars().next())

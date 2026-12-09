@@ -1,4 +1,3 @@
-//! The right-click menu: Cut, Copy, Paste and Select all, each enabled only when it would do something, as an anchored popover.
 use super::view::TextPage;
 use crate::{Cancel, Down, Enter, Up, style};
 use gpui::{
@@ -9,7 +8,6 @@ use org_text::Selection;
 pub(crate) const COMMANDS: [&str; 4] = ["Cut", "Copy", "Paste", "Select all"];
 
 pub(crate) struct ContextMenu {
-    /// Where it opened, in the page.
     at: Point<Pixels>,
     enabled: [bool; 4],
     pointed: Option<usize>,
@@ -17,7 +15,6 @@ pub(crate) struct ContextMenu {
 }
 
 impl TextPage {
-    /// A right press: inside the selection it stays, elsewhere the caret moves there first; then the menu opens at the pointer.
     pub(crate) fn context_press(
         &mut self,
         p: Point<Pixels>,
@@ -49,7 +46,6 @@ impl TextPage {
         cx.notify();
     }
 
-    /// Which commands the open menu offers, and whether each is enabled.
     pub fn context_commands(&self) -> Option<Vec<(&'static str, bool)>> {
         let m = self.context.as_ref()?;
         Some(COMMANDS.into_iter().zip(m.enabled).collect())

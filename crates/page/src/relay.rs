@@ -1,4 +1,3 @@
-//! The part of the page an edit lays out again: its blocks, the blank lines among them, and the quote cards they close, from the state the blocks above leave.
 use super::block::{Pass, Place, block_style};
 use super::down::Down;
 use super::layout::{
@@ -7,7 +6,6 @@ use super::layout::{
 use gpui::{Pixels, Window, px};
 use org_text::{Look, Note, Reveal};
 
-/// An open quote card while relaying a span: where its body starts, its opening block, and the list indentation holding it.
 #[derive(Clone, Copy)]
 pub struct OpenQuote {
     pub top: Down,
@@ -15,7 +13,6 @@ pub struct OpenQuote {
     pub list_indent: Option<Pixels>,
 }
 
-/// Where the page goes on below block `b`.
 pub fn below(b: &Block) -> Down {
     let y = b.down + Down::of(b.height);
     if b.boxed() || b.place.look == Look::QuoteClose {
@@ -30,12 +27,9 @@ pub fn row_top(b: &Block, line: usize, row: usize) -> Pixels {
 }
 
 pub struct Part {
-    /// The offset after the block above the part.
     pub from: usize,
-    /// How far down the page the part reaches, and the offset it has read to.
     pub y: Down,
     read: usize,
-    /// The quotes open here: where each one's body starts, its first block, and the list indentation holding it.
     open: Vec<OpenQuote>,
     pub blocks: Vec<Block>,
     pub gaps: Vec<Gap>,
@@ -57,7 +51,6 @@ impl Part {
         }
     }
 
-    /// Lay out block `i` below the part, or keep `old` where it shows the same.
     pub fn block(
         &mut self,
         note: &Note,
@@ -109,7 +102,6 @@ impl Part {
         self.blocks.push(b);
     }
 
-    /// A gap row for each blank line from where the part has read up to `to`, and one at `eof`.
     pub fn gaps_until(
         &mut self,
         text: &str,
@@ -138,7 +130,6 @@ impl Part {
         }
     }
 
-    /// The page's quote cards with the part in place of `span`, in the order of the blocks that open them: those above it as they were, those below moved `dy`, and those open across its end closed where they were. `old` is in that order too, so the quotes open across the part come outermost first, as the part's open quotes do.
     pub fn quotes(&mut self, old: Vec<QuoteCard>, span: &Span, dy: Down) -> Vec<QuoteCard> {
         let moved = |i: usize| i + span.new - span.old;
         let mut out = Vec::with_capacity(old.len());

@@ -1,4 +1,3 @@
-//! Rows in every script: right-to-left and mixed text wraps whole and is hit and selected where it is drawn; CJK, combining marks, emoji sequences and CRLF lines break only between graphemes.
 mod common;
 use common::{app, open};
 use gpui::{Entity, Modifiers, MouseButton, Pixels, VisualTestContext, px};
@@ -6,7 +5,6 @@ use note_page::TextPage;
 use org_text::Selection;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Rows with text, and the page x of their selection boxes when all is selected.
 fn rows_and_reach(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> (Vec<String>, Pixels) {
     cx.simulate_keystrokes("ctrl-a");
     cx.run_until_parked();
@@ -25,7 +23,6 @@ fn rows_and_reach(view: &Entity<TextPage>, cx: &mut VisualTestContext) -> (Vec<S
     })
 }
 
-/// `text` wraps onto several rows that hold all of it, none past the column.
 fn wraps_whole(text: &str) -> Vec<String> {
     let mut cx = app();
     let (view, cx) = open(&mut cx, &format!("{text}\n"));
@@ -97,7 +94,6 @@ fn a_word_in_mixed_text_is_hit_and_selected_where_it_is_drawn() {
     }
 }
 
-/// Every row of `text` starts on a grapheme boundary of it.
 fn rows_keep_graphemes(text: &str) {
     let rows = wraps_whole(text);
     let starts: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).collect();

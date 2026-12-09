@@ -1,29 +1,22 @@
-//! Typing timed key by key: the notes the speed tests type into, and the time each key takes from input to painted page.
 use super::{app, open};
 use org_text::Selection;
 use std::time::{Duration, Instant};
 
-/// Keystrokes typed in each run.
 pub const KEYS: usize = 40;
 
-/// One frame at 60 Hz.
 pub const FRAME: Duration = Duration::from_millis(16);
 
-/// A place to type: a note and an offset in it.
 pub struct Case {
     pub name: String,
     pub text: String,
     pub at: usize,
-    /// A place after the block typed in, for the first key after a layout that left the block alone.
     pub elsewhere: Option<usize>,
 }
 
-/// The offset of the line `End.` that closes a case's note.
 fn end_line(text: &str) -> Option<usize> {
     text.rfind("\nEnd.").map(|n| n + 1)
 }
 
-/// One section of the synthetic note: 25 lines of the usual mix.
 fn section(n: usize) -> String {
     let state = ["TODO ", "DONE ", ""][n % 3];
     format!(
@@ -53,7 +46,6 @@ fn section(n: usize) -> String {
     )
 }
 
-/// A note of at least `lines` lines of headings, paragraphs, lists, code, tables, dates and links.
 pub fn long_note(lines: usize) -> String {
     let mut note = String::from("#+title: Long note\n\n");
     let mut n = 0;
@@ -64,7 +56,6 @@ pub fn long_note(lines: usize) -> String {
     note
 }
 
-/// Typing in a note of `lines` lines, at its "start", "middle" or "end".
 pub fn in_note(lines: usize, place: &str) -> Case {
     let text = long_note(lines);
     let half = text.len() / 2;
@@ -82,7 +73,6 @@ pub fn in_note(lines: usize, place: &str) -> Case {
     }
 }
 
-/// Typing at the start of a paragraph of about `len` bytes of words, some marked.
 pub fn in_paragraph(len: usize) -> Case {
     let words = [
         "the", "river", "runs", "past", "*the*", "old", "~mill~", "weir",
@@ -107,7 +97,6 @@ pub fn in_paragraph(len: usize) -> Case {
     }
 }
 
-/// Typing at the end of a paragraph of openers that never close.
 pub fn in_openers(len: usize) -> Case {
     let words = [
         "the", "{{{m(", "river", "src_sh{", "runs", "[fn::", "past", "call_f(", "[a", "\\(",
@@ -133,7 +122,6 @@ pub fn in_openers(len: usize) -> Case {
     }
 }
 
-/// Typing in the innermost of nested footnotes, or at the end of `[x` or `src_` repeated.
 pub fn in_shape(shape: &str, len: usize) -> Case {
     let n = len / 6;
     let para = match shape {
@@ -156,7 +144,6 @@ pub fn in_shape(shape: &str, len: usize) -> Case {
     }
 }
 
-/// Typing in the middle of a list of one item holding `n` sub-items, every tenth holding one more.
 pub fn in_list(n: usize) -> Case {
     let mut text = String::from("#+title: Nested list\n\n- the parent\n");
     for k in 0..n {
@@ -180,7 +167,6 @@ pub fn in_list(n: usize) -> Case {
     }
 }
 
-/// Typing in the middle of a code block of `n` lines, indented under a list item.
 pub fn in_code(n: usize) -> Case {
     let mut text = String::from("#+title: Code\n\n- An item with code:\n\n  #+begin_src rust\n");
     for k in 0..n {
@@ -200,39 +186,33 @@ pub fn in_code(n: usize) -> Case {
     }
 }
 
-/// Time this thread has run on a CPU, from `CLOCK_THREAD_CPUTIME_ID`.
 #[cfg(unix)]
 fn on_cpu() -> Option<Duration> {
     let mut t = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // SAFETY: `t` is a valid timespec for the call to write.
     let ok = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } == 0;
     let secs = u64::try_from(t.tv_sec).ok()?;
     let nanos = u32::try_from(t.tv_nsec).ok()?;
     ok.then(|| Duration::new(secs, nanos))
 }
 
-/// No per-thread CPU clock here, so the keys are held to the wall clock.
 #[cfg(not(unix))]
 fn on_cpu() -> Option<Duration> {
     None
 }
 
-/// What each key of one run took: on the CPU, when the clock moved, and on the wall clock.
 pub struct Typed {
     pub cpu: Option<Vec<Duration>>,
     pub wall: Vec<Duration>,
 }
 
 impl Typed {
-    /// The keys' times on the CPU, or on the wall clock when the CPU clock did not move.
     fn held(&self) -> &[Duration] {
         self.cpu.as_deref().unwrap_or(&self.wall)
     }
 
-    /// Mean time a key, on the CPU; the wall-clock median when the CPU clock did not move.
     pub fn per_key(&self) -> Duration {
         match &self.cpu {
             Some(cpu) => cpu.iter().sum::<Duration>() / cpu.len() as u32,
@@ -240,7 +220,6 @@ impl Typed {
         }
     }
 
-    /// The slowest key, as `per_key` counts.
     pub fn slowest(&self) -> Duration {
         self.held().iter().copied().max().unwrap_or_default()
     }
@@ -254,7 +233,6 @@ impl Typed {
     }
 }
 
-/// The nearest-rank `p`th percentile of `times`.
 fn nearest_rank(times: &[Duration], p: usize) -> Duration {
     let mut t = times.to_vec();
     t.sort();
@@ -262,7 +240,6 @@ fn nearest_rank(times: &[Duration], p: usize) -> Duration {
     t.get(k).copied().unwrap_or_default()
 }
 
-/// A page open on a case's note, with the caret at its place.
 pub struct Page<'a> {
     view: gpui::Entity<note_page::TextPage>,
     cx: &'a mut gpui::VisualTestContext,
@@ -288,7 +265,6 @@ impl<'a> Page<'a> {
         }
     }
 
-    /// `KEYS` more letters, each key timed from input to painted page; the check that the page drew it is not timed.
     pub fn type_keys(&mut self) -> Typed {
         let (mut cpu, mut wall) = (Some(Vec::new()), Vec::new());
         for _ in 0..KEYS {
@@ -327,7 +303,6 @@ impl Page<'_> {
         self.cx.run_until_parked();
     }
 
-    /// A key typed elsewhere, which lays the page out and leaves the block alone, then the caret back in the block and one more key: the time from the caret's move to the painted key.
     pub fn back_after_elsewhere(&mut self) -> Option<Duration> {
         let elsewhere = self.elsewhere? + self.typed;
         self.caret(elsewhere);
@@ -350,19 +325,16 @@ impl Page<'_> {
     }
 }
 
-/// The run that took least a key on average: the one the machine disturbed least.
 fn least(all: Vec<Typed>) -> Typed {
     all.into_iter().min_by_key(Typed::per_key).expect("one run")
 }
 
-/// What `runs` runs at one place took: the least disturbed run, the slowest key of all of them, and the slowest first key after a layout that left the block alone.
 pub struct Bench {
     pub best: Typed,
     pub slowest: Duration,
     pub back: Option<Duration>,
 }
 
-/// `runs` runs of `KEYS` letters at `case`'s place, in one page, each followed by a key after an edit elsewhere when the case has a place for it.
 pub fn bench(case: &Case, runs: usize) -> Bench {
     let mut cx = app();
     let mut page = Page::open(&mut cx, case);
@@ -381,7 +353,6 @@ pub fn bench(case: &Case, runs: usize) -> Bench {
     }
 }
 
-/// `runs` runs in each of `short` and `long`, open side by side and typed in turns, so a change in the machine's load reaches both alike; the least disturbed of each.
 pub fn in_turns(short: &Case, long: &Case, runs: usize) -> (Typed, Typed) {
     let (mut a, mut b) = (app(), app());
     let (mut a, mut b) = (Page::open(&mut a, short), Page::open(&mut b, long));

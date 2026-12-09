@@ -1,4 +1,3 @@
-//! The note page: the note's Org text drawn through its decorations, with the caret, the selection, and the keys and controls that edit it.
 mod auto_scroll;
 mod blink;
 mod block;
@@ -48,10 +47,8 @@ pub use notes::NoteRef;
 pub use view::TextPage;
 
 pub enum PageEvent {
-    /// The note changed; carries the source revision.
     Changed(u64),
     Open(String),
-    /// An overlay (menu, picker, or context menu) opened or closed.
     OverlayChanged(bool),
 }
 
@@ -124,22 +121,18 @@ actions!(
 
 pub const CONTEXT: &str = "Page";
 
-/// Everything the page needs once per app: GPUI Kit, fonts, key bindings.
 pub fn init(cx: &mut App) {
     init_for(cx, cfg!(target_os = "macos"));
 }
 
-/// As [`init`], with the key bindings of macOS or of Linux.
 pub fn init_for(cx: &mut App, mac: bool) {
     gpui_base::init(cx);
     load_fonts(cx);
     bind_keys_for(cx, mac);
 }
 
-/// The sans face at medium weight, for text the app draws itself, such as a notebook's name turned on its tab.
 pub const SANS_MEDIUM: &[u8] = include_bytes!("../fonts/NotoSans-Medium.ttf");
 
-/// Every face the page names, as shipped in `fonts/`.
 pub const FONTS: [&[u8]; 12] = [
     include_bytes!("../fonts/ETbb-Regular.otf"),
     include_bytes!("../fonts/ETbb-Italic.otf"),
@@ -155,7 +148,7 @@ pub const FONTS: [&[u8]; 12] = [
     include_bytes!("../fonts/NotoSans-Bold.ttf"),
 ];
 
-/// Register the bundled faces. Each weight ships as a static face because variable fonts render every weight as regular here.
+/// Static faces: variable fonts render every weight as regular here.
 pub fn load_fonts(cx: &mut App) {
     let fonts = FONTS.into_iter().map(std::borrow::Cow::Borrowed).collect();
     if let Err(e) = cx.text_system().add_fonts(fonts) {
@@ -163,12 +156,10 @@ pub fn load_fonts(cx: &mut App) {
     }
 }
 
-/// Key bindings for the page; `ctrl` on Linux, `cmd` on macOS.
 pub fn bind_keys(cx: &mut App) {
     bind_keys_for(cx, cfg!(target_os = "macos"));
 }
 
-/// The key bindings of macOS or of Linux.
 pub fn bind_keys_for(cx: &mut App, mac: bool) {
     let (m, word) = if mac {
         ("cmd", "alt")
@@ -229,7 +220,7 @@ pub fn bind_keys_for(cx: &mut App, mac: bool) {
     ]);
 }
 
-/// Key bindings for the heading, checkbox, date, and page keys: with Alt on Linux, and with Ctrl on macOS, where Option types a character.
+/// On macOS, Option types a character.
 fn bind_command_keys(cx: &mut App, mac: bool) {
     let k = if mac { "ctrl" } else { "alt" };
     let ctx = Some(CONTEXT);

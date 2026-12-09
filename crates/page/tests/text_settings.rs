@@ -1,4 +1,3 @@
-//! The settings block as drawn, as it opens, under the pointer, and under clicks and the arrow keys.
 mod common;
 use common::{app, block_heights, open, put_caret, reload};
 use gpui::{Entity, Modifiers, Pixels, Point, VisualTestContext, point, px};
@@ -110,7 +109,6 @@ fn a_setting_under_the_pointer_is_tinted_until_the_pointer_or_a_drag_leaves() {
     );
 }
 
-/// A click in the closed settings: the note, where the click lands, the offsets the caret may take, and what its line shows then if checked.
 type Click = (
     &'static str,
     fn(&TextPage, &str) -> Point<Pixels>,
@@ -210,7 +208,6 @@ fn a_click_on_a_key_a_value_a_file_tag_or_an_empty_title_lands_on_its_text_and_o
 
 const KEYS: &str = "#+title: T\n#+AUTHOR: me\n#+date: today\n   #+indented: yes\n#+a_very_long_custom_keyword_name: me\n\nBody\n";
 
-/// Where the value of the setting on `line` starts, and where its key's `#+` starts, in the window.
 fn key_and_value(
     view: &Entity<TextPage>,
     cx: &mut VisualTestContext,

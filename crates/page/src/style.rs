@@ -1,16 +1,11 @@
-//! Typography and colors, and text runs for a block's display text.
 use crate::theme;
 use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, px};
 use org_text::Look;
 
-/// Prose face, bundled; the user's Emacs variable-pitch choice.
 pub const SERIF: &str = "ETbb";
-/// Code face, bundled.
 pub const MONO: &str = "IBM Plex Mono";
-/// Label face, bundled.
 pub const SANS: &str = "Noto Sans";
 
-// Every colour comes from the theme the window draws in: see `theme`.
 pub fn ink() -> Hsla {
     theme::current().ink
 }
@@ -20,39 +15,31 @@ pub fn muted() -> Hsla {
 pub fn faint() -> Hsla {
     theme::current().faint
 }
-/// The quiet 1 px edge of a popover or card at rest.
 pub fn edge() -> Hsla {
     theme::current().edge
 }
-/// The focus ring: the accent, softened, at 3:1 on the paper.
 pub fn ring() -> Hsla {
     accent().opacity(0.8)
 }
 pub fn paper() -> Hsla {
     theme::current().paper
 }
-/// Links, dates and picked choices.
 pub fn accent() -> Hsla {
     theme::current().accent
 }
-/// Quiet warnings: a dark amber that still reads on the paper.
 pub fn warn() -> Hsla {
     theme::current().warn
 }
-/// Errors: a red that reads on the paper.
 pub fn error() -> Hsla {
     theme::current().error
 }
-/// Behind a setting's row under the pointer: the kit's hover fill, the lighter of the marks.
 pub fn hover() -> Hsla {
     ui_kit::look::hover(&palette())
 }
-/// The tint of a quote's card, laid over what is below it.
 pub fn quote_bg() -> Hsla {
     theme::current().quote_bg
 }
 
-/// The fill of a quote's card inside `shade` others: the tint on the paper, and on a card inside a card once more. Deeper cards take that second shade, so text on any card, selected or not, keeps 4.5:1.
 pub fn quote_fill(shade: usize) -> Hsla {
     let first = ui_kit::solid(quote_bg(), paper());
     match shade {
@@ -63,12 +50,10 @@ pub fn quote_fill(shade: usize) -> Hsla {
 pub fn chip() -> Hsla {
     theme::current().chip
 }
-/// Behind code: a shade off the paper.
 pub fn code_bg() -> Hsla {
     theme::current().code_bg
 }
 
-/// Colors and face for kit controls.
 pub fn palette() -> ui_kit::Palette {
     ui_kit::Palette {
         ink: ink(),
@@ -90,7 +75,6 @@ pub fn selection() -> Hsla {
     theme::current().selection
 }
 
-/// The selection over the opaque `fill`: as strong as the selection on the paper, or less where that would leave muted, accent, or ink text on it under 4.5:1, as on a quote's card.
 pub fn selection_over(fill: Hsla) -> Hsla {
     let base = selection();
     let reads = |a: f32| {
@@ -104,7 +88,6 @@ pub fn selection_over(fill: Hsla) -> Hsla {
     base.opacity(a / base.a)
 }
 
-/// Layout and face of a block.
 #[derive(Clone, Debug)]
 pub struct BlockStyle {
     pub size: Pixels,
@@ -112,20 +95,14 @@ pub struct BlockStyle {
     pub weight: FontWeight,
     pub family: &'static str,
     pub color: Hsla,
-    /// Space above the block.
     pub above: Pixels,
-    /// Left offset of the text, past any gutter.
     pub indent: Pixels,
 }
 
 pub const BODY: f32 = 17.;
-/// The narrowest a quote's text gets: deeper quotes are drawn on the deepest card that leaves their text this wide.
 pub const QUOTE_MIN: f32 = 160.;
-/// How far a quote's card inside another stops short of that one's right edge.
 pub const QUOTE_RIGHT: f32 = 8.;
-/// Width of the key column of settings.
 pub const SETTING_KEYS: f32 = 104.;
-/// The height of a setting's row: at least 28 px, so the pointer finds it.
 pub const SETTING_ROW: f32 = 28.;
 
 pub fn block_style(look: Look) -> BlockStyle {
@@ -158,7 +135,6 @@ pub fn block_style(look: Look) -> BlockStyle {
             color: muted(),
             ..body
         },
-        // Settings read as page properties: a key column, then the value, in rows tall enough to point at.
         Look::Setting => BlockStyle {
             size: px(14.),
             line_height: px(SETTING_ROW),
@@ -181,7 +157,6 @@ pub fn block_style(look: Look) -> BlockStyle {
             indent: px(12.),
             ..body
         },
-        // A quote's fences are its card's padding: short rows, in which they open as text.
         Look::QuoteOpen | Look::QuoteClose => BlockStyle {
             size: px(12.),
             line_height: px(16.),
@@ -223,7 +198,6 @@ pub fn heading(level: usize) -> BlockStyle {
     }
 }
 
-/// The x-height of `family` in ems, from its regular face's `OS/2` table.
 pub fn x_height(family: &str) -> f32 {
     match family {
         SERIF => 0.433,
@@ -232,20 +206,17 @@ pub fn x_height(family: &str) -> f32 {
     }
 }
 
-/// The size to set code in among text of `family` at `size`: the size that gives IBM Plex Mono the same x-height, to a quarter pixel, so code sits in the line as its letters do. A code block takes it from the body text.
 pub fn code_size(family: &str, size: Pixels) -> Pixels {
     let exact = f32::from(size) * x_height(family) / x_height(MONO);
     px((exact * 4.).round() / 4.)
 }
 
-/// Each family the app ships, the weights it ships in, and whether it ships italics.
 pub const BUNDLED: &[(&str, &[u16], bool)] = &[
     (SERIF, &[400, 700], true),
     (MONO, &[400, 700], true),
     (SANS, &[400, 500, 600, 700], false),
 ];
 
-/// The face to set text in: `family` at the shipped weight nearest `weight`, the heavier one on a tie, italic where the family ships italics.
 pub fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
     let (weights, italics) = BUNDLED
         .iter()
@@ -267,7 +238,6 @@ pub fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
     }
 }
 
-/// The card a popover sits on: its callers set no fill, edge, corners, or shadow of their own, and record it with `.surfaced()` after their last style.
 pub(crate) fn card() -> gpui::Div {
     use gpui::Styled;
     ui_kit::raised(gpui::div(), &palette())

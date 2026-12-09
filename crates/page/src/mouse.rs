@@ -1,6 +1,3 @@
-//! Pressing, dragging and releasing the mouse over the text: the click
-//! count picks the unit, a drag extends by that unit from the one first
-//! selected, Shift extends the last one, and a drag past an edge scrolls.
 use super::auto_scroll::{AutoScroll, AutoScrolls};
 use super::blink::Blink;
 use super::rows::Spot;
@@ -13,18 +10,14 @@ pub(crate) struct MouseSelection {
     pub reveal: Reveal,
     pub last: Option<Point<Pixels>>,
     pub unit: Granularity,
-    /// The unit the press selected; a drag keeps it whole.
     pub origin: Range<usize>,
-    /// The pointer moved since the press: a drag, not a click.
     pub dragged: bool,
     pub stale: bool,
-    /// Reveals seen while the pointer holds still; once they go round, the drag freezes them all open until release.
     pub seen: Vec<Reveal>,
     pub frozen: bool,
 }
 
 impl TextPage {
-    /// The `g` around page point `p`, which lands at `spot`.
     fn unit_at_point(&self, p: Point<Pixels>, spot: Spot, g: Granularity) -> Range<usize> {
         match g {
             Granularity::Grapheme => spot.at..spot.at,
@@ -36,8 +29,6 @@ impl TextPage {
         }
     }
 
-    /// What Shift extends: the last press's unit while the selection
-    /// still holds it, else the selection's anchor.
     fn extending(&self) -> (Granularity, Range<usize>) {
         let r = self.editor.sel.range();
         let anchor = self.editor.sel.anchor;
@@ -116,7 +107,6 @@ impl TextPage {
         AutoScroll::follow(self, p, bounds, cx);
     }
 
-    /// The selection a drag makes to window point `p`, and whether its head ends its row.
     fn pointed(&self, p: Point<Pixels>) -> Option<(Selection, bool)> {
         let page = self.to_page(p);
         let spot = self.layout.hit_spot(page);
@@ -145,7 +135,6 @@ impl TextPage {
         moved
     }
 
-    /// The next frame works out what the selection reveals.
     fn select_to(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
         let moved = self.follow_pointer(p);
         self.update_links();
@@ -163,7 +152,6 @@ impl TextPage {
         mouse.last
     }
 
-    /// Once a frame: put the drag's end under the pointer and work out what it reveals. True when the page must lay out again.
     pub(crate) fn settle_drag(&mut self) -> bool {
         let Some(p) = self.dragging() else {
             return false;
@@ -201,7 +189,6 @@ impl TextPage {
         true
     }
 
-    /// Whether the pointer lands elsewhere after that layout, so the next frame settles again.
     pub(crate) fn drag_unsettled(&mut self) -> bool {
         self.dragging().is_some_and(|p| self.follow_pointer(p))
     }
@@ -214,7 +201,6 @@ impl TextPage {
         self.sync_bar_name();
     }
 
-    /// How far the page is scrolled (for tests and tools).
     pub fn scroll_top(&self) -> Pixels {
         self.scroll
     }

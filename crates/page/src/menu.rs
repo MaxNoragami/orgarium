@@ -1,4 +1,3 @@
-//! The state and priority menus that heading chips open.
 use crate::chips::{self, ChipKind};
 use crate::view::TextPage;
 use crate::{Cancel, Down, Enter, Up, style};
@@ -44,7 +43,6 @@ pub struct Menu {
     at: usize,
     focus: FocusHandle,
     current: Option<String>,
-    /// The note's revision when the menu opened; `block` counts blocks of that text.
     revision: u64,
 }
 

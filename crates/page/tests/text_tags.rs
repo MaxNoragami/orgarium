@@ -1,4 +1,3 @@
-//! Heading tags in one column at the right of the text column, in either direction.
 mod common;
 use common::{app, open, put_caret};
 use gpui::{Entity, Pixels, VisualTestContext, px};
@@ -24,7 +23,6 @@ fn heading_tags_end_in_one_column_at_the_right() {
     );
 }
 
-/// The same heading with and without tags: whether the tags took a row of their own, and whether the title's drawn end reaches where they would sit beside it.
 fn tag_row(cx: &mut VisualTestContext, view: &Entity<TextPage>, title: &str) -> (bool, bool) {
     let (start, end) = (2, 2 + title.len());
     view.update(cx, |v, cx| {

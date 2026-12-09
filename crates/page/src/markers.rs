@@ -1,6 +1,3 @@
-//! Margin markers drawn as shapes: heading bullets in the style of the
-//! user's Emacs `org-bullets`, list bullets and checkboxes. Drawing them
-//! keeps them centred exactly and independent of installed fonts.
 use crate::style;
 use gpui::{
     App, Bounds, Hsla, PathBuilder, Pixels, Point, ShapedLine, TextAlign, Window, fill, outline,
@@ -9,13 +6,9 @@ use gpui::{
 use std::f32::consts::PI;
 
 pub enum Marker {
-    /// ◉ ○ ✸ ✿ ◆ ◇ by heading level.
     Heading(usize),
-    /// • ◦ ▪ by list depth.
     Bullet(usize),
-    /// `' '`, `'X'` or `'-'`.
     Check(char),
-    /// An ordered list's number, right-aligned to the marker column.
     Number(Box<ShapedLine>),
 }
 
@@ -33,7 +26,6 @@ fn ring(window: &mut Window, c: Point<Pixels>, r: Pixels, width: Pixels, color: 
     );
 }
 
-/// A closed polygon of `points` around `c`, filled or stroked.
 fn polygon(
     window: &mut Window,
     c: Point<Pixels>,
@@ -65,7 +57,6 @@ fn star(r: f32, inner: f32, points: usize) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// Paint `marker` centred on `c`, `s` pixels across.
 pub fn paint(
     marker: &Marker,
     c: Point<Pixels>,

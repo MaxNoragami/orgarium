@@ -1,4 +1,3 @@
-//! A property drawer as a pill until the caret enters it, and the drawers that stay Org text.
 mod common;
 use common::{app, block_heights, caret_line, open, put_caret};
 use gpui::VisualTestContext;

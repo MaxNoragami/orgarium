@@ -1,4 +1,3 @@
-//! Breaking lines into rows: graphemes measured in reading order, rows ending where Unicode allows a break and never inside a grapheme or a widget; each row is painted and measured from the same shaped segments.
 use super::line::{Line, RowText};
 pub use super::measure::{Caches, Tabs};
 use super::measure::{Measure, RunCursor, expand_tabs, glyphs, key, shape_text};
@@ -7,39 +6,26 @@ use gpui::{Pixels, TextRun, Window, px};
 use std::ops::Range;
 use std::sync::Arc;
 
-/// Chip-styled pill sizing: `(font_size, only_label_weights)`.
 pub type ChipFace = (Pixels, bool);
 
-/// How a block's text is broken into rows.
 pub struct Wrap<'a> {
     pub width: Pixels,
-    /// Extra left indent on the first row of line 0 (for heading TODO/priority chips); continuation rows wrap back to 0.
     pub first_indent: Pixels,
-    /// Indent wrapped continuation rows to match the line's leading whitespace (for code blocks).
     pub indent_wrap: bool,
     pub size: Pixels,
     pub line_height: Pixels,
-    /// Shown ranges set in code, which breaks only after a space, in order.
     pub code: &'a [Range<usize>],
-    /// Shown ranges that hang left of the text after them, in order.
     pub hangs: &'a [Range<usize>],
-    /// The size of code set in text of another face.
     pub code_size: Option<Pixels>,
     pub chip: Option<ChipFace>,
-    /// How far left of the text a hung prefix starts at least: a setting's key starts at the key column's left edge, and one wider than the column ends at the value.
     pub reach: Pixels,
-    /// Where a line starts after hidden indentation, and how wide it is, in order.
     pub hidden: &'a [(usize, Pixels)],
-    /// How far apart tab stops are.
     pub tab: Pixels,
-    /// Shown ranges no row breaks inside, in order: widgets.
     pub atoms: &'a [Range<usize>],
-    /// Measured pieces and shaped rows kept between layouts.
     pub caches: &'a Caches,
 }
 
 impl Wrap<'_> {
-    /// The size run `r` is set at: code among text of another face at the code size, a chip-styled pill at the chips' size, and everything else at the block's.
     pub(super) fn size_of(&self, r: Option<&TextRun>) -> Pixels {
         let family = r.map(|r| r.font.family.as_ref());
         let label_weight = r.is_some_and(|r| {
@@ -58,22 +44,17 @@ impl Wrap<'_> {
     }
 }
 
-/// One line of the text as `line_rows` takes it.
 struct LineIn<'a> {
     part: &'a str,
     start: usize,
     runs: &'a [TextRun],
-    /// Where the hung prefix ends, in the line.
     body: usize,
     hidden: Pixels,
-    /// The widgets that reach into the line, in shown offsets.
     atoms: &'a [Range<usize>],
-    /// The code that reaches into the line, in shown offsets.
     code: &'a [Range<usize>],
 }
 
 impl LineIn<'_> {
-    /// A key for everything the line's rows depend on.
     fn key(&self, wrap: &Wrap) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
@@ -112,7 +93,6 @@ impl LineIn<'_> {
     }
 }
 
-/// Ranges in `all`, sorted by start, that end after `from` and start before `end`; `next` moves past those ending at or before `from`.
 fn overlapping<'a>(
     all: &'a [Range<usize>],
     next: &mut usize,
@@ -126,7 +106,6 @@ fn overlapping<'a>(
     &all[*next..last]
 }
 
-/// `text` shaped with `runs` into lines and rows; their total height.
 pub fn shape(text: &str, runs: &[TextRun], wrap: &Wrap, window: &Window) -> (Vec<Line>, Pixels) {
     let mut lines = Vec::new();
     let mut runs = RunCursor::new(runs);
@@ -252,7 +231,6 @@ fn line_rows(line: &LineIn, wrap: &Wrap, window: &Window) -> Vec<RowText> {
     rows
 }
 
-/// How far a code line's wrapped continuation rows start in from the block's left edge: under its leading spaces and tabs, capped so deeply indented lines keep room to wrap.
 fn wrap_indent(drawn: &str, body: usize, measure: &Measure, wrap: &Wrap) -> Pixels {
     if !wrap.indent_wrap {
         return px(0.);
@@ -268,7 +246,6 @@ fn wrap_indent(drawn: &str, body: usize, measure: &Measure, wrap: &Wrap) -> Pixe
     measure.width(body, body + lead).min(cap)
 }
 
-/// Shape one segment with tab expansion, reusing cached shapes.
 fn shape_cached(
     text: &str,
     runs: &[TextRun],
@@ -286,7 +263,6 @@ fn shape_cached(
     })
 }
 
-/// What a row's shape is kept under: its text and style, and its tab stops when it holds a tab.
 fn row_key(text: &str, runs: &[TextRun], size: Pixels, tabs: Tabs) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
@@ -301,7 +277,6 @@ fn row_key(text: &str, runs: &[TextRun], size: Pixels, tabs: Tabs) -> u64 {
     key(text, runs, size, (stops ^ (stops >> 32)) as u32)
 }
 
-/// A line's text, how wide it is, and the widgets in it: where its rows may end.
 struct Fit<'a> {
     text: &'a str,
     measure: &'a Measure,
@@ -309,18 +284,15 @@ struct Fit<'a> {
 }
 
 impl Fit<'_> {
-    /// Whether a row may not end at `b`, inside a widget.
     fn inside(&self, b: usize) -> bool {
         let k = self.atoms.partition_point(|a| a.end <= b);
         self.atoms.get(k).is_some_and(|a| a.start < b)
     }
 
-    /// `b` less the spaces before it, down to `from`.
     fn trimmed(&self, from: usize, b: usize) -> usize {
         from + self.text[from..b].trim_end().len()
     }
 
-    /// Where each row but the last ends: the first measured from `body` against `first_width`, continuation rows against `rest_width`.
     fn row_ends(
         &self,
         breaks: &[usize],
@@ -332,7 +304,7 @@ impl Fit<'_> {
         let mut breaks: Vec<usize> = (breaks.iter().copied())
             .filter(|&b| b > body && self.measure.is_boundary(b) && !self.inside(b))
             .collect();
-        // A widget padded with a leading space merges with a preceding space in UAX #14, placing its break inside the atom; restore the break right before the widget.
+        // UAX #14 merges a widget's leading space with a space before it, putting the break inside the widget.
         for a in self.atoms {
             if a.start > body
                 && self.measure.is_boundary(a.start)
@@ -378,7 +350,6 @@ impl Fit<'_> {
         ends
     }
 
-    /// For a word longer than a row: the last grapheme boundary that fits outside a widget, and at least one grapheme.
     fn forced(&self, from: usize, avail: Pixels) -> usize {
         let m = self.measure;
         let mut k = m.boundary(from) + 1;
@@ -396,7 +367,6 @@ impl Fit<'_> {
     }
 }
 
-/// Where a row may start in `line`, which begins at shown offset `at`: Unicode's line-break opportunities, in code only after a space.
 pub(super) fn breaks(
     line: &str,
     opportunities: &[usize],
