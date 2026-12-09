@@ -99,14 +99,15 @@ impl Icon {
 }
 
 pub fn is_glyph(text: &str) -> bool {
-    edges(text).any(|word| !word.chars().any(char::is_alphanumeric))
+    first_and_last_words(text).any(|word| !word.chars().any(char::is_alphanumeric))
 }
 
 pub fn has_edge_symbol(text: &str) -> bool {
-    edges(text).any(|word| word.chars().any(symbol) && !word.chars().any(char::is_alphanumeric))
+    first_and_last_words(text)
+        .any(|word| word.chars().any(symbol) && !word.chars().any(char::is_alphanumeric))
 }
 
-fn edges(text: &str) -> impl Iterator<Item = &str> {
+fn first_and_last_words(text: &str) -> impl Iterator<Item = &str> {
     let mut words = text.split_whitespace();
     let first = words.next();
     first.into_iter().chain(words.next_back())
