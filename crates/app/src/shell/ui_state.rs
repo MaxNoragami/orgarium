@@ -1,6 +1,3 @@
-//! What the window's frame keeps between launches: whether the drawer docks beside a note, and how wide it is docked
-//! and floating.
-//! One `key = value` line each, in the state folder; a line that does not read is left out.
 use gpui::{App, Global};
 use std::path::PathBuf;
 
@@ -24,12 +21,10 @@ impl Default for UiState {
 #[derive(Default)]
 struct Kept {
     state: UiState,
-    /// None until a launch reads it, as in most tests: kept in memory only.
     file: Option<PathBuf>,
 }
 impl Global for Kept {}
 
-/// `text` as the file holds it.
 pub fn parse(text: &str) -> UiState {
     let mut state = UiState::default();
     for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
@@ -53,7 +48,6 @@ pub fn render(state: &UiState) -> String {
     )
 }
 
-/// Read the user's file at launch.
 pub fn load(cx: &mut App) {
     load_from(runtime::default_ui_path(), cx);
 }
@@ -73,7 +67,6 @@ pub fn get(cx: &App) -> UiState {
     cx.try_global::<Kept>().map(|k| k.state).unwrap_or_default()
 }
 
-/// Keep `change` from now on, written in the background, if it changes anything.
 pub fn update(change: impl FnOnce(&mut UiState), cx: &mut App) {
     let kept = cx.default_global::<Kept>();
     let mut state = kept.state;

@@ -1,4 +1,4 @@
-//! Org tables, aligned the way `org-table-align` does it.
+//! As `org-table-align`.
 use org_model::{Cell, Rich, Row, Table};
 use unicode_width::UnicodeWidthStr;
 
@@ -29,7 +29,6 @@ fn row_content(line: &str) -> &str {
         .trim_matches([' ', '\t'])
 }
 
-/// Count the columns in a separator row made entirely of dashes and plus signs.
 pub fn separator_columns(line: &str) -> Option<usize> {
     let mut parts = row_content(line)
         .strip_prefix('|')?
@@ -75,8 +74,7 @@ fn is_number(s: &str) -> bool {
     false
 }
 
-/// Visible width: link targets and hidden emphasis markers don't count,
-/// matching Emacs with `org-hide-emphasis-markers` and descriptive links.
+/// As Emacs with `org-hide-emphasis-markers` and descriptive links.
 fn width(cell: &Rich) -> usize {
     let mut atoms = cell.atoms.iter();
     cell.text
@@ -204,7 +202,6 @@ mod tests {
         }
     }
 
-    /// A row keeps an empty first cell, and every character that is not padding: non-breaking spaces and carriage returns.
     #[test]
     fn table_rows_keep_their_cells_as_written() {
         let cases = [

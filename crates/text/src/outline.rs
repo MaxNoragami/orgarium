@@ -1,16 +1,14 @@
-//! A heading's level as text edits: one star more or less, for the heading alone or its whole subtree.
 use crate::edit::TextEditor;
 use org_model::BlockKind;
 
 impl TextEditor {
-    /// The heading whose line the caret is on, if any.
     pub fn heading_line_at_caret(&self) -> Option<usize> {
         let i = self.note.block_holding(self.sel.head)?;
         let (block, _) = self.note.block(i)?;
         matches!(block.kind, BlockKind::Heading(_)).then_some(i)
     }
 
-    /// Heading `h`, or its subtree with `subtree`, one level deeper or higher, as `org-do-demote`, `org-do-promote`, `org-demote-subtree`, and `org-promote-subtree`. A level 1 heading is not promoted; false when nothing changes.
+    /// As `org-do-demote`, `org-do-promote`, `org-demote-subtree` and `org-promote-subtree`.
     pub fn shift_level(&mut self, h: usize, demote: bool, subtree: bool) -> bool {
         let Some(top) = self.level(h) else {
             return false;
@@ -43,7 +41,6 @@ impl TextEditor {
         }
     }
 
-    /// One star more or less on heading `j`, its tags kept in their column.
     fn shift_one(&mut self, j: usize, demote: bool) {
         let Some(at) = self.heading_line(j).map(|l| l.at) else {
             return;

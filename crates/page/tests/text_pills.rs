@@ -1,4 +1,3 @@
-//! Date pills, overdue and done tints, bare links, inline code backgrounds, and code language pills.
 mod common;
 use chrono::{Duration, Local, NaiveDate};
 use common::{app, open, put_caret};

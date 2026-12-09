@@ -1,4 +1,3 @@
-//! A window: the frame and header around what it shows, a note's view, and the dashboard.
 mod about;
 #[cfg(test)]
 mod alias_tests;
@@ -49,6 +48,7 @@ mod notebook_tree;
 #[cfg(test)]
 mod notebook_tree_tests;
 mod notebooks;
+mod quit;
 mod recent_notes;
 #[cfg(test)]
 mod recent_tests;
@@ -67,6 +67,9 @@ mod spine;
 mod spine_menu;
 #[cfg(test)]
 mod spine_tests;
+mod tabs;
+#[cfg(test)]
+mod tabs_tests;
 #[cfg(test)]
 mod tests;
 pub mod ui_state;
@@ -74,11 +77,12 @@ pub mod ui_state;
 mod ui_state_tests;
 
 pub(crate) use doc::load_note;
+pub use notebooks::read_tabs;
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{
-    caret_of, focus_existing, init_store, quit_on_signal, read_listed, read_recent, request_quit,
-    set_listed, set_recent, watch_exit_status,
+    caret_of, focus_existing, init_store, quit_on_signal, read_recent, request_quit, set_recent,
+    set_tabs, watch_exit_status,
 };
 
 pub use frame::{open_dashboard_window, open_note_window, show_dashboard};
@@ -102,7 +106,6 @@ actions!(
     ]
 );
 
-/// A note's view: its page, saved through the store, with its notebook's index.
 pub struct Shell {
     pub(super) path: CanonicalPath,
     pub(super) page: Entity<TextPage>,
@@ -116,33 +119,24 @@ pub struct Shell {
     pub(super) _notebook_events: Subscription,
 }
 
-/// Why a note did not open.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Miss {
-    /// The current note cannot be left cleanly (leased, dirty, conflicted, error, or I/O in flight).
     CannotLeave,
-    /// Another window already owns this canonical path.
     AlreadyOpen,
-    /// It does not hold the ID the link names.
     NoId,
 }
 
-/// Where the caret goes in a note opened by navigation.
 #[derive(Clone)]
 pub(super) enum Arrival {
-    /// At the heading with this ID, else where another note was left, else at the top.
     Id(Option<String>),
-    /// Back at a caret left earlier.
     Caret(usize),
 }
 
 impl Shell {
-    /// The note's displayed title (`#+title:` if present, else the file's stem).
     pub(super) fn title(&self, cx: &gpui::App) -> String {
         notebook::title(self.page.read(cx).editor.note.doc(), self.path.as_path())
     }
 
-    /// The file's stem on disk.
     pub(super) fn name(&self) -> String {
         self.path.file_stem()
     }
@@ -154,7 +148,6 @@ impl Render for Shell {
     }
 }
 
-/// The keys of the header and the drawer.
 pub fn bind_keys(cx: &mut gpui::App) {
     header::bind_keys(cx);
     cx.bind_keys([gpui::KeyBinding::new(

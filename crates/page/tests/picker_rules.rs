@@ -1,6 +1,3 @@
-//! Picker rules found in review that the window adds to the picker's
-//! oracle in `src/picker/props.rs`: the current tab, Enter after All day,
-//! and dates written between multibyte text or as new.
 mod common;
 use common::app;
 use common::pick::*;
@@ -27,7 +24,6 @@ fn a_date_between_multibyte_text_changes_only_its_own_bytes() {
     assert_eq!(org(&view, cx), note);
 }
 
-/// Open the picker on a new date at byte `at`, as the date keys do.
 fn new_date<'a>(
     cx: &'a mut gpui::TestAppContext,
     note: &str,
@@ -72,7 +68,6 @@ fn enter_after_all_day_writes_the_date_without_a_time() {
     let (view, cx) = open_on(&mut cx, "Meet <2026-11-28 Sat 10:00-11:30> here\n");
     click(cx, "picker-time");
     click(cx, "no-time");
-    // Enter as a keyboard sends it, down and up: a focused button acts on the release.
     let enter = gpui::Keystroke::parse("enter").unwrap();
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke: enter.clone(),

@@ -19,6 +19,7 @@ notebook.workspace = true
 notify.workspace = true
 org-model.workspace = true
 org-syntax.workspace = true
+serde.workspace = true
 sha2.workspace = true
 toml_edit.workspace = true
 trash.workspace = true

@@ -1,13 +1,10 @@
-//! Typing cost grows with the edit, not with the note: long against short of the same shape, and a generous ceiling (acceptance scenario 14). "Speed" in `docs/architecture.org` gives the reasons for each bound; `make bench` holds the strict budgets.
 mod common;
 use common::speed::{Case, FRAME, Typed, in_code, in_list, in_note, in_paragraph, in_turns};
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// Runs of each case; the least disturbed counts.
 const RUNS: usize = 3;
 
-/// One speed test at a time, so they do not share the machine with each other.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 fn report(case: &Case, t: &Typed) {
@@ -21,7 +18,6 @@ fn report(case: &Case, t: &Typed) {
     );
 }
 
-/// Type into `short` and `long` in turns; `long` may cost at most `ratio` times `short` a key, and at most `ceiling`.
 fn holds(short: &Case, long: &Case, ratio: u32, ceiling: Duration) {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let (s, l) = in_turns(short, long, RUNS);
@@ -67,7 +63,6 @@ fn bench_typing_in_a_long_indented_code_block_grows_with_its_length_not_faster()
     holds(&in_code(500), &in_code(2_000), 6, FRAME * 4);
 }
 
-/// A key in a short paragraph above a long code block, whose first rows show, looks at about the rows in view, not every row of the block.
 #[test]
 fn a_key_looks_at_the_rows_in_view_not_every_row_of_a_long_block() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());

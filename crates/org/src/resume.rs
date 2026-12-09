@@ -1,4 +1,3 @@
-//! Reading blocks again from a point in the text, after an edit.
 use crate::lines::{blank, heading};
 use crate::parse::{Context, blocks_until};
 use org_model::{Block, BlockKind, Document, LiteralKind};
@@ -7,7 +6,6 @@ fn comment(b: &Block) -> bool {
     matches!(&b.kind, BlockKind::Literal(l) if l.kind == LiteralKind::Comment)
 }
 
-/// Whether a line below `block` can change how it reads: it opens a fence that looks ahead for its closer and found none.
 pub fn open_ended(block: &Block) -> bool {
     let closed = match &block.kind {
         BlockKind::Begin(_) | BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
@@ -15,11 +13,10 @@ pub fn open_ended(block: &Block) -> bool {
         _ => false,
     };
     let first = block.source.split('\n').next().unwrap_or("");
-    let (_, rest) = crate::lines::split_indent(crate::lines::content(first));
+    let (_, rest) = crate::lines::split_indent(crate::lines::without_newline(first));
     crate::lines::opener(rest).is_some() && !closed
 }
 
-/// What the parser carries from the blocks above a line into it.
 #[derive(Debug, PartialEq)]
 pub struct Above<'a> {
     last: [Option<&'a Block>; 2],
@@ -36,30 +33,23 @@ impl<'a> Above<'a> {
     }
 }
 
-/// Blocks read again from a point in the text.
 #[derive(Debug, Default)]
 pub struct Partial {
-    /// Blank lines at the top, when read from the start.
     pub leading: Option<String>,
     pub blocks: Vec<Block>,
-    /// Where reading stopped: the start of the next block, or the end.
     pub end: usize,
-    /// How far the text was split into lines to read it.
     pub split: usize,
     pub final_newline: bool,
 }
 
-/// The lines of a text from a point, read a section at a time.
 struct Lines<'a> {
     rest: std::str::SplitInclusive<'a, char>,
     at: usize,
     len: usize,
-    /// The last line with the newline it lacks, when it lacks one.
     last: Option<&'a str>,
 }
 
 impl<'a> Lines<'a> {
-    /// Read lines into `lines` until one at index `from` or later is a heading, which no block reads past; returns its index, or `None` at the end of the text.
     fn grow(
         &mut self,
         lines: &mut Vec<&'a str>,
@@ -86,7 +76,6 @@ impl<'a> Lines<'a> {
     }
 }
 
-/// Blocks of `src` from top-level block start `from`, after `above`, until `stop` holds at one. It reads the text a section at a time, so it reads no further than the section where it stops.
 pub fn parse_from(
     src: &str,
     cx: &Context,
@@ -148,7 +137,6 @@ pub fn parse_from(
 mod tests {
     use super::*;
 
-    /// Exactly the lines the parser reads as fence openers look ahead: an unclosed one, not a keyword that starts like one.
     #[test]
     fn only_an_unclosed_opener_is_open_ended() {
         let cases = [
@@ -196,7 +184,6 @@ mod tests {
         }
     }
 
-    /// Stopping at a heading splits no line of the section below it.
     #[test]
     fn reading_that_stops_at_a_heading_splits_nothing_below_it() {
         let text = format!(

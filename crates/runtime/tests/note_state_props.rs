@@ -1,4 +1,3 @@
-//! Seeded property test checking `NoteState::apply` against an independent reference model.
 use runtime::{
     ContentHash, DiskState, Effect, Input, IoOutcome, NoteState, Phase, SaveError, SaveMode,
     hash_bytes,
@@ -31,7 +30,6 @@ impl RefOp {
     }
 }
 
-/// Simple specification model of a note's sync lifecycle; shares zero code with `NoteState`.
 struct RefNote {
     base: DiskState,
     live_rev: u64,
@@ -449,7 +447,6 @@ fn random_interleavings_match_independent_reference_model() {
     }
 }
 
-/// A reset, which the model does not make.
 #[test]
 fn reset_clears_leased_flag() {
     let mut state = NoteState::new(disk("v0"), 0);

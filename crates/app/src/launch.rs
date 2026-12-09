@@ -1,4 +1,3 @@
-//! Start the app in the background and give the terminal back.
 use runtime::{CanonicalPath, SingleInstance};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -7,17 +6,13 @@ use std::time::{Duration, Instant};
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 
-/// How a start in the background ended.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Started {
-    /// An app has its windows open, either the one just started or one that won the race to start.
     Running,
-    /// The started app exited with an error before its windows opened.
     Failed,
     TimedOut,
 }
 
-/// Hand `open` to the running app, or start one in the background with `flags` and `notes` and wait until it is up.
 pub(crate) fn in_background(
     flags: &[&str],
     notes: &[CanonicalPath],
@@ -90,7 +85,7 @@ fn spawn(
     cmd.spawn()
 }
 
-/// The program that runs the app: on Windows the GUI build one folder above `bin`, if there, else this program.
+/// On Windows the GUI build is one folder above `bin`.
 fn app_exe() -> std::io::Result<PathBuf> {
     let me = std::env::current_exe()?;
     #[cfg(windows)]
@@ -105,7 +100,6 @@ fn app_exe() -> std::io::Result<PathBuf> {
     Ok(me)
 }
 
-/// Poll until the started app is up, exits, or `timeout` passes. `exited` gives whether the exit was a success.
 pub(crate) fn wait_for(
     mut exited: impl FnMut() -> Option<bool>,
     mut answers: impl FnMut() -> bool,

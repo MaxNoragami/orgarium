@@ -1,4 +1,3 @@
-//! Drawing the page from its layout, and the mouse.
 use super::layout::TextLayout;
 use super::view::TextPage;
 use crate::style;
@@ -19,16 +18,13 @@ thread_local! {
     static PREPAINTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many frames this thread's pages have laid out (for tests and tools).
 #[cfg(feature = "probes")]
 pub fn prepaints() -> usize {
     PREPAINTS.with(std::cell::Cell::get)
 }
 
-/// The widest the text column grows.
 const COLUMN: f32 = 700.;
 
-/// Text column width and left offset for a viewport width.
 fn column(width: Pixels) -> (Pixels, Pixels) {
     let pad = px(48.);
     let w = (width - pad * 2.).min(px(COLUMN)).max(px(120.));
@@ -246,7 +242,6 @@ fn paint(
     });
 }
 
-/// The underlines and strikes of `row`, whose top left is at `top`: one height across the row, whatever size each segment is set at.
 fn paint_strokes(row: &super::line::RowText, top: Point<Pixels>, lh: Pixels, window: &mut Window) {
     for stroke in &row.strokes {
         let spans = row.stroke_spans(stroke);
@@ -265,7 +260,6 @@ fn paint_strokes(row: &super::line::RowText, top: Point<Pixels>, lh: Pixels, win
     }
 }
 
-/// The cards behind quotes and code, under everything else: outer quotes first, so a nested one lies over its own.
 fn paint_backdrops(
     layout: &TextLayout,
     origin: Point<Pixels>,
@@ -292,7 +286,6 @@ fn paint_backdrops(
     }
 }
 
-/// Paint the chips of a block that starts at `base` at `top`, tinted where `sel` takes them in; with a `record`, add each label with the colours drawn.
 fn paint_chips(
     chips: &[crate::chips::Chip],
     top: Point<Pixels>,
@@ -309,7 +302,6 @@ fn paint_chips(
     }
 }
 
-/// A press on the page: a side button is the app's and leaves the focus where it is; a right press opens the edit menu; a first press closes what is open or works a control; then it selects.
 fn press(
     v: &mut TextPage,
     e: &MouseDownEvent,

@@ -1,11 +1,9 @@
-//! Commands as text edits: a heading's planning line, a date anywhere, emphasis, list indent.
 use crate::edit::{Selection, TextEditor};
 use crate::undo::Group;
 use org_model::{Block, BlockKind, PlanningKind, Timestamp};
 use std::ops::Range;
 
 impl TextEditor {
-    /// Apply sorted, non-overlapping byte-range edits as one undoable command, keeping the caret in place.
     pub fn apply_edits(&mut self, edits: &[(Range<usize>, String)]) {
         if edits.is_empty() {
             return;
@@ -35,7 +33,6 @@ impl TextEditor {
         };
     }
 
-    /// The heading block over block `i`: itself, or the nearest above.
     pub fn heading_of(&self, i: usize) -> Option<usize> {
         (0..=i).rev().find(|&j| {
             matches!(
@@ -45,7 +42,6 @@ impl TextEditor {
         })
     }
 
-    /// Set, add or remove one item of heading `h`'s planning line, changing only that item's text. The line is under the headline, as in Org; it is made or dropped as needed.
     pub fn set_planning(&mut self, h: usize, kind: PlanningKind, stamp: Option<Timestamp>) {
         self.one_step(|e| e.write_planning(h, kind, stamp));
     }
@@ -98,8 +94,6 @@ impl TextEditor {
         }
     }
 
-    /// Turn heading `h`'s planning item of kind `from` into one of kind
-    /// `to` with `stamp`, in its place, as one edit; add it if missing.
     pub fn retag_planning(
         &mut self,
         h: usize,
@@ -122,14 +116,11 @@ impl TextEditor {
         }
     }
 
-    /// Replace the date at `range` (a date widget), or remove it.
     pub fn set_date(&mut self, range: Range<usize>, stamp: Option<&Timestamp>) {
         let text = stamp.map(org_syntax::write_timestamp).unwrap_or_default();
         self.edit(range, &text);
     }
 
-    /// Emphasis on the selection: delimiters around it, or taken away if
-    /// it is already exactly that. With no selection, a pair to type in.
     pub fn toggle_mark(&mut self, delimiter: char) {
         let r = self.sel.range();
         let d = delimiter.len_utf8();
@@ -169,7 +160,6 @@ impl TextEditor {
         }
     }
 
-    /// Tab and Shift+Tab on list items: two spaces more or less, as one undo step.
     pub fn indent_items(&mut self, outdent: bool) -> bool {
         let mut done = false;
         self.one_step(|e| done = e.indent_lines(outdent));
@@ -210,7 +200,6 @@ impl TextEditor {
         true
     }
 
-    /// Backspace at the start of the first line in a quote, center, or special block: both fence lines go and the lines between stay, as one step.
     pub(crate) fn unwrap_fence(&mut self, at: usize) -> bool {
         let Some(i) = self.note.block_holding(at) else {
             return false;
@@ -260,12 +249,10 @@ impl TextEditor {
         true
     }
 
-    /// One text edit as its own undo step, the selection kept on the text it was on: after the edit it moves with the text, inside the replaced range it goes to its start.
     pub(crate) fn edit(&mut self, range: Range<usize>, with: &str) {
         self.edit_many(vec![(range, with.to_owned())]);
     }
 
-    /// Edits that do not overlap as one text replacement and one undo step, the selection mapped through each as `edit` maps it.
     pub(crate) fn edit_many(&mut self, mut edits: Vec<(Range<usize>, String)>) {
         edits.sort_by_key(|(r, _)| r.start);
         let (Some(first), Some(last)) = (edits.first(), edits.last()) else {
@@ -298,14 +285,12 @@ impl TextEditor {
         };
     }
 
-    /// The caret back off any widget it now sits inside.
     pub(crate) fn keep_caret(&mut self) {
         let s = self.sel;
         self.set_selection(s);
     }
 }
 
-/// The word that starts a planning item of `kind`.
 fn keyword(kind: PlanningKind) -> &'static str {
     match kind {
         PlanningKind::Scheduled => "SCHEDULED:",
@@ -314,7 +299,6 @@ fn keyword(kind: PlanningKind) -> &'static str {
     }
 }
 
-/// A heading's stars, now or once more stars are typed there.
 fn heading_stars(text: &str, at: usize) -> bool {
     let start = text[..at].rfind('\n').map_or(0, |n| n + 1);
     let end = text[at..].find('\n').map_or(text.len(), |n| at + n);

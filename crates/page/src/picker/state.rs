@@ -1,7 +1,3 @@
-//! The date picker as one plain state and one function, [`PickState::apply`],
-//! that applies an action to it. Every rule of the picker is here, in
-//! `days.rs` or in `limits.rs`; the card only draws the state and sends
-//! actions.
 use super::limits::{self, allows_day, allows_time};
 use super::stamp::*;
 use chrono::{NaiveDate, NaiveTime};
@@ -9,8 +5,6 @@ use org_model::{PlanningKind, RepeatKind, Repeater, Timestamp, Unit, Warning};
 use ui_kit::calendar::{CalendarEvent, CalendarState};
 use ui_kit::clock::{ClockEvent, ClockPick, ClockState, Mode};
 
-/// Which tab of the picker shows: the calendar, the clock, or repeat and
-/// reminder options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Date,
@@ -18,73 +12,51 @@ pub enum Tab {
     Repeat,
 }
 
-/// The type of the date: a heading's planning item, or a date in text,
-/// whose type (active or inactive) is in the stamp itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Planning(PlanningKind),
     Text,
 }
 
-/// What a person does in the picker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Calendar(CalendarEvent),
     Clock(ClockEvent),
     Tab(Tab),
-    /// Tab or Shift+Tab: the next or previous tab.
     NextTab(bool),
-    /// Edit the start, or the end.
     EditEnd(bool),
-    /// Drop the end on the current tab: the end date, or the end time.
     RemoveEnd,
     Planning(PlanningKind),
     Active(bool),
     Repeat(Option<(u32, Unit)>),
     RepeatKind(RepeatKind),
     Remind(Option<(u32, Unit)>),
-    /// Write the date with no time of day.
     AllDay,
-    /// The Done button, or Enter on the card.
     Done,
     Escape,
-    /// A press outside the card.
     Outside,
-    /// Take the date out.
     Remove,
 }
 
-/// What the page does after an action.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// The picker stays open.
     Open,
-    /// Close and leave the text exactly as written.
     Close,
-    /// Close and write this date, or take it out.
     Write(Option<Timestamp>),
 }
 
 #[derive(Clone, Debug)]
 pub struct PickState {
-    /// The date as it was opened.
     pub base: Timestamp,
-    /// The date as edited so far.
     pub stamp: Timestamp,
-    /// The type as it was opened, and as chosen.
     pub origin: Kind,
     pub kind: Kind,
-    /// A date not yet in the text: written on Done even as suggested.
     pub new: bool,
-    /// Editing the end rather than the start.
     pub end: bool,
     pub tab: Tab,
     pub calendar: CalendarState,
     pub clock: ClockState,
-    /// A press on a day and the day the pointer is on now. A press on an
-    /// end of a range holds that end; see [`PickState::grabbed`].
     pub drag: Option<super::days::Gesture>,
-    /// Planning types the heading's other items already have.
     pub taken: Vec<PlanningKind>,
 }
 
@@ -114,19 +86,15 @@ impl PickState {
         s
     }
 
-    /// The heading's other items have these planning types.
     pub fn taking(mut self, taken: Vec<PlanningKind>) -> Self {
         self.taken = taken;
         self
     }
 
-    /// Can the date become this planning type? Not one another item has.
     pub fn can_type(&self, to: PlanningKind) -> bool {
         !self.taken.contains(&to)
     }
 
-    /// Can the end on the current tab be edited: an end date where the
-    /// date can range, an end time once there is a start time.
     pub fn can_edit_end(&self) -> bool {
         match self.tab {
             Tab::Date => self.can_range(),
@@ -135,8 +103,6 @@ impl PickState {
         }
     }
 
-    /// Does the current tab show the control that sends `a`? An action
-    /// from a control not shown changes nothing.
     fn shows(&self, a: &Action) -> bool {
         match a {
             Action::Calendar(_) => self.tab == Tab::Date,
@@ -151,12 +117,10 @@ impl PickState {
         }
     }
 
-    /// Can the date have an end date? A heading's planning date is one day.
     pub fn can_range(&self) -> bool {
         self.kind == Kind::Text && date_of(&self.stamp).is_some()
     }
 
-    /// The day of the end being edited.
     pub fn day(&self) -> Option<NaiveDate> {
         let start = date_of(&self.stamp);
         match self.end {
@@ -165,7 +129,6 @@ impl PickState {
         }
     }
 
-    /// The time of the end being edited.
     pub fn time(&self) -> Option<NaiveTime> {
         match self.end {
             true => end_time(&self.stamp),
@@ -181,7 +144,6 @@ impl PickState {
         allows_time(&self.stamp, &self.base, self.end, h)
     }
 
-    /// What looks wrong with the date, in a few words.
     pub fn warning(&self) -> Option<&'static str> {
         warning(
             &self.stamp,
@@ -189,7 +151,6 @@ impl PickState {
         )
     }
 
-    /// Apply `a`, and say what the page does next.
     pub fn apply(&mut self, a: &Action) -> Outcome {
         if !self.shows(a) {
             return Outcome::Open;
@@ -235,7 +196,6 @@ impl PickState {
         out
     }
 
-    /// The actions that change the stamp's type, end or options.
     fn set(&mut self, a: &Action) {
         let dated = date_of(&self.stamp).is_some();
         if *a == Action::RemoveEnd
@@ -279,8 +239,6 @@ impl PickState {
         }
     }
 
-    /// The date without its end on the current tab, the end date or the
-    /// end time, if that leaves it in order.
     pub fn without_end(&self) -> Option<Timestamp> {
         let cut = match self.tab {
             Tab::Time => with_end_time(&self.stamp, None),
@@ -289,7 +247,6 @@ impl PickState {
         limits::fits(&cut, &self.base).then_some(cut)
     }
 
-    /// The date with no time at either end, if that leaves it in order.
     pub fn without_times(&self) -> Option<Timestamp> {
         let day = all_day(&self.stamp);
         limits::fits(&day, &self.base).then_some(day)
@@ -303,8 +260,6 @@ impl PickState {
         }
     }
 
-    /// Show the edited end's time on the clock; unset, suggest one in
-    /// grey: nine, or an hour after the start for an end.
     fn show_time(&mut self, typing: bool) {
         match self.time() {
             Some(t) if self.clock.time() == t && self.clock.is_chosen() => {}
@@ -317,17 +272,14 @@ impl PickState {
         }
     }
 
-    /// Done or Enter: write the date as it stands.
     pub(super) fn done(&self) -> Outcome {
         self.write(Some(self.stamp.clone()))
     }
 
-    /// Would writing `stamp` leave the text as it was?
     pub fn unchanged(&self, stamp: &Timestamp) -> bool {
         !self.new && self.kind == self.origin && *stamp == self.base
     }
 
-    /// Write `stamp`, unless that leaves the text as it was.
     fn write(&self, stamp: Option<Timestamp>) -> Outcome {
         match stamp {
             Some(s) if self.unchanged(&s) => Outcome::Close,

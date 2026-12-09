@@ -1,4 +1,3 @@
-//! Every parser check over every input source: fixed examples, random documents, and real notes.
 mod element;
 mod emacs;
 mod exceptions;
@@ -9,12 +8,9 @@ use emacs::{AlignedAsEmacs, SameAsEmacs};
 use testkit::emacs::Emacs;
 use testkit::{Check, Each, Input, Rng, cases, random, run, skipped};
 
-/// Random documents in `make check`, for the checks that need no Emacs.
 const RANDOM: usize = 6000;
-/// Random documents in `make check` for each Emacs check.
 const RANDOM_EMACS: usize = 600;
 
-/// Reading never panics and writing gives back the bytes.
 fn parser_checks(what: &str, inputs: impl IntoIterator<Item = Input>) {
     run(
         &format!("{what}: parser checks"),
@@ -23,7 +19,6 @@ fn parser_checks(what: &str, inputs: impl IntoIterator<Item = Input>) {
     );
 }
 
-/// The same elements and objects as `org-element`, and tables as `org-table-align` aligns them; SKIPPED without Emacs.
 fn emacs_checks(what: &str, inputs: &[Input], private: bool) {
     emacs_check(
         &format!("{what}: same as org-element"),
@@ -99,7 +94,6 @@ fn corpus_notes_read_as_org_element_reads_them() {
     emacs_checks("real notes", &testkit::notes(), true);
 }
 
-/// Random lines and inline strings, and short documents when `documents`.
 fn inline_inputs(seed: u64, documents: bool) -> impl Iterator<Item = Input> {
     let mut rng = Rng::new(seed);
     (0..cases(3000, 60_000)).map(move |case| {

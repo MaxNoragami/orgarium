@@ -1,4 +1,3 @@
-//! Quotes as cards: a tinted, rounded card in the body face, its fence rows its padding, a center block in a quote inset, and revealing a fence moves nothing.
 mod common;
 use common::{app, open, put_caret};
 use gpui::px;
@@ -69,7 +68,6 @@ fn revealing_a_fence_moves_nothing() {
     }
 }
 
-/// Quotes nested `depth` deep, each with a paragraph long enough to wrap, a quote, a center block, then special blocks, each named apart, as Org closes a block at the first end of its name.
 fn nested(depth: usize) -> String {
     let names = ["quote", "center", "note", "aside", "box", "panel", "frame"];
     let mut out = String::from("Before.\n\n");
@@ -84,7 +82,6 @@ fn nested(depth: usize) -> String {
     out
 }
 
-/// Every paragraph's text lies inside the innermost card around it, and every card is at least the narrowest a card gets.
 fn text_inside_cards(org: &str, width: f32) {
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
@@ -159,7 +156,6 @@ fn a_click_on_an_empty_quote_lands_on_a_fence_and_opens_it() {
     let org = "Before\n\n#+begin_quote\n#+end_quote\n\nAfter\n";
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
-    // Down and Up reach both fences too: see the rows in `text_page.rs`.
     put_caret(&view, cx, 0);
     let card = view.read_with(cx, |v, _| v.quote_cards()[0]);
     let p = view.read_with(cx, |v, _| {

@@ -1,6 +1,3 @@
-//! Emphasis mark edges: typing at an outer edge stays inside the mark when
-//! Org's border rules would break it outside, and deleting the last character
-//! inside a mark removes its empty delimiters.
 use crate::Note;
 use crate::edit::{Selection, TextEditor, Unit};
 use crate::undo::Group;
@@ -51,17 +48,12 @@ fn marks_in_block(note: &Note, block: usize) -> Vec<MarkSpan> {
 }
 
 impl TextEditor {
-    /// Record when `type_text` just typed a literal emphasis delimiter outside a
-    /// mark so continuing to type (e.g. `/usr/bin`) is not pulled back inside.
     pub(crate) fn note_typed_delim(&mut self, s: &str, redirected: bool) {
         if !redirected && s.as_bytes().last().copied().is_some_and(is_delim_byte) {
             self.typed_delim = Some((self.sel.head, self.note.revision()));
         }
     }
 
-    /// Where `type_text(s)` inserts: at the selection, or stepped inside an
-    /// emphasis mark when the caret sits at its outer edge and `s` would break
-    /// the mark outside while staying valid inside.
     pub(crate) fn typing_range(&self, s: &str) -> Range<usize> {
         let sel = self.sel.range();
         if !sel.is_empty() || s.is_empty() || s.contains(['\n', '\r']) {
@@ -114,8 +106,6 @@ impl TextEditor {
         sel
     }
 
-    /// Backspace or Delete between the empty delimiter pair `toggle_mark` just
-    /// inserted removes both delimiters instead of leaving a lone one.
     pub(crate) fn delete_empty_pair(&mut self, unit: Unit) -> bool {
         if unit != Unit::Grapheme {
             return false;
@@ -132,9 +122,6 @@ impl TextEditor {
         true
     }
 
-    /// When `cut` deletes all of an emphasis mark's body while leaving at least
-    /// one of its delimiters behind (including `_word` word-deletes), widen
-    /// `cut` to remove the whole mark, walking outward through nested marks.
     pub(crate) fn expand_empty_mark(&self, mut cut: Range<usize>) -> Option<Range<usize>> {
         if cut.is_empty() {
             return None;

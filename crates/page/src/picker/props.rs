@@ -1,5 +1,3 @@
-//! Random actions on the picker state, from the controls each state shows
-//! and some it hides, each checked against `oracle.rs`.
 use super::oracle::{end, ends_row, expect, start};
 use super::oracle_days::{Press, follow, holds};
 use super::{Action, Kind, Outcome, PickState, Tab};
@@ -9,7 +7,6 @@ use testkit::Rng;
 use ui_kit::calendar::{CalendarEvent as Cal, CalendarView, Nav};
 use ui_kit::clock::{ClockEvent as Clk, Mode};
 
-/// Dates the picker opens on, as written, odd spacing included.
 const STAMPS: [&str; 20] = [
     "<2026-12-01 Tue>",
     "[2026-12-01 Tue]",
@@ -48,7 +45,6 @@ fn parse(s: &str) -> Timestamp {
     org_syntax::parse_timestamp(s).expect("a timestamp").0
 }
 
-/// A day of the shown weeks, picked at random: disabled days too.
 fn shown_day(s: &PickState, r: &mut Rng) -> NaiveDate {
     let weeks = s.calendar.weeks();
     weeks[r.below(weeks.len())][r.below(7)]
@@ -79,8 +75,6 @@ const EVERY: [Option<(u32, Unit)>; 4] = [
     Some((3, Unit::Month)),
 ];
 
-/// A press on an end of the range, a drag over days, now and then
-/// turning the month, and a release, mostly on a day.
 fn grab(s: &PickState, r: &mut Rng, ends: (NaiveDate, NaiveDate)) -> Vec<Action> {
     let c = |e| Action::Calendar(e);
     let mut out = vec![c(Cal::Press(if r.one_in(2) { ends.0 } else { ends.1 }))];
@@ -95,9 +89,6 @@ fn grab(s: &PickState, r: &mut Rng, ends: (NaiveDate, NaiveDate)) -> Vec<Action>
     out
 }
 
-/// Something that comes while a press is held: mostly Page Up or Page
-/// Down, else a key that picks or moves an end, Escape, a cancel, a move
-/// with the button up, or a switch of tab.
 fn interrupt(r: &mut Rng) -> Action {
     let c = |e| Action::Calendar(e);
     match r.below(12) {
@@ -111,8 +102,6 @@ fn interrupt(r: &mut Rng) -> Action {
     }
 }
 
-/// A calendar gesture: a click is a press and a release on one day; a
-/// drag moves over days between them.
 fn gesture(s: &PickState, r: &mut Rng) -> Vec<Action> {
     let c = |e| Action::Calendar(e);
     let (first, last) = (start(&s.stamp), end(&s.stamp));
@@ -160,7 +149,6 @@ fn clock(r: &mut Rng) -> Action {
     })
 }
 
-/// An action from a control the card shows in state `s`.
 fn shown(s: &PickState, r: &mut Rng) -> Vec<Action> {
     let mut out: Vec<Action> = vec![
         Action::Tab([Tab::Date, Tab::Time, Tab::Repeat][r.below(3)]),
@@ -178,7 +166,6 @@ fn shown(s: &PickState, r: &mut Rng) -> Vec<Action> {
     if ends_row(s) {
         out.extend([Action::EditEnd(!r.one_in(3)), Action::RemoveEnd]);
     }
-    // The tab's own control half the time, else any control on the card.
     match s.tab {
         Tab::Date if r.one_in(2) => return gesture(s, r),
         Tab::Time if r.one_in(2) => return vec![clock(r)],
@@ -203,7 +190,6 @@ fn shown(s: &PickState, r: &mut Rng) -> Vec<Action> {
     vec![out[r.below(out.len())]]
 }
 
-/// An action from a control the card hides or disables in state `s`.
 fn hidden(s: &PickState, r: &mut Rng) -> Option<Action> {
     let mut out = Vec::new();
     if s.tab != Tab::Date {
@@ -236,8 +222,6 @@ fn hidden(s: &PickState, r: &mut Rng) -> Option<Action> {
     (!out.is_empty()).then(|| out[r.below(out.len())])
 }
 
-/// The next few actions: mostly shown controls, sometimes a hidden one,
-/// now and then a close.
 fn actions(s: &PickState, r: &mut Rng) -> Vec<Action> {
     match r.below(24) {
         0..=17 => shown(s, r),
@@ -254,7 +238,6 @@ fn actions(s: &PickState, r: &mut Rng) -> Vec<Action> {
     }
 }
 
-/// The text the page holds after `out`, for a date written as `written`.
 fn text_after(written: &str, out: &Outcome) -> String {
     let date = match out {
         Outcome::Open | Outcome::Close => written.to_owned(),
@@ -266,10 +249,6 @@ fn text_after(written: &str, out: &Outcome) -> String {
     format!("Meet {date} here\n")
 }
 
-/// Check one step: what the action should do, the rules that always hold,
-/// and the text the page would hold.
-/// `press` is the press the reference follows, before `a`; returns the
-/// one after it.
 fn check(
     (was, a, now, out): (&PickState, &Action, &PickState, &Outcome),
     written: &str,
@@ -291,9 +270,6 @@ fn check(
     after
 }
 
-/// How much a run did: actions, hidden controls tried, drags that set a
-/// range, held ends dropped and those that swapped, Shift steps that moved
-/// an end, and shown controls by family.
 #[derive(Default)]
 struct Tally {
     steps: usize,
@@ -305,7 +281,6 @@ struct Tally {
     families: std::collections::BTreeMap<&'static str, usize>,
 }
 
-/// The family of a shown control `a` in state `s`, for coverage.
 fn family(s: &PickState, a: &Action) -> Option<&'static str> {
     Some(match a {
         Action::Calendar(Cal::Release(_) | Cal::Activate(_)) if s.tab == Tab::Date => "day",
@@ -339,7 +314,6 @@ const FAMILIES: [&str; 12] = [
     "close",
 ];
 
-/// Run one random sequence.
 fn run(seed: u64, n: &mut Tally) {
     let mut r = Rng::new(seed);
     let new = r.one_in(6);
@@ -407,7 +381,6 @@ fn run(seed: u64, n: &mut Tally) {
     }
 }
 
-/// Was `a` from a control the card hid in `s`?
 fn hidden_now(s: &PickState, a: &Action) -> bool {
     match a {
         Action::Calendar(_) => s.tab != Tab::Date,

@@ -1,4 +1,3 @@
-//! The window's chrome: the frame a floating window draws, moves, and resizes by, the mouse's Back and Forward buttons, and the header's conflict buttons. The only app code that handles the mouse itself.
 use super::Shell;
 use gpui::{
     AnyElement, App, CursorStyle, Decorations, Div, Entity, HitboxBehavior, InteractiveElement,
@@ -12,7 +11,6 @@ const FRAME: Pixels = px(8.);
 pub(super) const HEADER_HEIGHT: Pixels = px(40.);
 pub(super) const WINDOW_RADIUS: f32 = 10.;
 
-/// Whether the window draws its own rounded client frame.
 pub(super) fn is_floating(window: &Window) -> bool {
     matches!(
         window.window_decorations(),
@@ -21,7 +19,6 @@ pub(super) fn is_floating(window: &Window) -> bool {
         && !window.is_fullscreen()
 }
 
-/// `body` inside the frame a floating window draws for itself.
 pub(super) fn framed(body: AnyElement, window: &mut Window) -> Div {
     let floating = is_floating(window);
     if !floating {
@@ -43,7 +40,6 @@ pub(super) fn framed(body: AnyElement, window: &mut Window) -> Div {
         .child(inner)
 }
 
-/// The part of the header that moves the window, and zooms it on a double click.
 pub(super) fn drag_area() -> Div {
     div()
         .flex_1()
@@ -58,7 +54,6 @@ pub(super) fn drag_area() -> Div {
         })
 }
 
-/// `root` with the mouse's own Back and Forward buttons doing `back` and `forward`.
 pub(super) fn mouse_steps(
     root: Div,
     back: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
@@ -68,7 +63,6 @@ pub(super) fn mouse_steps(
         .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), forward)
 }
 
-/// Reload and Keep mine, shown while the note's unsaved edits conflict with the file on disk.
 pub(super) fn conflict(shell: &Entity<Shell>, cx: &App) -> impl IntoElement + use<> {
     let pal = style::palette();
     let saving = shell.read(cx).is_saving(cx);
@@ -90,7 +84,6 @@ pub(super) fn conflict(shell: &Entity<Shell>, cx: &App) -> impl IntoElement + us
         )
 }
 
-/// Add resize hitboxes and inset padding for floating client-decorated windows.
 fn apply_floating_frame(d: Div, window: &mut Window) -> Div {
     window.set_client_inset(FRAME);
     d.p(FRAME)
@@ -146,8 +139,6 @@ fn cursor(edge: ResizeEdge) -> CursorStyle {
     }
 }
 
-/// Show `message` in a dialog with one OK button.
 pub(super) fn alert(message: &str, window: &mut Window, cx: &mut App) {
-    // The answer needs no handling: OK only dismisses.
     drop(window.prompt(gpui::PromptLevel::Warning, message, None, &["OK"], cx));
 }

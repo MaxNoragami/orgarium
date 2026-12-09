@@ -1,4 +1,3 @@
-//! Each heading, list, repeating-task and statistics-cookie command, alone or pressed again and again, writes the text Org's own command writes and fails where Org's fails, compared with Org in Emacs under `make test-org`. Without Emacs, each case gives the statuses Org gives, reads as a fresh note after every step, and a command is one undo step.
 mod parity;
 
 use org_model::Moment;
@@ -14,14 +13,12 @@ fn now() -> Moment {
     }
 }
 
-/// Whether the caret is in a list item with a checkbox.
 fn on_box(e: &TextEditor) -> bool {
     let i = e.note.block_holding(e.sel.head);
     let item = i.and_then(|i| e.note.doc().blocks.get(i)).map(|b| &b.kind);
     matches!(item, Some(org_model::BlockKind::ListItem(it)) if it.checkbox.is_some())
 }
 
-/// Run each command of `commands` as the page's key for it does, the same key again telling the priority keys so: after each, its status and the text, as `commands.el` writes them. After each, the note reads as a fresh note of its text.
 fn run(commands: &str, text: &str, at: usize) -> String {
     let mut e = TextEditor::new(text);
     e.set_selection(Selection::caret(at));
@@ -59,7 +56,6 @@ fn run(commands: &str, text: &str, at: usize) -> String {
     steps.join("\x1e")
 }
 
-/// The status of each step of what `run` or `commands.el` wrote.
 fn statuses(steps: &str) -> String {
     let status = |s: &str| s.split('\n').next().unwrap_or_default().to_owned();
     steps
@@ -69,13 +65,11 @@ fn statuses(steps: &str) -> String {
         .join(" ")
 }
 
-/// The text after the last step.
 fn last_text(steps: &str) -> &str {
     let last = steps.rsplit('\x1e').next().unwrap_or_default();
     last.split_once('\n').map_or("", |(_, t)| t)
 }
 
-/// What Org writes for each case, or `None` when Emacs cannot run.
 fn org(what: &str, cases: &[Case]) -> Option<Vec<String>> {
     let emacs = match testkit::emacs::Emacs::find() {
         Ok(e) => e,
@@ -93,7 +87,6 @@ fn org(what: &str, cases: &[Case]) -> Option<Vec<String>> {
     Some(emacs.run(&script, &docs).1)
 }
 
-/// Where Org's status is not the case's, or the app writes other text than Org.
 fn differences(cases: &[Case], theirs: &[String]) -> Vec<String> {
     let mut wrong = Vec::new();
     for ((cmd, text, at, status), org) in cases.iter().zip(theirs) {
@@ -172,7 +165,6 @@ fn every_case_gives_orgs_statuses_and_reads_as_a_fresh_note() {
     }
 }
 
-/// A text, the text a command gives, and the command.
 type UndoCase = (&'static str, &'static str, fn(&mut TextEditor));
 
 #[test]

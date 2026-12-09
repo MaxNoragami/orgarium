@@ -1,4 +1,3 @@
-//! The link bar over a link with the caret in it or under the pointer, and in-place link target editing with inline note suggestions.
 mod common;
 use common::{app, events, open};
 use gpui::{
@@ -15,7 +14,6 @@ fn control(cx: &mut VisualTestContext, name: &str) -> Option<Point<Pixels>> {
         .map(|b| b.center())
 }
 
-/// A click on control `name`.
 fn press(cx: &mut VisualTestContext, name: &str) {
     let at = control(cx, name).unwrap_or_else(|| panic!("{name} is drawn"));
     cx.simulate_click(at, Modifiers::none());
@@ -128,7 +126,6 @@ fn in_place_suggestions_refresh_when_notes_change_and_accept_by_click() {
     assert_eq!(text, "Read [[id:pack2][the plan]] now.\n");
 }
 
-/// The link bar's box, with the caret at `at`, after a single settle pass.
 fn bar_with_caret(
     view: &Entity<TextPage>,
     cx: &mut VisualTestContext,
@@ -140,7 +137,6 @@ fn bar_with_caret(
         .expect("the bar")
 }
 
-/// Scroll `at`'s row to `10 px` from the top and return `(bar, row, next_row)`.
 fn scroll_near_top(
     org: &str,
     at: usize,
@@ -177,8 +173,6 @@ fn scroll_near_top(
 
 #[test]
 fn the_link_bar_places_from_the_current_frame_and_avoids_covering_the_next_row() {
-    // The link opens its own source line, so it starts at the column's left on any platform's fonts and the bar
-    // is never pushed in from the window's edge; its label is long enough to wrap.
     let wrapped = format!(
         "Lead.\n\n{}\n[[https://example.org/a][a label that {}wraps]] {}\n\nNext line [[id:x][another]].\n",
         "word ".repeat(30),
@@ -314,7 +308,6 @@ fn the_link_bar_caches_its_destination_across_blinks_and_refreshes_on_change() {
     );
 }
 
-/// Move the pointer onto `needle` and wait `ms` ms.
 fn hover_word(view: &Entity<TextPage>, cx: &mut VisualTestContext, needle: &str, ms: u64) {
     let at = view.read_with(cx, |v, _| v.text().find(needle).unwrap());
     let pt = view.read_with(cx, |v, _| v.grapheme_box(at).unwrap().center());

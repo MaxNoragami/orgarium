@@ -1,13 +1,9 @@
-//! A segmented control: a row of choices, one picked, on a shared track.
-//! Its segments are radio buttons, or tabs for switching views. Tab
-//! reaches the picked one; Left and Right pick the one beside it.
 use crate::{Left, Palette, Right, button::Button};
 use gpui::{
     App, ClickEvent, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
-/// Key context of a focused segment.
 pub const SEGMENTS: &str = "KitSegments";
 
 #[derive(IntoElement)]
@@ -20,7 +16,6 @@ pub struct Segmented {
 }
 
 impl Segmented {
-    /// A group named `id`, read out as `label`.
     pub fn new(
         id: impl Into<SharedString>,
         label: impl Into<SharedString>,
@@ -35,13 +30,11 @@ impl Segmented {
         }
     }
 
-    /// Segments switch between views, as tabs.
     pub fn tabs(mut self) -> Self {
         self.tabs = true;
         self
     }
 
-    /// A segment; `.on(true)` on the picked one.
     pub fn item(mut self, item: Button) -> Self {
         self.items.push(item);
         self
@@ -61,7 +54,6 @@ impl Segmented {
     }
 }
 
-/// Pick the segment `by` away from the focused one and focus it.
 fn step(
     handles: &[FocusHandle],
     picks: &[Option<crate::button::Handler>],

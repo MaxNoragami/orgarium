@@ -1,4 +1,3 @@
-//! Command-line parsing and terminal output.
 use crate::cli::{Command, Launch, parse};
 use crate::launch::{Started, wait_for};
 use std::io;
@@ -28,10 +27,8 @@ fn error(message: &str) -> Result<Command, String> {
 fn the_arguments_parse_to_their_command() {
     let alone = |flag: &str| error(&format!("{flag} takes no other arguments"));
     let cases: Vec<(&[&str], Result<Command, String>)> = vec![
-        // Notes open, and none resumes.
         (&[], open(&[])),
         (&["a.org", "b.org"], open(&["a.org", "b.org"])),
-        // Foreground and daemon, in any form and order.
         (&["-f"], launch(false, true, &[])),
         (&["--foreground"], launch(false, true, &[])),
         (&["a.org", "-f"], launch(false, true, &["a.org"])),
@@ -43,19 +40,15 @@ fn the_arguments_parse_to_their_command() {
         (&["-d", "--foreground"], launch(true, true, &[])),
         (&["-d", "a.org"], launch(true, false, &["a.org"])),
         (&["--daemon"], launch(true, false, &[])),
-        // Help wins in any form and position.
         (&["-h"], Ok(Command::Help)),
         (&["--help"], Ok(Command::Help)),
         (&["a.org", "-h"], Ok(Command::Help)),
         (&["--licenses", "--help"], Ok(Command::Help)),
-        // A double dash ends the flags.
         (&["--", "-h", "--x"], open(&["-h", "--x"])),
         (&["-"], open(&["-"])),
-        // Unknown flags.
         (&["-x"], error("unknown option -x")),
         (&["-hx"], error("unknown option -x")),
         (&["--bogus"], error("unknown option --bogus")),
-        // Licenses, quit, and version stand alone.
         (&["--licenses"], Ok(Command::Licenses)),
         (&["--licenses", "a.org"], alone("--licenses")),
         (&["--licenses", "-f"], alone("--licenses")),
@@ -111,7 +104,6 @@ fn a_started_app_counts_as_running_once_it_answers_or_hands_off() {
     assert_eq!(wait_for(|| None, || false, ms(120)), Started::TimedOut);
 }
 
-/// A stderr whose terminal is gone: every write fails.
 struct Gone;
 
 impl io::Write for Gone {

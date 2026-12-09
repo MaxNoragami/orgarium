@@ -1,4 +1,3 @@
-//! With each overlay open, Back, Forward, F6, and Ctrl+Enter change nothing. A Ctrl+click is a press outside: it closes the overlay and follows nothing.
 use super::Shell;
 use super::history::Step;
 use super::nav_tests::{focused, path, stacks};
@@ -20,7 +19,6 @@ enum Overlay {
     EditMenu,
 }
 
-/// Which overlay the page has open, and which element has the focus.
 type Held = (Option<&'static str>, Option<gpui::FocusHandle>);
 
 fn page_state(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Held {
@@ -46,7 +44,6 @@ fn at(shell: &Entity<Shell>, cx: &mut VisualTestContext, offset: usize) -> Point
         .expect("drawn")
 }
 
-/// Open `overlay` with the caret in the link to c, so a key that follows links has one to follow.
 fn open_overlay(shell: &Entity<Shell>, cx: &mut VisualTestContext, overlay: Overlay) {
     let label = B.find("to c").unwrap();
     let page = shell.read_with(cx, |s, _| s.page.clone());
@@ -94,7 +91,6 @@ fn side(cx: &mut VisualTestContext, d: NavigationDirection) {
     cx.run_until_parked();
 }
 
-/// At b, with a behind it and c ahead.
 fn at_b(dir: &std::path::Path) -> [PathBuf; 3] {
     let paths = ["a", "b", "c"].map(|n| dir.join(format!("{n}.org")));
     for (p, t) in paths.iter().zip([A, B, C]) {
@@ -103,7 +99,6 @@ fn at_b(dir: &std::path::Path) -> [PathBuf; 3] {
     paths
 }
 
-/// A session at b with `overlay` open, and where the link to c is drawn.
 fn opened<'a>(
     app: &'a mut gpui::TestAppContext,
     dir: &std::path::Path,
@@ -136,7 +131,6 @@ type History = (Vec<PathBuf>, Vec<PathBuf>);
 
 type Try = Box<dyn Fn(&mut VisualTestContext)>;
 
-/// What a user might press to leave the note, or to move the focus off the page, with an overlay open.
 fn tries() -> [(&'static str, Try); 6] {
     let (back, forward) = (NavigationDirection::Back, NavigationDirection::Forward);
     let enter = cmd("enter");

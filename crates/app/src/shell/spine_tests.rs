@@ -1,4 +1,3 @@
-//! The spine's mark, which opens the About card, and the dashboard banner.
 use super::about::{ABOUT, CLOSE, PICK, TEXT, TOGGLE, build_line};
 use super::dashboard::BANNER;
 use super::drawer_tests::{click, drawer, on_spine, plan, rest, shown};
@@ -8,7 +7,6 @@ use super::spine::MARK;
 use super::tests::{app, frame, real, under};
 use gpui::{Focusable, VisualTestContext};
 
-/// The license the open About card shows, or `None` for its summary; `Err` when the card is closed.
 fn about(cx: &mut VisualTestContext) -> Result<Option<usize>, ()> {
     frame(cx).read_with(cx, |f: &Frame, cx| {
         let (card, _) = f.about.as_ref().ok_or(())?;
@@ -64,7 +62,6 @@ fn the_mark_opens_about_over_the_note_with_its_licenses_and_close_or_escape_clos
 
 #[test]
 fn the_build_line_gives_the_utc_date_and_the_commit_when_known() {
-    // 2026-12-07 23:59:59 UTC.
     let at = 1_796_687_999;
     assert_eq!(
         build_line(at, "54441e6"),

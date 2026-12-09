@@ -1,6 +1,3 @@
-//! A modal card over a dimmed window. Escape or a press outside the card calls `on_close`; Tab and the arrows
-//! cycle focus among the card's `stops`. The caller focuses one of the stops when it opens the modal. With
-//! `close_button`, a × in the top-right corner closes it too.
 use crate::{Button, Icon, Palette, card};
 use gpui::{
     App, Div, FocusHandle, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels,
@@ -10,7 +7,6 @@ use std::rc::Rc;
 
 actions!(kit_modal, [Dismiss, Next, Prev]);
 
-/// Key context of an open modal.
 pub const MODAL: &str = "KitModal";
 
 type OnClose = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -27,7 +23,6 @@ pub struct Modal {
     children: Vec<gpui::AnyElement>,
 }
 
-/// A modal card named `id`, read out as a dialog called `label`.
 pub fn modal(id: &'static str, label: impl Into<SharedString>, palette: Palette) -> Modal {
     Modal {
         id,
@@ -47,13 +42,11 @@ impl Modal {
         self
     }
 
-    /// The focusable controls in the card, in Tab order.
     pub fn stops(mut self, stops: Vec<FocusHandle>) -> Self {
         self.stops = stops;
         self
     }
 
-    /// Show a × in the top-right corner, focused through `focus`, that closes the modal. Include `focus` in `stops`.
     pub fn close_button(mut self, focus: FocusHandle) -> Self {
         self.close = Some(focus);
         self
@@ -99,7 +92,6 @@ impl RenderOnce for Modal {
             .flex_col()
             .gap(px(8.))
             .font_family(p.font)
-            // Presses inside the card do not reach the scrim behind it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(self.children)
             .children(corner);
@@ -124,7 +116,6 @@ impl RenderOnce for Modal {
     }
 }
 
-/// The dimmed layer over the whole window that holds a centred card and takes every press.
 pub(crate) fn scrim(p: &Palette) -> Div {
     div()
         .occlude()
@@ -138,7 +129,6 @@ pub(crate) fn scrim(p: &Palette) -> Div {
         .bg(p.ink.opacity(0.22))
 }
 
-/// Move focus `by` one stop, wrapping. With no stop focused, go to the first or last.
 pub(crate) fn step_focus(stops: &[FocusHandle], by: isize, window: &mut Window, cx: &mut App) {
     let n = stops.len() as isize;
     if n == 0 {

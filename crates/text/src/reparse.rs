@@ -1,4 +1,3 @@
-//! Reading again only the blocks an edit touches, by the rules in `docs/architecture.org`.
 use crate::Indent;
 use crate::Note;
 use org_model::{Block, BlockKind};
@@ -6,7 +5,6 @@ use org_syntax::Above;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// The edit with the text it leaves alone at either end taken off.
 pub(crate) fn trim<'a>(text: &str, range: Range<usize>, with: &'a str) -> (Range<usize>, &'a str) {
     let old = &text[range.clone()];
     let mut p = old
@@ -26,7 +24,6 @@ pub(crate) fn trim<'a>(text: &str, range: Range<usize>, with: &'a str) -> (Range
     (range.start + p..range.end - q, &with[..with.len() - q])
 }
 
-/// The whole lines of `text` that `range` touches.
 fn whole_lines(text: &str, range: &Range<usize>) -> Range<usize> {
     let start = text[..range.start].rfind('\n').map_or(0, |n| n + 1);
     let end = text[range.end..]
@@ -35,14 +32,12 @@ fn whole_lines(text: &str, range: &Range<usize>) -> Range<usize> {
     start..end
 }
 
-/// Where an old block starts a top-level block, walking forward.
 struct Cursor {
     next: usize,
     depth: usize,
 }
 
 impl Note {
-    /// Replace `range` with `with` and read again the blocks it touches.
     pub(crate) fn reread(&mut self, range: Range<usize>, with: &str) {
         let lines = whole_lines(&self.text, &range);
         self.text.replace_range(range.clone(), with);
@@ -84,7 +79,6 @@ impl Note {
         );
     }
 
-    /// The first block to read again for an edit to `line`: see "Speed" in `docs/architecture.org`.
     fn restart(&self, line: usize) -> Option<usize> {
         let blocks = &self.doc.blocks;
         let last = self
@@ -101,7 +95,7 @@ impl Note {
         while k > 0 && !matches!(blocks[k].kind, BlockKind::Heading(_)) {
             k -= 1;
             depth += nesting(&blocks[k]);
-            if self.open[k] {
+            if self.open_ended[k] {
                 until = k;
             }
         }
@@ -113,7 +107,6 @@ impl Note {
         (at > 0).then_some(at)
     }
 
-    /// Put the blocks read again in place of `old`, and move the rest by `delta`.
     fn splice(&mut self, old: Range<usize>, part: org_syntax::Partial, delta: isize) {
         let doc = Arc::make_mut(&mut self.doc);
         let at = match part.leading {
@@ -143,7 +136,7 @@ impl Note {
         let open = doc.blocks[old.start..old.start + n]
             .iter()
             .map(org_syntax::open_ended);
-        self.open.splice(old.clone(), open);
+        self.open_ended.splice(old.clone(), open);
         let old_ids: Vec<u64> = self
             .ids
             .splice(old.clone(), std::iter::repeat_n(0, n))
@@ -159,7 +152,7 @@ impl Note {
         let settled = self.settled(&old_blocks, &old, &new);
         if !settled {
             let found = crate::settings::run(&self.doc.blocks);
-            (self.settings, self.settings_reach) = (found.run, found.reach);
+            (self.settings, self.settings_read_to) = (found.run, found.reach);
             self.settings_title = found.title;
         }
         let rel = was.start.saturating_sub(old.start)..was.end.saturating_sub(old.start);
@@ -170,7 +163,6 @@ impl Note {
             new.clone(),
         );
         self.ids.splice(new.clone(), ids);
-        // A planning block right after the spliced range depends on the heading's done state.
         if let Some(after) = self.doc.blocks.get(new.end)
             && matches!(after.kind, BlockKind::Planning(_))
         {
@@ -197,9 +189,8 @@ impl Note {
         }
     }
 
-    /// Whether the settings block is where it was after `old` blocks became `new`: finding it reads the blocks up to its reach, so it is when the edit starts below that, or leaves what each block up to it is to the settings block alone.
     fn settled(&self, old_blocks: &[Block], old: &Range<usize>, new: &Range<usize>) -> bool {
-        let reach = self.settings_reach;
+        let reach = self.settings_read_to;
         if old.start > reach {
             return true;
         }
@@ -215,7 +206,6 @@ impl Note {
         }
     }
 
-    /// New ids for the blocks outside `new` that the edit took into the settings block or out of it, where `was` held the settings before `old` became `new`.
     fn settings_moved(&mut self, was: Range<usize>, old: Range<usize>, new: Range<usize>) {
         let now = self.settings.clone();
         let old_index = |j: usize| match j {
@@ -233,7 +223,6 @@ impl Note {
         }
     }
 
-    /// New ids for the blocks outside `new` that stopped or started being the page title, where `was` was the page title before `old` blocks became `new`. Those in `new` are [`Self::same_ids`]'s to tell.
     fn title_moved(&mut self, was: Option<usize>, (old, new): (&Range<usize>, &Range<usize>)) {
         let was = was.and_then(|k| match k {
             k if k < old.start => Some(k),
@@ -251,7 +240,6 @@ impl Note {
         }
     }
 
-    /// Ids for the blocks in `new`, which replace `old` blocks with their indents and ids: a block keeps the id of the old block it matches from either end, where it is the same block, with the same blank lines after it, in the same place among the lists, and in the settings block where it was and the page title or not as it was, as `settings` and `title` held the old blocks. Every other block gets a new id.
     pub(crate) fn same_ids(
         &self,
         (old, indents, ids): (&[Block], &[Indent], &[u64]),
@@ -296,7 +284,6 @@ impl Note {
 }
 
 impl Cursor {
-    /// The old block at `at` if it starts a top-level block there.
     fn find(&mut self, blocks: &[Block], lines: &[Range<usize>], at: usize) -> Option<usize> {
         while self.next < lines.len() && lines[self.next].start < at {
             match blocks[self.next].kind {

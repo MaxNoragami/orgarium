@@ -14,7 +14,6 @@ pub(super) const B: &str =
 pub(super) const C: &str = "Text\n* C\n:PROPERTIES:\n:ID: c\n:END:\n";
 pub(super) const D: &str = "* D\n:PROPERTIES:\n:ID: d\n:END:\n";
 
-/// Notes a to d in `dir`: a links to b, and b to c and d.
 pub(super) fn chain(dir: &Path) -> [PathBuf; 4] {
     let names = ["a", "b", "c", "d"];
     let texts = [A, B, C, D];
@@ -30,7 +29,6 @@ pub(super) fn path(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> PathBuf
     shell.read_with(cx, |s, _| s.path.as_path().to_path_buf())
 }
 
-/// The notes behind and ahead, by path.
 pub(super) fn stacks(
     shell: &Entity<Shell>,
     cx: &mut VisualTestContext,
@@ -70,7 +68,6 @@ pub(super) fn press(cx: &mut VisualTestContext, name: &str) {
 
 use super::Shell;
 
-/// Ways to step: the keys, the mouse's side buttons over the page, and the header's buttons.
 #[derive(Clone, Copy, Debug)]
 enum Way {
     Keys,
@@ -78,7 +75,6 @@ enum Way {
     HeaderButtons,
 }
 
-/// Take one step `step` the `way` given.
 fn take(cx: &mut VisualTestContext, way: Way, step: Step) {
     match way {
         Way::Keys => cx.simulate_keystrokes(step_key(step)),
@@ -156,7 +152,6 @@ fn a_note_gone_from_the_history_shows_why_and_is_skipped() {
     assert_eq!(path(&shell, cx), c);
 }
 
-/// Close the folder `dir` to the user, or open it again; false where closing it changes nothing.
 #[cfg(unix)]
 fn close(dir: &Path, closed: bool) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -209,7 +204,6 @@ fn a_note_that_cannot_be_read_stays_in_the_history() {
     }
 }
 
-/// WCAG contrast of two opaque colors.
 fn contrast(a: gpui::Hsla, b: gpui::Hsla) -> f32 {
     let lin = |c: f32| {
         if c <= 0.04045 {
@@ -226,7 +220,6 @@ fn contrast(a: gpui::Hsla, b: gpui::Hsla) -> f32 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-/// Press and release `name`: a button clicks on the release.
 pub(super) fn key(cx: &mut VisualTestContext, name: &str) {
     let keystroke = gpui::Keystroke::parse(name).unwrap();
     cx.simulate_event(gpui::KeyDownEvent {
@@ -289,7 +282,6 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     cx.simulate_keystrokes("f6 f6");
     assert_eq!(focused(&shell, cx), None, "F6 again goes back to the page");
 
-    // The note behind goes: Back stays, and the focus moves on from the button that went disabled.
     follow(&shell, cx, "to c");
     cx.simulate_keystrokes(step_key(Step::Back));
     fs::remove_file(&a).unwrap();

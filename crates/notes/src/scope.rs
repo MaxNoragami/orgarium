@@ -1,29 +1,24 @@
-//! What a notebook covers: a folder, or one loose note, and in git the notes it does not ignore.
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::path::{Path, PathBuf};
 
-/// What a notebook covers.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Scope {
-    /// A folder and the notes under it.
     Folder(PathBuf),
-    /// One note on its own, in no notebook.
     Loose(PathBuf),
 }
 
 impl Scope {
-    /// The notebook of `file`: the nearest folder in `listed`, else its git repository, else the note alone.
     pub fn for_note(file: &Path, listed: &[PathBuf]) -> Scope {
         let dir = file.parent().unwrap_or(Path::new(""));
-        let in_list = dir.ancestors().find(|d| listed.iter().any(|l| l == d));
-        match in_list.or_else(|| repository(dir)) {
+        let in_list = dir.ancestors().filter(|d| listed.iter().any(|l| l == d));
+        let repo = || repository(dir).filter(|r| !listed.iter().any(|l| l.starts_with(r)));
+        match in_list.last().or_else(repo) {
             Some(root) => Scope::Folder(root.to_path_buf()),
             None => Scope::Loose(file.to_path_buf()),
         }
     }
 
-    /// The folder links resolve from: the notebook's, or the loose note's own.
     pub fn root(&self) -> &Path {
         match self {
             Scope::Folder(root) => root,
@@ -31,7 +26,6 @@ impl Scope {
         }
     }
 
-    /// A filter by the scope alone, before a scan has read the ignore files.
     pub fn filter(&self) -> Filter {
         Filter {
             scope: self.clone(),
@@ -40,7 +34,6 @@ impl Scope {
         }
     }
 
-    /// Reads what the scope covers. Stops early once `cancelled`.
     pub fn scan(&self, mut cancelled: impl FnMut() -> bool) -> Scan {
         let mut filter = self.filter();
         let root = match self {
@@ -110,26 +103,22 @@ impl Scope {
     }
 }
 
-/// What a scan found, sorted, and the filter for changes after it.
 #[derive(Debug)]
 pub struct Scan {
     pub notes: Vec<PathBuf>,
-    /// Every folder under the root that the notebook covers, with notes or without.
     pub folders: Vec<PathBuf>,
     pub filter: Filter,
 }
 
-/// Which paths a scanned notebook covers, so its watcher skips the rest.
 #[derive(Clone, Debug)]
 pub struct Filter {
     scope: Scope,
-    /// Ignore files from the shallowest folder down, so a deeper one overrides.
+    /// Shallowest first, so a deeper one overrides, as in git.
     rules: Vec<Gitignore>,
     git: bool,
 }
 
 impl Filter {
-    /// True if `path` is an `.org` file or a folder under the root, not hidden, and not ignored.
     pub fn covers(&self, path: &Path, is_dir: bool) -> bool {
         let root = match &self.scope {
             Scope::Loose(file) => return path == file,
@@ -143,14 +132,13 @@ impl Filter {
         !hidden && note && !self.ignored(path, is_dir)
     }
 
-    /// True if `path` is an ignore file the notebook follows, so a change to it means scanning again.
     pub fn is_rule(&self, path: &Path) -> bool {
         self.git
             && path.file_name().is_some_and(|n| n == ".gitignore")
             && path.starts_with(self.scope.root())
     }
 
-    /// As git decides: a path in an ignored folder stays ignored, whatever a deeper rule says.
+    /// As git decides: an ignored folder's contents stay ignored.
     fn ignored(&self, path: &Path, is_dir: bool) -> bool {
         let root = self.scope.root();
         let dirs: Vec<&Path> = path
@@ -161,7 +149,7 @@ impl Filter {
         dirs.into_iter().rev().any(|d| self.matched(d, true)) || self.matched(path, is_dir)
     }
 
-    /// Whether the deepest rule about `path` itself ignores it. An ignore file speaks only of what is inside its folder.
+    /// An ignore file speaks only of what is inside its folder.
     fn matched(&self, path: &Path, is_dir: bool) -> bool {
         let inside = |r: &&Gitignore| path.starts_with(r.path()) && path != r.path();
         for rules in self.rules.iter().rev().filter(inside) {
@@ -188,7 +176,6 @@ impl Filter {
     }
 }
 
-/// The root of the git repository holding `dir`, if any.
 fn repository(dir: &Path) -> Option<&Path> {
     dir.ancestors().find(|d| d.join(".git").exists())
 }

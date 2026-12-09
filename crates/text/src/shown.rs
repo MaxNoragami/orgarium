@@ -1,22 +1,17 @@
-//! What a block shows: its text with concealed parts hidden (or labelled) and widgets as their labels, and the mapping between text offsets and shown offsets. Independent of any UI toolkit.
 use crate::{DecoKind, Face, Note, Reveal, Widget};
 use org_model::AtomKind;
 use std::ops::Range;
 
-/// A run of what is shown, and the text it stands for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Piece {
-    /// Text shown as written.
     Text {
         source: Range<usize>,
         shown: Range<usize>,
     },
-    /// Text hidden, perhaps behind a label.
     Hidden {
         source: Range<usize>,
         shown: Range<usize>,
     },
-    /// A widget shown as its label.
     Widget {
         source: Range<usize>,
         shown: Range<usize>,
@@ -32,7 +27,6 @@ impl Piece {
             | Piece::Widget { source, .. } => source.clone(),
         }
     }
-    /// Where a widget's label is written in its source, when it shows a part of it as written: a link without a label shows its target, maybe without `id:` or `file:`.
     fn label_source(&self) -> Option<Range<usize>> {
         let Piece::Widget {
             source,
@@ -61,14 +55,11 @@ impl Piece {
 pub struct Shown {
     pub text: String,
     pub pieces: Vec<Piece>,
-    /// Faces over shown ranges.
     pub faces: Vec<(Range<usize>, Face)>,
-    /// Shown ranges that hang left of the text after them.
     pub hangs: Vec<Range<usize>>,
 }
 
 impl Shown {
-    /// Where text offset `at` shows, in order: hidden text shows where it was cut, the inside of a closed widget at its start, and the inside of a closed link that shows its target at the letter, or at its start or end beside the target.
     pub fn to_shown(&self, at: usize) -> usize {
         let first = self.pieces.partition_point(|p| p.source().end < at);
         let Some(p) = self.pieces.get(first) else {
@@ -96,7 +87,6 @@ impl Shown {
         }
     }
 
-    /// The text offset at shown offset `at`.
     pub fn to_source(&self, at: usize) -> usize {
         let first = self.pieces.partition_point(|p| p.shown().end < at);
         for p in &self.pieces[first..] {
@@ -117,14 +107,12 @@ impl Shown {
 }
 
 impl Note {
-    /// What block `i` shows with `reveal` opened; `label` names widgets.
     pub fn shown(&self, i: usize, reveal: &Reveal, label: &dyn Fn(&Widget) -> String) -> Shown {
         let Some((_, lines)) = self.block(i) else {
             return Shown::default();
         };
         let text = self.text();
         let decos = self.decorations(i);
-        // Ranges replaced: concealed (when the caret is away) and widgets.
         let mut cuts: Vec<(Range<usize>, Option<Widget>, Option<String>)> = decos
             .iter()
             .filter(|d| !d.kind.reveal_range().is_some_and(|r| reveal.contains(&r)))

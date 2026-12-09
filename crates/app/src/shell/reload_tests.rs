@@ -1,9 +1,7 @@
-//! Tests for diff-anchored caret remapping across external disk reloads.
 use super::reload::remap_caret;
 
 #[test]
 fn the_caret_stays_on_its_text_across_edits_around_it() {
-    // What the note was, the word the caret was on, what it is now, and the word the caret lands on.
     let cases = [
         (
             "first\nsecond target\nthird\n",
@@ -29,7 +27,6 @@ fn the_caret_stays_on_its_text_across_edits_around_it() {
             "first line\ncompletely rewritten\nextra line\n",
             "line",
         ),
-        // The caret's own line deleted: it lands at the start of the next.
         (
             "alpha\ngone line\nomega\n",
             "line",

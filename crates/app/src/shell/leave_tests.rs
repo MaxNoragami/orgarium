@@ -1,4 +1,3 @@
-//! Leaving: the carets kept in the recent notes, overlays, conflict dialogs, and quit signals.
 use super::Shell;
 use super::registry::{
     quit_count_for_test, quit_on_signal, set_recent_file_for_test, watch_exit_status,
@@ -81,7 +80,6 @@ fn an_autosave_and_a_quit_keep_the_caret_left_after_the_last_save() {
     cx.run_until_parked();
     assert!(pause.try_take_started(), "dirty note flush paused");
 
-    // Move the caret to 0 (no text edit) while the save is in flight; the list is written after it.
     let page = shell.read_with(cx, |s, _| s.page.clone());
     page.update(cx, |p, cx| p.set_caret(0, cx));
 
@@ -126,7 +124,6 @@ fn close_or_quit_with_an_open_picker_dismisses_it_saves_and_goes() {
     }
 }
 
-/// Edit the note, then change it on disk, so the next save hits a conflict.
 fn conflicted<'a>(
     app: &'a mut gpui::TestAppContext,
     path: &std::path::Path,
@@ -216,7 +213,6 @@ fn failed_write_on_quit_asks_and_try_again_saves() {
     assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 1);
 }
 
-/// The status the app exits with, once it quits.
 fn exit_status(cx: &mut gpui::VisualTestContext) -> std::rc::Rc<std::cell::Cell<i32>> {
     let cell = std::rc::Rc::new(std::cell::Cell::new(0));
     cx.update(|_, cx| watch_exit_status(cell.clone(), cx));
@@ -275,7 +271,6 @@ fn a_quit_the_app_did_not_start_saves_open_notes_and_leaves_a_file_changed_on_di
     cx_b.simulate_input("!");
     let (_, cx) = conflicted(&mut app, &a);
 
-    // Quit the way the OS menu or a logout does, running only the app's quit hooks.
     let app: &gpui::TestAppContext = cx;
     app.update(|cx| cx.shutdown());
     assert_eq!(fs::read_to_string(&b).unwrap(), "b!", "saved");
@@ -286,7 +281,6 @@ fn a_quit_the_app_did_not_start_saves_open_notes_and_leaves_a_file_changed_on_di
     );
 }
 
-/// Start following `file:b.org` from `a.org` and hold `load_note(b)` paused on `IoPause::before`.
 fn pause_nav_load(shell: &gpui::Entity<Shell>, cx: &mut gpui::VisualTestContext) -> IoPause {
     let pause = IoPause::before();
     shell.update_in(cx, |s, w, cx| s.follow("file:b.org", w, cx));
@@ -300,7 +294,6 @@ fn pause_nav_load(shell: &gpui::Entity<Shell>, cx: &mut gpui::VisualTestContext)
 
 #[test]
 fn disk_change_during_navigation_blocks_leaving_the_current_note() {
-    // 1. Deleted file -> Conflict, 2. Invalid UTF-8 -> Error, 3. In-flight read -> IoSlot::Reading.
     for case in ["deleted", "read_error", "in_flight_read"] {
         let dir = tempfile::tempdir().unwrap();
         let (a, _b) = notes(&real(&dir), "Go [[file:b.org][to b]].\n", "#+title: B\n");
@@ -334,7 +327,6 @@ fn disk_change_during_navigation_blocks_leaving_the_current_note() {
             _ => unreachable!(),
         }
 
-        // Release load_note(b) (FIFO: first paused call); current note must not be left.
         pause.release();
         cx.run_until_parked();
         assert_eq!(
@@ -359,7 +351,7 @@ fn navigation_focuses_other_window_when_target_opens_while_loading() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_listed(vec![super::tests::folder(root)], cx);
+        super::registry::set_tabs(vec![super::tests::folder(root)], cx);
         crate::open_or_focus(ca.clone(), cx);
     });
     app.run_until_parked();
@@ -376,7 +368,6 @@ fn navigation_focuses_other_window_when_target_opens_while_loading() {
     assert!(pause.try_take_started(), "load_note(b) paused");
     pause.disarm();
 
-    // Another window opens b.org while window 1's load_note(b) is still in flight.
     app.update(|cx| crate::open_or_focus(cb.clone(), cx));
     app.run_until_parked();
     let wb = app.update(|cx| {
@@ -386,7 +377,6 @@ fn navigation_focuses_other_window_when_target_opens_while_loading() {
             .find(|w| w.read_with(cx, |s, _| s.path == cb).unwrap_or(false))
             .unwrap()
     });
-    // Make window 1 active so we can observe window 2 being activated on AlreadyOpen.
     app.update(|cx| {
         let _ = wa.update(cx, |_, w, _| w.activate_window());
     });

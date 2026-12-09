@@ -1,5 +1,3 @@
-//! The bundled icons: each one loads and draws, each file in icons/ is
-//! one the kit names, and the license ships beside them.
 use gpui::SvgRenderer;
 use std::{collections::BTreeSet, sync::Arc};
 use ui_kit::{Icon, icon::is_glyph};

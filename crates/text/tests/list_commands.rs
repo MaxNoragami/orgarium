@@ -1,7 +1,5 @@
-//! Tab and Shift+Tab on list items keep the selection on the text it was on.
 use org_text::{Selection, TextEditor};
 
-/// An editor on `text` selecting from the start of `from` to the start of `to`.
 fn selecting(text: &str, from: &str, to: &str) -> TextEditor {
     let mut e = TextEditor::new(text);
     e.set_selection(Selection {

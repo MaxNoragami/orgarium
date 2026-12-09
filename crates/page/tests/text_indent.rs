@@ -1,4 +1,3 @@
-//! Indentation is layout: a block indented under a list item sits under the item's text, its common indent is not drawn as text, and tabs go to the next stop as in the source.
 mod common;
 use common::{app, open};
 use gpui::{Entity, Pixels, VisualTestContext, px};
@@ -62,7 +61,6 @@ fn an_items_continuation_and_its_paragraph_line_up_with_its_text() {
     near(x(&view, cx, "Para"), item, "a paragraph under the item");
 }
 
-/// The column each byte of `line` starts at as written, a tab going to the next eighth.
 fn columns(line: &str) -> Vec<usize> {
     let mut col = 0;
     line.chars()
@@ -78,7 +76,6 @@ fn columns(line: &str) -> Vec<usize> {
         .collect()
 }
 
-/// How wide `text` is set in `family` at `size`, shaped by GPUI on its own.
 fn width(cx: &mut VisualTestContext, text: &str, family: &'static str, size: Pixels) -> Pixels {
     cx.update(|window, _| {
         let run = gpui::TextRun {

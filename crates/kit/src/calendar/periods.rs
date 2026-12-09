@@ -1,5 +1,3 @@
-//! The month and year views: a grid of months, or a page of twenty years,
-//! with the shown one chosen.
 use super::day::shades;
 use super::state::CalendarEvent;
 use super::view::{Calendar, FULL_MONTHS};
@@ -14,7 +12,6 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// A pressable item with an accessible name.
 fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id.into())
@@ -28,7 +25,6 @@ fn item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Di
         .cursor_pointer()
 }
 
-/// Fill the chosen month or year, named `name`, as a picked day; with the keyboard in use, the cursor is on it.
 fn mark(
     d: Stateful<Div>,
     name: impl crate::probe::Name,

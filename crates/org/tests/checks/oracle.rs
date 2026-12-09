@@ -1,9 +1,7 @@
-//! Small inputs with what Emacs's `org-element` reads in them, so the parser is checked against Emacs without Emacs.
 use crate::element::ours;
 use crate::emacs::script;
 use testkit::emacs::{Emacs, ORG};
 
-/// Each case: a name, Org text, and the lines `element.el` prints for it under Org `ORG`. Each also writes back as it was read.
 const CASES: &[(&str, &str, &str)] = &[
     (
         "heading separators",
@@ -304,7 +302,6 @@ fn we_read_the_cases_as_emacs_does() {
     }
 }
 
-/// What `element.el` prints, without where each object starts and ends, as the cases spell it.
 fn unplaced(printed: &str) -> String {
     let line = |l: &str| {
         let f: Vec<&str> = l.split('\t').collect();

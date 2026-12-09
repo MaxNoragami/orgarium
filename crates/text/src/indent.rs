@@ -1,9 +1,7 @@
-//! Where each block sits among the lists above it: how many list items hold its text, as the lists of `lists.rs` say, and how far its first line is indented. Kept with the note, and read again after an edit only between the places around it where every list ends.
 use crate::Note;
 use org_model::BlockKind;
 use std::ops::Range;
 
-/// How many list items hold a block's text, the block itself if it is one, and the columns its first line is indented.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Indent {
     pub items: usize,
@@ -11,12 +9,10 @@ pub struct Indent {
 }
 
 impl Note {
-    /// Where block `i` sits among the lists above it.
     pub(crate) fn indent(&self, i: usize) -> Indent {
         self.indents.get(i).copied().unwrap_or_default()
     }
 
-    /// Block `j`'s first-line indent in columns, and whether it is a list item.
     fn own_indent(&self, j: usize) -> (usize, bool) {
         let (block, lines) = self.block(j).expect("a block");
         let line = &self.text()[lines];
@@ -25,7 +21,6 @@ impl Note {
         (org_syntax::columns(ws), item)
     }
 
-    /// Whether every list ends at block `j`, with `depth` quotes open above it: a block outside any quote that is no item and not indented, or that two blank lines part from the block above, unless `gap_known` says those lines may have changed.
     fn ends_every_list(&self, j: usize, depth: usize, gap_known: bool) -> bool {
         if depth > 0 {
             return false;
@@ -39,7 +34,6 @@ impl Note {
         flat || (j > 0 && gap_known && gap())
     }
 
-    /// The blocks to read again after `changed` was read: from the last block at or above it where every list ends to the first such block below it.
     fn list_span(&self, changed: Range<usize>) -> Range<usize> {
         let n = self.doc().blocks.len();
         let (start, end) = (changed.start.min(n), changed.end.min(n));
@@ -65,7 +59,6 @@ impl Note {
         from..n
     }
 
-    /// Read the indents of the blocks in `changed` again, with those around them up to where every list ends: how many items hold each, from [`Self::holders`], and its own indent. A block outside `changed` whose indent changes is no longer the same block, as [`Self::same_ids`] counts it, and gets a new id.
     pub(crate) fn read_indents(&mut self, changed: Range<usize>) {
         self.indents
             .resize(self.doc().blocks.len(), Indent::default());
@@ -104,7 +97,6 @@ mod tests {
         assert_eq!(indents("   indented, no list\n"), [(0, 3)]);
     }
 
-    /// Lists end as `org-list-struct` ends them: at two blank lines, and at text no deeper than the list's first item.
     #[test]
     fn items_hold_text_only_until_their_list_ends() {
         assert_eq!(indents("- a\n\n\n  text\n"), [(1, 0), (0, 2)]);

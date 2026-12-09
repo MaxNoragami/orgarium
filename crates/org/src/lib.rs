@@ -1,6 +1,3 @@
-//! Org mode reading, and the little writing edits need.
-//!
-//! `parse` followed by `write` reproduces the input byte for byte.
 mod closers;
 mod entities;
 mod heading;
@@ -27,7 +24,6 @@ pub use resume::{Above, Partial, open_ended, parse_from};
 pub use table::separator_columns;
 pub use todo::{TodoKeywords, todo_declarations, todo_line, todo_name};
 
-/// The priorities a note uses: highest, lowest, and the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Priorities {
     pub highest: Priority,
@@ -36,13 +32,13 @@ pub struct Priorities {
 }
 
 impl Priorities {
-    /// Whether Org's commands take `p` here: a number or a capital letter, from the highest to the lowest.
+    /// Org's commands take only a number or a capital letter.
     pub fn allow(&self, p: Priority) -> bool {
         p.settable() && (self.highest..=self.lowest).contains(&p)
     }
 }
 
-/// The priorities `#+PRIORITIES: A C B` gives, or Org's own, A, C and B, unless it names all three. Each is read as `org-priority-to-value` reads it: a number in it, or its first character.
+/// Org's A, C, B unless `#+PRIORITIES:` names all three; each read as `org-priority-to-value` reads it.
 pub fn priorities(doc: &Document) -> Priorities {
     let value = |w: &str| {
         let digits: String = w
@@ -103,7 +99,7 @@ pub fn parse_inline(s: &str) -> Rich {
     inline::parse(s)
 }
 
-/// `t` aligned as `org-table-align` aligns it, cell text as written.
+/// As `org-table-align`.
 pub fn align_table(t: &Table) -> String {
     let mut out = String::new();
     table::write(t, &mut out);
@@ -114,7 +110,6 @@ pub fn parse_timestamp(s: &str) -> Option<(Timestamp, usize)> {
     time::parse(s)
 }
 
-/// UTF-8 form of an Org entity name, e.g. `alpha` → `α`.
 pub fn entity(name: &str) -> Option<&'static str> {
     entities::utf8(name)
 }

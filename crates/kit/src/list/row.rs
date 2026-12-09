@@ -1,4 +1,3 @@
-//! One row of a list: its folder arrow, its cells, its mark, and the buttons it shows under the pointer.
 use super::view::{ICON, ICON_GAP, Look, named, sized};
 use super::{
     ARROW, BUTTON, Cell, Column, Drawn, GAP, INDENT, ListEvent, ListState, ROW, ROW_GROUP, SPACE,
@@ -12,8 +11,6 @@ use gpui::{
 use gpui_base::TreeEntry;
 use std::rc::Rc;
 
-/// One row: its folder arrow, its cells, the selection's fill or the faint one of what the window shows, its buttons,
-/// a double click that opens it, and a right click that shows its commands.
 pub(super) fn row(
     entry: &TreeEntry,
     (selected, here): (bool, bool),
@@ -83,7 +80,6 @@ pub(super) fn row(
                     },
                 )
         });
-    // The selection takes the cursor's flat fill in the chosen colour: no shadow, as rows lie flat.
     let state_mark = look::State {
         cursor: selected,
         hovered: here,
@@ -106,8 +102,6 @@ pub(super) fn row(
     let (opened, menu) = (ask.clone(), ask.clone());
     let wanted = look.menu;
     let one_click = look.open_on_click && !is_folder;
-    // The pointer lights the fill while it is anywhere on the row, gap included, so it passes from row to row with
-    // no unlit gap between them.
     let lit = look::hover(p);
     let fill = look::item(fill, name.clone(), state_mark, fills, p.paper, false, p)
         .when(!selected && !here, |f| {
@@ -115,8 +109,6 @@ pub(super) fn row(
         })
         .children(cells)
         .children(buttons(&id, selected, look, ask));
-    // The fill sits inside the row with a gap above and below, so the pointer's and the selection's never touch; the
-    // gap still takes the row's clicks.
     div()
         .id(name.clone())
         .group(ROW_GROUP)
@@ -143,10 +135,8 @@ pub(super) fn row(
         })
 }
 
-/// Asks the list for something of one row.
 type Asker = Rc<dyn Fn(Ask, &mut App)>;
 
-/// What a row asks of its list.
 #[derive(Clone, Copy)]
 enum Ask {
     Open,
@@ -155,7 +145,6 @@ enum Ask {
     Remove,
 }
 
-/// Ask the list in `state` for something of the row `id`: the row is selected first, then the list says so.
 fn asker(state: &Entity<ListState>, id: &SharedString) -> Asker {
     let (weak, id) = (state.downgrade(), id.clone());
     Rc::new(move |ask, cx| {
@@ -172,8 +161,6 @@ fn asker(state: &Entity<ListState>, id: &SharedString) -> Asker {
     })
 }
 
-/// The ⋯ and the × at the end of a row: shown under the pointer, and on the selected row, whose ⋯ marks where
-/// Shift+F10 shows the menu.
 fn buttons(id: &SharedString, selected: bool, look: &Look, ask: Asker) -> Option<gpui::Div> {
     if look.buttons() == 0. {
         return None;
@@ -227,7 +214,6 @@ fn buttons(id: &SharedString, selected: bool, look: &Look, ask: Asker) -> Option
     )
 }
 
-/// A cell's content, cut short with an ellipsis, or its chips cut at the cell's edge.
 fn content(
     cell: &Cell,
     column: &Column,
@@ -235,7 +221,6 @@ fn content(
     selected: bool,
     p: &Palette,
 ) -> impl IntoElement {
-    // A chip on a lit row goes one step darker than the row, so it never sinks into the selection or the hover.
     let chip = match selected {
         true => look::deeper(p.chosen.1, p),
         false => p.hover,

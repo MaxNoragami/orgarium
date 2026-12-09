@@ -1,26 +1,90 @@
-//! The notebooks `config.toml` lists: listing one more, and taking one off.
-use super::registry::{config_file, read_listed_in, set_listed};
+use super::registry::{config_file, set_tabs};
 use gpui::{App, Task};
-use runtime::ListedNotebook;
+use runtime::{ConfigFile, Folder, Query, Sources, Tab};
 use std::path::PathBuf;
 
-/// List `folder` in `config.toml`, then read the config again. The folder with symbolic links resolved, once done.
+pub fn read_tabs() -> Vec<Tab> {
+    read_tabs_in(ConfigFile::user())
+}
+
+pub(super) fn read_tabs_in(file: Option<ConfigFile>) -> Vec<Tab> {
+    let Some(file) = file else {
+        return Vec::new();
+    };
+    let config = match file.load() {
+        Ok(config) => config,
+        Err(e) => {
+            crate::report(e);
+            return Vec::new();
+        }
+    };
+    for problem in &config.problems {
+        crate::report(format!("config.toml: {problem}"));
+    }
+    let tabs = config.tabs.into_iter();
+    tabs.filter_map(|tab| {
+        if let Some(theme) = &tab.look().theme
+            && note_page::theme::named(theme).is_none()
+        {
+            crate::report(format!(
+                "config.toml: {}: theme {theme:?} is not one of {}",
+                label(&tab),
+                note_page::theme::names().join(", ")
+            ));
+        }
+        resolved(tab)
+    })
+    .collect()
+}
+
+fn label(tab: &Tab) -> String {
+    match (tab, &tab.look().name) {
+        (Tab::Notebook { root, .. }, _) => root.display().to_string(),
+        (Tab::View { .. }, Some(name)) => name.clone(),
+        (Tab::View { query, .. }, None) => query.filter.clone().unwrap_or_default(),
+    }
+}
+
+fn resolved(tab: Tab) -> Option<Tab> {
+    let folder = |f: Folder| Folder {
+        notebook: runtime::canonicalize(&f.notebook).unwrap_or(f.notebook),
+        ..f
+    };
+    Some(match tab {
+        Tab::Notebook { root, inbox, look } => Tab::Notebook {
+            root: runtime::canonicalize(&root).ok()?,
+            inbox: inbox.map(folder),
+            look,
+        },
+        Tab::View { query, inbox, look } => Tab::View {
+            query: Query {
+                sources: match query.sources {
+                    Sources::Folders(f) => Sources::Folders(f.into_iter().map(folder).collect()),
+                    Sources::All => Sources::All,
+                },
+                ..query
+            },
+            inbox: inbox.map(folder),
+            look,
+        },
+    })
+}
+
 pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf, String>> {
     let file = config_file(cx);
     let added = runtime::spawn_io(cx, move || {
         let file = file.ok_or("no folder for config.toml")?;
         file.add_notebook(&folder).map_err(|e| e.to_string())?;
         let root = runtime::canonicalize(&folder).map_err(|e| e.to_string())?;
-        Ok::<(PathBuf, Vec<ListedNotebook>), String>((root, read_listed_in(Some(file))))
+        Ok::<(PathBuf, Vec<Tab>), String>((root, read_tabs_in(Some(file))))
     });
     cx.spawn(async move |cx| {
-        let (root, listed) = added.await?;
-        cx.update(|cx| set_listed(listed, cx));
+        let (root, tabs) = added.await?;
+        cx.update(|cx| set_tabs(tabs, cx));
         Ok(root)
     })
 }
 
-/// Take the notebook in `root` off `config.toml`, then read the config again. Its folder stays as it is.
 pub(super) fn unlist(root: PathBuf, cx: &mut App) -> Task<Result<(), String>> {
     edit_config(cx, move |file| file.remove_notebook(&root).map(drop))
 }
@@ -33,11 +97,11 @@ fn edit_config(
     let edited = runtime::spawn_io(cx, move || {
         let file = file.ok_or("no folder for config.toml")?;
         edit(&file).map_err(|e| e.to_string())?;
-        Ok::<_, String>(read_listed_in(Some(file)))
+        Ok::<_, String>(read_tabs_in(Some(file)))
     });
     cx.spawn(async move |cx| {
-        let listed = edited.await?;
-        cx.update(|cx| set_listed(listed, cx));
+        let tabs = edited.await?;
+        cx.update(|cx| set_tabs(tabs, cx));
         Ok(())
     })
 }

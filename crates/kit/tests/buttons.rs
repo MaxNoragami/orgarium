@@ -1,4 +1,3 @@
-//! Filled button sizes, and a button with custom `body` content and a `lit` layer shown on hover.
 mod support;
 use gpui::{
     Context, IntoElement, Modifiers, ParentElement, Render, Styled, TestAppContext, Window, div,

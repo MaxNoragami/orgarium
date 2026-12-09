@@ -1,4 +1,3 @@
-//! The spine's commands: a notebook's tab's menu, on a right click, and the "+" tab that lists one more notebook.
 use super::frame::Frame;
 use gpui::{
     AppContext, Context, Entity, PathPromptOptions, Pixels, Point, SharedString, Subscription,
@@ -8,10 +7,8 @@ use note_page::style;
 use std::path::PathBuf;
 use ui_kit::menu::{Commands, MenuEvent};
 
-/// The commands of a notebook's tab.
 const ITEMS: [&str; 3] = ["Open page", "Show in file manager", "Remove from notebooks"];
 
-/// A tab's menu, open, and the notebook it is for.
 pub(super) struct TabMenu {
     pub menu: Entity<Commands>,
     root: PathBuf,
@@ -19,7 +16,6 @@ pub(super) struct TabMenu {
 }
 
 impl Frame {
-    /// Show the commands of the tab of the notebook at `root`, at `at`.
     pub(super) fn tab_menu(
         &mut self,
         root: PathBuf,
@@ -59,19 +55,18 @@ impl Frame {
         cx.notify();
     }
 
-    /// Take the notebook at `root` off the list; its folder stays. If the window shows its page, Home shows instead.
     fn unlist(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let task = super::notebooks::unlist(root.clone(), cx);
         self.work = Some(cx.spawn_in(window, async move |this, cx| {
             let done = task.await;
             let _ = this.update_in(cx, |f, window, cx| match done {
                 Ok(()) => {
-                    let gone = super::drawer::Book::Folder(root);
-                    if f.on_page() && f.context_book(cx) == gone {
+                    let gone = super::tabs::Key::Notebook(root);
+                    if f.on_page() && f.lit(cx) == gone {
                         f.go_home(window, cx);
                     }
                     if f.drawer.chosen == gone {
-                        f.drawer.chosen = super::drawer::Book::Home;
+                        f.drawer.chosen = super::tabs::Key::Home;
                     }
                     cx.notify();
                 }
@@ -80,7 +75,6 @@ impl Frame {
         }));
     }
 
-    /// The "+" tab: ask the OS for a folder, list it as a notebook, and show its page.
     pub(super) fn add_notebook(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -98,7 +92,6 @@ impl Frame {
         }));
     }
 
-    /// List `folder` as a notebook and show its page.
     pub(super) fn list_folder(
         &mut self,
         folder: PathBuf,

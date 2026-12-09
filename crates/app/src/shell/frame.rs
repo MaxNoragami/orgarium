@@ -1,4 +1,3 @@
-//! A window: its frame and header, Back and Forward through what it showed, and the screen it shows now.
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::doc::{LoadedNote, load_note};
 use super::drawer::Drawer;
@@ -16,14 +15,12 @@ use runtime::CanonicalPath;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-/// What a window shows now.
 pub(super) enum Shown {
     Note(Entity<Shell>),
     Dashboard(Entity<Dashboard>),
     Notebook(Entity<NotebookPage>),
 }
 
-/// How a move enters the trail: one step back or forward, or as a new screen after the one shown.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Move {
     Step(Step),
@@ -32,26 +29,18 @@ pub(super) enum Move {
 
 pub struct Frame {
     pub(super) shown: Shown,
-    /// What the window showed before and after, with the caret to put back in each note.
     pub(super) history: Trail,
-    /// Focus of each header button, in `Control::ALL` order.
     pub(super) controls: Vec<FocusHandle>,
     pending: Option<Task<()>>,
     _shown_events: Vec<Subscription>,
-    /// The tree of the note's notebook, beside the note.
     pub(super) drawer: Drawer,
-    /// A notebook's tab's menu, open.
     pub(super) tab_menu: Option<super::spine_menu::TabMenu>,
-    /// Listing or unlisting a notebook.
     pub(super) work: Option<Task<()>>,
-    /// The sidebar button does something, as of the last frame drawn.
     pub(super) sidebar_works: bool,
-    /// The About card, while open.
     pub(super) about: Option<super::about::Open>,
 }
 
 impl Frame {
-    /// A window showing `loaded`, at `caret` or else where it was left.
     pub fn note(
         loaded: LoadedNote,
         caret: Option<usize>,
@@ -65,7 +54,6 @@ impl Frame {
         frame
     }
 
-    /// A window showing the dashboard.
     pub fn dashboard(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let dashboard = cx.new(|cx| Dashboard::new(window, cx));
         Self::showing(Shown::Dashboard(dashboard), Screen::Dashboard, window, cx)
@@ -103,7 +91,6 @@ impl Frame {
         }
     }
 
-    /// The note the window shows, if it shows one.
     pub fn shell(&self) -> Option<&Entity<Shell>> {
         match &self.shown {
             Shown::Note(shell) => Some(shell),
@@ -118,7 +105,6 @@ impl Frame {
         self.focus_page(window, cx);
     }
 
-    /// Replace what the window shows (e.g. after trashing the open note) without leaving it in history.
     pub(super) fn replace_shown(
         &mut self,
         shown: Shown,
@@ -197,7 +183,6 @@ impl Frame {
         self.open_here(path.clone(), Move::New, None, here, window, cx);
     }
 
-    /// Back or Forward, to whatever the window showed there.
     pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let Some(to) = self.history.next(step).cloned() else {
             return;
@@ -210,12 +195,10 @@ impl Frame {
         }
     }
 
-    /// Home's page, the dashboard, as a new screen after this one.
     pub fn go_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_page(super::drawer::Book::Home, window, cx);
+        self.show_page(super::tabs::Key::Home, window, cx);
     }
 
-    /// Show `to` in place of what the window shows, saving the note there and letting it go first.
     pub(super) fn go(
         &mut self,
         to: Screen,
@@ -238,7 +221,6 @@ impl Frame {
         }));
     }
 
-    /// Show `to`, which was not open, and record the move from `here`.
     fn arrive(
         &mut self,
         to: Screen,
@@ -271,8 +253,6 @@ impl Frame {
         }
     }
 
-    /// Open the note at `path` in place of what the window shows, or bring forward the window that has it. It opens
-    /// at `caret`, else where it was left, and a step to a note that is gone drops it from the trail.
     fn open_here(
         &mut self,
         path: PathBuf,
@@ -338,13 +318,11 @@ impl Frame {
         cx.notify();
     }
 
-    /// Open the note at `path` in place of what the window shows, as a new screen after it.
     pub(super) fn open_note(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let here = self.here(cx);
         self.open_here(path, Move::New, None, here, window, cx);
     }
 
-    /// What the window shows now, as the trail keeps it.
     fn here(&self, cx: &App) -> Screen {
         match &self.shown {
             Shown::Note(shell) => Screen::Note(shell.read(cx).here(cx)),
@@ -353,7 +331,6 @@ impl Frame {
         }
     }
 
-    /// Close the window: a note's is saved first, asking if it does not save. True if it closes now.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match &self.shown {
             Shown::Note(shell) => shell.update(cx, |s, cx| s.request_close(window, cx)),
@@ -365,11 +342,8 @@ impl Frame {
 impl Render for Frame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         ui_kit::Controls::clear(cx);
-        // The window draws in the theme of the book it shows: its notebook's, or the warm one for Home.
-        note_page::theme::set(match self.context_book(cx) {
-            super::drawer::Book::Folder(root) => super::registry::notebook_theme(&root, cx),
-            super::drawer::Book::Home => note_page::theme::Theme::warm(),
-        });
+        let spine = super::tabs::spine(cx);
+        note_page::theme::set(super::tabs::find(&self.lit(cx), &spine).theme(&spine));
         self.sidebar_works = self.sidebar_works(window, cx);
         let body = match &self.shown {
             Shown::Note(shell) => shell.clone().into_any_element(),
@@ -451,7 +425,6 @@ fn open_window(
     .map_err(|e| format!("could not open a window: {e}"))
 }
 
-/// Open a window showing `loaded`, at `caret` or else where it was left.
 pub fn open_note_window(
     loaded: LoadedNote,
     caret: Option<usize>,
@@ -460,12 +433,10 @@ pub fn open_note_window(
     open_window(|window, cx| Frame::note(loaded, caret, window, cx), cx)
 }
 
-/// Open a window showing the dashboard.
 pub fn open_dashboard_window(cx: &mut App) -> Result<(), String> {
     open_window(Frame::dashboard, cx)
 }
 
-/// Bring forward a window that shows the dashboard, or open one.
 pub fn show_dashboard(cx: &mut App) {
     let shows = cx.windows().into_iter().find(|w| {
         w.downcast::<Frame>()

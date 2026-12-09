@@ -1,5 +1,3 @@
-//! How the drawer draws: its header, a part of the window's, over its tree. The sheet it lies on, with its tab, is
-//! drawn by the binder.
 use super::drawer::{DRAWER, INSET};
 use super::drawer_drag::{MIN, PAGE_ROOM, Zone};
 use super::frame::Frame;
@@ -13,7 +11,6 @@ use note_page::style;
 use ui_kit::{Button, Card, Icon};
 
 impl Frame {
-    /// Show in the drawer the columns its `width` has room for.
     fn fit_drawer(&self, width: f32, cx: &mut Context<Self>) {
         if let Some(tree) = self.drawer.tree() {
             tree.update(cx, |t, cx| t.fit(width, cx));
@@ -23,13 +20,11 @@ impl Frame {
         }
     }
 
-    /// The drawer's width as drawn: as kept or dragged, within its least width and the page's room.
     fn drawn_width(&self, window: &Window) -> f32 {
         let room = f32::from(window.viewport_size().width) - WIDTH - PAGE_ROOM;
         self.drawer_width(window).min(room).max(MIN)
     }
 
-    /// The drawer's edge at `left`, to drag its width.
     fn edge(&self, left: f32, inset: f32, cx: &mut Context<Self>) -> AnyElement {
         let (moved, let_go) = (cx.weak_entity(), cx.weak_entity());
         ui_kit::grip(
@@ -45,8 +40,6 @@ impl Frame {
         .into_any_element()
     }
 
-    /// The drawer's header, a part of the window's: the sidebar button, Back and Forward, and the note's name, where
-    /// the page's header has them, then the notebook's page.
     fn drawer_header(&self, floating: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let quiet = ui_kit::Palette {
             ink: style::muted(),
@@ -59,8 +52,6 @@ impl Frame {
                 let book = f.drawer.chosen.clone();
                 f.show_page(book, w, cx)
             }));
-        // Back and Forward land where the page's header has them: the card's inset and border move them, the padding
-        // and height move them back.
         let (pad, height) = match floating {
             true => (8., f32::from(super::chrome::HEADER_HEIGHT) - 2. * INSET),
             false => (8., f32::from(super::chrome::HEADER_HEIGHT)),
@@ -74,7 +65,6 @@ impl Frame {
             .items_center()
             .gap(px(2.))
             .child(self.steps(cx))
-            // The note's name, where the page's header has it: its tab names the notebook.
             .child(
                 div()
                     .flex_1()
@@ -87,7 +77,6 @@ impl Frame {
             .child(page)
     }
 
-    /// The filter, the switch between the list and the tree, and New note and New folder.
     fn drawer_tools(
         &self,
         tree: &Entity<NotebookTree>,
@@ -155,14 +144,12 @@ impl Frame {
             ))
     }
 
-    /// The drawer: its header over its tree, coming in from below or above as the notebook shown changes.
     pub(super) fn drawer_panel(
         &self,
         floating: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // A notebook's drawer: its tools and its tree. Home's: the recent notes.
         let (id, tools, error, view) = match (self.drawer.tree(), self.drawer.home()) {
             (Some(tree), _) => {
                 let t = tree.read(cx);
@@ -234,17 +221,15 @@ impl Frame {
         )
     }
 
-    /// The window under its frame: the spine, then the page with its header, and the drawer docked beside the page
-    /// or floating over it, lying on a sheet that its tab runs into.
     pub(super) fn columns(
         &self,
         body: AnyElement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // Back and Forward sit at one place: in the page's header, or in the drawer's when it is over or beside it.
         let docks = self.docks(window);
         let floats = self.drawer_shown(window) && !docks;
+        self.drawer.drawn.set(self.drawer_shown(window));
         let presence = ui_kit::motion::presence("drawer", floats, window, cx);
         let card = !docks && presence > 0.001;
         let tabs = self.tabs(window, cx);

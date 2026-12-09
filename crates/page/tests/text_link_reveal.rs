@@ -1,4 +1,3 @@
-//! Links and date pills open as their Org text while the caret is in them, on the page: the arrows, clicks, typing, the rows they keep, and the link bar.
 mod common;
 use common::{app, events, open};
 use gpui::{Entity, Modifiers, MouseButton, Pixels, VisualTestContext, px};
@@ -7,13 +6,11 @@ use note_page::TextPage;
 const LINK: &str = "[[https://example.org/a][the site]]";
 const DATE: &str = "<2026-11-28 Sat>";
 
-/// What the page shows of the block at `at`.
 fn shown(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize) -> String {
     cx.run_until_parked();
     view.read_with(cx, |v, _| v.shown_at(at))
 }
 
-/// The caret's offset after each press of `key`, `n` times.
 fn walk(view: &Entity<TextPage>, cx: &mut VisualTestContext, key: &str, n: usize) -> Vec<usize> {
     (0..n)
         .map(|_| {
@@ -23,7 +20,6 @@ fn walk(view: &Entity<TextPage>, cx: &mut VisualTestContext, key: &str, n: usize
         .collect()
 }
 
-/// Whether the caret at `head` is in, or beside, the text `inner` at `start`.
 fn touches(head: usize, start: usize, inner: &str) -> bool {
     start <= head && head <= start + inner.len()
 }
@@ -65,7 +61,6 @@ fn the_arrows_open_a_link_and_a_pill_as_they_reach_them_and_close_them_as_they_l
     }
 }
 
-/// The caret at `letter.end` is drawn at an edge of the letter there or of `letter`, and `letter` selected is highlighted over exactly its box, as the row's clusters place it.
 fn drawn_where_it_is(
     view: &Entity<TextPage>,
     cx: &mut VisualTestContext,
@@ -202,7 +197,6 @@ fn typing_in_an_open_links_label_or_target_keeps_it_open_with_the_caret() {
     assert!(!shown(&view, cx, 0).contains("[["), "leaving closes it");
 }
 
-/// Each block's top and height after the caret goes to `at`.
 fn blocks_at(
     view: &Entity<TextPage>,
     cx: &mut VisualTestContext,
@@ -387,7 +381,6 @@ fn a_link_whose_target_runs_over_lines_opens_on_its_own_rows() {
     }
 }
 
-/// How many blocks laying the page out again looks at after `key` with the caret at `at`.
 fn work_after(view: &Entity<TextPage>, cx: &mut VisualTestContext, at: usize, key: &str) -> usize {
     view.update(cx, |v, cx| v.set_caret(at, cx));
     cx.run_until_parked();

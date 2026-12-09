@@ -6,7 +6,7 @@
 - [[file:./rendering.org][Rendering]] — layout, blocks, fonts, and UI controls.
 - [[file:./org-parity.org][Org parity]] — how closely Orgarium matches Emacs Org.
 - [[file:./org-rules.org][Org rules]] — documented differences from Emacs Org.
-- [[file:./notebooks.org][Notebooks]] — what a notebook is, where settings live, and what spans notebooks.
+- [[file:./notebooks.org][Notebooks]] — what a notebook and a tab are, where new notes go, where settings live, and what spans notebooks.
 - [[file:./testing.org][Testing]] — reference checks, fuzzing, and private note corpora.
 - [[file:./vision.org][Vision]] — planned features for a complete product.
 - Planned work is tracked as GitHub issues.

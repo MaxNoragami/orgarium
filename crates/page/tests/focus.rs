@@ -1,20 +1,15 @@
-//! The keyboard's marks: each shows only after a key, as a thin ring around
-//! a focused button or a fill on the keyboard's item, and goes on a mouse
-//! move. Every mark drawn is checked as painted (docs/rendering.org).
 mod common;
 use common::pick::*;
 use common::{app, marks_on};
 use gpui::{Modifiers, VisualTestContext, point, px};
 use ui_kit::probe::Why;
 
-/// Whether `name` shows the keyboard's mark: a ring when `ring`, else a fill.
 fn keyboard_on(cx: &mut VisualTestContext, name: &str, ring: bool) -> bool {
     marks_on(cx, name)
         .iter()
         .any(|m| m.why == Why::Keyboard && m.ring == ring)
 }
 
-/// Every keyboard mark drawn in the last frame, by item.
 fn keyboard_marks(cx: &mut VisualTestContext) -> Vec<String> {
     common::drawn_marks(cx)
         .into_iter()
@@ -23,8 +18,6 @@ fn keyboard_marks(cx: &mut VisualTestContext) -> Vec<String> {
         .collect()
 }
 
-/// Press and release `key` as the platform sends it, so the window counts
-/// the keyboard as in use; a button clicks on the release.
 fn press(cx: &mut VisualTestContext, key: &str) {
     let keystroke = gpui::Keystroke::parse(key).unwrap();
     cx.simulate_event(gpui::KeyDownEvent {
@@ -36,7 +29,6 @@ fn press(cx: &mut VisualTestContext, key: &str) {
     cx.run_until_parked();
 }
 
-/// Move the pointer to a corner of the window, over nothing.
 fn nudge_mouse(cx: &mut VisualTestContext) {
     cx.simulate_mouse_move(point(px(890.), px(790.)), None, Modifiers::none());
     cx.run_until_parked();
@@ -44,7 +36,6 @@ fn nudge_mouse(cx: &mut VisualTestContext) {
 
 const MEET: &str = "Meet <2026-12-01 Tue 10:00>--<2026-12-01 Tue 11:30> here\n";
 
-/// Tab and Shift+Tab, then the calendar's cursor through a mouse move and a scroll, then the clock, in one picker.
 #[test]
 fn the_calendar_and_clock_marks_show_after_a_key_and_go_on_the_pointer() {
     let mut cx = app();
@@ -60,7 +51,6 @@ fn the_calendar_and_clock_marks_show_after_a_key_and_go_on_the_pointer() {
     assert_eq!(keyboard_marks(cx), vec!["Hour".to_owned()]);
     press(cx, "shift-tab");
     assert_eq!(only(cx, "day-2026-12-01").why, Why::ChosenCursor);
-    // Days after the end are disabled for the start; the cursor's fill is not dimmed with them, and its number reads.
     press(cx, "right");
     let m = only(cx, "day-2026-12-02");
     assert_eq!(m.why, Why::Keyboard);
@@ -98,7 +88,6 @@ fn the_calendar_and_clock_marks_show_after_a_key_and_go_on_the_pointer() {
     assert!(marks_on(cx, "Hour").is_empty());
 }
 
-/// The type dropdown by mouse and by keys, a chosen segment, and the suggested time, in one picker.
 #[test]
 fn a_dropdown_a_segment_and_a_suggested_time_show_the_keyboard_on_their_chosen_items() {
     let mut cx = app();
@@ -119,7 +108,6 @@ fn a_dropdown_a_segment_and_a_suggested_time_show_the_keyboard_on_their_chosen_i
     press(cx, "right");
     let m = only(cx, "repeat-Day");
     assert!(m.why == Why::ChosenCursor && !m.ring, "{m:?}");
-    // Up leaves the segments for the tabs, then the type dropdown.
     press(cx, "up");
     press(cx, "up");
     assert_eq!(only(cx, "kind").why, Why::ChosenCursor);
@@ -129,18 +117,15 @@ fn a_dropdown_a_segment_and_a_suggested_time_show_the_keyboard_on_their_chosen_i
     press(cx, "escape");
     click(cx, "picker-time");
     press(cx, "right");
-    // marks_on checks every mark's text, the suggested minute's included.
     assert_eq!(only(cx, "Minute").why, Why::ChosenCursor);
 }
 
-/// The one mark on `name`, after checking every mark drawn.
 fn only(cx: &mut VisualTestContext, name: &str) -> ui_kit::probe::Mark {
     let marks = marks_on(cx, name);
     assert_eq!(marks.len(), 1, "{name}: {marks:?}");
     marks[0].clone()
 }
 
-/// Scroll the wheel over `name` without moving the pointer there first.
 fn scroll_over(cx: &mut VisualTestContext, name: &'static str) {
     let position = center(cx, name);
     cx.simulate_event(gpui::ScrollWheelEvent {

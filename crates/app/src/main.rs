@@ -1,4 +1,3 @@
-//! Orgarium: open an Org note and edit it.
 // The Windows GUI build opens no console. The console build, on the PATH, starts it.
 #![cfg_attr(
     all(windows, feature = "windows-gui", not(test)),
@@ -20,7 +19,7 @@ use std::path::PathBuf;
 struct PrimaryLock(InstanceGuard);
 impl Global for PrimaryLock {}
 
-/// Print a message on stderr. Unlike `eprintln!`, it cannot panic once the terminal that started the app is gone.
+/// Unlike `eprintln!`, it cannot panic once the terminal is gone.
 pub(crate) fn report(msg: impl std::fmt::Display) {
     report_to(std::io::stderr(), msg);
 }
@@ -34,7 +33,6 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(2);
 }
 
-/// The notes a launch names, resolved. With none, and no `-d`, the launch shows the dashboard.
 fn initial_notes(notes: Vec<PathBuf>) -> Vec<CanonicalPath> {
     notes
         .iter()
@@ -70,7 +68,6 @@ fn main() {
         return report("already running");
     }
     let standalone = std::env::var_os("ORGARIUM_STANDALONE").is_some();
-    // The GUI build has no terminal to give back, so it always runs in the foreground.
     let foreground = launch.foreground || cfg!(all(windows, feature = "windows-gui"));
     if !foreground && !standalone {
         let flags: &[&str] = if daemon { &["-d"] } else { &[] };
@@ -88,7 +85,7 @@ fn main() {
             InstanceRole::Standalone => None,
         }
     };
-    let listed = shell::read_listed();
+    let tabs = shell::read_tabs();
     let (url_tx, url_rx) = async_channel::unbounded::<PathBuf>();
     let status = std::rc::Rc::new(std::cell::Cell::new(0));
     let app = gpui_platform::application();
@@ -100,9 +97,8 @@ fn main() {
     let (watched, failed) = (status.clone(), status.clone());
     app.run(move |cx: &mut App| {
         init(cx);
-        // Render window.prompt with ui_kit::prompt. App tests keep GPUI's test prompts.
         ui_kit::prompt::install(|_| note_page::style::palette(), cx);
-        shell::set_listed(listed, cx);
+        shell::set_tabs(tabs, cx);
         shell::set_recent(recent, cx);
         shell::ui_state::load(cx);
         shell::watch_exit_status(watched, cx);
@@ -170,12 +166,10 @@ fn main() {
     }
 }
 
-/// Focus an existing window already showing `path`, or read the note and notebook root off-thread and open a window.
 pub(crate) fn open_or_focus(path: CanonicalPath, cx: &mut App) {
     open_or_focus_at(path, None, false, cx).detach();
 }
 
-/// Open a note off-thread for launch, IPC, and open-URL events, at `caret` or else where it was left.
 pub(crate) fn open_or_focus_at(
     path: CanonicalPath,
     caret: Option<usize>,
@@ -212,7 +206,6 @@ pub(crate) fn open_or_focus_at(
     })
 }
 
-/// Open a window on the dashboard. False, and reported, if the window does not open.
 fn open_dashboard(cx: &mut App) -> bool {
     match shell::open_dashboard_window(cx) {
         Ok(()) => {
@@ -254,7 +247,7 @@ fn init(cx: &mut App) {
     shell::bind_keys(cx);
 }
 
-/// Convert a `file://` URL or raw filesystem path delivered by macOS `on_open_urls` into a `PathBuf`.
+/// macOS `on_open_urls` delivers a `file://` URL or a raw path.
 pub(crate) fn parse_open_url(raw: &str) -> Option<PathBuf> {
     if let Some(rest) = raw.strip_prefix("file://") {
         let rest = rest.split(['?', '#']).next().unwrap_or(rest);

@@ -1,4 +1,3 @@
-//! The dashboard's recent notes' commands, and a notebook's tab's.
 use super::frame::Frame;
 use super::registry::{recent, set_config_file_for_test, set_recent_file_for_test};
 use super::tests::{app, real, under};
@@ -8,7 +7,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use ui_kit::Controls;
 
-/// A dashboard with two recent notes and a `work` notebook in a test config.
 fn dashboard<'a>(
     app: &'a mut TestAppContext,
     root: &Path,
@@ -29,8 +27,8 @@ fn dashboard<'a>(
         crate::init(cx);
         set_recent_file_for_test(recent, cx);
         set_config_file_for_test(config.clone(), cx);
-        let listed = super::registry::read_listed_in(Some(config.clone()));
-        super::registry::set_listed(listed, cx);
+        let tabs = super::notebooks::read_tabs_in(Some(config.clone()));
+        super::registry::set_tabs(tabs, cx);
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.simulate_resize(size(px(980.), px(760.)));
@@ -54,8 +52,11 @@ fn row(list: &str, path: &Path) -> String {
 }
 
 fn listed(config: &ConfigFile) -> Vec<(PathBuf, Option<String>)> {
-    let notebooks = config.load().unwrap().notebooks;
-    notebooks.into_iter().map(|n| (n.path, n.name)).collect()
+    let tabs = config.load().unwrap().tabs;
+    let notebooks = tabs
+        .iter()
+        .filter_map(|t| Some((t.root()?.to_path_buf(), t.look().name.clone())));
+    notebooks.collect()
 }
 
 fn tab(root: &Path) -> String {

@@ -1,4 +1,3 @@
-//! Deferred placement of the link bar, read from the current frame's layout after `TextElement::prepaint`.
 use super::rows::Spot;
 use super::view::TextPage;
 use gpui::{
@@ -9,12 +8,9 @@ use org_text::Link;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Space between the bar and the text it stands next to.
 const GAP: f32 = 4.;
-/// Margin kept between the bar and the window's edges.
 const MARGIN: f32 = 8.;
 
-/// An element placed in `prepaint` (inside `deferred`) once `TextElement` has laid out the current frame.
 pub(crate) struct Placed {
     view: Entity<TextPage>,
     link: Link,
@@ -122,7 +118,6 @@ impl Element for Placed {
 }
 
 impl TextPage {
-    /// Where the link bar of size `bar` goes in the window, from the current layout: above the link's first row when room exists; else beside the row or below shifted clear of the next row's text so it covers neither.
     pub(crate) fn bar_rect(
         &self,
         link: &Link,
@@ -147,13 +142,11 @@ impl TextPage {
         let max_x = (viewport.width - margin - bar.width).max(margin);
         let clamp_x = |x: Pixels| x.clamp(margin, max_x);
 
-        // 1. Above the link's first row when it fits inside the page.
         let above_y = start_top - px(GAP) - bar.height;
         if above_y >= self.bounds.top() && start_top <= self.bounds.bottom() {
             return Some(Bounds::new(point(clamp_x(start_x), above_y), bar));
         }
 
-        // 2. Beside the link's row (right of its text) when near the top without room above.
         let beside_y =
             (start_bottom - bar.height).clamp(self.bounds.top(), start_top.max(self.bounds.top()));
         if beside_y + bar.height <= self.bounds.bottom() {
@@ -165,7 +158,6 @@ impl TextPage {
             }
         }
 
-        // 3. Below the link (and caret), shifted clear of the next row's text when possible.
         let below_y = end_bottom + px(GAP);
         if below_y > self.bounds.bottom() {
             return None;
@@ -191,7 +183,6 @@ impl TextPage {
         Some(Bounds::new(point(x, y), bar))
     }
 
-    /// Window top and bottom of the drawn row holding `s`.
     fn row_band(&self, s: Spot) -> Option<(Pixels, Pixels)> {
         let b = self
             .layout
@@ -208,7 +199,6 @@ impl TextPage {
         Some((top, top + lh))
     }
 
-    /// Window `(left, right)` spans of every row's drawn text and chips overlapping `[win_top, win_bottom]`.
     fn band_spans(&self, win_top: Pixels, win_bottom: Pixels) -> Vec<(Pixels, Pixels)> {
         let p0 = self.to_page(point(px(0.), win_top)).y;
         let p1 = self.to_page(point(px(0.), win_bottom)).y;

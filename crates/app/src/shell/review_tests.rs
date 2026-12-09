@@ -1,4 +1,3 @@
-//! Focused regression tests for PR #1 review findings (data loss, ownership, reload, the recent notes).
 use super::registry::set_recent_file_for_test;
 use super::tests::{app, cmd, follow, notes, open, real};
 use runtime::test_support::IoPause;
@@ -19,11 +18,9 @@ fn edits_typed_while_navigation_is_saving_are_not_lost() {
     cx.run_until_parked();
     assert!(pause.try_take_started(), "write #1 paused");
 
-    // Type another character while write #1 is in flight!
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("2");
 
-    // Release write #1 -> live flush sees newer revision and queues write #2.
     pause.release();
     cx.run_until_parked();
     assert!(pause.try_take_started(), "write #2 for extra char paused");
@@ -49,7 +46,6 @@ fn edits_typed_while_close_is_saving_reach_disk_before_closing() {
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
 
-    // Pause AFTER disk commit, before result delivery, to test the real result-delivery boundary.
     let pause = IoPause::after_commit();
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("A");
@@ -59,7 +55,6 @@ fn edits_typed_while_close_is_saving_reach_disk_before_closing() {
     assert!(pause.try_take_started(), "write #1 paused after commit");
     assert_eq!(fs::read_to_string(&path).unwrap(), "startA");
 
-    // Type another char between disk commit and UI-thread result delivery.
     cx.simulate_input("B");
     pause.release();
     cx.run_until_parked();
@@ -110,7 +105,6 @@ fn following_link_to_already_open_dirty_note_preserves_dirty_state() {
         (find(&ca), find(&cb))
     });
 
-    // Edit note B in window 2 (leaving it dirty with autosave pending).
     app.update(|cx| {
         let _ = wb.update(cx, |s, _, cx| {
             s.page.update(cx, |p, cx| {
@@ -120,13 +114,11 @@ fn following_link_to_already_open_dirty_note_preserves_dirty_state() {
         });
     });
 
-    // Follow link from window 1 to [[id:target-b]].
     app.update(|cx| {
         let _ = wa.update(cx, |s, w, cx| s.follow("id:target-b", w, cx));
     });
     app.run_until_parked();
 
-    // Window 2 must still be dirty (NOT reset to clean), and window 1 stayed on note A.
     app.update(|cx| {
         let clean_b = super::store(cx).read(cx).is_clean(&cb, cx);
         assert!(
@@ -137,7 +129,6 @@ fn following_link_to_already_open_dirty_note_preserves_dirty_state() {
         assert_eq!(path_a, ca);
     });
 
-    // Autosave for window 2 still fires and persists the edit to disk.
     app.executor().advance_clock(AUTOSAVE_DELAY);
     app.run_until_parked();
     assert!(fs::read_to_string(&b).unwrap().contains("EDITED "));
@@ -187,7 +178,6 @@ fn a_note_listed_twice_and_opened_twice_at_once_opens_one_window() {
     .unwrap();
     assert_eq!(load_recent(&recent_file).unwrap().0.len(), 1);
 
-    // Even concurrent duplicate open_or_focus_at calls must open only one window.
     let ca = CanonicalPath::resolve(&a).unwrap();
     let app = app();
     app.update(|cx| {
@@ -221,7 +211,7 @@ fn two_windows_in_the_same_notebook_share_one_index_and_quit_flushes_both() {
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_listed(vec![super::tests::folder(real(&dir))], cx);
+        super::registry::set_tabs(vec![super::tests::folder(real(&dir))], cx);
         crate::open_or_focus(ca.clone(), cx);
         crate::open_or_focus(cb.clone(), cx);
     });

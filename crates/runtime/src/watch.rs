@@ -1,4 +1,3 @@
-//! A notebook's file watcher: raw events, coalesced over a short window and kept to what the notebook covers.
 use crate::notebook::Notebook;
 use gpui::{AsyncApp, WeakEntity};
 use notebook::{Filter, Scope};
@@ -8,23 +7,19 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Coalescing window for bursts of filesystem events (such as `git checkout`).
 pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(100);
 
-/// Coalesced filesystem notification for a watched notebook.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WatchEvent {
     Changed(Vec<PathBuf>),
     Rescan,
 }
 
-/// Source of raw filesystem events for [`Notebook::open`].
 pub enum WatchSource {
     Os,
     Channel(async_channel::Receiver<notify::Result<Event>>),
 }
 
-/// Start the OS watcher for `scope`: its folder recursively, or a loose note's folder alone.
 pub fn start_os_watcher(
     scope: &Scope,
 ) -> notify::Result<(

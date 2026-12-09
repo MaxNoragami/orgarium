@@ -1,29 +1,20 @@
-//! Emacs in batch mode with the pinned Org, many documents per process.
-//!
-//! A script is called as `emacs -Q --batch -l SCRIPT IN OUT ORG-LISP ORG`.
-//! `IN` holds the documents separated by NUL bytes. The script fails unless
-//! `(org-version)` is `ORG`, and writes to `OUT` Org's version and then one
-//! section per document, all separated by NUL bytes.
+//! Called as `emacs -Q --batch -l SCRIPT IN OUT ORG-LISP ORG`; IN and OUT hold NUL-separated sections.
 use std::borrow::Cow;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
 
-/// The Org release the app matches, as `docs/org-parity.org` explains.
 pub const ORG: &str = "9.8.13";
 
-/// Emacs on `PATH`, with the pinned Org from the `lisp/` folder `ORG_LISP` names.
 #[derive(Clone)]
 pub struct Emacs {
     org_lisp: String,
     private: bool,
 }
 
-/// Held while Emacs runs, so one test binary runs at most two Emacs processes.
 static RUNNING: Mutex<()> = Mutex::new(());
 
 impl Emacs {
-    /// Emacs with the pinned Org, or why it cannot run.
     pub fn find() -> Result<Emacs, String> {
         let org_lisp = std::env::var("ORG_LISP").unwrap_or_default();
         if !Path::new(&org_lisp).join("org.el").is_file() {
@@ -46,13 +37,11 @@ impl Emacs {
         }
     }
 
-    /// Hide subprocess diagnostics that could contain private note text.
     pub fn private(mut self, private: bool) -> Self {
         self.private = private;
         self
     }
 
-    /// Org's version, and what `script` prints for each of `docs`, in order.
     pub fn run(&self, script: &Path, docs: &[&str]) -> (String, Vec<String>) {
         let _one_at_a_time = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
         let half = if docs.len() > 40 {

@@ -1,4 +1,3 @@
-//! Inputs the fuzzer found, read as Org reads them.
 use org_model::BlockKind;
 
 #[test]
@@ -32,7 +31,6 @@ fn a_star_and_a_tab_at_the_margin_ends_a_paragraph() {
     }
 }
 
-/// The drawer right under `* H`, and its properties' keys and values if Org reads it as a property drawer.
 fn drawer_under_heading(body: &str) -> Option<Vec<(String, String)>> {
     let doc = org_syntax::parse(&format!("* H\n{body}"));
     match &doc.blocks.get(1).map(|b| &b.kind) {
@@ -46,7 +44,6 @@ fn drawer_under_heading(body: &str) -> Option<Vec<(String, String)>> {
     }
 }
 
-/// `org-property-drawer-re`: each line is `:KEY:` with no whitespace in the key, at any indentation, then the end of the line or a space and a value.
 #[test]
 fn property_lines_are_read_as_org_property_drawer_re_reads_them() {
     let pairs = |p: &[(&str, &str)]| -> Option<Vec<(String, String)>> {
@@ -95,7 +92,6 @@ fn a_latex_environment_reads_the_same_with_crlf_line_ends() {
     }
 }
 
-/// An angle link keeps its brackets in a table's alignment width.
 #[test]
 fn angle_links_keep_their_brackets_in_table_alignment() {
     let doc = org_syntax::parse("| <https://x> |\n| a |\n");

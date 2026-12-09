@@ -1,4 +1,3 @@
-//! Runtime primitives: resolved paths, off-thread file I/O, per-note state machine, document store, unified notebook watcher/index, the recent notes, the user's config, and single-instance hand-off.
 mod config;
 mod files;
 mod instance;
@@ -16,7 +15,10 @@ mod store;
 pub mod test_support;
 mod watch;
 
-pub use config::{Config, ConfigFile, ListedNotebook};
+pub use config::{
+    Config, ConfigFile, Folder, Look, Nested, Problem, Query, Removal, Sources, Tab, nested,
+    resolve_folder,
+};
 pub use files::{
     check_free, create_folder, create_named_note, create_untitled_note, rename_no_overwrite,
     rewrite_closed_links, rewrite_closed_title, to_trash,

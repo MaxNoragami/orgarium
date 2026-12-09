@@ -1,9 +1,6 @@
-//! Org timestamps: `<2024-11-25 Mon 08:00-09:30 +1w -2d>`, `[…]`, ranges
-//! `<a>--<b>` and diary sexps `<%%(…)>`.
 use chrono::{Datelike, NaiveDate, NaiveTime, Weekday};
 use org_model::{Moment, RepeatKind, Repeater, Timestamp, Unit, Warning, When};
 
-/// Parse a timestamp at the start of `s`. Returns it and its byte length.
 pub fn parse(s: &str) -> Option<(Timestamp, usize)> {
     let (first, len, active) = single(s)?;
     if let Some(rest) = s[len..].strip_prefix("--")
@@ -82,7 +79,6 @@ fn inner_parts(inner: &str, active: bool) -> Option<Timestamp> {
         } else if let Some(w) = warning_token(token) {
             warning = Some(w);
         } else if i == 0 && !token.contains(|c: char| c.is_ascii_digit()) {
-            // Day name; derived from the date when written.
         } else {
             return None;
         }

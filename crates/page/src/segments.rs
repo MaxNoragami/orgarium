@@ -1,4 +1,3 @@
-//! A row's segments: shaped a size and a direction at a time where inline code changes the size, placed in visual order from one bidi reading of the whole line, on one baseline; its graphemes as they place them; and the underlines and strikes drawn across them.
 use super::breaker::Wrap;
 use super::line::{Cluster, Inks, RowText, Segment, Stroke};
 use super::measure::glyphs;
@@ -12,13 +11,11 @@ thread_local! {
     static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many rows and size changes this thread has looked at to shape rows so far (for tests and tools).
 #[cfg(feature = "probes")]
 pub fn row_work() -> usize {
     WORK.with(std::cell::Cell::get)
 }
 
-/// Where the size changes in a line, at the start of each run set at another size than the one before.
 pub(super) fn sizes(runs: &[TextRun], wrap: &Wrap) -> Vec<usize> {
     let mut out = Vec::new();
     let (mut at, mut last) = (0, None);
@@ -32,7 +29,6 @@ pub(super) fn sizes(runs: &[TextRun], wrap: &Wrap) -> Vec<usize> {
     out
 }
 
-/// The bidi level of each byte of a line, read once over the whole line as one paragraph; none for a line with nothing set right to left.
 pub(super) fn levels(line: &str) -> Vec<Level> {
     if line.is_ascii() {
         return Vec::new();
@@ -45,7 +41,6 @@ pub(super) fn levels(line: &str) -> Vec<Level> {
     }
 }
 
-/// A row to shape: its range in the line, whether a soft wrap ends it, where its hung prefix ends and how far left it starts at least, and the line's size changes, bidi levels, and style runs.
 pub(super) struct RowIn<'a> {
     pub range: Range<usize>,
     pub soft: bool,
@@ -53,13 +48,10 @@ pub(super) struct RowIn<'a> {
     pub sizes: &'a [usize],
     pub levels: &'a [Level],
     pub runs: &'a [TextRun],
-    /// Font size of chip-styled pills, centred in the row rather than baseline-aligned.
     pub chip: Option<Pixels>,
-    /// Left edge where this row's text starts, from the block's text column.
     pub start_x: Pixels,
 }
 
-/// The row over `range` of `drawn`: its hung prefix up to `body` if it is the first, starting at least `reach` left of the text; its text up to the ink, in one segment, or where inline code changes the size, in a segment for each size and direction, placed in visual order; all on one baseline.
 pub(super) fn row(
     drawn: &str,
     input: RowIn,
@@ -134,7 +126,6 @@ fn segment(range: Range<usize>, x: Pixels, shaped: ShapedLine, inks: Inks) -> Se
     }
 }
 
-/// Set every segment on the baseline of the tallest: the greatest ascent and descent its shaped glyphs have, fallback faces included. Returns them.
 fn on_one_baseline(segments: &mut [Segment]) -> (Pixels, Pixels) {
     let ascent = segments
         .iter()
@@ -150,7 +141,7 @@ fn on_one_baseline(segments: &mut [Segment]) -> (Pixels, Pixels) {
     (ascent, descent)
 }
 
-/// `range` cut where the size changes and where the bidi level changes, in the order the pieces are drawn left to right: Unicode's rule L2, reversing each run of pieces at or above each odd level down from the highest.
+/// Unicode's rule L2.
 fn visual(range: Range<usize>, cuts: &[usize], levels: &[Level]) -> Vec<Range<usize>> {
     let level = |i: usize| levels.get(i).map_or(0, |l| l.number());
     let mut pieces: Vec<(Range<usize>, u8)> = Vec::new();
@@ -185,7 +176,6 @@ fn visual(range: Range<usize>, cuts: &[usize], levels: &[Level]) -> Vec<Range<us
     pieces.into_iter().map(|p| p.0).collect()
 }
 
-/// The underlines and strikes of `runs` over `range` of the line, each over the text that has the same ones.
 fn strokes(runs: &[TextRun], range: Range<usize>) -> Vec<Stroke> {
     let mut out: Vec<Stroke> = Vec::new();
     let mut at = 0;
@@ -212,7 +202,6 @@ fn strokes(runs: &[TextRun], range: Range<usize>) -> Vec<Stroke> {
     out
 }
 
-/// A row's graphemes in reading order, placed by the glyphs of its `segments`; those in `rest`, the spaces after the ink, take no width. A grapheme is right to left as its segment's text reads on its own, or, where the row is cut into pieces, as `levels` read the whole line.
 fn clusters(
     text: &str,
     segments: &[Segment],
@@ -271,7 +260,6 @@ fn clusters(
     out
 }
 
-/// Where each grapheme of `text` starts, and its length; a byte each in ASCII.
 fn graphemes(text: &str) -> Box<dyn Iterator<Item = (usize, usize)> + '_> {
     if text.is_ascii() {
         Box::new((0..text.len()).map(|i| (i, 1)))
@@ -280,7 +268,6 @@ fn graphemes(text: &str) -> Box<dyn Iterator<Item = (usize, usize)> + '_> {
     }
 }
 
-/// Whether each byte of `text` is set right to left, as the shaper reads `text` on its own.
 fn right_to_left(text: &str) -> Vec<bool> {
     if text.is_ascii() {
         return Vec::new();

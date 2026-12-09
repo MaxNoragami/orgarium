@@ -1,9 +1,8 @@
-//! Links: bracket links, angle links and plain URLs, as `org-element-link-parser` reads them.
+//! As `org-element-link-parser`.
 use crate::closers::{Source, work};
 use crate::inline::{Found, ZWSP, prev_char};
 use org_model::{AtomKind, MarkKind};
 
-/// A bracket link, `[[path]]` or `[[path][label]]`, where links may be.
 pub(crate) fn link(src: &mut Source, i: usize, links: bool) -> Option<Found> {
     if !links {
         return None;
@@ -31,7 +30,7 @@ fn bracket(src: &mut Source, i: usize, close: usize) -> Option<Found> {
     })
 }
 
-/// Ends of the backslash run at `i` as one path element, in `org-link-bracket-re`'s order. Shorter splits of the run reach no new end.
+/// In `org-link-bracket-re`'s order.
 fn escapes(s: &str, i: usize) -> Vec<usize> {
     let b = s.as_bytes();
     if b.get(i) != Some(&b'\\') {
@@ -57,7 +56,7 @@ fn escapes(s: &str, i: usize) -> Vec<usize> {
     out
 }
 
-/// The first `]` closing a path of `s` that `close` accepts, depth first, as `org-link-bracket-re` backtracks. Whether a place can finish a path is path-independent, so failures are kept.
+/// As `org-link-bracket-re` backtracks.
 fn first_close<T>(s: &str, mut close: impl FnMut(usize) -> Option<T>) -> Option<T> {
     let plain = |i: usize| {
         let n = (s.as_bytes()[i..].iter())
@@ -96,7 +95,7 @@ fn first_link(src: &mut Source, at: usize) -> Option<Found> {
     first_close(&whole[at + 2..], |i| bracket(src, at, i + 2))
 }
 
-/// A link path with its escapes undone, as `org-link-unescape` does: each run of backslashes before a bracket or at the end halved.
+/// As `org-link-unescape`.
 pub fn unescape(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     let mut chars = path.char_indices().peekable();
@@ -116,7 +115,7 @@ pub fn unescape(path: &str) -> String {
     out
 }
 
-/// A link path escaped as `org-link-escape` writes it: each run of backslashes before a bracket or at the end doubled, and each bracket escaped.
+/// As `org-link-escape`.
 pub fn escape(path: &str) -> String {
     let mut out = String::with_capacity(path.len() + 4);
     let mut run = 0;
@@ -140,7 +139,7 @@ pub fn escape(path: &str) -> String {
     out
 }
 
-/// A link path over several lines as Org reads it: each line break, with the spaces and tabs around it, one space.
+/// Org reads a line break in a path, with the spaces around it, as one space.
 fn one_line(path: &str) -> String {
     if !path.contains('\n') {
         return path.to_owned();
@@ -158,7 +157,7 @@ fn one_line(path: &str) -> String {
     trimmed.collect::<Vec<_>>().join(" ")
 }
 
-/// Link types a plain link can have: those of Org with `emacs -Q`.
+/// Org's link types under `emacs -Q`.
 const LINK_TYPES: [&str; 24] = [
     "bbdb",
     "bibtex",
@@ -193,7 +192,7 @@ fn link_type(rest: &str) -> Option<&'static str> {
     })
 }
 
-/// An angle link such as `<https://x.org>` or `<http:>`, as `org-link-angle-re` reads it.
+/// As `org-link-angle-re`.
 pub(crate) fn angle(src: &mut Source, i: usize) -> Option<Found> {
     let rest = src.s[i..].strip_prefix('<')?;
     let kind = link_type(rest)?;
@@ -207,7 +206,7 @@ pub(crate) fn angle(src: &mut Source, i: usize) -> Option<Found> {
     })
 }
 
-/// A plain link such as `https://x.org` or `file:a.org`, as `org-link-plain-re` reads it.
+/// As `org-link-plain-re`.
 pub(crate) fn url(src: &mut Source, i: usize) -> Option<Found> {
     let s = src.s;
     if prev_char(s, i).is_some_and(joins_latin_word) {
@@ -223,12 +222,12 @@ pub(crate) fn url(src: &mut Source, i: usize) -> Option<Found> {
     })
 }
 
-/// No `\\<` word start after `c`: a Latin word character or combining mark (`word-combining-categories`), or a C1 control.
+/// Where Emacs's `\\<` sees no word start, per `word-combining-categories`.
 pub(crate) fn joins_latin_word(c: char) -> bool {
     (word(c) && (latin(c) || combining(c))) || ('\u{80}'..='\u{9f}').contains(&c)
 }
 
-/// The blocks Emacs's `char-script-table` gives the script `latin`.
+/// Emacs's `char-script-table` script `latin`.
 fn latin(c: char) -> bool {
     matches!(c as u32,
         0x0..=0x7F | 0xA0..=0x24F | 0x2B0..=0x2E9 | 0x2EC..=0x36F | 0x1AB0..=0x1AFF
@@ -237,7 +236,7 @@ fn latin(c: char) -> bool {
         | 0x1DF00..=0x1DFFF)
 }
 
-/// A character in Emacs's category `^`: a nonspacing mark, or a combining mark for symbols.
+/// Emacs's category `^`.
 fn combining(c: char) -> bool {
     use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
     c.general_category() == GeneralCategory::NonspacingMark
@@ -259,14 +258,13 @@ fn word(c: char) -> bool {
     }
 }
 
-/// A character of a link path that is no space or bracket.
 fn plain_path_char(c: char) -> bool {
     !" \t\n[]()<>".contains(c)
 }
 
 const PATH_STOP: &[u8] = b" \t\n[]()<>";
 
-/// As `org-link-plain-re`: after the last piece but the first that may end a path. Runs are read once for all paths.
+/// As `org-link-plain-re`.
 fn plain_path_end(src: &mut Source, p: usize) -> Option<usize> {
     let s = src.s;
     let run = src.find_any(p, PATH_STOP).unwrap_or(s.len());
@@ -324,7 +322,6 @@ fn ends_path_char(c: char) -> bool {
     ends_path(c.encode_utf8(&mut b))
 }
 
-/// The length of one piece of a link path at the start of `s`: a character, or a bracketed group.
 fn path_unit(s: &str) -> Option<usize> {
     let c = s.chars().next()?;
     if plain_path_char(c) {
@@ -352,7 +349,6 @@ fn path_unit(s: &str) -> Option<usize> {
     }
 }
 
-/// Whether a link path may end with `unit`: a group, `-`, `/`, or a character that is no ASCII punctuation or space.
 fn ends_path(unit: &str) -> bool {
     let c = unit.chars().next().unwrap_or(' ');
     unit.len() > c.len_utf8()

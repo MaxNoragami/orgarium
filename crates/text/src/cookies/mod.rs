@@ -1,4 +1,3 @@
-//! Statistics cookies (`[n/m]`, `[p%]`) for checkboxes and TODO headings, matching Org 9.8.13.
 mod props;
 
 use crate::Note;
@@ -14,8 +13,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 impl TextEditor {
-    /// Edits that update every checkbox statistics cookie in the section (`heading` and `body`),
-    /// respecting `:COOKIE_DATA:` and container scoping as `org-update-checkbox-count` does.
+    /// As `org-update-checkbox-count`.
     pub(crate) fn checkbox_cookie_edits(
         &self,
         heading: Option<usize>,
@@ -38,8 +36,7 @@ impl TextEditor {
         edits
     }
 
-    /// Update TODO statistics cookies on ancestor headings of `h`, matching
-    /// `org-update-parent-todo-statistics`.
+    /// As `org-update-parent-todo-statistics`.
     pub(crate) fn update_todo_cookies(&mut self, h: usize) {
         let Some(ltoggle) = heading_level(self.note.doc(), h) else {
             return;
@@ -94,8 +91,6 @@ impl TextEditor {
     }
 }
 
-/// Scan one container (`blocks` in `note`, offset by `base` in the outer editor text),
-/// emitting edits for every cookie inside it and returning its `(checked, total)` count.
 fn scan_container(
     note: &Note,
     blocks: Range<usize>,
@@ -348,7 +343,6 @@ fn format_cookie(on: usize, all: usize, percent: bool) -> String {
     }
 }
 
-/// Give each of `cookies`, at offsets `base` past the start of `text`, the count `count` where it differs; `heading` is the heading whose tags keep their column.
 fn push_cookies_at(
     text: &str,
     base: usize,

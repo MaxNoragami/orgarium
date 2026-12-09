@@ -1,4 +1,3 @@
-//! Tooltips: a short note shown on hover, where explanations go.
 use crate::{Palette, Probed};
 use gpui::{
     AnyView, App, AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render,
@@ -6,7 +5,6 @@ use gpui::{
 };
 use std::panic::AssertUnwindSafe;
 
-/// The note a tooltip shows.
 pub struct Tip {
     text: SharedString,
     palette: Palette,
@@ -36,7 +34,6 @@ impl Render for Tip {
     }
 }
 
-/// A tooltip builder for `text`, for an element's `.tooltip(…)`.
 pub fn tip(
     text: impl Into<SharedString>,
     palette: Palette,

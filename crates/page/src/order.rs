@@ -1,11 +1,9 @@
-//! The page's rows in order down the page, found from the blocks and the blank lines where they are, so an edit leaves no list of rows to rebuild.
 use super::layout::{Block, Row, TextLayout};
 use super::line::Line;
 use gpui::Pixels;
 use std::ops::Range;
 
 impl TextLayout {
-    /// Where `row` is down the page, and how tall.
     pub fn place_of(&self, row: Row) -> (Pixels, Pixels) {
         #[cfg(feature = "probes")]
         self.looked.set(self.looked.get() + 1);
@@ -18,7 +16,6 @@ impl TextLayout {
         }
     }
 
-    /// The first row of block `k` or of a block below it.
     fn first_in(&self, k: usize) -> Option<Row> {
         let k = k + self.blocks[k..].iter().position(|b| !b.lines.is_empty())?;
         let line = self.blocks[k]
@@ -32,7 +29,6 @@ impl TextLayout {
         })
     }
 
-    /// The last row of block `k` or of a block above it.
     fn last_in(&self, k: usize) -> Option<Row> {
         let k = self.blocks[..=k]
             .iter()
@@ -46,7 +42,6 @@ impl TextLayout {
         })
     }
 
-    /// Of two rows that may be missing, the higher on the page, or with `low`, the lower.
     fn pick(&self, a: Option<Row>, b: Option<Row>, low: bool) -> Option<Row> {
         match (a, b) {
             (Some(a), Some(b)) => {
@@ -57,7 +52,6 @@ impl TextLayout {
         }
     }
 
-    /// The row below `row`.
     pub fn next_row(&self, row: Row) -> Option<Row> {
         let (block, gap) = match row {
             Row::Text { block, line, row } => {
@@ -92,7 +86,6 @@ impl TextLayout {
         self.pick(block, gap, false)
     }
 
-    /// The row above `row`.
     pub fn prev_row(&self, row: Row) -> Option<Row> {
         let (block, gap) = match row {
             Row::Text { block, line, row } => {
@@ -127,7 +120,6 @@ impl TextLayout {
         self.pick(block, gap, true)
     }
 
-    /// The first row whose bottom is at or below `y`.
     pub fn row_from(&self, y: Pixels) -> Option<Row> {
         let k = self.blocks.partition_point(|b| b.top + b.height < y);
         let text = (k..self.blocks.len()).find_map(|k| {
@@ -143,7 +135,6 @@ impl TextLayout {
         self.pick(text, gap, false)
     }
 
-    /// The lines of block `b` with rows that reach into `visible`, each with those rows, found by halving: the rows of a block lie in order down the page.
     pub fn lines_in<'a>(
         &'a self,
         b: &'a Block,
@@ -168,7 +159,6 @@ impl TextLayout {
         })
     }
 
-    /// The first of `0..n` where `past` holds, where it holds from some point on, found by halving; each look counts.
     fn first(&self, n: usize, past: impl Fn(usize) -> bool) -> usize {
         let (mut lo, mut hi) = (0, n);
         while lo < hi {
@@ -184,7 +174,6 @@ impl TextLayout {
         lo
     }
 
-    /// The rows from the first whose bottom is at or below `y` on, down the page, each with its top and height.
     pub fn rows_from(&self, y: Pixels) -> impl Iterator<Item = (Pixels, Pixels, Row)> + '_ {
         std::iter::successors(self.row_from(y), |&r| self.next_row(r)).map(|r| {
             let (top, h) = self.place_of(r);
@@ -192,7 +181,6 @@ impl TextLayout {
         })
     }
 
-    /// The last row of the page.
     pub fn last_row(&self) -> Option<Row> {
         let block = self
             .blocks
@@ -203,7 +191,6 @@ impl TextLayout {
         self.pick(block, gap, true)
     }
 
-    /// Every row top to bottom (for tests and tools).
     pub fn rows(&self) -> Vec<(Pixels, Pixels, Row)> {
         self.rows_from(Pixels::MIN).collect()
     }

@@ -1,4 +1,3 @@
-//! The heading keys' commands: each is one undo step, finds its heading from the caret, and puts the caret where its control edits.
 use org_model::Moment;
 use org_text::{Selection, TextEditor};
 
@@ -129,7 +128,6 @@ fn a_toggle_that_changes_nothing_takes_no_undo_step() {
     assert_eq!(e.text(), "- [X] p\n  - [X] a\n  - [X] b\nend\n!");
 }
 
-/// The least time to tick the last box of a list of `n` items, each with a cookie that counts again, under a heading with a cookie.
 fn tick_time(n: usize) -> std::time::Duration {
     let mut text = String::from("* h [/] [%]\n");
     for k in 0..n {

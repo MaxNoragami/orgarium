@@ -1,4 +1,3 @@
-//! Keys for a heading's state, priority, tags, dates, and level, for the checkbox at the caret, and Page Up and Page Down.
 use super::rows::Spot;
 use super::view::TextPage;
 use crate::picker::{PickTarget, today};
@@ -7,7 +6,6 @@ use gpui::{Context, InteractiveElement, Window, point, px};
 use org_model::{BlockKind, Moment, PlanningKind, Timestamp, When};
 use org_text::{TextEditor, Widget};
 
-/// The clock as a moment, for `CLOSED:`.
 pub(crate) fn now() -> Moment {
     let now = chrono::Local::now().naive_local();
     Moment {
@@ -17,7 +15,6 @@ pub(crate) fn now() -> Moment {
     }
 }
 
-/// Today as a new date: active, with no time.
 fn new_stamp() -> Timestamp {
     Timestamp {
         active: true,
@@ -38,7 +35,6 @@ fn bind<A: gpui::Action>(el: gpui::Div, cx: &mut Context<TextPage>, f: Handler) 
 }
 
 impl TextPage {
-    /// The heading keys, the checkbox key, and Page Up and Page Down.
     pub(crate) fn command_keys(el: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         use PlanningKind::{Deadline, Scheduled};
         let el = bind::<CycleTodo>(el, cx, |v, _, c| {
@@ -64,14 +60,12 @@ impl TextPage {
         bind::<SelectPageDown>(el, cx, |v, _, c| v.page(true, true, c))
     }
 
-    /// Run `f` on the heading the caret is under, as one edit.
     fn on_heading(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut TextEditor, usize)) {
         if let Some(h) = self.editor.heading_at_caret() {
             self.edit_at_caret(cx, |e| f(e, h));
         }
     }
 
-    /// A priority key: pressed again with no other key or mouse press between, as the keystrokes observed count them, a heading without a priority goes to the lowest or highest, as Org's repeated command does.
     fn priority_key(&mut self, up: bool, cx: &mut Context<Self>) {
         let again = self
             .last_priority_key
@@ -80,7 +74,6 @@ impl TextPage {
         self.last_priority_key = Some((up, self.inputs));
     }
 
-    /// One level deeper or higher for the heading on the caret's line, or its subtree; false off a heading line.
     pub(crate) fn shift_level(
         &mut self,
         demote: bool,
@@ -94,7 +87,6 @@ impl TextPage {
         true
     }
 
-    /// The tags of the heading the caret is under, open as text with the caret in the last one, as a click on a tag opens them.
     fn edit_tags(&mut self, cx: &mut Context<Self>) {
         if self.has_overlay() {
             return;
@@ -108,7 +100,6 @@ impl TextPage {
         }
     }
 
-    /// On a heading's line or its planning line, open its scheduled date or deadline in the picker, a new one if it has none; elsewhere insert a date at the caret.
     fn pick_planning(&mut self, kind: PlanningKind, window: &mut Window, cx: &mut Context<Self>) {
         if self.has_overlay() {
             return;
@@ -135,7 +126,6 @@ impl TextPage {
         self.open_picker(target, existing.unwrap_or_else(new_stamp), window, cx);
     }
 
-    /// Insert a date at the caret through the picker: Done writes it, Escape writes nothing. In or beside a date or a planning item, open that date in the picker.
     fn insert_date(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.has_overlay() {
             return;
@@ -167,7 +157,6 @@ impl TextPage {
         self.open_picker(target, stamp, window, cx);
     }
 
-    /// Page Up and Page Down: the caret a page up or down at its column, and the page scrolled with it.
     fn page(&mut self, down: bool, extend: bool, cx: &mut Context<Self>) {
         let Some((p, h)) = self.layout.caret_at(self.head()) else {
             return;

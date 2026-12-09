@@ -1,4 +1,3 @@
-//! Labels against icons, over every button a session draws: the header, the link bar and field, the date picker's views and type list, and the state, priority, and edit menus.
 use super::Shell;
 use super::tests::{app, cmd, open, real};
 use gpui::{Entity, Modifiers, MouseButton, VisualTestContext, px};
@@ -7,17 +6,14 @@ use ui_kit::probe::Labels;
 
 const NOTE: &str = "* TODO [#A] Task :t:\nDEADLINE: <2026-11-28 Sat 10:00>\nGo [[id:b][to b]] on <2026-12-01 Tue>.\n";
 
-/// The most words a visible label has: "a few words at most", such as "Add end date".
 const FEW: usize = 3;
 
-/// What the session drew: each button's labels, and for each icon alone, the tooltip shown with the pointer resting on it.
 #[derive(Default)]
 struct Seen {
     labels: BTreeMap<String, Labels>,
     tips: BTreeMap<String, Option<String>>,
 }
 
-/// Where the pointer waits between buttons: on the page, under every popover.
 const AWAY: gpui::Point<gpui::Pixels> = gpui::point(px(450.), px(790.));
 
 fn rest(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
@@ -35,7 +31,6 @@ fn tooltip(cx: &mut VisualTestContext) -> Option<String> {
     })
 }
 
-/// Rests the pointer on each icon alone not tried yet and keeps the tooltip GPUI shows.
 fn collect(cx: &mut VisualTestContext, seen: &mut Seen) {
     cx.run_until_parked();
     let drawn: Vec<(String, Labels, gpui::Bounds<gpui::Pixels>)> = cx.update(|_, cx| {
@@ -81,13 +76,11 @@ fn point(
     page.read_with(cx, |p, _| p.point_of(at)).expect("drawn")
 }
 
-/// The words of a label: runs of letters; a value such as a date's numbers is no word.
 fn words(text: &str) -> usize {
     let split = text.split(|c: char| !c.is_alphabetic());
     split.filter(|w| !w.is_empty()).count()
 }
 
-/// A note's title in the link list is the note's own text, not a label.
 fn problems(seen: &Seen) -> Vec<String> {
     let mut out = Vec::new();
     for (name, l) in &seen.labels {

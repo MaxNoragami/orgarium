@@ -1,4 +1,3 @@
-//! The modal card: what closes it, what doesn't, and Tab cycling among its stops.
 mod support;
 use gpui::{
     Context, Entity, FocusHandle, IntoElement, Modifiers, ParentElement, Render, Styled,
@@ -39,7 +38,6 @@ impl Render for Harness {
     }
 }
 
-/// A new window with the modal open and its first stop focused.
 fn open(cx: &mut TestAppContext) -> (Entity<Harness>, VisualTestContext) {
     cx.update(ui_kit::bind_keys);
     let (h, vcx) = cx.add_window_view(|_, cx| Harness {

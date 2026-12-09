@@ -1,16 +1,13 @@
-//! How the app writes a folder, a notebook, and a time for a person to read.
 use chrono::{DateTime, Local};
 use std::collections::HashMap;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::time::SystemTime;
 
-/// The user's home folder, if the OS names one.
 pub(super) fn home() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
     (!home.is_empty()).then(|| PathBuf::from(home))
 }
 
-/// `dir` under the home folder as `~`.
 pub(super) fn folder(dir: &Path, home: Option<&Path>) -> String {
     let full = dir.to_string_lossy().into_owned();
     match home.map(|h| dir.strip_prefix(h)) {
@@ -23,7 +20,6 @@ pub(super) fn folder(dir: &Path, home: Option<&Path>) -> String {
     }
 }
 
-/// A notebook's name: the one the config gives it, else its folder's, and Home for the home folder.
 pub(super) fn notebook(
     root: &Path,
     names: &HashMap<PathBuf, String>,
@@ -39,8 +35,6 @@ pub(super) fn notebook(
     name.unwrap_or_else(|| folder(root, home))
 }
 
-/// When a file changed, as short as it can be next to `now`: the time today, Yesterday, the day this year, else
-/// the day and the year.
 pub(super) fn modified(time: SystemTime, now: DateTime<Local>) -> String {
     let at: DateTime<Local> = time.into();
     let (day, today) = (at.date_naive(), now.date_naive());
@@ -55,7 +49,6 @@ pub(super) fn modified(time: SystemTime, now: DateTime<Local>) -> String {
     }
 }
 
-/// Why the note at `path` would not open, by its name: gone, or what the OS said.
 pub(super) fn open_error(path: &Path, e: &std::io::Error) -> String {
     let name = path
         .file_stem()

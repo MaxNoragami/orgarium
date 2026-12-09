@@ -1,4 +1,3 @@
-//! Shared by the kit's tests: a palette, and helpers to find, click, and press what a window drew.
 #![allow(dead_code)]
 use gpui::{
     Bounds, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, VisualTestContext, hsla,
@@ -23,7 +22,6 @@ pub fn palette() -> Palette {
     }
 }
 
-/// Where `name` was drawn in the last frame.
 pub fn bounds(cx: &mut VisualTestContext, name: &str) -> Option<Bounds<Pixels>> {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -40,7 +38,6 @@ pub fn click(cx: &mut VisualTestContext, name: &str) {
     cx.run_until_parked();
 }
 
-/// Press and release `key`: a focused button acts when the key comes up.
 pub fn press(cx: &mut VisualTestContext, key: &str) {
     let keystroke = Keystroke::parse(key).unwrap();
     cx.simulate_event(KeyDownEvent {
