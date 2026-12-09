@@ -56,7 +56,7 @@ pub(super) fn row(
             });
             let name = || named(list, format!("row-{id}-{i}"));
             let shown = match (i, &editing) {
-                (0, Some(field)) => crate::field::in_place(field, p).into_any_element(),
+                (0, Some(field)) => crate::prompt_field(field, p).into_any_element(),
                 _ => content(cell, c, name, selected, p).into_any_element(),
             };
             sized(div(), c, 0.)

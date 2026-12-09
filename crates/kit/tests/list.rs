@@ -230,8 +230,15 @@ fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAp
     let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
     let edit = |h: &Entity<Harness>, cx: &mut VisualTestContext| {
         h.update_in(cx, |h, window, cx| {
-            h.list
-                .update(cx, |l, cx| l.edit("a".into(), "Old", window, cx))
+            h.list.update(cx, |l, cx| {
+                l.edit(
+                    "a".into(),
+                    "Old",
+                    ui_kit::Hint::new("Name", "rename", "keep"),
+                    window,
+                    cx,
+                )
+            })
         });
         cx.run_until_parked();
     };
