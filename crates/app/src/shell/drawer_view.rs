@@ -245,6 +245,7 @@ impl Frame {
         // Back and Forward sit at one place: in the page's header, or in the drawer's when it is over or beside it.
         let docks = self.docks(window);
         let floats = self.drawer_shown(window) && !docks;
+        self.drawer.drawn.set(self.drawer_shown(window));
         let presence = ui_kit::motion::presence("drawer", floats, window, cx);
         let card = !docks && presence > 0.001;
         let tabs = self.tabs(window, cx);
