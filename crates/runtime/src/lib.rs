@@ -16,7 +16,10 @@ mod store;
 pub mod test_support;
 mod watch;
 
-pub use config::{Config, ConfigFile, ListedNotebook, Nested, nested, resolve_folder};
+pub use config::{
+    Config, ConfigFile, Folder, ListedNotebook, Look, Nested, Problem, Query, Removal, Sources,
+    Tab, nested, resolve_folder,
+};
 pub use files::{
     check_free, create_folder, create_named_note, create_untitled_note, rename_no_overwrite,
     rewrite_closed_links, rewrite_closed_title, to_trash,

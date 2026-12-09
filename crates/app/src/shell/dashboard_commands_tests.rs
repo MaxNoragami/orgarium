@@ -54,7 +54,7 @@ fn row(list: &str, path: &Path) -> String {
 }
 
 fn listed(config: &ConfigFile) -> Vec<(PathBuf, Option<String>)> {
-    let notebooks = config.load().unwrap().notebooks;
+    let notebooks = config.load().unwrap().notebooks();
     notebooks.into_iter().map(|n| (n.path, n.name)).collect()
 }
 
