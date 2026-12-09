@@ -28,6 +28,7 @@ pub enum NotebookEvent {
     Open(PathBuf),
     /// A row's menu or in-place rename opened (`true`) or finished (`false`), locking or unlocking a floating drawer.
     Lock(bool),
+    Unnamed,
 }
 
 /// What a column shows.
@@ -297,8 +298,12 @@ impl NotebookTree {
                 cx.emit(NotebookEvent::Lock(false));
             }
             ListEvent::EditCancelled => {
+                let naming = self.pending_new_note.is_some();
                 self.cancel_pending_new_note(cx);
                 cx.emit(NotebookEvent::Lock(false));
+                if naming {
+                    cx.emit(NotebookEvent::Unnamed);
+                }
             }
             ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), cx),
         }

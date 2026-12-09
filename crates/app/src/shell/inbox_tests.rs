@@ -1,4 +1,5 @@
 use super::frame::{Frame, Shown};
+use super::history::Step;
 use super::notebook_page_tests::notebook;
 use super::tabs::Key;
 use super::tests::{app, cmd, real, under};
@@ -67,6 +68,20 @@ fn naming(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<(&'static
     })
 }
 
+fn screen(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> (String, bool) {
+    frame.read_with(cx, |f, cx| {
+        let name = match &f.shown {
+            Shown::Dashboard(_) => "Home".to_owned(),
+            Shown::Notebook(p) => match &p.read(cx).tab {
+                Key::Notebook(root) => root.file_name().unwrap().to_string_lossy().into_owned(),
+                _ => "Inbox".to_owned(),
+            },
+            Shown::Note(shell) => shell.read(cx).name(),
+        };
+        (name, f.history.can(Step::Forward))
+    })
+}
+
 #[test]
 fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
     let cases = [
@@ -76,7 +91,7 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             980.,
             "inbox",
             ("page", "Inbox", false),
-            "Inbox",
+            ("Inbox", "Home"),
         ),
         (
             Some("new"),
@@ -84,7 +99,7 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             980.,
             "inbox",
             ("page", "Inbox", false),
-            "Inbox",
+            ("Inbox", "Home"),
         ),
         (
             None,
@@ -92,7 +107,7 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             980.,
             "inbox",
             ("page", "Inbox", false),
-            "Inbox",
+            ("Inbox", "Inbox"),
         ),
         (
             None,
@@ -100,7 +115,7 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             980.,
             "",
             ("page", "work", false),
-            "work",
+            ("work", "work"),
         ),
         (
             Some("new"),
@@ -108,7 +123,7 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             980.,
             "new",
             ("page", "work", false),
-            "work",
+            ("work", "work"),
         ),
         (
             Some("new"),
@@ -116,16 +131,23 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             980.,
             "new",
             ("drawer", "work", false),
-            "work",
+            ("work", "plan"),
         ),
-        (None, At::Pinned, 980., "", ("drawer", "work", true), "work"),
+        (
+            None,
+            At::Pinned,
+            980.,
+            "",
+            ("drawer", "work", true),
+            ("work", "plan"),
+        ),
         (
             Some("new"),
             At::Pinned,
             500.,
             "new",
             ("drawer", "work", false),
-            "work",
+            ("work", "plan"),
         ),
         (
             None,
@@ -133,7 +155,7 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             980.,
             "inbox",
             ("drawer", "Inbox", false),
-            "Inbox",
+            ("Inbox", "plan"),
         ),
         (
             None,
@@ -141,10 +163,10 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             500.,
             "inbox",
             ("page", "Inbox", false),
-            "Inbox",
+            ("Inbox", "Home"),
         ),
     ];
-    for (own, at, width, into, (named, named_tab, docked), lit) in cases {
+    for (own, at, width, into, (named, named_tab, docked), (lit, back)) in cases {
         let dir = tempfile::tempdir().unwrap();
         let work = runtime::canonicalize(&notebook(&real(&dir))).unwrap();
         let inbox = own.map(|d| runtime::Folder {
@@ -181,6 +203,7 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert_eq!(naming(&frame, cx), None, "{case}");
+        assert_eq!(screen(&frame, cx), (back.to_owned(), false), "{case}");
         let inbox_made = !into.is_empty() && under(&work, into).exists();
         assert!(!made.exists() && !inbox_made, "{case}");
         let want = key(lit);
@@ -197,6 +220,9 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
         assert_eq!(shown, made, "{case}");
         assert_eq!(key, want, "{case}");
         assert_eq!(caret, "#+title: Idea\n".len(), "{case}");
+        cx.update(|window, cx| frame.update(cx, |f, cx| f.step(Step::Back, window, cx)));
+        cx.run_until_parked();
+        assert_eq!(screen(&frame, cx).0, back, "{case}");
         cx.update(|window, cx| {
             frame.update(cx, |f, cx| {
                 f.tab_menu(Key::Inbox, Default::default(), window, cx)

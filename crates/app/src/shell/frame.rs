@@ -28,6 +28,7 @@ pub(super) enum Shown {
 pub(super) enum Move {
     Step(Step),
     New,
+    Instead,
 }
 
 pub struct Frame {
@@ -48,6 +49,7 @@ pub struct Frame {
     pub(super) sidebar_works: bool,
     /// The About card, while open.
     pub(super) about: Option<super::about::Open>,
+    pub(super) passing: bool,
 }
 
 impl Frame {
@@ -83,6 +85,7 @@ impl Frame {
             work: None,
             sidebar_works: true,
             about: None,
+            passing: false,
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -112,6 +115,7 @@ impl Frame {
     }
 
     fn show(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
+        self.passing = false;
         self._shown_events = Self::listen(&shown, window, cx);
         self.shown = shown;
         self.sync_drawer(window, cx);
@@ -190,6 +194,9 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if *event == NotebookEvent::Unnamed {
+            return self.step_back_from_passing(window, cx);
+        }
         let (NotebookEvent::Open(path), Shown::Notebook(page)) = (event, &self.shown) else {
             return;
         };
@@ -268,6 +275,7 @@ impl Frame {
         match how {
             Move::Step(step) => self.history.stepped(step, here),
             Move::New => self.history.followed(here, to),
+            Move::Instead => self.history.replace_current(to),
         }
     }
 
@@ -340,8 +348,12 @@ impl Frame {
 
     /// Open the note at `path` in place of what the window shows, as a new screen after it.
     pub(super) fn open_note(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let how = match std::mem::take(&mut self.passing) {
+            true => Move::Instead,
+            false => Move::New,
+        };
         let here = self.here(cx);
-        self.open_here(path, Move::New, None, here, window, cx);
+        self.open_here(path, how, None, here, window, cx);
     }
 
     /// What the window shows now, as the trail keeps it.
