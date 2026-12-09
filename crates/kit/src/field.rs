@@ -45,6 +45,21 @@ pub fn field(
         .child(Input::new(state))
 }
 
+pub fn title_field(
+    state: &Entity<InputState>,
+    p: &Palette,
+    size: f32,
+    cx: &mut App,
+) -> impl IntoElement {
+    apply_style(state, p, cx);
+    div()
+        .w_full()
+        .font_family(p.font)
+        .text_size(px(size))
+        .text_color(p.ink)
+        .child(Input::new(state))
+}
+
 /// How far a name typed in place sits in from its ring: the ring's 1 px and this make the text stay where it was.
 const IN_PLACE_PAD: f32 = 3.;
 

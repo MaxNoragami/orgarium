@@ -18,6 +18,7 @@ pub enum Icon {
     FolderOpen,
     FolderPlus,
     House,
+    Inbox,
     List,
     ListTree,
     Maximize,
@@ -33,7 +34,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 25] = [
+    pub const ALL: [Icon; 26] = [
         Icon::Check,
         Icon::ChevronDown,
         Icon::ChevronLeft,
@@ -47,6 +48,7 @@ impl Icon {
         Icon::FolderOpen,
         Icon::FolderPlus,
         Icon::House,
+        Icon::Inbox,
         Icon::List,
         Icon::ListTree,
         Icon::Maximize,
@@ -77,6 +79,7 @@ impl Icon {
             Icon::FolderOpen => include_bytes!("../icons/folder-open.svg"),
             Icon::FolderPlus => include_bytes!("../icons/folder-plus.svg"),
             Icon::House => include_bytes!("../icons/house.svg"),
+            Icon::Inbox => include_bytes!("../icons/inbox.svg"),
             Icon::List => include_bytes!("../icons/list.svg"),
             Icon::ListTree => include_bytes!("../icons/list-tree.svg"),
             Icon::Maximize => include_bytes!("../icons/maximize-2.svg"),
