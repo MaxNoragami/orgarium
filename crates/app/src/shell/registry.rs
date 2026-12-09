@@ -20,7 +20,7 @@ impl Global for Store {}
 #[derive(Default)]
 pub(super) struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
-    /// The tabs `config.toml` lists, with symbolic links resolved.
+    /// With symbolic links resolved.
     tabs: Arc<Vec<runtime::Tab>>,
     /// The config the app edits: the user's, unless a test gives another.
     config: Option<ConfigFile>,
@@ -151,7 +151,6 @@ pub(super) fn config_tabs(cx: &App) -> Arc<Vec<runtime::Tab>> {
         .unwrap_or_default()
 }
 
-/// The notebooks the app tracks: the roots of the notebook tabs.
 pub(super) fn roots(cx: &App) -> Vec<PathBuf> {
     let tabs = config_tabs(cx);
     tabs.iter()
@@ -173,7 +172,6 @@ pub(super) fn set_config_file_for_test(file: ConfigFile, cx: &mut App) {
     }
 }
 
-/// The names the config gives notebooks, by folder.
 pub(super) fn names(cx: &App) -> HashMap<PathBuf, String> {
     let tabs = config_tabs(cx);
     let named = tabs

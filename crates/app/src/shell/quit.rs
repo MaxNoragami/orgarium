@@ -5,7 +5,7 @@ use runtime::{CanonicalPath, QuitSignal, SaveError};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Keep every open note's caret, and write the recent notes. Done once the list is on disk.
+/// Done once the list is on disk.
 fn flush_recent(cx: &mut App) -> Option<Task<()>> {
     for (_, shell) in live_shells(None, cx) {
         let (path, caret) = (shell.read(cx).path.clone(), shell.read(cx).caret(cx));
@@ -17,14 +17,11 @@ fn flush_recent(cx: &mut App) -> Option<Task<()>> {
     n.recent_writer.as_mut().map(|w| w.flush(list, &bg))
 }
 
-/// Who answers when a note does not save while leaving.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Ask {
-    /// A dialog in the note's window.
     Window,
-    /// The dialog, with a line in the terminal that sent Ctrl-C.
+    /// Also a line in the terminal that sent Ctrl-C.
     WindowAndTerminal,
-    /// Nobody: the note stays unsaved.
     Nobody,
 }
 
@@ -115,7 +112,6 @@ async fn choose(path: &CanonicalPath, err: &SaveError, ask: Ask, cx: &mut AsyncA
 struct ExitStatus(Rc<Cell<i32>>);
 impl Global for ExitStatus {}
 
-/// Report the exit status into `cell`, which `main` reads once the app stops running.
 pub fn watch_exit_status(cell: Rc<Cell<i32>>, cx: &mut App) {
     cx.set_global(ExitStatus(cell));
 }
@@ -136,7 +132,6 @@ fn finish_quit(status: i32, cx: &mut App) {
     cx.quit();
 }
 
-/// Quit: close overlays, save every open note (asking about any that does not save), write the recent notes, and exit.
 pub fn request_quit(cx: &mut App) {
     start_quit(Ask::Window, 0, cx);
 }

@@ -45,7 +45,7 @@ pub(super) struct Drawer {
     home: Option<Entity<Dashboard>>,
     /// What it shows: the book of what the window shows, or the one whose tab was clicked.
     pub chosen: Key,
-    /// The note opened from the drawer last, and the tab the drawer showed then.
+    /// The note opened from the drawer last, and the tab it was opened from.
     pub from: Option<(PathBuf, Key)>,
     /// Shown floating over the page.
     pub open: bool,
@@ -132,7 +132,6 @@ impl Drawer {
 }
 
 impl Frame {
-    /// The tab lit for what the window shows: the note's, or the page's.
     pub(super) fn lit(&self, cx: &gpui::App) -> Key {
         let spine = tabs::spine(cx);
         let tab = match &self.shown {

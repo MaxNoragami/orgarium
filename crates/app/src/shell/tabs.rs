@@ -5,8 +5,7 @@ use note_page::theme::{self, Theme};
 use runtime::{Look, Sources};
 use std::path::{Path, PathBuf};
 
-/// Which tab, whatever its name and theme. A view is known by its place in the config until it has an identity of
-/// its own.
+/// A view is known by its place in the config until it has an identity of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Key {
     Home,

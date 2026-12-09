@@ -80,7 +80,6 @@ impl Folder {
 }
 
 impl Tab {
-    /// The notebook a notebook's tab shows.
     pub fn root(&self) -> Option<&Path> {
         match self {
             Tab::Notebook { root, .. } => Some(root),
@@ -109,7 +108,6 @@ impl Tab {
 }
 
 impl Config {
-    /// The roots of the notebook tabs, in order.
     pub fn notebooks(&self) -> impl Iterator<Item = &Path> {
         self.tabs.iter().filter_map(Tab::root)
     }
