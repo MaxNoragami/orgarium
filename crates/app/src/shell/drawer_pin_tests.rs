@@ -25,7 +25,6 @@ fn let_go(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// The note the window shows, if it shows one.
 fn note(cx: &mut VisualTestContext) -> Option<PathBuf> {
     frame(cx).read_with(cx, |f: &Frame, cx| {
         Some(f.shell()?.read(cx).path.as_path().to_path_buf())
@@ -209,7 +208,6 @@ fn pinned_tabs_move_between_the_notes_their_notebooks_were_left_on_and_the_lit_t
     assert_eq!(drawer(cx), (true, true), "with the drawer beside it");
 }
 
-/// Which way the drawer's list comes in: from below, from above, or in place.
 fn rise(cx: &mut VisualTestContext) -> Ordering {
     frame(cx).read_with(cx, |f: &Frame, _| f.drawer.rise.total_cmp(&0.))
 }

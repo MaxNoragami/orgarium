@@ -47,7 +47,6 @@ pub(super) struct Drawer {
     pub chosen: Key,
     /// The note opened from the drawer last, and the tab it was opened from.
     pub from: Option<(PathBuf, Key)>,
-    /// The notebooks last left showing a note, not their page.
     left_on_note: HashSet<Key>,
     /// Shown floating over the page.
     pub open: bool,
@@ -72,10 +71,8 @@ pub(super) struct Drawer {
     pub spine: Area,
     pub button: Area,
     pub(super) hover: Option<Task<()>>,
-    /// Which way the tree comes in when the book shown changes: from below, or from above if negative; in place,
-    /// fading, when it comes back on the same book.
+    /// Which way the tree comes in when the book shown changes: from below, or from above if negative.
     pub rise: f32,
-    /// Whether the drawer was drawn last frame.
     pub drawn: Cell<bool>,
     pub focus: FocusHandle,
     _events: Vec<Subscription>,
