@@ -36,7 +36,6 @@ impl Rng {
     }
 }
 
-/// `FUZZ_SEED`, or 0.
 pub(crate) fn fuzz_seed() -> u64 {
     std::env::var("FUZZ_SEED")
         .ok()
