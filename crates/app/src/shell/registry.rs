@@ -159,7 +159,6 @@ pub(super) fn roots(cx: &App) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The config the app edits.
 pub(super) fn config_file(cx: &App) -> Option<ConfigFile> {
     let given = cx.try_global::<Notebooks>().and_then(|n| n.config.clone());
     given.or_else(ConfigFile::user)

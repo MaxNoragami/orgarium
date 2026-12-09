@@ -142,7 +142,6 @@ pub(super) enum Arrival {
 }
 
 impl Shell {
-    /// The note's displayed title (`#+title:` if present, else the file's stem).
     pub(super) fn title(&self, cx: &gpui::App) -> String {
         notebook::title(self.page.read(cx).editor.note.doc(), self.path.as_path())
     }
@@ -159,7 +158,6 @@ impl Render for Shell {
     }
 }
 
-/// The keys of the header and the drawer.
 pub fn bind_keys(cx: &mut gpui::App) {
     header::bind_keys(cx);
     cx.bind_keys([gpui::KeyBinding::new(

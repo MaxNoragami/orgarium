@@ -71,7 +71,6 @@ pub fn mark(side: f32, wires: Hsla, letter: Hsla) -> Div {
         .child(layer(MARK_LETTER, letter))
 }
 
-/// One SVG layer filling its parent, in `color`.
 fn layer(bytes: &[u8], color: Hsla) -> impl IntoElement {
     svg()
         .data(bytes)

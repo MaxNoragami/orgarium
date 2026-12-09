@@ -46,7 +46,7 @@ fn label(tab: &Tab) -> String {
     }
 }
 
-/// `tab` with symbolic links resolved in its notebooks' roots; none if a notebook's tab's folder is not there.
+/// `tab` with symbolic links resolved in its notebooks' folders, or none if one of those folders is gone.
 fn resolved(tab: Tab) -> Option<Tab> {
     let folder = |f: Folder| Folder {
         notebook: runtime::canonicalize(&f.notebook).unwrap_or(f.notebook),

@@ -185,7 +185,6 @@ impl Dashboard {
         }
     }
 
-    /// The key of the shown column at `at`.
     pub(super) fn key_at(&self, at: usize) -> usize {
         self.keys.get(at).copied().unwrap_or(TITLE)
     }

@@ -1,4 +1,4 @@
-//! Coordinated file operations across disk, DocumentStore, live Notebooks, open windows, and links.
+//! File operations that keep the disk, the store, the notebooks' indexes, open windows, and links in step.
 use super::dashboard::Dashboard;
 use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
@@ -208,7 +208,7 @@ async fn move_path_async(
     Ok(())
 }
 
-/// Queue disk-written `paths` through the serialized refresh pipeline of every covering live notebook.
+/// Has every open notebook that covers `paths` read them again, queued behind its other refreshes.
 async fn refresh_indexed(root: Option<&Path>, paths: Vec<PathBuf>, cx: &mut AsyncApp) {
     let waiters: Vec<_> = cx.update(|cx| {
         live_notebooks(cx)

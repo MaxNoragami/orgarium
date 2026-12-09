@@ -38,7 +38,6 @@ pub const DRAWER: &str = "Drawer";
 /// Where something was last drawn.
 pub(super) type Area = Rc<Cell<Option<Bounds<Pixels>>>>;
 
-/// The drawer of a window.
 pub(super) struct Drawer {
     trees: HashMap<PathBuf, Entity<NotebookTree>>,
     /// Home's drawer: the recent notes.
@@ -120,7 +119,6 @@ impl Drawer {
         self.home.clone()
     }
 
-    /// Every created notebook tree in this drawer.
     pub(super) fn all_trees(&self) -> Vec<Entity<NotebookTree>> {
         self.trees.values().cloned().collect()
     }
@@ -449,7 +447,6 @@ impl Frame {
         self.go(to, Move::New, window, cx);
     }
 
-    /// The page of the notebook at `root`.
     pub(super) fn show_notebook_page(
         &mut self,
         root: PathBuf,

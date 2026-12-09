@@ -15,7 +15,6 @@ pub struct Visit {
     pub caret: usize,
 }
 
-/// Which way to move through the history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Back,

@@ -189,7 +189,6 @@ impl NotebookTree {
         self.view.width = width;
     }
 
-    /// Whether the notes show under their folders.
     pub(super) fn tree(&self) -> bool {
         self.view.tree
     }

@@ -1,4 +1,4 @@
-//! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
+//! A note's view over its life: opening it, following the store and the index, saving, and saving on close or quit.
 use super::history::Visit;
 use super::registry::{
     Ask, acquire_notebook, caret_of, is_open_elsewhere, left, opened, register_shell, roots,
@@ -76,7 +76,6 @@ fn create_empty(path: &Path) {
 }
 
 impl Shell {
-    /// Construct a shell for an already-read note and its notebook, optionally restoring `caret`.
     pub fn new(
         path: CanonicalPath,
         scope: Scope,
@@ -307,7 +306,7 @@ impl Shell {
         self.path == *path && self.page_rev(cx) == rev && self.can_leave(cx)
     }
 
-    /// Single gate for swapping the active page; enforces clean-leave, single ownership, and index updates.
+    /// The only way the page is swapped for another note, so every swap checks that the note can be left and that no other window has the new one, and updates the index.
     pub(super) fn commit_open(
         &mut self,
         note: LoadedNote,
@@ -345,7 +344,6 @@ impl Shell {
         self.store.read(cx).is_leased(&self.path)
     }
 
-    /// Whether the note is being written to disk now.
     pub(super) fn is_saving(&self, cx: &App) -> bool {
         (self.store.read(cx).state(&self.path)).is_some_and(runtime::NoteState::is_saving)
     }
@@ -454,7 +452,7 @@ pub(super) fn find(
     }
 }
 
-/// Share `snap` via `Arc` for `[[` completion and link-title lookup with zero disk I/O.
+/// Gives the page the notebook's index for `[[` completion and link titles, so neither reads the disk.
 fn offer(page: &mut TextPage, snap: &Arc<Index>, from: &Path, cx: &mut Context<TextPage>) {
     let notes = snap
         .notes()

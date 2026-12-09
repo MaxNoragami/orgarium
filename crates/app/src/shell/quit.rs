@@ -5,7 +5,7 @@ use runtime::{CanonicalPath, QuitSignal, SaveError};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Done once the list is on disk.
+/// Records each open note's caret in the recent notes and writes the list; the task ends once it is on disk.
 fn flush_recent(cx: &mut App) -> Option<Task<()>> {
     for (_, shell) in live_shells(None, cx) {
         let (path, caret) = (shell.read(cx).path.clone(), shell.read(cx).caret(cx));

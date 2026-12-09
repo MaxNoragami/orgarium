@@ -1,4 +1,4 @@
-//! Tests for diff-anchored caret remapping across external disk reloads.
+//! The caret stays on the same text when a note is reloaded after a change on disk.
 use super::reload::remap_caret;
 
 #[test]

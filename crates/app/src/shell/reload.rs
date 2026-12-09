@@ -1,8 +1,8 @@
-//! Diff-anchored caret remapping across external disk reloads.
+//! Keeping the caret on the same text when a note is reloaded after a change on disk.
 
 const MAX_LCS_CELLS: usize = 250_000;
 
-/// Map `old_caret` in `old_text` onto the anchored char boundary in `new_text` through a diff.
+/// Where `old_caret` lands in `new_text`: on the same text, found by diffing the old text against the new.
 pub(super) fn remap_caret(old_text: &str, old_caret: usize, new_text: &str) -> usize {
     let caret = old_text.floor_char_boundary(old_caret.min(old_text.len()));
     if old_text == new_text || new_text.is_empty() {

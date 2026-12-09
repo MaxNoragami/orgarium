@@ -104,7 +104,6 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 impl Frame {
-    /// Whether `control` can be pressed now.
     pub fn enabled(&self, control: Control) -> bool {
         match control {
             Control::Drawer => self.sidebar_works,
@@ -114,13 +113,11 @@ impl Frame {
         }
     }
 
-    /// The focus handle of `control`.
     pub fn focus_of(&self, control: Control) -> &FocusHandle {
         let i = Control::ALL.iter().position(|c| *c == control).unwrap_or(0);
         &self.controls[i]
     }
 
-    /// The header button with the keyboard focus.
     fn focused(&self, window: &Window) -> Option<Control> {
         Control::ALL
             .into_iter()

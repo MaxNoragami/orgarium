@@ -65,7 +65,6 @@ impl Frame {
         frame
     }
 
-    /// A window showing the dashboard.
     pub fn dashboard(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let dashboard = cx.new(|cx| Dashboard::new(window, cx));
         Self::showing(Shown::Dashboard(dashboard), Screen::Dashboard, window, cx)
@@ -103,7 +102,6 @@ impl Frame {
         }
     }
 
-    /// The note the window shows, if it shows one.
     pub fn shell(&self) -> Option<&Entity<Shell>> {
         match &self.shown {
             Shown::Note(shell) => Some(shell),
@@ -457,7 +455,6 @@ pub fn open_note_window(
     open_window(|window, cx| Frame::note(loaded, caret, window, cx), cx)
 }
 
-/// Open a window showing the dashboard.
 pub fn open_dashboard_window(cx: &mut App) -> Result<(), String> {
     open_window(Frame::dashboard, cx)
 }

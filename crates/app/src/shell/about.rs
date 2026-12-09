@@ -31,7 +31,6 @@ pub struct About {
 
 impl EventEmitter<Closed> for About {}
 
-/// The version line, as the card shows it.
 fn version_line() -> String {
     format!("Version {}", env!("CARGO_PKG_VERSION"))
 }
@@ -47,7 +46,6 @@ pub(super) fn build_line(built: i64, commit: &str) -> String {
     }
 }
 
-/// This build's line.
 fn this_build() -> String {
     let built = env!("ORGARIUM_BUILT").parse().unwrap_or(0);
     build_line(built, env!("ORGARIUM_COMMIT"))
