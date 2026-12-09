@@ -129,6 +129,14 @@ pub trait Probed: ParentElement + Sized {
         }
     }
 
+    fn texted(self, name: impl Name, text: SharedString) -> Self {
+        if ON {
+            self.child(texted(name.name(), text))
+        } else {
+            self
+        }
+    }
+
     fn inked(self, name: impl Name) -> Self {
         if ON {
             self.child(inked(name.name()))
@@ -208,6 +216,21 @@ fn probe(name: impl Into<SharedString>) -> impl IntoElement {
             let c = cx.default_global::<Controls>();
             c.drawn.insert(name.clone(), b);
             c.inks.insert(name, ink);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+fn texted(name: SharedString, text: SharedString) -> impl IntoElement {
+    canvas(
+        move |b, _, cx| {
+            let c = cx.default_global::<Controls>();
+            c.drawn.insert(name.clone(), b);
+            c.texts.insert(name, text);
         },
         |_, _, _, _| {},
     )

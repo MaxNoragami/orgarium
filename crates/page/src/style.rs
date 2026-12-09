@@ -63,6 +63,7 @@ pub fn palette() -> ui_kit::Palette {
         paper: paper(),
         edge: edge(),
         ring: ring(),
+        warn: warn(),
         on_accent: paper(),
         hover: chip(),
         range: accent().opacity(0.12),

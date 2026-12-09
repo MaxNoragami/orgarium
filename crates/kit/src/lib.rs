@@ -55,6 +55,7 @@ pub struct Palette {
     pub paper: Hsla,
     pub edge: Hsla,
     pub ring: Hsla,
+    pub warn: Hsla,
     pub on_accent: Hsla,
     pub hover: Hsla,
     pub range: Hsla,
