@@ -56,7 +56,7 @@ pub fn create_folder(dir: &Path) -> io::Result<PathBuf> {
     first_free(dir, "Untitled folder", "", |path, _| fs::create_dir(path))
 }
 
-fn first_free(
+pub(crate) fn first_free(
     dir: &Path,
     stem: &str,
     ext: &str,

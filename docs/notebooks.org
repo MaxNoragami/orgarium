@@ -160,18 +160,20 @@ The page lists a tab's notes, newest first, with a filter that matches titles an
 
 * A tab's page changes its files
 
-| Row    | Commands                                                                                            |
-|--------+-----------------------------------------------------------------------------------------------------|
-| Note   | Open, Open in new window, Rename title, Rename file, Move to trash, Show in file manager, Copy link |
-| Folder | New note here, New folder here, Rename, Move to trash, Show in file manager                         |
+| Row    | Commands                                                                                                             |
+|--------+----------------------------------------------------------------------------------------------------------------------|
+| Note   | Open, Open in new window, Rename title, Rename file, Cut, Copy, Paste, Move to trash, Show in file manager, Copy link |
+| Folder | New note here, New folder here, Rename, Cut, Copy, Paste, Move to trash, Show in file manager                        |
 
-The bar has New note, and New folder where it shows a tree. They create inside the selected folder, or in the tab's inbox when none is selected. F2 renames in place (the filename in the tree, the title in the list, or the folder's name), Delete moves to the trash, and Shift+F10 shows the menu.
+The bar has New note, and New folder where it shows a tree. They create inside the selected folder, or in the tab's inbox when none is selected. F2 renames in place (the filename in the tree, the title in the list, or the folder's name), Delete moves to the trash, Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste, and Shift+F10 shows the menu.
 
 - A note's title is its ~#+title:~, else its file's name (never its first heading).
 - New note names the note in place inside the selected folder, creating =<name>.org= with a matching ~#+title:~ line and opening it on Enter (Escape cancels without leaving a file on disk). New folder makes =Untitled folder= (or =Untitled folder 2= and on) in the tree with its name ready to type, clearing any filter that would hide it.
 - Rename title sets or inserts ~#+title:~ without touching the file name on disk. Rename file renames the file on disk (keeping =.org= for notes) without touching ~#+title:~. A file or folder name must work on Windows, macOS, and Linux, and never replaces another file.
 - In the tree, a note or folder dragged onto a folder moves into it. Dropped on a note, it moves into that note's folder. Dropped below the rows, it moves to the top of the tab's folder. While it is dragged, the folder it would land in is lit, the whole list when that is the top, and nothing where it would not move. A closed folder held under it for 0.6 s opens, so it can go into a folder inside. Near the list's top or bottom edge the list scrolls, and opens nothing it scrolls past. Empty folders open and close as any folder does.
 - Move to trash uses the OS's trash, so it can be undone.
+- Cut and Copy hold a note or folder; Paste puts it in the folder selected, or the selected note's folder, or the tab's inbox when none is selected. A paste stays in the notebook it was held in: on another notebook's page it says so and makes nothing. A cut moves once, on its paste, and the one held follows it when it moves or is renamed; when it is gone, Paste says so. A copy takes the first free name (=plan 2.org= beside =plan.org=), gets a new ~:ID:~ wherever it had one so links by ID still reach the first, and has its relative ~file:~ links rewritten so they reach the same notes from where it is.
+- When a paste lands on a name taken there, a dialog asks: Keep both (=plan 2.org=), Replace, which puts the one there in the trash, Rename, which keeps both and names the new one in place, or Cancel. A folder never goes into itself, nor over the folder that holds it.
 - Renaming, moving, and moving to trash all work while a note is open in a window: open windows rebind to the new path (or leave a trashed note cleanly), history and recent notes follow, and expanded folders stay open. A view whose folder is renamed or moved follows it.
 - Copy link copies =[[id:…][Title]]= when the note has an ID, else =[[file:~/…][Title]]=.
 - Moving or renaming a note or folder rewrites affected ~file:~ links across the notebook — both incoming links and outgoing relative links, in open and closed notes alike. An ~id:~ link survives on its own via the index.

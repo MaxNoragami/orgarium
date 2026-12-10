@@ -51,6 +51,7 @@ mod notebook_tree;
 #[cfg(test)]
 mod notebook_tree_tests;
 mod notebooks;
+mod paste;
 mod quit;
 mod recent_notes;
 #[cfg(test)]
