@@ -206,8 +206,8 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
             cx.run_until_parked();
         };
         press(cx);
-        let want = Some((named, key(named_tab), docked));
-        assert_eq!(naming(&frame, cx), want, "{case}");
+        let want_naming = Some((named, key(named_tab), docked));
+        assert_eq!(naming(&frame, cx), want_naming, "{case}");
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert_eq!(naming(&frame, cx), None, "{case}");
@@ -217,7 +217,14 @@ fn ctrl_n_names_a_note_in_the_lit_tab_s_inbox_and_escape_leaves_no_file() {
         let want = key(lit);
 
         press(cx);
-        cx.simulate_input("Idea");
+        cx.simulate_input("Id");
+        press(cx);
+        assert_eq!(
+            naming(&frame, cx),
+            want_naming,
+            "{case}: again, it keeps naming"
+        );
+        cx.simulate_input("ea");
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
         let (shown, key, caret) = frame.read_with(cx, |f, cx| {
