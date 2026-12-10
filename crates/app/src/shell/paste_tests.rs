@@ -80,7 +80,7 @@ const COPY: &str = "secondary-c";
 const RELEASE: (&str, &str) = ("release.org", COPY);
 const THERE: Option<&str> = Some("release.org is there already");
 
-const PASTES: [Case; 9] = [
+const PASTES: [Case; 10] = [
     Case {
         case: "a copy into a free name",
         hold: RELEASE,
@@ -129,6 +129,16 @@ const PASTES: [Case; 9] = [
         asked: None,
         made: &["release.org"],
         gone: &["release 2.org"],
+        held: true,
+    },
+    Case {
+        case: "a name only the disk knew",
+        hold: RELEASE,
+        into: "folder:meetings",
+        answer: Some("Keep both"),
+        asked: THERE,
+        made: &["meetings/release.org", "meetings/release 2.org"],
+        gone: &[],
         held: true,
     },
     Case {
@@ -183,6 +193,7 @@ fn a_paste_does_nothing_where_it_is_or_inside_itself_and_asks_where_a_name_is_ta
     fs::write(&release, ":PROPERTIES:\n:ID: first\n:END:\n#+title: R\n").unwrap();
     fs::create_dir_all(work.join("hiring/hiring")).unwrap();
     rescan(&frame, cx);
+    fs::write(work.join("meetings/release.org"), "").unwrap();
     for row in PASTES {
         let case = row.case;
         let hold = (row_id(&work, row.hold.0), row.hold.1);

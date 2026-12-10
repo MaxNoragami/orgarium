@@ -159,6 +159,10 @@ impl NotebookTree {
         cx: &mut Context<Self>,
     ) {
         let root = self.root.clone();
+        let tried = match &spot {
+            Spot::Exact(to) => Some(to.clone()),
+            Spot::Free(_) => None,
+        };
         let replace = match (&spot, choice) {
             (Spot::Exact(to), Some(Choice::Replace)) => {
                 Some(files::trash_path(root.clone(), to.clone(), cx))
@@ -177,7 +181,9 @@ impl NotebookTree {
         });
         cx.spawn_in(window, async move |this, cx| {
             let done = task.await;
-            _ = this.update_in(cx, |p, _, cx| p.placed(put, done, choice, cx));
+            _ = this.update_in(cx, |p, window, cx| {
+                p.placed(put, done, tried, choice, window, cx)
+            });
         })
         .detach();
     }
@@ -186,11 +192,13 @@ impl NotebookTree {
         &mut self,
         put: Put,
         done: Result<PathBuf, Failed>,
+        tried: Option<PathBuf>,
         choice: Option<Choice>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match done {
-            Ok(to) => {
+        match (done, tried) {
+            (Ok(to), _) => {
                 if put.how == How::Cut {
                     let_go(cx);
                 }
@@ -198,7 +206,8 @@ impl NotebookTree {
                 self.edit_revealed = choice == Some(Choice::Rename);
                 self.show(cx);
             }
-            Err(Failed::Gone(_)) => {
+            (Err(Failed::Taken(_)), Some(target)) => self.clash(put, target, true, window, cx),
+            (Err(Failed::Gone(_)), _) => {
                 if put.how == How::Cut {
                     let_go(cx);
                 }
@@ -207,7 +216,7 @@ impl NotebookTree {
                     cx,
                 );
             }
-            Err(why) => self.fail(why.to_string(), cx),
+            (Err(why), _) => self.fail(why.to_string(), cx),
         }
     }
 }
