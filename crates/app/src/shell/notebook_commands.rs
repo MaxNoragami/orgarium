@@ -285,7 +285,7 @@ impl NotebookTree {
             return;
         };
         let to = dir.join(name);
-        if dir.starts_with(&from) || to == from {
+        if !self.offered(id, into, cx) {
             return;
         }
         let task = files::move_path(self.root.clone(), from, to.clone(), cx);

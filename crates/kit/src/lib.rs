@@ -27,7 +27,7 @@ pub use button::Button;
 pub use dropdown::{Dropdown, Item};
 pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
-pub use list::{Cell, Column, ListEvent, ListState, Row, list};
+pub use list::{Cell, Column, ListEvent, ListState, Moves, Row, list};
 pub use modal::{Modal, modal};
 pub use motion::{Grip, HoverZone, grip, hover_zone, slide_in};
 pub use prompt_field::{Hint, PromptEvent, PromptField, prompt_field};

@@ -22,7 +22,6 @@ pub struct List {
     menu: bool,
     removable: bool,
     by_key: bool,
-    movable: bool,
     headless: bool,
     open_on_click: bool,
 }
@@ -36,7 +35,6 @@ pub fn list(state: &Entity<ListState>, p: Palette) -> List {
         menu: false,
         removable: false,
         by_key: false,
-        movable: false,
         headless: false,
         open_on_click: false,
     }
@@ -60,11 +58,6 @@ impl List {
 
     pub fn removable_by_key(mut self) -> Self {
         self.by_key = true;
-        self
-    }
-
-    pub fn movable(mut self) -> Self {
-        self.movable = true;
         self
     }
 
@@ -118,7 +111,7 @@ impl RenderOnce for List {
             name: self.name.clone(),
             menu: self.menu,
             removable: self.removable,
-            movable: self.movable,
+            movable: s.movable(),
             open_on_click: self.open_on_click,
             icons,
             editing: s.editing.clone(),
@@ -126,7 +119,7 @@ impl RenderOnce for List {
             anchor: s.anchor.clone(),
             landing: s.landing(cx),
         };
-        let to_top = look.landing == Some(None);
+        let (to_top, movable) = (look.landing == Some(None), look.movable);
         let has_rows = tree.read(cx).entry(0).is_some();
         let scroll = tree.read(cx).scroll_handle().clone();
         let header = header(&self.state, &look, sort);
@@ -170,7 +163,7 @@ impl RenderOnce for List {
             .children(has_rows.then(|| Scrollbar::vertical(&scroll)))
             .children(empty)
             .when(to_top, |d| drag::lit(d, "top", &p))
-            .when(self.movable, |d| drag::top(d, &self.state));
+            .when(movable, |d| drag::top(d, &self.state));
         let (menu, removable) = (self.menu, self.removable || self.by_key);
         let (down, up, right, left) = (
             self.state.clone(),

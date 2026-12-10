@@ -5,7 +5,7 @@ pub use gpui::{
     ParentElement, Pixels, Point, Render, SharedString, Styled, TestAppContext, VisualTestContext,
     Window, div, hsla, point, px, size,
 };
-pub use ui_kit::{Cell, Column, Controls, ListEvent, ListState, Palette, Row, list};
+pub use ui_kit::{Cell, Column, Controls, ListEvent, ListState, Moves, Palette, Row, list};
 
 gpui::actions!(harness, [Outer]);
 
@@ -27,7 +27,6 @@ impl Render for Harness {
                 let l = list(&self.list, palette())
                     .with_menu()
                     .removable()
-                    .movable()
                     .empty("No notes");
                 if self.side {
                     l.headless().open_on_click()
@@ -76,6 +75,7 @@ pub fn open(cx: &mut TestAppContext, rows: Vec<Row>) -> (Entity<Harness>, &mut V
         .detach();
         list.update(cx, |l, cx| {
             l.set_rows(&rows, cx);
+            l.set_moves(Some(Box::new(|_, _, _| true)), cx);
             l.focus(window, cx);
         });
         Harness {

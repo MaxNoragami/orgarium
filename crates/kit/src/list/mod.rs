@@ -2,6 +2,7 @@ mod drag;
 mod row;
 mod view;
 use crate::{Hint, Icon, PromptEvent, PromptField};
+pub use drag::Moves;
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point,
     ScrollStrategy, SharedString, Subscription, Window, actions,
@@ -137,6 +138,7 @@ pub struct ListState {
     pub(crate) held: bool,
     pub(crate) current: Option<SharedString>,
     dropping: drag::Dropping,
+    moves: Option<drag::Moves>,
     _expansion: Subscription,
 }
 
@@ -164,6 +166,7 @@ impl ListState {
             held: false,
             current: None,
             dropping: drag::Dropping::default(),
+            moves: None,
             _expansion,
         }
     }
