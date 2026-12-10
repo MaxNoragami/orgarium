@@ -1,6 +1,7 @@
 use super::drawer::Area;
 use super::frame::Frame;
 use gpui::{Context, Window, px};
+use runtime::spine::Key;
 use std::time::Duration;
 
 const REST: Duration = Duration::from_millis(150);
@@ -41,6 +42,10 @@ impl Frame {
             self.drawer.hover = None;
             return;
         }
+        if self.drawer.hovered.is_some() {
+            self.drawer.stay = false;
+            return;
+        }
         if over && (self.drawer_shown(window) || !opener) {
             (self.drawer.hover, self.drawer.stay) = (None, false);
             return;
@@ -49,6 +54,24 @@ impl Frame {
             return;
         }
         self.settle_after(if over { REST } else { GRACE }, window, cx);
+    }
+
+    pub(super) fn hover_tab(
+        &mut self,
+        tab: Key,
+        over: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match over {
+            true => self.drawer.hovered = Some(tab),
+            false if self.drawer.hovered.as_ref() == Some(&tab) => self.drawer.hovered = None,
+            false => return,
+        }
+        if !self.drawer_busy(cx) && !self.docks(window) && !self.on_page() {
+            self.settle_after(if over { REST } else { GRACE }, window, cx);
+        }
+        cx.notify();
     }
 
     fn settle_after(&mut self, wait: Duration, window: &mut Window, cx: &mut Context<Self>) {
@@ -85,12 +108,17 @@ impl Frame {
         }
         let (on_opener, on_drawer) = self.pointer_near(MARGIN, window);
         let shown = self.drawer_shown(window);
+        let rested = self.drawer.hovered.clone().filter(|_| on_opener);
         if on_opener && !shown && !self.pinned_view(window) {
-            let tab = self.lit(cx);
+            let tab = rested.unwrap_or_else(|| self.lit(cx));
             self.choose(&tab, window, cx);
             (self.drawer.open, self.drawer.peeking) = (true, true);
         } else if on_opener || on_drawer {
             self.drawer.stay = false;
+            let moved = rested.filter(|t| shown && *t != self.drawer.chosen && !self.docks(window));
+            if let Some(tab) = moved {
+                self.choose(&tab, window, cx);
+            }
             let (opener, drawer) = self.pointer_near(0., window);
             if !opener && !drawer {
                 self.settle_after(GRACE, window, cx);
