@@ -7,6 +7,7 @@ use gpui::{
 };
 use note_page::style;
 use std::path::PathBuf;
+use ui_kit::Hint;
 use ui_kit::menu::{Commands, MenuEvent};
 
 pub(super) struct Open {
@@ -173,8 +174,13 @@ impl NotebookTree {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                self.list
-                    .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+                let hint = match self.pending_new_folder.as_ref() == Some(&p) {
+                    true => Hint::new("Folder name", "create", "discard").cancel_on_blur(),
+                    false => Hint::new("Folder name", "rename", "keep"),
+                };
+                self.list.update(cx, |l, cx| {
+                    l.edit(id.to_owned().into(), &name, hint, window, cx)
+                });
                 cx.emit(NotebookEvent::Lock(true));
             }
             None => {}
@@ -197,8 +203,10 @@ impl NotebookTree {
             .find(|n| n.path == p)
             .map(|n| n.title.clone())
             .unwrap_or_else(|| notebook::stem(&p));
-        self.list
-            .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+        let hint = Hint::new("Note title", "rename", "keep");
+        self.list.update(cx, |l, cx| {
+            l.edit(id.to_owned().into(), &name, hint, window, cx)
+        });
         cx.emit(NotebookEvent::Lock(true));
     }
 
@@ -213,8 +221,10 @@ impl NotebookTree {
         };
         self.rename_file_only = true;
         let name = notebook::stem(&p);
-        self.list
-            .update(cx, |l, cx| l.edit(id.to_owned().into(), &name, window, cx));
+        let hint = Hint::new("File name", "rename", "keep");
+        self.list.update(cx, |l, cx| {
+            l.edit(id.to_owned().into(), &name, hint, window, cx)
+        });
         cx.emit(NotebookEvent::Lock(true));
     }
 
@@ -226,6 +236,11 @@ impl NotebookTree {
         let Some(row) = self.row(id) else {
             return;
         };
+        let new_folder = self.pending_new_folder.take();
+        if to.is_empty() && new_folder.as_ref() == Some(row.path()) {
+            self.pending_new_folder = new_folder;
+            return self.discard_pending_new_folder(cx);
+        }
         let from = row.path().clone();
         let root = self.root.clone();
         let task = match &row {
@@ -316,7 +331,13 @@ impl NotebookTree {
         let id: SharedString = NEW_NOTE_ID.into();
         self.list.update(cx, |l, cx| {
             l.select(&id, cx);
-            l.edit(id, "", window, cx);
+            l.edit(
+                id,
+                "",
+                Hint::new("Note title", "create", "discard").cancel_on_blur(),
+                window,
+                cx,
+            );
         });
         cx.emit(NotebookEvent::Lock(true));
     }
@@ -324,6 +345,13 @@ impl NotebookTree {
     pub(super) fn cancel_pending_new_note(&mut self, cx: &mut Context<Self>) {
         if self.pending_new_note.take().is_some() {
             self.show(cx);
+        }
+    }
+
+    pub(super) fn discard_pending_new_folder(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.pending_new_folder.take() {
+            let task = files::discard_new_folder(self.root.clone(), path, cx);
+            self.after(task, |p, cx| p.show(cx), cx);
         }
     }
 
@@ -366,7 +394,8 @@ impl NotebookTree {
         self.after_path(
             task,
             |p, path, cx| {
-                p.reveal = Some(p.id(&Row::Folder(path)));
+                p.reveal = Some(p.id(&Row::Folder(path.clone())));
+                p.pending_new_folder = Some(path);
                 p.edit_revealed = true;
                 p.clear_filter(cx);
                 p.set_tree(true, cx);

@@ -13,6 +13,7 @@ pub mod modal;
 pub mod motion;
 pub mod probe;
 pub mod prompt;
+pub mod prompt_field;
 pub mod segmented;
 pub mod shape;
 pub mod sideways;
@@ -27,6 +28,7 @@ pub use icon::Icon;
 pub use list::{Cell, Column, ListEvent, ListState, Row, list};
 pub use modal::{Modal, modal};
 pub use motion::{Grip, HoverZone, grip, hover_zone, slide_in};
+pub use prompt_field::{Hint, PromptEvent, PromptField, prompt_field};
 pub use segmented::Segmented;
 pub use sideways::sideways;
 pub use split::{Split, SplitState, split};
@@ -55,6 +57,7 @@ pub struct Palette {
     pub paper: Hsla,
     pub edge: Hsla,
     pub ring: Hsla,
+    pub warn: Hsla,
     pub on_accent: Hsla,
     pub hover: Hsla,
     pub range: Hsla,

@@ -14,6 +14,7 @@ pub fn palette() -> Palette {
         paper: hsla(0., 0., 1., 1.),
         edge: hsla(0., 0., 0.9, 1.),
         ring: hsla(0.05, 0.6, 0.4, 1.),
+        warn: hsla(0.1, 0.8, 0.3, 1.),
         on_accent: hsla(0., 0., 1., 1.),
         hover: hsla(0., 0., 0.94, 1.),
         range: grey,
