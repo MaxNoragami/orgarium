@@ -130,7 +130,7 @@ impl RenderOnce for List {
         let state = self.state.clone();
         let within = s.within.clone();
         let current = s.current.clone();
-        let focused = s.held || within.contains_focused(window, cx);
+        let focused = s.held || s.contains_focus(window, cx);
         let rows = Tree::new(&tree)
             .size_full()
             .list_style(StyleRefinement::default().size_full())
