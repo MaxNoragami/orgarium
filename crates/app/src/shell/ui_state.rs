@@ -93,22 +93,24 @@ pub fn render(state: &UiState) -> String {
     text
 }
 
-fn tab_id(tab: &Tab) -> String {
+pub(super) fn id(tab: &Tab) -> Option<String> {
     match tab {
-        Tab::Home => "home".into(),
-        Tab::Inbox => "inbox".into(),
-        Tab::Notebook(root) => format!("notebook {}", root.display()),
-        Tab::View(at) => format!("view {at}"),
+        Tab::Home => Some("home".into()),
+        Tab::Inbox => Some("inbox".into()),
+        Tab::Notebook(root) => Some(format!("notebook:{}", runtime::encode_path(root))),
+        Tab::View(_) => None,
     }
 }
 
 pub(super) fn sort(tab: &Tab, side: bool, cx: &App) -> Option<(Key, bool)> {
     let kept = cx.try_global::<Kept>()?;
-    kept.state.sorts.get(&(tab_id(tab), side)).copied()
+    kept.state.sorts.get(&(id(tab)?, side)).copied()
 }
 
 pub(super) fn keep_sort(tab: &Tab, side: bool, sort: (Key, bool), cx: &mut App) {
-    update(|s| _ = s.sorts.insert((tab_id(tab), side), sort), cx);
+    if let Some(id) = id(tab) {
+        update(|s| _ = s.sorts.insert((id, side), sort), cx);
+    }
 }
 
 pub fn load(cx: &mut App) {

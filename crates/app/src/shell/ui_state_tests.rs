@@ -1,5 +1,5 @@
 use super::notebook_tree::Key;
-use super::ui_state::{UiState, get, load_for_test, parse, render, update};
+use super::ui_state::{UiState, get, id, load_for_test, parse, render, update};
 use runtime::spine::Key as Tab;
 
 #[test]
@@ -12,18 +12,21 @@ fn a_change_is_written_to_the_file_read_at_the_next_launch_and_odd_lines_are_ski
     };
     assert_eq!(parse(&render(&state)), state);
     let mut sorted = state.clone();
-    let tab = |path: &str| (format!("notebook {path}"), false);
+    let tab = |path: &str| (id(&Tab::Notebook(path.into())).unwrap(), false);
     sorted
         .sorts
         .insert(tab("/home/a b/Notes"), (Key::Title, false));
     sorted.sorts.insert(tab("/home/notes  "), (Key::Tags, true));
     sorted
         .sorts
+        .insert(tab("/home/two\nlines = é"), (Key::Folder, false));
+    sorted
+        .sorts
         .insert(("inbox".into(), true), (Key::Modified, true));
     assert_eq!(
         parse(&render(&sorted)),
         sorted,
-        "a path with spaces too, at its end as well"
+        "a path with spaces too, at its end as well, or a new line"
     );
     let odd = parse("drawer = sideways\ndrawer-width = wide\ncolour = red\n");
     assert_eq!(odd, UiState::default());
