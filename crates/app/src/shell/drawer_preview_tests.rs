@@ -1,8 +1,10 @@
 use super::drawer_pin_tests::{drag_to, let_go};
 use super::drawer_tests::{
-    away, click, drawer, key, on_spine, page_of, plan, rest, root_of, row, showing, tab,
+    away, click, drawer, key, on_spine, plan, rest, root_of, row, showing, tab,
 };
-use super::tests::{app, frame, real};
+use super::frame::Shown;
+use super::history::Step as Move;
+use super::tests::{app, frame, real, step_key};
 use gpui::VisualTestContext;
 use runtime::spine::Key;
 use std::path::Path;
@@ -44,6 +46,20 @@ fn tree_is_chosen(cx: &mut VisualTestContext) -> bool {
     })
 }
 
+fn screen(cx: &mut VisualTestContext) -> String {
+    let frame = frame(cx);
+    cx.update(|_, cx| match &frame.read(cx).shown {
+        Shown::Note(shell) => name_of(shell.read(cx).path.as_path()),
+        Shown::Notebook(page) => format!("{} page", name_of(page.read(cx).tab.root().unwrap())),
+        Shown::Dashboard(_) => "Home page".to_owned(),
+        Shown::Empty(_) => "nothing".to_owned(),
+    })
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}
+
 type Step = fn(&mut VisualTestContext, &Path);
 
 struct Case {
@@ -53,7 +69,7 @@ struct Case {
     drawer: (bool, bool),
     shows: Option<&'static str>,
     chosen: &'static str,
-    page: Option<&'static str>,
+    screen: &'static str,
 }
 
 fn case(
@@ -63,7 +79,7 @@ fn case(
     drawer: (bool, bool),
     shows: Option<&'static str>,
     chosen: &'static str,
-    page: Option<&'static str>,
+    screen: &'static str,
 ) -> Case {
     Case {
         case,
@@ -72,7 +88,7 @@ fn case(
         drawer,
         shows,
         chosen,
-        page,
+        screen,
     }
 }
 
@@ -89,7 +105,9 @@ fn rested(cx: &mut VisualTestContext, personal: &Path) {
 fn by_the_pointer() -> Vec<Case> {
     let personal = Some("personal");
     vec![
-        case("a rest", none, rested, FLOATING, personal, "work", None),
+        case(
+            "a rest", none, rested, FLOATING, personal, "work", "plan.org",
+        ),
         case(
             "back from the drawer's list",
             |cx, work| {
@@ -102,7 +120,7 @@ fn by_the_pointer() -> Vec<Case> {
             FLOATING,
             personal,
             "work",
-            None,
+            "plan.org",
         ),
         case(
             "it moves with the pointer",
@@ -114,7 +132,7 @@ fn by_the_pointer() -> Vec<Case> {
             FLOATING,
             Some("work"),
             "work",
-            None,
+            "plan.org",
         ),
         case(
             "a rest then a leave",
@@ -126,7 +144,7 @@ fn by_the_pointer() -> Vec<Case> {
             CLOSED,
             None,
             "work",
-            None,
+            "plan.org",
         ),
         case(
             "back on the spine, the lit tab",
@@ -139,7 +157,7 @@ fn by_the_pointer() -> Vec<Case> {
             FLOATING,
             Some("work"),
             "work",
-            None,
+            "plan.org",
         ),
     ]
 }
@@ -157,7 +175,25 @@ fn by_a_click() -> Vec<Case> {
             CLOSED,
             None,
             "personal",
+            "personal page",
+        ),
+        case(
+            "a click on a previewed tab left on a note",
+            |cx, work| {
+                let personal = root_of(work).join("personal");
+                click(cx, &tab(&personal));
+                click(cx, &row(&personal.join("ideas.org")));
+                cx.simulate_keystrokes(step_key(Move::Back));
+                away(cx);
+            },
+            |cx, personal| {
+                rest_on_tab(cx, personal);
+                click(cx, &tab(personal));
+            },
+            FLOATING,
             personal,
+            "personal",
+            "ideas.org",
         ),
         case(
             "a click without a rest",
@@ -166,7 +202,7 @@ fn by_a_click() -> Vec<Case> {
             FLOATING,
             personal,
             "personal",
-            None,
+            "plan.org",
         ),
         case(
             "a note opened from the preview",
@@ -178,7 +214,7 @@ fn by_a_click() -> Vec<Case> {
             FLOATING,
             personal,
             "personal",
-            None,
+            "ideas.org",
         ),
         case(
             "the sidebar button during a preview",
@@ -190,7 +226,7 @@ fn by_a_click() -> Vec<Case> {
             DOCKED,
             Some("work"),
             "work",
-            None,
+            "plan.org",
         ),
         case(
             "open as a page during a preview",
@@ -202,7 +238,7 @@ fn by_a_click() -> Vec<Case> {
             CLOSED,
             None,
             "personal",
-            personal,
+            "personal page",
         ),
         case(
             "the edge dragged to the page during a preview",
@@ -215,7 +251,7 @@ fn by_a_click() -> Vec<Case> {
             CLOSED,
             None,
             "personal",
-            personal,
+            "personal page",
         ),
     ]
 }
@@ -240,7 +276,7 @@ fn where_none_shows() -> Vec<Case> {
             DOCKED,
             Some("work"),
             "work",
-            None,
+            "plan.org",
         ),
         case(
             "on a page",
@@ -252,7 +288,7 @@ fn where_none_shows() -> Vec<Case> {
             CLOSED,
             None,
             "work",
-            Some("work"),
+            "work page",
         ),
         case(
             "pinned beside a note under Home",
@@ -261,7 +297,7 @@ fn where_none_shows() -> Vec<Case> {
             FLOATING,
             Some("personal"),
             "Home",
-            None,
+            "loose.org",
         ),
         case(
             "pinned beside a note under Home, then a leave",
@@ -273,7 +309,7 @@ fn where_none_shows() -> Vec<Case> {
             CLOSED,
             None,
             "Home",
-            None,
+            "loose.org",
         ),
     ]
 }
@@ -292,7 +328,7 @@ fn resting_on_a_tab_previews_its_notebook_in_the_floating_drawer_and_a_click_on_
         assert_eq!(drawer(cx), c.drawer, "{case}: the drawer");
         assert_eq!(shows(cx).as_deref(), c.shows, "{case}: it shows");
         assert_eq!(chosen(cx), c.chosen, "{case}: the chosen tab");
-        assert_eq!(page_of(cx).as_deref(), c.page, "{case}: the page");
+        assert_eq!(screen(cx), c.screen, "{case}: the screen");
         if c.drawer == DOCKED {
             assert!(tree_is_chosen(cx), "{case}: docked, the chosen tab's tree");
         }
