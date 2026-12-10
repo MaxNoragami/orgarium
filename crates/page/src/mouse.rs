@@ -103,8 +103,8 @@ impl TextPage {
         mouse.last = Some(p);
         mouse.dragged = true;
         self.select_to(p, cx);
-        let bounds = self.bounds;
-        AutoScroll::follow(self, p, bounds, cx);
+        let delta = AutoScroll::delta_for(p.y, self.bounds);
+        AutoScroll::follow(self, p, delta, cx);
     }
 
     fn pointed(&self, p: Point<Pixels>) -> Option<(Selection, bool)> {

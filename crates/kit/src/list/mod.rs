@@ -125,6 +125,7 @@ pub struct ListState {
     drawn: Rc<RefCell<HashMap<SharedString, Drawn>>>,
     parents: HashMap<SharedString, SharedString>,
     folders: HashSet<SharedString>,
+    rows: Rc<[Row]>,
     pub(crate) expanded: Rc<RefCell<HashSet<SharedString>>>,
     sort: Option<(usize, bool)>,
     pub(crate) editing: Rc<RefCell<Option<Editing>>>,
@@ -132,6 +133,7 @@ pub struct ListState {
     pub(crate) within: FocusHandle,
     pub(crate) held: bool,
     pub(crate) current: Option<SharedString>,
+    dropping: drag::Dropping,
     _expansion: Subscription,
 }
 
@@ -150,6 +152,7 @@ impl ListState {
             drawn: Rc::default(),
             parents: HashMap::new(),
             folders: HashSet::new(),
+            rows: Rc::new([]),
             expanded: Rc::default(),
             sort: None,
             editing: Rc::default(),
@@ -157,15 +160,27 @@ impl ListState {
             within: cx.focus_handle(),
             held: false,
             current: None,
+            dropping: drag::Dropping::default(),
             _expansion,
         }
     }
 
     pub fn set_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
+        self.rows = rows.into();
+        self.rebuild(cx);
+        self.tree.update(cx, |tree, _| {
+            if let Some(ix) = tree.selected_index() {
+                tree.scroll_to_item(ix, ScrollStrategy::Nearest);
+            }
+        });
+    }
+
+    fn rebuild(&mut self, cx: &mut Context<Self>) {
         let selected = self.selected(cx);
         let mut drawn = HashMap::new();
         self.parents.clear();
         self.folders.clear();
+        let rows = self.rows.clone();
         let items: Vec<TreeItem> = rows
             .iter()
             .map(|r| self.item(r, None, &mut drawn))
@@ -175,9 +190,6 @@ impl ListState {
             tree.set_items(items, cx);
             if let Some(id) = selected {
                 tree.set_selected_item(Some(&TreeItem::new(id, "")), cx);
-            }
-            if let Some(ix) = tree.selected_index() {
-                tree.scroll_to_item(ix, ScrollStrategy::Nearest);
             }
         });
         cx.notify();
