@@ -98,9 +98,11 @@ fn main() {
     app.run(move |cx: &mut App| {
         init(cx);
         ui_kit::prompt::install(|_| note_page::style::palette(), cx);
-        shell::set_config(config, cx);
+        shell::ui_state::load(config.as_ref(), cx);
+        if let Some(config) = config {
+            shell::set_config(config, cx);
+        }
         shell::set_recent(recent, cx);
-        shell::ui_state::load(cx);
         shell::watch_exit_status(watched, cx);
         if daemon {
             cx.set_quit_mode(QuitMode::Explicit);

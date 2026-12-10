@@ -250,7 +250,7 @@ fn the_sidebar_button_pins_the_drawer_beside_the_note_until_it_is_pressed_again(
     let mut app = app();
     let (shell, work, cx) = plan(&mut app, &real(&dir));
     let ui = root_of(&work).join("ui");
-    cx.update(|_, cx| super::ui_state::load_for_test(ui.clone(), cx));
+    cx.update(|_, cx| super::ui_state::load_for_test(ui.clone(), None, cx));
     click(cx, "sidebar");
     assert_eq!(drawer(cx), (true, true), "docked");
     let kept = std::fs::read_to_string(&ui).unwrap_or_default();

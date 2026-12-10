@@ -346,7 +346,7 @@ fn a_tab_keeps_the_order_and_view_picked_for_its_page_and_its_drawer_into_the_ne
     );
     for launch in ["first launch", "next launch"] {
         let mut app = app();
-        app.update(|cx| super::ui_state::load_for_test(ui.clone(), cx));
+        app.update(|cx| super::ui_state::load_for_test(ui.clone(), None, cx));
         let (frame, cx) = dashboard(&mut app, &work);
         open_first_notebook(cx);
         if launch == "first launch" {

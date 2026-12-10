@@ -1,7 +1,8 @@
 use super::notebook_tree::Key;
 use gpui::{App, Global};
+use runtime::Config;
 use runtime::spine::Key as Tab;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,19 +164,29 @@ pub(super) fn keep(tab: &Tab, drawer: bool, change: impl FnOnce(&mut Side), cx: 
     }
 }
 
-pub fn load(cx: &mut App) {
-    load_from(runtime::default_ui_path(), cx);
+pub fn load(config: Option<&Config>, cx: &mut App) {
+    load_from(runtime::default_ui_path(), config, cx);
 }
 
-fn load_from(file: Option<PathBuf>, cx: &mut App) {
+fn load_from(file: Option<PathBuf>, config: Option<&Config>, cx: &mut App) {
     let text = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok());
     let state = text.as_deref().map(parse).unwrap_or_default();
     cx.set_global(Kept { state, file });
+    if let Some(config) = config {
+        prune(config, cx);
+    }
 }
 
 #[cfg(test)]
-pub(super) fn load_for_test(file: PathBuf, cx: &mut App) {
-    load_from(Some(file), cx);
+pub(super) fn load_for_test(file: PathBuf, config: Option<&Config>, cx: &mut App) {
+    load_from(Some(file), config, cx);
+}
+
+pub(super) fn prune(config: &Config, cx: &mut App) {
+    let listed = config.listed_notebooks.iter().cloned().map(Tab::Notebook);
+    let tabs = [Tab::Home, Tab::Inbox].into_iter().chain(listed);
+    let ids: BTreeSet<String> = tabs.filter_map(|t| id(&t)).collect();
+    update(|s| s.tabs.retain(|tab, _| ids.contains(tab)), cx);
 }
 
 pub fn get(cx: &App) -> UiState {

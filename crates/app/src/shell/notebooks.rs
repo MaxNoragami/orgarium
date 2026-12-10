@@ -3,30 +3,32 @@ use gpui::{App, Task};
 use runtime::{Config, ConfigFile, Folder, Query, Sources, Tab};
 use std::path::PathBuf;
 
-pub fn read_config() -> Config {
+pub fn read_config() -> Option<Config> {
     read_config_in(ConfigFile::user())
 }
 
-pub(super) fn read_config_in(file: Option<ConfigFile>) -> Config {
-    let Some(file) = file else {
-        return Config::default();
-    };
+pub(super) fn read_config_in(file: Option<ConfigFile>) -> Option<Config> {
+    let file = file.filter(|f| f.path.exists())?;
     let config = match file.load() {
         Ok(config) => config,
         Err(e) => {
             crate::report(e);
-            return Config::default();
+            return None;
         }
     };
     for problem in &config.problems {
         crate::report(format!("config.toml: {problem}"));
     }
-    Config {
+    let listed = config.listed_notebooks.into_iter();
+    Some(Config {
         tabs: config.tabs.into_iter().filter_map(checked).collect(),
         inbox: config.inbox.map(canonical),
+        listed_notebooks: listed
+            .map(|p| runtime::canonicalize(&p).unwrap_or(p))
+            .collect(),
         problems: Vec::new(),
         ..config
-    }
+    })
 }
 
 fn checked(tab: Tab) -> Option<Tab> {
@@ -84,11 +86,11 @@ pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf,
         let file = file.ok_or("no folder for config.toml")?;
         file.add_notebook(&folder).map_err(|e| e.to_string())?;
         let root = runtime::canonicalize(&folder).map_err(|e| e.to_string())?;
-        Ok::<(PathBuf, Config), String>((root, read_config_in(Some(file))))
+        Ok::<(PathBuf, Option<Config>), String>((root, read_config_in(Some(file))))
     });
     cx.spawn(async move |cx| {
         let (root, config) = added.await?;
-        cx.update(|cx| set_config(config, cx));
+        cx.update(|cx| reread(config, cx));
         Ok(root)
     })
 }
@@ -109,7 +111,14 @@ fn edit_config(
     });
     cx.spawn(async move |cx| {
         let config = edited.await?;
-        cx.update(|cx| set_config(config, cx));
+        cx.update(|cx| reread(config, cx));
         Ok(())
     })
+}
+
+fn reread(config: Option<Config>, cx: &mut App) {
+    if let Some(config) = config {
+        super::ui_state::prune(&config, cx);
+        set_config(config, cx);
+    }
 }
