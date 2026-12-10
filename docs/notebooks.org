@@ -154,7 +154,7 @@ The page lists a tab's notes, newest first, with a filter that matches titles an
 
 - The columns are Title, Folder, Tags, and Modified in the list; the tree shows filenames (=plan.org=) under their folders (with Name, Tags, and Modified) and drops the Folder column, which the rows already say. Folder is the note's folder inside the notebook, and empty at its top. Tags are the note's ~#+FILETAGS~, as Org reads them.
 - A notebook's tab and a folder view switch between the list (by title) and the tree (by filename and folder), with a switch of two icons, not a word, so it does not read as a filter. A folder view's tree starts at its folder. A filter view shows the list alone.
-- A column's title sorts by it; pressed again, it reverses. A page starts newest first and a drawer by name, and each tab keeps the order picked for its page and for its drawer apart, in the UI state with the drawer's pin and widths, so it holds into the next launch.
+- A column's title sorts by it; pressed again, it reverses. A page starts newest first and a drawer by name, and each tab keeps the order picked for its page and for its drawer apart, like the list or the tree, so both hold into the next launch. Back and Forward change neither.
 - There is no column for when a note was last opened. The recent notes keep at most 100, so most rows would have none. Home lists the recent notes instead.
 - The tree shows every folder the tab covers, with notes or without, while the filter is empty. A filter shows only the folders that hold a note it keeps.
 
@@ -221,7 +221,7 @@ The drawer's edge, floating or docked, drags its width, and the drawer shows the
 - so wide that the page would have less than 360 px: letting go opens the book's page;
 - docked, nearer the spine than 150 px: letting go unpins it, and it floats; it stays, wherever the pointer was let go, until the pointer has been on it and left.
 
-Either way the drawer keeps the width it had. The pin and the widths are kept between launches in the state folder, in ~ui~.
+Either way the drawer keeps the width it had. The pin and the widths are kept between launches in the state folder, in ~ui~, with each tab's order and its list or tree, for its page and its drawer. They are kept by the notebook's folder, and for Home and the Inbox by name; a view keeps none yet. A tab's are dropped only when a ~config.toml~ that reads no longer lists its notebook, so a missing or broken file, or a folder not there for now, keeps them.
 
 The drawer shows the commands of its tab's page: the menus, F2, Delete, dragging, New note, and New folder where it shows a tree. With the keys, it marks its selection, which starts at the note the window shows, and a click on no row selects none. Without them, it marks only the note the window shows, faintly. Rows have a little space between them, so the pointer's mark and the selection's never touch.
 

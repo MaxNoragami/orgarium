@@ -7,6 +7,7 @@ pub struct Config {
     pub new_notebooks: Option<PathBuf>,
     pub inbox: Option<Folder>,
     pub tabs: Vec<Tab>,
+    pub listed_notebooks: Vec<PathBuf>,
     pub problems: Vec<Problem>,
 }
 

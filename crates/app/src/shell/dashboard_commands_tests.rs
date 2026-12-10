@@ -27,7 +27,7 @@ fn dashboard<'a>(
         crate::init(cx);
         set_recent_file_for_test(recent, cx);
         set_config_file_for_test(config.clone(), cx);
-        let config = super::notebooks::read_config_in(Some(config.clone()));
+        let config = super::notebooks::read_config_in(Some(config.clone())).unwrap();
         super::registry::set_config(config, cx);
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);

@@ -249,6 +249,21 @@ fn a_page_opens_as_the_tree_and_back_from_a_note_returns_to_it_with_its_filter_a
         !shows_notebook(cx) && shown(cx).is_none(),
         "and Back again to the dashboard"
     );
+    open_first_notebook(cx);
+    click(cx, "view-tree");
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.show_page(Key::Home, window, cx)));
+    cx.run_until_parked();
+    open_first_notebook(cx);
+    click(cx, "view-list");
+    cx.simulate_keystrokes(step_key(Step::Back));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(step_key(Step::Back));
+    cx.run_until_parked();
+    assert!(shows_notebook(cx));
+    assert!(
+        !drawn(cx, "row-folder:meetings"),
+        "Back to where it showed the tree keeps the list picked since"
+    );
 }
 
 #[test]
@@ -306,7 +321,7 @@ fn in_order(cx: &mut VisualTestContext, prefix: &str, names: &[&str]) -> Vec<Str
 }
 
 #[test]
-fn a_tab_keeps_the_order_picked_for_its_page_and_its_drawer_into_the_next_launch() {
+fn a_tab_keeps_the_order_and_view_picked_for_its_page_and_its_drawer_into_the_next_launch() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let work = notebook(&root);
@@ -331,7 +346,7 @@ fn a_tab_keeps_the_order_picked_for_its_page_and_its_drawer_into_the_next_launch
     );
     for launch in ["first launch", "next launch"] {
         let mut app = app();
-        app.update(|cx| super::ui_state::load_for_test(ui.clone(), cx));
+        app.update(|cx| super::ui_state::load_for_test(ui.clone(), None, cx));
         let (frame, cx) = dashboard(&mut app, &work);
         open_first_notebook(cx);
         if launch == "first launch" {
@@ -340,8 +355,14 @@ fn a_tab_keeps_the_order_picked_for_its_page_and_its_drawer_into_the_next_launch
                 newest_first,
                 "a page starts newest first"
             );
+            assert!(drawn(cx, "row-folder:meetings"), "and as the tree");
             click(cx, "column-0");
+            click(cx, "view-list");
         }
+        assert!(
+            !drawn(cx, "row-folder:meetings"),
+            "{launch}: the page as the list"
+        );
         assert_eq!(
             in_order(cx, "row-", &names),
             by_name,
@@ -370,6 +391,10 @@ fn a_tab_keeps_the_order_picked_for_its_page_and_its_drawer_into_the_next_launch
             );
             click(cx, "drawer-column-0");
         }
+        assert!(
+            drawn(cx, "drawer-row-folder:meetings"),
+            "{launch}: the drawer as the tree, apart from the page"
+        );
         assert_eq!(
             in_order(cx, drawer, &names),
             last_name_first,

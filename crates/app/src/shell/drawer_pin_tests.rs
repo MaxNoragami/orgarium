@@ -338,7 +338,7 @@ fn a_window_launched_on_home_s_page_opens_a_recent_note_with_the_drawer_as_it_wa
         app.update(|cx| {
             crate::init(cx);
             super::registry::set_recent_file_for_test(recent, cx);
-            super::ui_state::load_for_test(ui, cx);
+            super::ui_state::load_for_test(ui, None, cx);
             let config = runtime::Config {
                 tabs: vec![super::tests::folder(work.clone())],
                 ..Default::default()
