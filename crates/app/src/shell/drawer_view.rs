@@ -246,8 +246,7 @@ impl Frame {
         let docks = self.docks(window);
         let floats = self.drawer_shown(window) && !docks;
         self.drawer.drawn.set(self.drawer_shown(window));
-        let presence = ui_kit::motion::presence("drawer", floats, window, cx);
-        let card = !docks && (floats || presence > 0.001);
+        let card = floats;
         let tabs = self.tabs(window, cx);
         let places = ui_kit::binder::layout(&tabs, FONT, TOP);
         let joined = tabs.iter().zip(&places).find(|(t, _)| t.joined);
@@ -303,7 +302,6 @@ impl Frame {
                 div()
                     .absolute()
                     .size_full()
-                    .opacity(presence)
                     .child(sheet.content(panel))
                     .child(self.edge(WIDTH + width, INSET, cx))
             });

@@ -199,7 +199,7 @@ The drawer has three sizes, and each control moves it one step:
 
 A page is the drawer at full width with no note beside it. So no drawer ever opens over a page, the sidebar button does nothing there, and showing a page pins. A tab's page contracts to the note opened last under that tab, which is the note it was expanded from if it was; its button names the note. With no note opened under it yet there is nothing to contract to, and no button; Home has no notes of its own, so its page has none either.
 
-Beside a note, unpinned, the drawer floats, a card over the page: flush with the spine, where its tab runs into it, and on its other sides inset from the window's edges, rounded, outlined, and shadowed, fading in and out.
+Beside a note, unpinned, the drawer floats, a card over the page: flush with the spine, where its tab runs into it, and on its other sides inset from the window's edges, rounded, outlined, and shadowed. It comes and goes at once, never half there, and its view slides in.
 
 - The pointer resting on the spine or on the sidebar button for 150 ms opens it on the lit tab. The note keeps the keys.
 - A click on a tab opens the drawer on that tab, or moves it there, its view coming in from below or above as the tab is below or above; back on the tab it showed, as when a page contracts, it only fades in. A click on the tab the drawer shows opens its page. The pointer on a tab lights the tab.

@@ -69,15 +69,6 @@ pub fn slide_in(
         .into_any_element()
 }
 
-pub const FADE: Duration = Duration::from_millis(140);
-
-pub fn presence(id: impl Into<ElementId>, shown: bool, window: &mut Window, cx: &mut App) -> f32 {
-    let policy = gpui_base::motion::Transition::new(FADE).ease(ease_out_quint());
-    let target = if shown { 1. } else { 0. };
-    let at = gpui_base::motion::transition((id.into(), "presence"), px(target), policy, window, cx);
-    f32::from(at)
-}
-
 pub fn enter(id: impl Into<ElementId>, rise: f32, child: impl IntoElement, cx: &App) -> AnyElement {
     let panel = div().relative().size_full().child(child);
     if cx.reduce_motion() {
