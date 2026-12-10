@@ -118,6 +118,7 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
     cx.run_until_parked();
     assert!(pause.try_take_started(), "batch 1 paused");
     assert!(!nb.read_with(cx, |n, _| n.snapshot().is_ready()));
+    let ready = nb.update(cx, |n, cx| n.when_ready(cx));
 
     for expected in [2, 4, 5] {
         pause.release();
@@ -139,6 +140,14 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
         Some("Note 2")
     );
     assert!(updates.lock().unwrap().len() >= 3);
+    assert!(
+        ready.await,
+        "a wait from mid-read ends once the read is full"
+    );
+    assert!(
+        nb.update(cx, |n, cx| n.when_ready(cx)).await,
+        "and once read, at once"
+    );
 }
 
 #[gpui::test]
@@ -403,4 +412,52 @@ async fn older_save_and_queued_refresh_do_not_overwrite_newer_live_edit(cx: &mut
             .as_deref(),
         Some("Live Queue")
     );
+}
+
+#[gpui::test]
+async fn a_move_out_of_a_notebook_hands_its_notes_and_folders_to_the_one_it_lands_in(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let top = runtime::canonicalize(dir.path()).unwrap();
+    let (a, b) = (top.join("a"), top.join("b"));
+    fs::create_dir_all(a.join("f/g")).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(a.join("f/n.org"), "#+title: N\n[[file:../x.org]]\n").unwrap();
+    let store = cx.new(|_| DocumentStore::new());
+    let open = |root: &std::path::Path, cx: &mut TestAppContext| {
+        let (_tx, rx) = async_channel::unbounded();
+        let scope = Scope::Folder(root.to_path_buf());
+        cx.update(|cx| Notebook::open(scope, store.clone(), WatchSource::Channel(rx), cx))
+    };
+    let (from, to) = (open(&a, cx), open(&b, cx));
+    cx.run_until_parked();
+    fs::rename(a.join("f"), b.join("f")).unwrap();
+    let arrivals = from.update(cx, |n, cx| n.record_moved(&a.join("f"), &b.join("f"), cx));
+    for nb in [&from, &to] {
+        nb.update(cx, |n, cx| n.record_arrived(&arrivals, cx));
+    }
+    cx.run_until_parked();
+    let (gone, there) = (
+        from.read_with(cx, |n, _| n.snapshot()),
+        to.read_with(cx, |n, _| n.snapshot()),
+    );
+    assert!(
+        gone.notes().is_empty() && gone.folders().is_empty(),
+        "{:?}",
+        gone.folders()
+    );
+    let note = &there.notes()[0];
+    assert_eq!(
+        (note.path.clone(), note.title.as_str()),
+        (b.join("f/n.org"), "N")
+    );
+    let link = notebook::Link::File {
+        path: b.join("x.org"),
+        relative: true,
+    };
+    assert_eq!(note.links, [link], "its links read from where it landed");
+    let mut folders = there.folders().to_vec();
+    folders.sort();
+    assert_eq!(folders, [b.join("f"), b.join("f/g")]);
 }

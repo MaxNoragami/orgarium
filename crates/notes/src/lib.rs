@@ -4,7 +4,7 @@ mod title;
 use org_model::{BlockKind, Document, DrawerBody};
 pub use rewrite::{PathChange, file_target, remap_path, rewrite_links_edits};
 pub use scope::{Filter, Scan, Scope};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 pub use title::{
@@ -66,6 +66,8 @@ pub struct Index {
     notes: Vec<Note>,
     folders: Vec<PathBuf>,
     by_id: HashMap<String, usize>,
+    into_path: BTreeMap<PathBuf, Vec<usize>>,
+    to_id: HashMap<String, Vec<usize>>,
     ready: bool,
 }
 
@@ -226,9 +228,17 @@ impl Index {
     pub fn from_notes(root: PathBuf, mut notes: Vec<Note>, ready: bool) -> Self {
         notes.sort_by(|a, b| a.path.cmp(&b.path));
         let mut by_id = HashMap::new();
+        let mut into_path: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+        let mut to_id: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, n) in notes.iter().enumerate() {
             if let Some(id) = &n.id {
                 by_id.entry(id.to_ascii_lowercase()).or_insert(i);
+            }
+            for link in &n.links {
+                match link {
+                    Link::File { path, .. } => into_path.entry(path.clone()).or_default().push(i),
+                    Link::Id(id) => to_id.entry(id.to_ascii_lowercase()).or_default().push(i),
+                }
             }
         }
         Self {
@@ -236,6 +246,8 @@ impl Index {
             notes,
             folders: Vec::new(),
             by_id,
+            into_path,
+            to_id,
             ready,
         }
     }
@@ -275,6 +287,23 @@ impl Index {
     pub fn has(&self, path: &Path) -> bool {
         let at = self.notes.partition_point(|n| n.path.as_path() < path);
         self.notes.get(at).is_some_and(|n| n.path == path) || self.folders.iter().any(|d| d == path)
+    }
+
+    pub fn notes_under(&self, dir: &Path) -> &[Note] {
+        let start = self.notes.partition_point(|n| n.path.as_path() < dir);
+        let len = self.notes[start..].partition_point(|n| n.path.starts_with(dir));
+        &self.notes[start..start + len]
+    }
+
+    pub fn links_into(&self, dir: &Path) -> impl Iterator<Item = &Note> {
+        let under = self.into_path.range(dir.to_path_buf()..);
+        let under = under.take_while(move |(target, _)| target.starts_with(dir));
+        under.flat_map(move |(_, from)| from.iter().map(move |&i| &self.notes[i]))
+    }
+
+    pub fn links_to_id(&self, id: &str) -> impl Iterator<Item = &Note> {
+        let from = self.to_id.get(&id.to_ascii_lowercase());
+        from.into_iter().flatten().map(move |&i| &self.notes[i])
     }
 
     pub fn lookup_id(&self, id: &str) -> Option<&Path> {

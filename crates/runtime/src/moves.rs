@@ -1,37 +1,98 @@
-use notebook::Index;
+use notebook::{Index, Link};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Move {
     NoOp,
     Impossible,
-    Clash { target: PathBuf, can_replace: bool },
+    Clash {
+        target: PathBuf,
+        can_replace: bool,
+    },
+    CrossNotebook {
+        target: PathBuf,
+        breaks: usize,
+        lands: Lands,
+    },
     Ok(PathBuf),
 }
 
-pub fn check_move(from: &Path, dir: &Path, here: &Index) -> Move {
-    let Some(name) = from.file_name().filter(|_| !dir.starts_with(from)) else {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lands {
+    Free,
+    Clash { can_replace: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Move,
+    Copy,
+}
+
+#[derive(Clone, Copy)]
+pub struct Moving<'a> {
+    pub from: &'a Path,
+    pub dir: &'a Path,
+    pub kind: Kind,
+    pub from_index: &'a Index,
+    pub to_index: &'a Index,
+}
+
+pub fn check_move(m: Moving) -> Move {
+    let Some(name) = m.from.file_name().filter(|_| !m.dir.starts_with(m.from)) else {
         return Move::Impossible;
     };
-    let target = dir.join(name);
-    match target == from {
-        true => Move::NoOp,
-        false => landing(from, target, here),
+    let target = m.dir.join(name);
+    if target == m.from {
+        return Move::NoOp;
+    }
+    let lands = lands(m.from, &target, m.to_index);
+    if m.from_index.root() != m.to_index.root() {
+        let breaks = breaks(&m);
+        return Move::CrossNotebook {
+            target,
+            breaks,
+            lands,
+        };
+    }
+    match lands {
+        Lands::Free => Move::Ok(target),
+        Lands::Clash { can_replace } => Move::Clash {
+            target,
+            can_replace,
+        },
     }
 }
 
-fn landing(from: &Path, target: PathBuf, here: &Index) -> Move {
-    if from.starts_with(&target) {
-        return Move::Clash {
-            target,
-            can_replace: false,
-        };
+fn lands(from: &Path, target: &Path, to_index: &Index) -> Lands {
+    match (from.starts_with(target), to_index.has(target)) {
+        (true, _) => Lands::Clash { can_replace: false },
+        (false, true) => Lands::Clash { can_replace: true },
+        (false, false) => Lands::Free,
     }
-    match here.has(&target) {
-        true => Move::Clash {
-            target,
-            can_replace: true,
-        },
-        false => Move::Ok(target),
+}
+
+fn breaks(m: &Moving) -> usize {
+    let inside = |p: &Path| p.starts_with(m.from);
+    let moving = m.from_index.notes_under(m.from);
+    let leaves = |link: &&Link| match link {
+        Link::File {
+            path,
+            relative: true,
+        } => !inside(path),
+        Link::File { path, .. } => m.kind == Kind::Move && inside(path),
+        Link::Id(id) => m
+            .from_index
+            .lookup_id(id)
+            .is_some_and(|to| !inside(to) || m.kind == Kind::Copy),
+    };
+    let leaving = moving.iter().flat_map(|n| &n.links).filter(leaves).count();
+    if m.kind == Kind::Copy {
+        return leaving;
     }
+    let by_path = m.from_index.links_into(m.from);
+    let ids = moving.iter().filter_map(|n| n.id.as_deref());
+    let by_id = ids.flat_map(|id| m.from_index.links_to_id(id));
+    let arriving = by_path.chain(by_id).filter(|n| !inside(&n.path)).count();
+    leaving + arriving
 }

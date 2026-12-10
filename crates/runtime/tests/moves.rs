@@ -1,44 +1,191 @@
 use notebook::Index;
-use runtime::{Move, check_move};
+use runtime::{Kind, Lands, Links, Move, Moving, check_move};
 use std::fs;
+use std::path::{Path, PathBuf};
+
+const REWRITE: Links = Links::Rewrite { home: None };
+
+enum Want {
+    NoOp,
+    Impossible,
+    Clash(&'static str, bool),
+    Free(&'static str),
+    Cross(&'static str, usize, Lands),
+}
+
+struct Case {
+    case: &'static str,
+    from: &'static str,
+    into: Option<&'static str>,
+    kind: Kind,
+    live: bool,
+    want: Want,
+}
+
+const FREE: Lands = Lands::Free;
+
+const CASES: [Case; 12] = [
+    Case {
+        case: "where it is",
+        from: "a.org",
+        into: Some(""),
+        kind: Kind::Move,
+        live: false,
+        want: Want::NoOp,
+    },
+    Case {
+        case: "into itself",
+        from: "f",
+        into: Some("f"),
+        kind: Kind::Move,
+        live: false,
+        want: Want::Impossible,
+    },
+    Case {
+        case: "under itself",
+        from: "f",
+        into: Some("f/f"),
+        kind: Kind::Move,
+        live: false,
+        want: Want::Impossible,
+    },
+    Case {
+        case: "a name taken",
+        from: "f/m.org",
+        into: Some(""),
+        kind: Kind::Move,
+        live: false,
+        want: Want::Clash("m.org", true),
+    },
+    Case {
+        case: "over its folder",
+        from: "f/f",
+        into: Some(""),
+        kind: Kind::Copy,
+        live: false,
+        want: Want::Clash("f", false),
+    },
+    Case {
+        case: "a name only the disk knows",
+        from: "a.org",
+        into: Some("f"),
+        kind: Kind::Move,
+        live: false,
+        want: Want::Free("f/a.org"),
+    },
+    Case {
+        case: "a folder out",
+        from: "f",
+        into: None,
+        kind: Kind::Move,
+        live: false,
+        want: Want::Cross("f", 4, FREE),
+    },
+    Case {
+        case: "a folder copied out",
+        from: "f",
+        into: None,
+        kind: Kind::Copy,
+        live: false,
+        want: Want::Cross("f", 3, FREE),
+    },
+    Case {
+        case: "a note out",
+        from: "a.org",
+        into: None,
+        kind: Kind::Move,
+        live: false,
+        want: Want::Cross("a.org", 4, FREE),
+    },
+    Case {
+        case: "a note no one links",
+        from: "lone.org",
+        into: None,
+        kind: Kind::Move,
+        live: false,
+        want: Want::Cross("lone.org", 0, FREE),
+    },
+    Case {
+        case: "as the live index holds it",
+        from: "lone.org",
+        into: None,
+        kind: Kind::Move,
+        live: true,
+        want: Want::Cross("lone.org", 1, FREE),
+    },
+    Case {
+        case: "out onto a name taken there",
+        from: "m.org",
+        into: None,
+        kind: Kind::Copy,
+        live: false,
+        want: Want::Cross("m.org", 0, Lands::Clash { can_replace: true }),
+    },
+];
+
+fn notebooks(top: &Path) -> (PathBuf, PathBuf, [Index; 3]) {
+    let (work, other) = (top.join("work"), top.join("other"));
+    fs::create_dir_all(work.join("f/f")).unwrap();
+    fs::create_dir(&other).unwrap();
+    let a = ":PROPERTIES:\n:ID: A\n:END:\n[[file:f/n.org]] [[id:N]] [[id:gone]]\n";
+    let n = ":PROPERTIES:\n:ID: N\n:END:\n[[file:../a.org]] [[id:a::*H]]\n";
+    let notes = [
+        ("a.org", a),
+        ("f/n.org", n),
+        ("f/m.org", "[[file:n.org]] [[id:N]]\n"),
+    ];
+    for (rel, text) in notes.into_iter().chain([("m.org", ""), ("lone.org", "")]) {
+        fs::write(work.join(rel), text).unwrap();
+    }
+    fs::write(other.join("m.org"), "").unwrap();
+    let (index, there) = (Index::scan(&work), Index::scan(&other));
+    fs::write(work.join("f/a.org"), "").unwrap();
+    let lone = work.join("lone.org");
+    let unsaved = notebook::notes_in(&org_syntax::parse("[[file:a.org]]\n"), &lone);
+    let notes = index.notes().iter().filter(|n| n.path != lone).cloned();
+    let live = Index::from_notes(work.clone(), notes.chain(unsaved).collect(), true);
+    (work, other, [index, there, live])
+}
 
 #[test]
-fn a_move_into_a_folder_is_answered_from_the_index_alone() {
+fn a_move_is_answered_from_the_indexes_alone_and_one_to_another_notebook_counts_the_links_it_breaks()
+ {
     let dir = tempfile::tempdir().unwrap();
-    let work = dir.path().join("work");
-    fs::create_dir_all(work.join("f/f")).unwrap();
-    for rel in ["a.org", "m.org", "f/m.org"] {
-        fs::write(work.join(rel), "").unwrap();
-    }
-    let index = Index::scan(&work);
-    fs::write(work.join("f/a.org"), "").unwrap();
-    let at = |rel: &str| {
-        let parts = rel.split('/').filter(|c| !c.is_empty());
-        parts.fold(work.clone(), |p, c| p.join(c))
+    let (work, other, [index, there, live]) = notebooks(dir.path());
+    let at = |root: &Path, rel: &str| {
+        rel.split('/')
+            .filter(|c| !c.is_empty())
+            .fold(root.to_path_buf(), |p, c| p.join(c))
     };
-    let clash = |rel: &str, can_replace| Move::Clash {
-        target: at(rel),
-        can_replace,
-    };
-    for (case, from, into, answer) in [
-        ("where it is", "a.org", "", Move::NoOp),
-        ("into itself", "f", "f", Move::Impossible),
-        ("under itself", "f", "f/f", Move::Impossible),
-        ("a name taken", "f/m.org", "", clash("m.org", true)),
-        (
-            "over the folder that holds it",
-            "f/f",
-            "",
-            clash("f", false),
-        ),
-        (
-            "a name only the disk knows",
-            "a.org",
-            "f",
-            Move::Ok(at("f/a.org")),
-        ),
-    ] {
-        assert_eq!(check_move(&at(from), &at(into), &index), answer, "{case}");
+    for row in CASES {
+        let from_index = if row.live { &live } else { &index };
+        let (dir, to_index) = match row.into {
+            Some(rel) => (at(&work, rel), from_index),
+            None => (other.clone(), &there),
+        };
+        let from = at(&work, row.from);
+        let moving = Moving {
+            from: &from,
+            dir: &dir,
+            kind: row.kind,
+            from_index,
+            to_index,
+        };
+        let want = match row.want {
+            Want::NoOp => Move::NoOp,
+            Want::Impossible => Move::Impossible,
+            Want::Clash(rel, can_replace) => Move::Clash {
+                target: at(&work, rel),
+                can_replace,
+            },
+            Want::Free(rel) => Move::Ok(at(&work, rel)),
+            Want::Cross(rel, breaks, lands) => Move::CrossNotebook {
+                target: at(&other, rel),
+                breaks,
+                lands,
+            },
+        };
+        assert_eq!(check_move(moving), want, "{}", row.case);
     }
 }
 
@@ -55,12 +202,12 @@ fn a_move_or_copy_lands_at_the_name_asked_or_the_first_free_one_never_over_one_t
     let rows: [(&str, Put, Result<&str, std::io::ErrorKind>); 4] = [
         (
             "a copy as a free name",
-            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/c.org"), None)?.to),
+            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/c.org"), &REWRITE)?.to),
             Ok("b/c.org"),
         ),
         (
             "a copy as a name taken",
-            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/a.org"), None)?.to),
+            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/a.org"), &REWRITE)?.to),
             Err(std::io::ErrorKind::AlreadyExists),
         ),
         (

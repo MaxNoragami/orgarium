@@ -159,3 +159,45 @@ fn a_note_records_the_links_it_holds_resolved_from_where_it_is_and_none_in_code(
     );
     assert_eq!(id("g").moved(&note, Path::new("n.org")), id("g"));
 }
+
+#[test]
+fn the_index_finds_the_notes_under_a_folder_and_the_links_into_it_or_to_an_id() {
+    let nb = Path::new("nb");
+    let at = |rel: &str| rel.split('/').fold(nb.to_path_buf(), |p, c| p.join(c));
+    let texts = [
+        (
+            "a.org",
+            ":PROPERTIES:\n:ID: A\n:END:\n[[file:f/n.org]] [[file:f/n.org]] [[id:n]]\n",
+        ),
+        (
+            "f/n.org",
+            ":PROPERTIES:\n:ID: N\n:END:\n[[file:../a.org]]\n",
+        ),
+        ("f/g/m.org", "[[file:../n.org]]\n"),
+        ("fx.org", "[[file:f/g]]\n"),
+    ];
+    let notes = texts
+        .iter()
+        .flat_map(|(rel, text)| notes_in(&org_syntax::parse(text), &at(rel)));
+    let index = Index::from_notes(nb.to_path_buf(), notes.collect(), true);
+    let paths =
+        |notes: Vec<&notebook::Note>| -> Vec<_> { notes.iter().map(|n| n.path.clone()).collect() };
+    let under = index.notes_under(&at("f")).iter().collect();
+    assert_eq!(
+        paths(under),
+        [at("f/g/m.org"), at("f/n.org")],
+        "and not fx.org"
+    );
+    let into = index.links_into(&at("f")).collect();
+    assert_eq!(
+        paths(into),
+        [at("fx.org"), at("a.org"), at("a.org"), at("f/g/m.org")]
+    );
+    assert_eq!(index.links_into(&at("fx.org")).count(), 0);
+    assert_eq!(
+        paths(index.links_to_id("N").collect()),
+        [at("a.org")],
+        "ids match as the index keys them"
+    );
+    assert_eq!(index.links_to_id("A").count(), 0);
+}

@@ -3,6 +3,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Arrivals {
+    pub files: Vec<PathBuf>,
+    pub folders: Vec<PathBuf>,
+}
+
 #[derive(Clone, Debug)]
 pub struct LiveIndex {
     root: PathBuf,
@@ -89,14 +95,15 @@ impl LiveIndex {
         changed
     }
 
-    pub fn moved(&mut self, from: &Path, to: &Path) -> bool {
+    pub fn moved(&mut self, from: &Path, to: &Path) -> (bool, Arrivals) {
         let g = self.next_gen();
-        let moved_files = self.remap_files(from, to, g);
-        let moved_dirs = self.remap_folders(from, to, g);
-        moved_files || moved_dirs
+        let mut out = Arrivals::default();
+        let moved_files = self.remap_files(from, to, g, &mut out);
+        let moved_dirs = self.remap_folders(from, to, g, &mut out);
+        (moved_files || moved_dirs, out)
     }
 
-    fn remap_files(&mut self, from: &Path, to: &Path, g: u64) -> bool {
+    fn remap_files(&mut self, from: &Path, to: &Path, g: u64, out: &mut Arrivals) -> bool {
         let moved: Vec<(PathBuf, PathBuf, Vec<Note>)> = self
             .files
             .iter()
@@ -116,14 +123,15 @@ impl LiveIndex {
         let changed = !moved.is_empty();
         for (old, next, notes) in moved {
             self.files.insert(old, (g, None));
-            if next.starts_with(&self.root) {
-                self.files.insert(next, (g, Some(notes)));
+            match next.starts_with(&self.root) {
+                true => _ = self.files.insert(next, (g, Some(notes))),
+                false => out.files.push(next),
             }
         }
         changed
     }
 
-    fn remap_folders(&mut self, from: &Path, to: &Path, g: u64) -> bool {
+    fn remap_folders(&mut self, from: &Path, to: &Path, g: u64, out: &mut Arrivals) -> bool {
         let moved: Vec<(PathBuf, PathBuf)> = self
             .folders
             .iter()
@@ -136,8 +144,10 @@ impl LiveIndex {
         let changed = !moved.is_empty();
         for (old, next) in moved {
             self.folders.insert(old, (g, false));
-            if next.starts_with(&self.root) && next != self.root {
-                self.folders.insert(next, (g, true));
+            match next.starts_with(&self.root) {
+                true if next != self.root => _ = self.folders.insert(next, (g, true)),
+                true => {}
+                false => out.folders.push(next),
             }
         }
         changed
