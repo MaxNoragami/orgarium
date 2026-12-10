@@ -187,9 +187,13 @@ fn property_every_rewritten_link_resolves_to_remapped_destination() {
         let start = after.find("[[").unwrap() + 2;
         let end = after.find("][").unwrap();
         let new_target_str = &after[start..end];
+        let reached = match parse_link(new_target_str, &new_note) {
+            Some(LinkTarget::File { path, .. }) => Some(path),
+            _ => None,
+        };
         assert_eq!(
-            parse_link(new_target_str, &new_note),
-            Some(LinkTarget::File(expected_target)),
+            reached,
+            Some(expected_target),
             "seed={seed} from={} to={} note={} target={} after={after:?}",
             from.display(),
             to.display(),

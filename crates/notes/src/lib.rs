@@ -35,7 +35,7 @@ pub struct Index {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkTarget {
     Id(String),
-    File(PathBuf),
+    File { path: PathBuf, relative: bool },
     External(String),
 }
 
@@ -58,7 +58,9 @@ pub fn parse_link(target: &str, from: &Path) -> Option<LinkTarget> {
     if let Some(file) = file {
         let file = file.split("::").next().unwrap_or(file);
         let base = from.parent().unwrap_or(Path::new("."));
-        return Some(LinkTarget::File(normalize(&base.join(expand(file)))));
+        let relative = !(file.starts_with('~') || Path::new(file).is_absolute());
+        let path = normalize(&base.join(expand(file)));
+        return Some(LinkTarget::File { path, relative });
     }
     target
         .contains(':')
@@ -247,7 +249,7 @@ impl Index {
                 let &i = self.by_id.get(&id.to_ascii_lowercase())?;
                 Some(self.notes[i].title.clone())
             }
-            LinkTarget::File(path) => {
+            LinkTarget::File { path, .. } => {
                 let start = self
                     .notes
                     .partition_point(|n| n.path.as_path() < path.as_path());

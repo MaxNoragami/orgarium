@@ -210,7 +210,7 @@ impl Shell {
                     None
                 }
             },
-            Some(LinkTarget::File(path)) => Some((path, None)),
+            Some(LinkTarget::File { path, .. }) => Some((path, None)),
             Some(LinkTarget::External(url)) => {
                 cx.open_url(&url);
                 None

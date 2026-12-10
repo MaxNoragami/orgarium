@@ -46,9 +46,21 @@ fn indexes_titles_ids_and_resolves_links() {
     assert_eq!(locate(&doc, "ppp"), Some(Place::Heading(2)));
     assert_eq!(locate(&doc, "AAA"), Some(Place::Note));
     assert_eq!(locate(&doc, "BBB"), None);
-    assert_eq!(
-        parse_link("file:../b.org", &a),
-        Some(LinkTarget::File(b.clone()))
+    let file = LinkTarget::File {
+        path: b.clone(),
+        relative: true,
+    };
+    assert_eq!(parse_link("file:../b.org", &a), Some(file));
+    let home = parse_link("file:~/z.org", &a);
+    assert!(
+        matches!(
+            home,
+            Some(LinkTarget::File {
+                relative: false,
+                ..
+            })
+        ),
+        "from home"
     );
     assert_eq!(Index::target(&index.notes()[0], &a), "file:../b.org");
     assert_eq!(
