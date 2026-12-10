@@ -41,7 +41,7 @@ enum Made {
     Skipped,
 }
 
-fn stem_and_ext(from: &Path) -> (String, String) {
+pub(crate) fn stem_and_ext(from: &Path) -> (String, String) {
     let name = from
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -67,25 +67,39 @@ pub fn free_name(dir: &Path, from: &Path) -> io::Result<PathBuf> {
 
 pub fn copy_free(from: &Path, dir: &Path, home: Option<&Path>) -> io::Result<Copied> {
     let (stem, ext) = stem_and_ext(from);
+    copy_to(from, home, |make| {
+        first_free(dir, &stem, &ext, |path, _| make(path))
+    })
+}
+
+pub fn copy_as(from: &Path, to: &Path, home: Option<&Path>) -> io::Result<Copied> {
+    copy_to(from, home, |make| Ok((to.to_path_buf(), make(to)?)))
+}
+
+type Make<'a> = &'a mut dyn FnMut(&Path) -> io::Result<Made>;
+
+fn copy_to(
+    from: &Path,
+    home: Option<&Path>,
+    place: impl FnOnce(Make) -> io::Result<(PathBuf, Made)>,
+) -> io::Result<Copied> {
     let kind = from.symlink_metadata()?.file_type();
-    let (to, top) = first_free(dir, &stem, &ext, |path, _| {
-        match copy_entry(
+    let (to, top) = place(&mut |path| match copy_entry(
+        from,
+        path,
+        kind,
+        Links {
             from,
-            path,
-            kind,
-            Links {
-                from,
-                to: path,
-                home,
-            },
-        )? {
-            #[cfg(not(unix))]
-            Made::Skipped => Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "Links are not copied",
-            )),
-            made => Ok(made),
-        }
+            to: path,
+            home,
+        },
+    )? {
+        #[cfg(not(unix))]
+        Made::Skipped => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Links are not copied",
+        )),
+        made => Ok(made),
     })?;
     let mut made = Copied {
         to: to.clone(),
