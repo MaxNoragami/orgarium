@@ -19,7 +19,7 @@ impl Frame {
     pub(super) fn tabs(&self, window: &Window, cx: &mut Context<Self>) -> Vec<ui_kit::Tab> {
         let shown = self
             .drawer_shown(window)
-            .then(|| self.drawer.chosen.clone());
+            .then(|| self.drawer.shows().clone());
         let page = self.lit(cx);
         let hovered = self.drawer.hovered.clone();
         let home_dir = shown::home();

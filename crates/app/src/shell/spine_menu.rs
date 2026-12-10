@@ -117,9 +117,7 @@ impl Frame {
                     if f.on_page() && f.lit(cx) == gone {
                         f.go_home(window, cx);
                     }
-                    if f.drawer.chosen == gone {
-                        f.drawer.chosen = Key::Home;
-                    }
+                    f.drawer.forget(&gone);
                     cx.notify();
                 }
                 Err(e) => super::chrome::alert(&e, window, cx),

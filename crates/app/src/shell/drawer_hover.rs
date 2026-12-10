@@ -25,8 +25,7 @@ impl Frame {
                 (self.drawer.open, self.drawer.peeking) = (false, false);
                 self.focus_page(window, cx);
             }
-            let tab = self.lit(cx);
-            self.choose(&tab, window, cx);
+            self.back_to_lit(window, cx);
         }
         cx.notify();
     }
@@ -110,14 +109,13 @@ impl Frame {
         let shown = self.drawer_shown(window);
         let rested = self.drawer.hovered.clone().filter(|_| on_opener);
         if on_opener && !shown && !self.pinned_view(window) {
-            let tab = rested.unwrap_or_else(|| self.lit(cx));
-            self.choose(&tab, window, cx);
+            let tab = rested.unwrap_or_else(|| self.drawer.chosen.clone());
+            self.preview(&tab, window, cx);
             (self.drawer.open, self.drawer.peeking) = (true, true);
         } else if on_opener || on_drawer {
             self.drawer.stay = false;
-            let moved = rested.filter(|t| shown && *t != self.drawer.chosen && !self.docks(window));
-            if let Some(tab) = moved {
-                self.choose(&tab, window, cx);
+            if let Some(tab) = rested.filter(|_| shown && !self.docks(window)) {
+                self.preview(&tab, window, cx);
             }
             let (opener, drawer) = self.pointer_near(0., window);
             if !opener && !drawer {
@@ -127,8 +125,7 @@ impl Frame {
             if self.drawer.peeking {
                 (self.drawer.open, self.drawer.peeking) = (false, false);
             }
-            let tab = self.lit(cx);
-            self.choose(&tab, window, cx);
+            self.back_to_lit(window, cx);
         }
         cx.notify();
     }

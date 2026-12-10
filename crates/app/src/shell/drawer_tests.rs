@@ -111,7 +111,7 @@ pub(super) fn showing(cx: &mut VisualTestContext) -> Option<String> {
     drawer(cx);
     let frame = frame(cx);
     cx.update(|_, cx| {
-        let root = match &frame.read(cx).drawer.chosen {
+        let root = match frame.read(cx).drawer.shows() {
             runtime::spine::Key::Home => return Some("Home".to_owned()),
             key => key.root()?.to_path_buf(),
         };

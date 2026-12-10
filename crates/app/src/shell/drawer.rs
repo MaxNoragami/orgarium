@@ -28,6 +28,7 @@ pub(super) struct Drawer {
     trees: HashMap<Key, Entity<NotebookTree>>,
     home: Option<Entity<Dashboard>>,
     pub chosen: Key,
+    pub preview: Option<Key>,
     pub from: Option<(PathBuf, Key)>,
     pub left_on_note: HashMap<Key, PathBuf>,
     pub open: bool,
@@ -57,6 +58,7 @@ impl Drawer {
             trees: HashMap::new(),
             home: None,
             chosen: Key::Home,
+            preview: None,
             from: None,
             left_on_note: HashMap::new(),
             open: false,
@@ -79,12 +81,25 @@ impl Drawer {
         }
     }
 
+    pub(super) fn shows(&self) -> &Key {
+        self.preview.as_ref().unwrap_or(&self.chosen)
+    }
+
+    pub(super) fn forget(&mut self, tab: &Key) {
+        if self.chosen == *tab {
+            self.chosen = Key::Home;
+        }
+        if self.preview.as_ref() == Some(tab) {
+            self.preview = None;
+        }
+    }
+
     pub(super) fn tree(&self) -> Option<Entity<NotebookTree>> {
-        self.trees.get(&self.chosen).cloned()
+        self.trees.get(self.shows()).cloned()
     }
 
     pub(super) fn home(&self) -> Option<Entity<Dashboard>> {
-        (self.chosen == Key::Home)
+        (*self.shows() == Key::Home)
             .then(|| self.home.clone())
             .flatten()
     }
@@ -97,8 +112,8 @@ impl Drawer {
         self.trees.values().cloned().collect()
     }
 
-    fn has_view(&self) -> bool {
-        self.tree().is_some() || self.home().is_some()
+    fn has_view(&self, tab: &Key) -> bool {
+        self.trees.contains_key(tab) || (*tab == Key::Home && self.home.is_some())
     }
 }
 
@@ -180,17 +195,32 @@ impl Frame {
         }
     }
 
-    pub(super) fn choose(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
+    fn slide_to(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         self.view_of(tab, window, cx);
-        if self.drawer.chosen != *tab {
+        if self.drawer.shows() != tab {
             let spine = spine_tabs::spine(cx);
             let at = |k: &Key| spine.iter().position(|t| t.key() == k).unwrap_or(0);
-            let below = at(tab) >= at(&self.drawer.chosen);
+            let below = at(tab) >= at(self.drawer.shows());
             self.drawer.rise = if below { RISE } else { -RISE };
         } else if !self.drawer.drawn.get() {
             self.drawer.rise = 0.;
         }
-        self.drawer.chosen = tab.clone();
+    }
+
+    pub(super) fn choose(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
+        self.slide_to(tab, window, cx);
+        (self.drawer.chosen, self.drawer.preview) = (tab.clone(), None);
+    }
+
+    pub(super) fn preview(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
+        self.slide_to(tab, window, cx);
+        let other = self.drawer.chosen != *tab && self.drawer.has_view(tab);
+        self.drawer.preview = other.then(|| tab.clone());
+    }
+
+    pub(super) fn back_to_lit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.lit(cx);
+        self.choose(&tab, window, cx);
     }
 
     fn on_home(
@@ -203,7 +233,7 @@ impl Frame {
         match event {
             DashboardEvent::Open(paths) => {
                 if let Some(path) = paths.first() {
-                    let tab = self.drawer.chosen.clone();
+                    let tab = self.drawer.shows().clone();
                     self.open_here_from(path.clone(), tab, window, cx);
                 }
             }
@@ -258,6 +288,7 @@ impl Frame {
     fn drawer_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.drawer_busy(cx) && !self.drawer.peeking && !self.docks(window) {
             self.drawer.open = false;
+            self.back_to_lit(window, cx);
             cx.notify();
         }
     }
@@ -283,7 +314,7 @@ impl Frame {
         self.drawer.pinned
             && self.room_to_dock(window)
             && self.drawer.chosen != Key::Home
-            && self.drawer.has_view()
+            && self.drawer.has_view(&self.drawer.chosen)
     }
 
     fn tab_to_pin(&self, window: &Window, cx: &gpui::App) -> Key {
@@ -298,7 +329,7 @@ impl Frame {
     }
 
     pub(super) fn drawer_shown(&self, window: &Window) -> bool {
-        self.drawer.has_view() && (self.drawer.open || self.docks(window))
+        self.drawer.has_view(&self.drawer.chosen) && (self.drawer.open || self.docks(window))
     }
 
     pub(super) fn pinned_view(&self, window: &Window) -> bool {
@@ -311,12 +342,12 @@ impl Frame {
         if let Some(note) = left_on.flatten().cloned() {
             return self.open_here_from(note, tab.clone(), window, cx);
         }
-        let showing = self.drawer_shown(window) && self.drawer.chosen == *tab;
+        let showing = self.drawer_shown(window) && self.drawer.shows() == tab;
         if self.drawer.pinned || self.on_page() || showing {
             return self.show_page(tab.clone(), window, cx);
         }
         self.choose(tab, window, cx);
-        if !self.drawer.has_view() {
+        if !self.drawer.has_view(tab) {
             return self.show_page(tab.clone(), window, cx);
         }
         (self.drawer.open, self.drawer.peeking) = (true, true);
@@ -362,6 +393,7 @@ impl Frame {
     pub(super) fn close_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let had_keys = self.drawer.focus.contains_focused(window, cx);
         (self.drawer.open, self.drawer.peeking) = (false, false);
+        self.back_to_lit(window, cx);
         if had_keys {
             self.focus_page(window, cx);
         }
@@ -381,7 +413,7 @@ impl Frame {
     }
 
     pub(super) fn show_page(&mut self, tab: Key, window: &mut Window, cx: &mut Context<Self>) {
-        (self.drawer.open, self.drawer.peeking) = (false, false);
+        (self.drawer.open, self.drawer.peeking, self.drawer.preview) = (false, false, None);
         if !self.drawer.pinned {
             self.drawer.pinned = true;
             ui_state::update(|s| s.pinned = true, cx);

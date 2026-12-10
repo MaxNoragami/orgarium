@@ -69,7 +69,7 @@ impl Frame {
         }
         match drag.zone {
             Some(Zone::Page) => {
-                let book = self.drawer.chosen.clone();
+                let book = self.drawer.shows().clone();
                 self.show_page(book, window, cx);
             }
             Some(Zone::Unpin) => {
