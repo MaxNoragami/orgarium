@@ -217,3 +217,51 @@ fn notes_and_folders_cut_or_copied_paste_once_never_into_or_over_themselves() {
     let there = fs::read_dir(&personal).unwrap().count();
     assert_eq!(there, 0, "and makes nothing there");
 }
+
+fn cut_shown(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let shown = cx.update(|_, cx| cx.global::<ui_kit::Controls>().shown.clone());
+    let cut = shown.iter().filter(|n| n.starts_with("cut-"));
+    cut.map(|n| n.to_string()).collect()
+}
+
+#[test]
+fn a_cut_row_is_greyed_a_cut_folder_closes_and_escape_lets_it_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    let open = |cx: &mut VisualTestContext| {
+        with_page(&frame, cx, |p, cx| {
+            p.list.read(cx).is_expanded("folder:hiring")
+        })
+    };
+    let inside: gpui::SharedString = "folder:hiring/2025".into();
+    with_page(&frame, cx, |p, cx| {
+        p.list.update(cx, |l, cx| l.select(&inside, cx))
+    });
+    assert!(open(cx));
+    with_page(&frame, cx, |p, cx| p.hold("folder:hiring", true, cx));
+    assert_eq!(cut_shown(cx), ["cut-folder:hiring"]);
+    assert!(!open(cx), "a cut folder closes");
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.list.update(cx, |l, cx| l.focus(w, cx))
+    });
+    cx.simulate_keystrokes("escape");
+    assert!(
+        !cx.update(|_, cx| super::paste::holds(cx)),
+        "Escape lets go"
+    );
+    assert_eq!(cut_shown(cx), Vec::<String>::new());
+
+    let plan = runtime::encode_path(&work.join("meetings").join("plan.org"));
+    with_page(&frame, cx, |p, cx| p.hold(&plan, true, cx));
+    assert_eq!(
+        cut_shown(cx),
+        [format!("cut-{plan}")],
+        "a cut note is greyed"
+    );
+    with_page(&frame, cx, |p, cx| p.hold(&plan, false, cx));
+    assert_eq!(cut_shown(cx), Vec::<String>::new(), "a copy is not");
+}

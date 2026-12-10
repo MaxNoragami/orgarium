@@ -1,7 +1,7 @@
 use super::row::row;
 use super::{
     ARROW, BUTTON, Column, Copy, Cut, Editing, GAP, ListEvent, ListState, Menu, Open, Paste, ROW,
-    Remove, Rename, TITLE_PAD, drag,
+    Remove, Rename, TITLE_PAD, Uncut, drag,
 };
 use crate::{Button, Icon, Palette, Probed};
 use gpui::{
@@ -91,6 +91,7 @@ pub(super) struct Look {
     pub(super) expanded: Rc<RefCell<HashSet<SharedString>>>,
     pub(super) anchor: Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
     pub(super) landing: Option<Option<SharedString>>,
+    pub(super) cut: Option<SharedString>,
 }
 
 impl Look {
@@ -118,6 +119,7 @@ impl RenderOnce for List {
             expanded: s.expanded.clone(),
             anchor: s.anchor.clone(),
             landing: s.landing(cx),
+            cut: s.cut.clone(),
         };
         let (to_top, movable) = (look.landing == Some(None), look.movable);
         let has_rows = tree.read(cx).entry(0).is_some();
@@ -211,6 +213,7 @@ impl RenderOnce for List {
                 }))
                 .on_action(window.listener_for(&self.state, |s, _: &Paste, _, cx| s.paste(cx)))
             })
+            .on_action(window.listener_for(&self.state, |s, _: &Uncut, _, cx| s.uncut(cx)))
             .on_action(window.listener_for(&self.state, move |s, _: &Menu, _, cx| {
                 s.ask(|id, at| menu.then_some(ListEvent::Menu { id, at: at? }), cx)
             }))

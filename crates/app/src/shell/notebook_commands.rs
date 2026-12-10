@@ -31,6 +31,12 @@ impl Row {
         }
     }
 
+    pub(super) fn path_mut(&mut self) -> &mut PathBuf {
+        match self {
+            Row::Note(p) | Row::Folder(p) => p,
+        }
+    }
+
     fn at(&self, path: PathBuf) -> Row {
         match self {
             Row::Note(_) => Row::Note(path),

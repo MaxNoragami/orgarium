@@ -69,7 +69,7 @@ pub struct NotebookTree {
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
     notebook: Entity<Notebook>,
-    _events: [Subscription; 3],
+    _events: [Subscription; 4],
 }
 
 impl EventEmitter<NotebookEvent> for NotebookTree {}
@@ -122,6 +122,7 @@ impl NotebookTree {
                 p.on_list(e, w, cx)
             }),
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
+            cx.observe_global::<super::paste::Held>(|p, cx| p.mark_cut(cx)),
         ];
         let mut page = NotebookTree {
             root: reach.root,
@@ -151,6 +152,7 @@ impl NotebookTree {
             _events: events,
         };
         page.set_view(view, cx);
+        page.mark_cut(cx);
         page.load(&notebook.read(cx).snapshot(), cx);
         page
     }
@@ -293,6 +295,7 @@ impl NotebookTree {
             ListEvent::Cut(id) => self.hold(id, true, cx),
             ListEvent::Copy(id) => self.hold(id, false, cx),
             ListEvent::Paste(into) => self.paste(into.as_deref(), window, cx),
+            ListEvent::Uncut => super::paste::let_go(cx),
         }
     }
 

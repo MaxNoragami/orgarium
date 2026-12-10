@@ -175,6 +175,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-x", list::Cut, Some(list::LIST)),
         KeyBinding::new("secondary-c", list::Copy, Some(list::LIST)),
         KeyBinding::new("secondary-v", list::Paste, Some(list::LIST)),
+        KeyBinding::new("escape", list::Uncut, Some(list::LIST)),
         KeyBinding::new("enter", prompt::Confirm, Some(prompt::PROMPT)),
         KeyBinding::new("escape", prompt::Dismiss, Some(prompt::PROMPT)),
         KeyBinding::new("tab", prompt::Next, Some(prompt::PROMPT)),

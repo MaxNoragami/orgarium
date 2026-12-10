@@ -55,7 +55,8 @@ impl Dashboard {
             | ListEvent::Paste(_)
             | ListEvent::Renamed { .. }
             | ListEvent::EditCancelled
-            | ListEvent::Moved { .. } => {}
+            | ListEvent::Moved { .. }
+            | ListEvent::Uncut => {}
         }
     }
 

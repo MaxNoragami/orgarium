@@ -7,25 +7,33 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
 struct Clip {
-    path: PathBuf,
+    row: Row,
     root: PathBuf,
     cut: bool,
 }
 
 #[derive(Default)]
-struct Held(Option<Clip>);
+pub(super) struct Held(Option<Clip>);
 
 impl Global for Held {}
 
+fn held(cx: &App) -> Option<Clip> {
+    cx.try_global::<Held>().and_then(|h| h.0.clone())
+}
+
 pub(super) fn holds(cx: &App) -> bool {
-    cx.try_global::<Held>().is_some_and(|h| h.0.is_some())
+    held(cx).is_some()
+}
+
+pub(super) fn let_go(cx: &mut App) {
+    cx.set_global(Held(None));
 }
 
 pub(super) fn follow(change: PathChange, cx: &mut App) {
-    let Some(mut clip) = cx.try_global::<Held>().and_then(|h| h.0.clone()) else {
+    let Some(mut clip) = held(cx) else {
         return;
     };
-    let kept = change.follow(&mut clip.path) && change.follow(&mut clip.root);
+    let kept = change.follow(clip.row.path_mut()) && change.follow(&mut clip.root);
     cx.set_global(Held(kept.then_some(clip)));
 }
 
@@ -49,10 +57,15 @@ struct Seen {
 impl NotebookTree {
     pub(super) fn hold(&mut self, id: &str, cut: bool, cx: &mut Context<Self>) {
         if let Some(row) = self.row(id) {
-            let path = row.path().clone();
             let root = self.root.clone();
-            cx.set_global(Held(Some(Clip { path, root, cut })));
+            cx.set_global(Held(Some(Clip { row, root, cut })));
         }
+    }
+
+    pub(super) fn mark_cut(&mut self, cx: &mut Context<Self>) {
+        let cut = held(cx).filter(|c| c.cut && c.root == self.root);
+        let cut = cut.map(|c| self.id(&c.row));
+        self.list.update(cx, |l, cx| l.set_cut(cut, cx));
     }
 
     pub(super) fn paste(
@@ -61,7 +74,7 @@ impl NotebookTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(clip) = cx.try_global::<Held>().and_then(|h| h.0.clone()) else {
+        let Some(clip) = held(cx) else {
             return;
         };
         if clip.root != self.root {
@@ -73,13 +86,14 @@ impl NotebookTree {
             None => self.inbox.clone(),
         };
         let Some(name) = clip
-            .path
+            .row
+            .path()
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
         else {
             return;
         };
-        let (from, to, cut) = (clip.path, dir.join(&name), clip.cut);
+        let (from, to, cut) = (clip.row.path().clone(), dir.join(&name), clip.cut);
         let beside = to == from && !cut;
         if dir.starts_with(&from) || (from.starts_with(&to) && !beside) {
             return;
@@ -95,7 +109,7 @@ impl NotebookTree {
             let seen = seen.await;
             if !seen.there {
                 _ = this.update(cx, |p, cx| {
-                    cx.set_global(Held(None));
+                    let_go(cx);
                     p.fail(format!("{name} is no longer there to paste."), cx)
                 });
                 return;
@@ -151,7 +165,7 @@ impl NotebookTree {
             task,
             move |p, to, cx| {
                 if cut {
-                    cx.set_global(Held(None));
+                    let_go(cx);
                 }
                 let row = if seen.folder {
                     Row::Folder(to)

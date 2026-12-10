@@ -1,3 +1,4 @@
+mod cut;
 mod drag;
 mod row;
 mod view;
@@ -14,7 +15,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 pub use view::{List, list};
 
-actions!(kit_list, [Open, Rename, Remove, Menu, Cut, Copy, Paste]);
+actions!(
+    kit_list,
+    [Open, Rename, Remove, Menu, Cut, Copy, Paste, Uncut]
+);
 
 pub(crate) const BUTTON: f32 = 24.;
 
@@ -115,6 +119,7 @@ pub enum ListEvent {
         id: SharedString,
         into: Option<SharedString>,
     },
+    Uncut,
 }
 
 pub(crate) struct Editing {
@@ -139,6 +144,7 @@ pub struct ListState {
     pub(crate) current: Option<SharedString>,
     dropping: drag::Dropping,
     moves: Option<drag::Moves>,
+    cut: Option<SharedString>,
     _expansion: Subscription,
 }
 
@@ -167,6 +173,7 @@ impl ListState {
             current: None,
             dropping: drag::Dropping::default(),
             moves: None,
+            cut: None,
             _expansion,
         }
     }
