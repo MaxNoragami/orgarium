@@ -18,6 +18,7 @@ pub struct Hint {
     pub what: SharedString,
     pub commit: SharedString,
     pub cancel: SharedString,
+    pub blur_cancels: bool,
 }
 
 impl Hint {
@@ -30,6 +31,14 @@ impl Hint {
             what: what.into(),
             commit: commit.into(),
             cancel: cancel.into(),
+            blur_cancels: false,
+        }
+    }
+
+    pub fn cancel_on_blur(self) -> Self {
+        Hint {
+            blur_cancels: true,
+            ..self
         }
     }
 
@@ -57,17 +66,26 @@ impl PromptField {
             f.focus(window, cx);
             f.select_all(window, cx);
         });
-        let _events = cx.subscribe(&input, |f, input, e: &InputEvent, cx| match e {
-            InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                let value = input.read(cx).value().trim().to_owned();
-                f.end(PromptEvent::Commit(value), cx);
-            }
-            InputEvent::Change if f.error.is_some() => {
-                f.error = None;
-                cx.notify();
-            }
-            _ => {}
-        });
+        let _events = cx.subscribe_in(
+            &input,
+            window,
+            |f, input, e: &InputEvent, window, cx| match e {
+                InputEvent::Blur if f.hint.blur_cancels => {
+                    if window.is_window_active() {
+                        f.cancel(cx);
+                    }
+                }
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    let value = input.read(cx).value().trim().to_owned();
+                    f.end(PromptEvent::Commit(value), cx);
+                }
+                InputEvent::Change if f.error.is_some() => {
+                    f.error = None;
+                    cx.notify();
+                }
+                _ => {}
+            },
+        );
         PromptField {
             input,
             hint,

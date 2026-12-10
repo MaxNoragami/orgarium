@@ -67,10 +67,13 @@ impl Render for Asking {
     }
 }
 
-fn ask<'a>(cx: &'a mut TestAppContext, text: &str) -> (Entity<Asking>, &'a mut VisualTestContext) {
+fn ask<'a>(
+    cx: &'a mut TestAppContext,
+    text: &str,
+    hint: Hint,
+) -> (Entity<Asking>, &'a mut VisualTestContext) {
     init(cx);
     let (h, cx) = cx.add_window_view(|window, cx| {
-        let hint = Hint::new("Note title", "create", "discard");
         let field = cx.new(|cx| PromptField::new(text, hint, window, cx));
         cx.subscribe(&field, |h: &mut Asking, _, e: &PromptEvent, _| {
             h.events.push(e.clone())
@@ -106,51 +109,69 @@ fn blur(h: &Entity<Asking>, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn a_prompt_gives_its_trimmed_value_on_enter_or_blur_cancels_on_escape_and_ends_once(
+fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and_ends_once(
     cx: &mut TestAppContext,
 ) {
     type Act = fn(&Entity<Asking>, &mut VisualTestContext);
-    let cases: [(&str, &str, Act, &[PromptEvent]); 6] = [
+    let away: Act = |_, cx| cx.deactivate_window();
+    let new = |what: &str| PromptEvent::Commit(what.into());
+    let cases: [(&str, &str, bool, Act, &[PromptEvent]); 9] = [
         (
             "Enter",
             "Old",
+            false,
             |_, cx| cx.simulate_keystrokes("N e w enter"),
-            &[PromptEvent::Commit("New".into())],
+            &[new("New")],
         ),
         (
             "trimmed",
             "",
+            false,
             |_, cx| {
                 cx.simulate_input("  Oat  ");
                 cx.simulate_keystrokes("enter");
             },
-            &[PromptEvent::Commit("Oat".into())],
+            &[new("Oat")],
         ),
         (
             "empty",
             "Old",
+            false,
             |_, cx| cx.simulate_keystrokes("backspace enter"),
-            &[PromptEvent::Commit(String::new())],
+            &[new("")],
         ),
         (
             "Escape",
             "Old",
+            false,
             |_, cx| cx.simulate_keystrokes("N escape"),
             &[PromptEvent::Cancel],
         ),
-        ("blur", "Old", blur, &[PromptEvent::Commit("Old".into())]),
+        ("blur commits", "Old", false, blur, &[new("Old")]),
+        ("blur cancels", "", true, blur, &[PromptEvent::Cancel]),
+        (
+            "leaving the window commits",
+            "Old",
+            false,
+            away,
+            &[new("Old")],
+        ),
+        ("leaving the window cancels nothing", "", true, away, &[]),
         (
             "once",
             "Old",
+            false,
             |h, cx| {
                 cx.simulate_keystrokes("O a t enter escape enter");
                 blur(h, cx);
             },
-            &[PromptEvent::Commit("Oat".into())],
+            &[new("Oat")],
         ),
     ];
-    for (what, start, act, want) in cases {
-        let (h, cx) = ask(cx, start);
+    for (what, start, cancels, act, want) in cases {
+        let hint = Hint::new("Name", "rename", "keep");
+        let hint = if cancels { hint.cancel_on_blur() } else { hint };
+        let (h, cx) = ask(cx, start, hint);
         act(&h, cx);
         cx.run_until_parked();
         assert_eq!(h.read_with(cx, |h, _| h.events.clone()), want, "{what}");
@@ -159,7 +180,7 @@ fn a_prompt_gives_its_trimmed_value_on_enter_or_blur_cancels_on_escape_and_ends_
 
 #[gpui::test]
 fn a_prompt_shows_its_keys_and_an_error_until_typing_and_commits_again(cx: &mut TestAppContext) {
-    let (h, cx) = ask(cx, "");
+    let (h, cx) = ask(cx, "", Hint::new("Note title", "create", "discard"));
     assert_eq!(
         text(cx, "prompt-field-keys").as_deref(),
         Some("Enter create, Escape discard")
