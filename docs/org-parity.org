@@ -29,4 +29,4 @@ Every reading loses nothing and is the same on the page and in commands. No comm
 
 * The index
 
-The index is a cache that the app rebuilds from the files. The app does not use ~org-roam.db~, but it writes ~:ID:~ properties and ~id:~ links as org-roam does.
+The index is a cache that the app rebuilds from the files. The app does not use ~org-roam.db~, but it writes ~:ID:~ properties and ~id:~ links as org-roam does. For each note it holds the title, tags, ~:ID:~s, the file's modified time, and the links the file holds: each ~id:~ link, and each ~file:~ link resolved from where the note is, marked when it was written relative. Links in code, comments and properties are not links. A move re-reads a relative link from the note's new place, as the file says until the move's rewrite reaches it.
