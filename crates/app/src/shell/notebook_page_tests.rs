@@ -164,6 +164,7 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
         folder: String::new(),
         tags: tags.iter().map(|t| t.to_string()).collect(),
         id: None,
+        modified: None,
     };
     let plan = note("Quarterly planning", &["planning", "q1"]);
     assert!(matches(&plan, ""));
