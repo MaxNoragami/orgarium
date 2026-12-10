@@ -186,10 +186,10 @@ pub(super) enum Failed {
 }
 
 impl Failed {
-    fn of(e: std::io::Error) -> Failed {
+    fn of(e: std::io::Error, from: &Path) -> Failed {
         match e.kind() {
             std::io::ErrorKind::AlreadyExists => Failed::Taken(e.to_string()),
-            std::io::ErrorKind::NotFound => Failed::Gone(e.to_string()),
+            std::io::ErrorKind::NotFound if !from.exists() => Failed::Gone(e.to_string()),
             _ => Failed::Other(e.to_string()),
         }
     }
@@ -234,7 +234,7 @@ async fn move_path_async(
                     Spot::Exact(to) => runtime::rename_no_overwrite(&f, &to).map(|()| to),
                     Spot::Free(dir) => runtime::move_free(&f, &dir),
                 };
-                moved.map_err(Failed::of)
+                moved.map_err(|e| Failed::of(e, &f))
             })
         })
         .await?;
@@ -298,7 +298,7 @@ pub(super) fn copy_path(
                         Spot::Exact(to) => runtime::copy_as(&from, &to, home.as_deref()),
                         Spot::Free(dir) => runtime::copy_free(&from, &dir, home.as_deref()),
                     };
-                    copied.map_err(Failed::of)
+                    copied.map_err(|e| Failed::of(e, &from))
                 })
             })
             .await?;

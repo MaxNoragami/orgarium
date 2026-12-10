@@ -306,6 +306,21 @@ fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
     let gone = error(frame, cx).unwrap_or_default();
     assert!(gone.contains("gone.org"), "a source gone says so: {gone}");
     assert!(!held(frame, cx), "and lets it go");
+
+    fs::create_dir(work.join("lost")).unwrap();
+    rescan(frame, cx);
+    fs::remove_dir(work.join("lost")).unwrap();
+    let held_note = Some((release.as_str(), CUT));
+    put(frame, held_note, Some("folder:lost"), None, cx);
+    let why = error(frame, cx).unwrap_or_default();
+    assert!(
+        !why.contains("no longer there"),
+        "a folder gone is not the note gone: {why}"
+    );
+    assert!(
+        work.join("release.org").exists() && held(frame, cx),
+        "and the cut is kept"
+    );
 }
 
 fn cut_shown(cx: &mut VisualTestContext) -> Vec<String> {
