@@ -150,7 +150,7 @@ fn notes_and_folders_cut_or_copied_paste_once_never_into_or_over_themselves() {
     fs::write(&release, ":PROPERTIES:\n:ID: first\n:END:\n#+title: R\n").unwrap();
     fs::create_dir_all(work.join("hiring/hiring")).unwrap();
     rescan(&frame, cx);
-    let id = |rel: &str| runtime::encode_path(&work.join(rel));
+    let id = |rel: &str| runtime::encode_path(&rel.split('/').fold(work.clone(), |p, c| p.join(c)));
     let copy = |rel: &str| Some((id(rel), false));
     let cut = |rel: &str, folder: bool| {
         Some((
