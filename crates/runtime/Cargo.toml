@@ -23,6 +23,7 @@ serde.workspace = true
 sha2.workspace = true
 toml_edit.workspace = true
 trash.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 libc.workspace = true
