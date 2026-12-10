@@ -175,6 +175,7 @@ fn property_every_rewritten_link_resolves_to_remapped_destination() {
                 id: None,
                 heading: false,
                 tags: Vec::new(),
+                modified: None,
             },
             &note,
         );

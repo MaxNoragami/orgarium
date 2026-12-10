@@ -6,6 +6,7 @@ pub use rewrite::{PathChange, file_target, remap_path, rewrite_links_edits};
 pub use scope::{Filter, Scan, Scope};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
 pub use title::{
     apply_edits, check_name, explicit_title, explicit_title_in, new_note_content, renamed_path,
     sanitize_filename, set_title_edits, stem, stem_matches_title, title,
@@ -19,6 +20,7 @@ pub struct Note {
     pub id: Option<String>,
     pub heading: bool,
     pub tags: Vec<String>,
+    pub modified: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -113,7 +115,19 @@ pub fn file_tags(doc: &Document) -> Vec<String> {
     out
 }
 
+pub fn read_text(path: &Path) -> std::io::Result<(String, Option<SystemTime>)> {
+    let mut file = std::fs::File::open(path)?;
+    let modified = file.metadata()?.modified().ok();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut file, &mut text)?;
+    Ok((text, modified))
+}
+
 pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
+    notes_read(doc, path, None)
+}
+
+pub fn notes_read(doc: &Document, path: &Path, modified: Option<SystemTime>) -> Vec<Note> {
     let explicit = explicit_title(doc);
     let mut out = vec![Note {
         path: path.to_path_buf(),
@@ -122,6 +136,7 @@ pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
         id: None,
         heading: false,
         tags: file_tags(doc),
+        modified,
     }];
     for (place, id) in ids(doc) {
         match place {
@@ -133,6 +148,7 @@ pub fn notes_in(doc: &Document, path: &Path) -> Vec<Note> {
                 id: Some(id),
                 heading: true,
                 tags: Vec::new(),
+                modified,
             }),
         }
     }
@@ -192,8 +208,8 @@ impl Index {
         let mut notes = Vec::new();
         let scan = Scope::Folder(root.to_path_buf()).scan(|| false);
         for path in scan.notes {
-            if let Ok(src) = std::fs::read_to_string(&path) {
-                notes.extend(notes_in(&org_syntax::parse(&src), &path));
+            if let Ok((src, modified)) = read_text(&path) {
+                notes.extend(notes_read(&org_syntax::parse(&src), &path, modified));
             }
         }
         Self::from_notes(root.to_path_buf(), notes, true).with_folders(scan.folders)
