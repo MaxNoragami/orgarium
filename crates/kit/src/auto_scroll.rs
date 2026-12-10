@@ -6,6 +6,8 @@ const MIN_SPEED: f32 = 12.;
 const MAX_SPEED: f32 = 64.;
 const INNER_ZONE: f32 = 16.;
 const OUTER_RAMP: f32 = 80.;
+// A drag this far past an edge still scrolls; further off, it is headed elsewhere.
+const EDGE: f32 = 48.;
 
 pub trait AutoScrolls: Sized + 'static {
     fn auto_scroll(&mut self) -> &mut AutoScroll;
@@ -36,14 +38,20 @@ impl AutoScroll {
         }
     }
 
+    pub fn delta_near(at: Point<Pixels>, bounds: Bounds<Pixels>) -> Option<Pixels> {
+        let across = at.x >= bounds.left() && at.x <= bounds.right();
+        let near = at.y >= bounds.top() - px(EDGE) && at.y <= bounds.bottom() + px(EDGE);
+        (across && near).then(|| Self::delta_for(at.y, bounds))?
+    }
+
     pub fn follow<V: AutoScrolls>(
         view: &mut V,
         at: Point<Pixels>,
-        bounds: Bounds<Pixels>,
+        delta: Option<Pixels>,
         cx: &mut Context<V>,
     ) {
         let s = view.auto_scroll();
-        s.delta = Self::delta_for(at.y, bounds);
+        s.delta = delta;
         s.at = Some(at);
         if s.delta.is_none() {
             s.task = None;
@@ -67,6 +75,10 @@ impl AutoScroll {
                 }
             }));
         }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.delta.is_some()
     }
 
     pub fn stop(&mut self) {

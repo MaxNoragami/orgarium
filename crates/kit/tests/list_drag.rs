@@ -4,12 +4,26 @@ mod list_support;
 mod support;
 
 fn drag(cx: &mut VisualTestContext, from: &str, to: Point<Pixels>) {
+    hold(cx, from, to);
+    release(cx, to);
+}
+
+fn hold(cx: &mut VisualTestContext, from: &str, to: Point<Pixels>) {
     let at = center(cx, from);
     let none = Modifiers::none();
     cx.simulate_mouse_down(at, MouseButton::Left, none);
     cx.simulate_mouse_move(at + point(px(0.), px(6.)), MouseButton::Left, none);
     cx.simulate_mouse_move(to, MouseButton::Left, none);
-    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+}
+
+fn move_to(cx: &mut VisualTestContext, to: Point<Pixels>) {
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn release(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
 }
 
@@ -94,4 +108,107 @@ fn a_sidebar_list_has_no_titles_and_opens_a_note_on_one_click_but_not_a_folder(
     cx.simulate_click(f, Modifiers::none());
     assert_eq!(events(&h, cx), [], "a folder opens in place");
     assert!(drawn(cx, "row-c"));
+}
+
+fn wait(cx: &mut VisualTestContext, ms: u64) {
+    for _ in 0..ms / 16 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        cx.run_until_parked();
+    }
+}
+
+fn lit(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let c = cx.global::<Controls>();
+        let lit = c.shown.iter().filter(|n| n.starts_with("drop-"));
+        lit.map(|n| n.to_string()).collect()
+    })
+}
+
+#[gpui::test]
+fn a_drag_lights_the_folder_it_would_land_in_and_nothing_where_it_would_not_move(
+    cx: &mut TestAppContext,
+) {
+    let (h, cx) = open(cx, vec![folder("f", vec![leaf("c"), leaf("d")]), leaf("a")]);
+    cx.simulate_keystrokes("down right");
+    events(&h, cx);
+    for (from, to, shown) in [
+        ("row-a", "row-f", ["drop-f"].as_slice()),
+        ("row-a", "row-c", &["drop-f"]),
+        ("row-c", "row-a", &["drop-top"]),
+        ("row-c", "row-d", &[]),
+        ("row-f", "row-c", &[]),
+    ] {
+        let at = center(cx, to);
+        hold(cx, from, at);
+        assert_eq!(lit(cx), shown, "{from} over {to}");
+        release(cx, at);
+        events(&h, cx);
+        assert_eq!(lit(cx), Vec::<String>::new(), "nothing once let go");
+    }
+    let f = center(cx, "row-f");
+    hold(cx, "row-a", f);
+    let g = Row {
+        folder: true,
+        ..leaf("g")
+    };
+    let rows = vec![g, folder("f", vec![leaf("c")]), leaf("a")];
+    set_rows(&h, rows, cx);
+    assert_eq!(lit(cx), ["drop-g"], "the rows changed under the pointer");
+}
+
+#[gpui::test]
+fn a_closed_folder_held_under_a_drag_opens_so_it_can_go_into_one_inside(cx: &mut TestAppContext) {
+    let inner = folder("f/g", vec![leaf("f/g/c")]);
+    let (h, cx) = open(cx, vec![folder("f", vec![inner]), leaf("a")]);
+    let (f, a) = (center(cx, "row-f"), center(cx, "row-a"));
+    hold(cx, "row-a", f);
+    wait(cx, 400);
+    move_to(cx, a);
+    move_to(cx, f);
+    wait(cx, 400);
+    assert!(!drawn(cx, "row-f/g"), "not while passing over it");
+    wait(cx, 400);
+    assert!(drawn(cx, "row-f/g"), "it opens");
+    let g = center(cx, "row-f/g");
+    move_to(cx, g);
+    wait(cx, 800);
+    assert!(drawn(cx, "row-f/g/c"), "and the one inside");
+    release(cx, g);
+    assert_eq!(events(&h, cx), [moved("a", Some("f/g"))]);
+}
+
+#[gpui::test]
+fn a_drag_near_the_list_s_edges_scrolls_it_opens_nothing_on_the_way_and_drops_where_it_lands(
+    cx: &mut TestAppContext,
+) {
+    let rows: Vec<Row> = (0..30)
+        .map(|i| folder(&format!("{i:02}"), vec![leaf(&format!("{i:02}/c"))]))
+        .collect();
+    let (h, cx) = open(cx, rows);
+    let body = support::bounds(cx, "body").unwrap();
+    let (top, bottom) = (body.top() + px(4.), body.bottom() - px(4.));
+    let opened = |cx: &mut VisualTestContext| {
+        (1..29)
+            .filter(|i| drawn(cx, &format!("row-{i:02}/c")))
+            .count()
+    };
+    for (from, edge, end, into) in [
+        ("row-00", bottom, "row-29", "28"),
+        ("row-27", top, "row-00", "01"),
+    ] {
+        assert!(!drawn(cx, end));
+        hold(cx, from, point(px(250.), edge));
+        wait(cx, 1500);
+        assert!(drawn(cx, end), "it scrolled to {end}");
+        assert_eq!(opened(cx), 0, "none of the folders it scrolled past opened");
+        let to = center(cx, &format!("row-{into}"));
+        move_to(cx, to);
+        release(cx, to);
+        let dragged = &from["row-".len()..];
+        assert_eq!(events(&h, cx), [moved(dragged, Some(into))]);
+    }
 }

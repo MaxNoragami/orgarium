@@ -5,6 +5,9 @@ licensed under the Apache License, Version 2.0 (see LICENSE-APACHE).
 Derived files:
 - src/calendar/state.rs and src/calendar/view.rs, from gpui-base
   src/calendar.rs and gpui-component src/time/calendar.rs.
+- src/auto_scroll.rs, from gpui-base src/auto_scroll.rs: the edge zones
+  and speed ramp; the state lives in the view that scrolls, the
+  per-frame step is a trait method, and there is no shared mutex.
 
 Changes: merged the headless calendar and its styled facade into one
 element styled by a Palette; dropped the disabled-date matcher and

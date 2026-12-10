@@ -1,10 +1,10 @@
-use super::auto_scroll::{AutoScroll, AutoScrolls};
 use super::blink::Blink;
 use super::rows::Spot;
 use super::view::TextPage;
 use gpui::{Context, Pixels, Point};
 use org_text::{Granularity, Reveal, Selection, spanning};
 use std::ops::Range;
+use ui_kit::{AutoScroll, AutoScrolls};
 
 pub(crate) struct MouseSelection {
     pub reveal: Reveal,
@@ -103,8 +103,8 @@ impl TextPage {
         mouse.last = Some(p);
         mouse.dragged = true;
         self.select_to(p, cx);
-        let bounds = self.bounds;
-        AutoScroll::follow(self, p, bounds, cx);
+        let delta = AutoScroll::delta_for(p.y, self.bounds);
+        AutoScroll::follow(self, p, delta, cx);
     }
 
     fn pointed(&self, p: Point<Pixels>) -> Option<(Selection, bool)> {

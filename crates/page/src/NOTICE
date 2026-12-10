@@ -7,9 +7,6 @@ Derived files:
 - blink.rs, from gpui-base src/input/base/blink_cursor.rs: the blink
   interval, the pause while typing and its resume delay; the state lives
   in the page behind a trait instead of in an entity of its own.
-- auto_scroll.rs, from gpui-base src/auto_scroll.rs: the edge zones and
-  speed ramp; the state lives in the page, the per-frame step is a trait
-  method, and there is no shared mutex.
 - mouse.rs: click counts (2 word, 3 line), extending a drag by the unit
   first selected (InputBaseState::extend_selection with
   selected_word_range), and right-click keeping a selection it lands in

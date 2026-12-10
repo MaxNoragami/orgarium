@@ -103,10 +103,12 @@ pub(super) fn row(
     let wanted = look.menu;
     let one_click = look.open_on_click && !is_folder;
     let lit = look::hover(p);
+    let landing = matches!(&look.landing, Some(Some(f)) if *f == id);
     let fill = look::item(fill, name.clone(), state_mark, fills, p.paper, false, p)
-        .when(!selected && !here, |f| {
+        .when(!selected && !here && !landing, |f| {
             f.group_hover(ROW_GROUP, move |s| s.bg(lit))
         })
+        .when(landing, |f| drag::lit(f, &id, p))
         .children(cells)
         .children(buttons(&id, selected, look, ask));
     div()

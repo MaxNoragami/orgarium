@@ -97,6 +97,7 @@ pub(super) struct Look {
     pub(super) editing: Rc<RefCell<Option<Editing>>>,
     pub(super) expanded: Rc<RefCell<HashSet<SharedString>>>,
     pub(super) anchor: Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
+    pub(super) landing: Option<Option<SharedString>>,
 }
 
 impl Look {
@@ -123,7 +124,9 @@ impl RenderOnce for List {
             editing: s.editing.clone(),
             expanded: s.expanded.clone(),
             anchor: s.anchor.clone(),
+            landing: s.landing(cx),
         };
+        let to_top = look.landing == Some(None);
         let has_rows = tree.read(cx).entry(0).is_some();
         let scroll = tree.read(cx).scroll_handle().clone();
         let header = header(&self.state, &look, sort);
@@ -166,6 +169,7 @@ impl RenderOnce for List {
             .child(rows)
             .children(has_rows.then(|| Scrollbar::vertical(&scroll)))
             .children(empty)
+            .when(to_top, |d| drag::lit(d, "top", &p))
             .when(self.movable, |d| drag::top(d, &self.state));
         let (menu, removable) = (self.menu, self.removable || self.by_key);
         let (down, up, right, left) = (

@@ -1,9 +1,13 @@
 use super::{ListEvent, ListState, ROW};
-use crate::{Icon, Palette};
+use crate::{AutoScroll, AutoScrolls, Icon, Palette, Probed};
 use gpui::{
-    AppContext, Context, Entity, EntityId, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    App, AppContext, Bounds, Context, Entity, EntityId, InteractiveElement, IntoElement,
+    MouseButton, ParentElement, Pixels, Point, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Task, Window, div, point, px,
 };
+use std::time::Duration;
+
+const OPEN_AFTER: Duration = Duration::from_millis(600);
 
 #[derive(Clone)]
 pub(crate) struct Dragged {
@@ -44,39 +48,48 @@ pub(crate) fn row<E: StatefulInteractiveElement>(
     icon: Option<Icon>,
     p: Palette,
 ) -> E {
-    let list = state.entity_id();
     let dragged = Dragged {
-        list,
+        list: state.entity_id(),
         id: id.clone(),
         label,
         icon,
         p,
     };
-    let (me, onto, weak, check) = (id.clone(), id.clone(), state.downgrade(), state.downgrade());
-    let tint = p.accent.opacity(0.15);
     el.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
-        .drag_over::<Dragged>(move |s, d, _, cx| {
-            let valid = d.list == list
-                && check
-                    .upgrade()
-                    .is_some_and(|st| st.read(cx).can_drop_onto(&d.id, Some(&me)));
-            match valid {
-                true => s.bg(tint),
-                false => s,
-            }
-        })
-        .can_drop(move |d, _, _| d.downcast_ref::<Dragged>().is_some_and(|d| d.list == list))
-        .on_drop(move |d: &Dragged, _, cx| {
-            _ = weak.update(cx, |s, cx| s.drop_onto(&d.id, Some(&onto), cx));
-        })
+}
+
+pub(crate) fn lit<E: Styled + ParentElement>(el: E, id: &str, p: &Palette) -> E {
+    let name = SharedString::from(format!("drop-{id}"));
+    el.bg(p.accent.opacity(0.15)).note(move || name)
 }
 
 pub(crate) fn top<E: InteractiveElement>(el: E, state: &Entity<ListState>) -> E {
-    let (list, weak) = (state.entity_id(), state.downgrade());
-    el.can_drop(move |d, _, _| d.downcast_ref::<Dragged>().is_some_and(|d| d.list == list))
-        .on_drop(move |d: &Dragged, _, cx| {
-            _ = weak.update(cx, |s, cx| s.drop_onto(&d.id, None, cx));
-        })
+    let list = state.entity_id();
+    let (moved, dropped, out) = (state.downgrade(), state.downgrade(), state.downgrade());
+    el.on_drag_move::<Dragged>(move |e, _, cx| {
+        let d = e.drag(cx);
+        if d.list == list {
+            let id = d.id.clone();
+            _ = moved.update(cx, |s, cx| s.drag_to(id, e.event.position, e.bounds, cx));
+        }
+    })
+    .can_drop(move |d, _, _| d.downcast_ref::<Dragged>().is_some_and(|d| d.list == list))
+    .on_drop(move |d: &Dragged, window, cx| {
+        let at = window.mouse_position();
+        _ = dropped.update(cx, |s, cx| s.drop_at(&d.id, at, cx));
+    })
+    .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+        _ = out.update(cx, |s, cx| s.end_drag(cx));
+    })
+}
+
+#[derive(Default)]
+pub(crate) struct Dropping {
+    dragged: Option<SharedString>,
+    over: Option<Option<SharedString>>,
+    at: Option<Point<Pixels>>,
+    opening: Option<Task<()>>,
+    scroll: AutoScroll,
 }
 
 impl ListState {
@@ -100,21 +113,136 @@ impl ListState {
         (self.parents().get(id) != into.as_ref()).then_some(into)
     }
 
-    pub(crate) fn can_drop_onto(&self, id: &SharedString, onto: Option<&SharedString>) -> bool {
+    fn can_drop_onto(&self, id: &SharedString, onto: Option<&SharedString>) -> bool {
         self.drop_target(id, onto).is_some()
     }
 
-    pub(crate) fn drop_onto(
+    pub(crate) fn landing(&self, cx: &App) -> Option<Option<SharedString>> {
+        let d = &self.dropping;
+        let at = d.at.filter(|_| cx.has_active_drag())?;
+        self.drop_target(d.dragged.as_ref()?, self.row_at(at, cx).as_ref())
+    }
+
+    fn scroller(&self, cx: &App) -> ScrollHandle {
+        let tree = self.tree.read(cx);
+        tree.scroll_handle().0.borrow().base_handle.clone()
+    }
+
+    fn row_at(&self, at: Point<Pixels>, cx: &App) -> Option<SharedString> {
+        let list = self.scroller(cx);
+        let y = at.y - list.bounds().top() - list.offset().y;
+        let ix = (y >= px(0.)).then(|| (y / px(ROW)).floor() as usize)?;
+        self.tree.read(cx).entry(ix).map(|e| e.item().id.clone())
+    }
+
+    fn drag_to(
         &mut self,
-        id: &SharedString,
-        onto: Option<&SharedString>,
+        id: SharedString,
+        at: Point<Pixels>,
+        bounds: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(into) = self.drop_target(id, onto) {
+        let inside = bounds.contains(&at);
+        let over = inside.then(|| self.row_at(at, cx));
+        self.dropping.dragged = Some(id);
+        self.dropping.at = inside.then_some(at);
+        let delta = AutoScroll::delta_near(at, bounds).filter(|d| self.can_scroll(*d, cx));
+        let scrolled = self.dropping.scroll.is_active();
+        AutoScroll::follow(self, at, delta, cx);
+        if scrolled && delta.is_none() {
+            self.dropping.opening = self.opening(cx);
+        }
+        self.hover(over, cx);
+    }
+
+    fn hover(&mut self, over: Option<Option<SharedString>>, cx: &mut Context<Self>) {
+        if self.dropping.over == over {
+            return;
+        }
+        self.dropping.over = over;
+        self.dropping.opening = self.opening(cx);
+        cx.notify();
+    }
+
+    fn opening(&self, cx: &mut Context<Self>) -> Option<Task<()>> {
+        let Some(Some(folder)) = self.dropping.over.clone() else {
+            return None;
+        };
+        let full = self.parents.values().any(|p| *p == folder);
+        let shut = full && !self.expanded.borrow().contains(&folder);
+        let fits = self.can_drop_onto(self.dropping.dragged.as_ref()?, Some(&folder));
+        (shut && fits && !self.dropping.scroll.is_active()).then(|| {
+            cx.spawn(async move |s, cx| {
+                cx.background_executor().timer(OPEN_AFTER).await;
+                _ = s.update(cx, |s, cx| match cx.has_active_drag() {
+                    true => s.open_under_drag(folder, cx),
+                    false => s.end_drag(cx),
+                });
+            })
+        })
+    }
+
+    fn open_under_drag(&mut self, folder: SharedString, cx: &mut Context<Self>) {
+        if self.expanded.borrow_mut().insert(folder) {
+            self.rebuild(cx);
+        }
+        self.rehover(cx);
+    }
+
+    fn can_scroll(&self, delta: Pixels, cx: &App) -> bool {
+        let list = self.scroller(cx);
+        let (at, most) = (list.offset(), list.max_offset());
+        if delta < px(0.) {
+            at.y < px(0.)
+        } else {
+            at.y > -most.y
+        }
+    }
+
+    fn rehover(&mut self, cx: &mut Context<Self>) {
+        if let Some(at) = self.dropping.at {
+            let over = Some(self.row_at(at, cx));
+            self.hover(over, cx);
+        }
+    }
+
+    fn end_drag(&mut self, cx: &mut Context<Self>) {
+        if self.dropping.dragged.is_some() {
+            self.dropping = Dropping::default();
+            cx.notify();
+        }
+    }
+
+    fn drop_at(&mut self, id: &SharedString, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let onto = self.row_at(at, cx);
+        self.dropping = Dropping::default();
+        if let Some(into) = self.drop_target(id, onto.as_ref()) {
             cx.emit(ListEvent::Moved {
                 id: id.clone(),
                 into,
             });
         }
+        cx.notify();
+    }
+}
+
+impl AutoScrolls for ListState {
+    fn auto_scroll(&mut self) -> &mut AutoScroll {
+        &mut self.dropping.scroll
+    }
+
+    fn scroll_step(&mut self, delta: Pixels, _: Point<Pixels>, cx: &mut Context<Self>) {
+        if !cx.has_active_drag() {
+            return self.end_drag(cx);
+        }
+        let list = self.scroller(cx);
+        let (at, most) = (list.offset(), list.max_offset());
+        list.set_offset(point(at.x, (at.y - delta).clamp(-most.y, px(0.))));
+        if !self.can_scroll(delta, cx) {
+            self.dropping.scroll.stop();
+            self.dropping.opening = self.opening(cx);
+        }
+        self.rehover(cx);
+        cx.notify();
     }
 }
