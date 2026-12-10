@@ -161,7 +161,15 @@ fn a_notebook_tab_inside_another_or_repeating_one_is_left_out_and_reported() {
             .collect();
         assert_eq!(runtime::nested(&written), want, "{paths}");
         let problems: Vec<_> = want.into_iter().map(Problem::Nested).collect();
-        assert_eq!(file.load().unwrap().problems, problems, "{paths}");
+        let loaded = file.load().unwrap();
+        assert_eq!(loaded.problems, problems, "{paths}");
+        let resolved = |all: &[PathBuf]| all.iter().map(|p| runtime::resolve_folder(p)).collect();
+        let every: Vec<_> = resolved(&loaded.listed_notebooks);
+        assert_eq!(
+            every,
+            resolved(&written),
+            "{paths}: every entry, left out or not"
+        );
         let kept: Vec<_> = kept.iter().map(|k| home.join(k)).collect();
         assert_eq!(listed(&file), kept, "{paths}");
     }

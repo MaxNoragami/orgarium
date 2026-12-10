@@ -66,6 +66,7 @@ impl ConfigFile {
         };
         let new_notebooks = path("new_notebooks", top.new_notebooks)?;
         let inbox = path("inbox", top.inbox)?;
+        let listed_notebooks = self.listed(doc);
         let entries = self.decode(doc)?;
         let (roots, mut out) = self.nesting(&entries);
         let inbox = inbox.map(|w| locate(&w, &roots).ok_or(w));
@@ -90,9 +91,21 @@ impl ConfigFile {
             new_notebooks,
             inbox: inbox.and_then(Result::ok),
             tabs,
+            listed_notebooks,
             problems: out.into_iter().map(|(_, p)| p).collect(),
         };
         Ok(Loaded { config, at })
+    }
+
+    fn listed(&self, doc: &DocumentMut) -> Vec<PathBuf> {
+        let Some(Item::ArrayOfTables(list)) = doc.get("tab") else {
+            return Vec::new();
+        };
+        let written = list.iter().filter_map(|t| t.get("notebook")?.as_str());
+        written
+            .filter(|w| !w.is_empty())
+            .map(|w| self.expand(w))
+            .collect()
     }
 
     fn decode(&self, doc: &DocumentMut) -> io::Result<Vec<Result<RawTab, String>>> {

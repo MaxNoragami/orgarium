@@ -117,6 +117,7 @@ fn the_tabs_read_as_written_and_views_written_by_the_app_read_back_the_same() {
                 Look::default(),
             ),
         ],
+        listed_notebooks: vec![notes.clone(), school.clone()],
         problems: Vec::new(),
     };
     let config = file.load().unwrap();
