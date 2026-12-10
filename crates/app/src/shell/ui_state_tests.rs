@@ -1,5 +1,6 @@
 use super::notebook_tree::Key;
 use super::ui_state::{UiState, get, load_for_test, parse, render, update};
+use runtime::spine::Key as Tab;
 
 #[test]
 fn a_change_is_written_to_the_file_read_at_the_next_launch_and_odd_lines_are_skipped() {
@@ -15,10 +16,15 @@ fn a_change_is_written_to_the_file_read_at_the_next_launch_and_odd_lines_are_ski
     sorted
         .sorts
         .insert(tab("/home/a b/Notes"), (Key::Title, false));
+    sorted.sorts.insert(tab("/home/notes  "), (Key::Tags, true));
     sorted
         .sorts
         .insert(("inbox".into(), true), (Key::Modified, true));
-    assert_eq!(parse(&render(&sorted)), sorted, "a path with spaces too");
+    assert_eq!(
+        parse(&render(&sorted)),
+        sorted,
+        "a path with spaces too, at its end as well"
+    );
     let odd = parse("drawer = sideways\ndrawer-width = wide\ncolour = red\n");
     assert_eq!(odd, UiState::default());
 
@@ -27,6 +33,12 @@ fn a_change_is_written_to_the_file_read_at_the_next_launch_and_odd_lines_are_ski
     let app = super::tests::app();
     app.update(|cx| load_for_test(file.clone(), cx));
     assert_eq!(app.update(|cx| get(cx)), UiState::default(), "no file yet");
+    app.update(|cx| super::ui_state::keep_sort(&Tab::View(0), false, (Key::Tags, true), cx));
+    assert_eq!(
+        app.update(|cx| get(cx)),
+        UiState::default(),
+        "a view keeps nothing"
+    );
     app.update(|cx| {
         update(
             |s| (s.pinned, s.width, s.float_width) = (true, 300., 450.),
