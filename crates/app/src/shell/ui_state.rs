@@ -9,7 +9,44 @@ pub struct UiState {
     pub pinned: bool,
     pub width: f32,
     pub float_width: f32,
-    pub(super) sorts: BTreeMap<(String, bool), (Key, bool)>,
+    pub(super) tabs: BTreeMap<String, TabState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Side {
+    pub sort: (Key, bool),
+    pub tree: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct TabState {
+    pub page: Side,
+    pub drawer: Side,
+}
+
+impl Default for TabState {
+    fn default() -> Self {
+        TabState {
+            page: Side {
+                sort: (Key::Modified, true),
+                tree: true,
+            },
+            drawer: Side {
+                sort: (Key::Title, false),
+                tree: true,
+            },
+        }
+    }
+}
+
+impl TabState {
+    pub(super) fn side(&mut self, drawer: bool) -> &mut Side {
+        if drawer {
+            &mut self.drawer
+        } else {
+            &mut self.page
+        }
+    }
 }
 
 impl Default for UiState {
@@ -18,7 +55,7 @@ impl Default for UiState {
             pinned: false,
             width: 260.,
             float_width: 280.,
-            sorts: BTreeMap::new(),
+            tabs: BTreeMap::new(),
         }
     }
 }
@@ -38,9 +75,9 @@ pub fn parse(text: &str) -> UiState {
             ("drawer", "floating") => state.pinned = false,
             ("drawer-width", w) => state.width = w.parse().unwrap_or(state.width),
             ("drawer-float-width", w) => state.float_width = w.parse().unwrap_or(state.float_width),
-            ("sort", sort) => {
-                if let Some((at, kept)) = parse_sort(sort) {
-                    state.sorts.insert(at, kept);
+            ("tab", tab) => {
+                if let Some((tab, drawer, side)) = parse_tab(tab) {
+                    *state.tabs.entry(tab).or_default().side(drawer) = side;
                 }
             }
             _ => {}
@@ -49,9 +86,9 @@ pub fn parse(text: &str) -> UiState {
     state
 }
 
-fn parse_sort(text: &str) -> Option<((String, bool), (Key, bool))> {
-    let mut parts = text.splitn(4, ' ');
-    let side = match parts.next()? {
+fn parse_tab(text: &str) -> Option<(String, bool, Side)> {
+    let mut parts = text.splitn(5, ' ');
+    let drawer = match parts.next()? {
         "page" => false,
         "drawer" => true,
         _ => return None,
@@ -63,8 +100,17 @@ fn parse_sort(text: &str) -> Option<((String, bool), (Key, bool))> {
         "desc" => true,
         _ => return None,
     };
+    let tree = match parts.next()? {
+        "tree" => true,
+        "list" => false,
+        _ => return None,
+    };
     let tab = parts.next().filter(|t| !t.is_empty())?;
-    Some(((tab.to_owned(), side), (key, last_first)))
+    let side = Side {
+        sort: (key, last_first),
+        tree,
+    };
+    Some((tab.to_owned(), drawer, side))
 }
 
 const KEYS: [(Key, &str); 4] = [
@@ -81,14 +127,17 @@ pub fn render(state: &UiState) -> String {
         state.width.round(),
         state.float_width.round()
     );
-    for ((tab, side), (key, last_first)) in &state.sorts {
-        let place = if *side { "drawer" } else { "page" };
-        let name = KEYS
-            .iter()
-            .find(|(k, _)| k == key)
-            .map_or("title", |(_, n)| n);
-        let order = if *last_first { "desc" } else { "asc" };
-        text += &format!("sort = {place} {name} {order} {tab}\n");
+    for (tab, kept) in &state.tabs {
+        for (place, side) in [("page", kept.page), ("drawer", kept.drawer)] {
+            let (key, last_first) = side.sort;
+            let name = KEYS
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map_or("title", |(_, n)| n);
+            let order = if last_first { "desc" } else { "asc" };
+            let view = if side.tree { "tree" } else { "list" };
+            text += &format!("tab = {place} {name} {order} {view} {tab}\n");
+        }
     }
     text
 }
@@ -102,14 +151,15 @@ pub(super) fn id(tab: &Tab) -> Option<String> {
     }
 }
 
-pub(super) fn sort(tab: &Tab, side: bool, cx: &App) -> Option<(Key, bool)> {
-    let kept = cx.try_global::<Kept>()?;
-    kept.state.sorts.get(&(id(tab)?, side)).copied()
+pub(super) fn tab(tab: &Tab, cx: &App) -> TabState {
+    let kept = cx.try_global::<Kept>().zip(id(tab));
+    kept.and_then(|(k, id)| k.state.tabs.get(&id).copied())
+        .unwrap_or_default()
 }
 
-pub(super) fn keep_sort(tab: &Tab, side: bool, sort: (Key, bool), cx: &mut App) {
+pub(super) fn keep(tab: &Tab, drawer: bool, change: impl FnOnce(&mut Side), cx: &mut App) {
     if let Some(id) = id(tab) {
-        update(|s| _ = s.sorts.insert((id, side), sort), cx);
+        update(|s| change(s.tabs.entry(id).or_default().side(drawer)), cx);
     }
 }
 

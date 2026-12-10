@@ -31,7 +31,6 @@ pub enum Screen {
 pub struct Listing {
     pub tab: Key,
     pub filter: String,
-    pub tree: bool,
     pub selected: Option<gpui::SharedString>,
 }
 
@@ -40,7 +39,6 @@ impl Listing {
         Listing {
             tab,
             filter: String::new(),
-            tree: true,
             selected: None,
         }
     }

@@ -4,6 +4,7 @@ use super::notebook_rows::{
     View, columns, compare, folders, inside, note_row, relative, row_shown,
 };
 use super::registry::acquire_notebook;
+use super::ui_state::Side;
 use gpui::{
     AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement,
     Render, SharedString, Styled, Subscription, Task, Window, div,
@@ -80,11 +81,30 @@ impl NotebookTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let kept = super::ui_state::tab(&listing.tab, cx).page;
+        Self::build(listing, reach, kept, false, window, cx)
+    }
+
+    fn build(
+        listing: Listing,
+        reach: Reach,
+        kept: Side,
+        side: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let notebook = acquire_notebook(Scope::Folder(reach.root.clone()), cx);
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter by title or #tag"));
         filter.update(cx, |f, cx| f.set_value(listing.filter.clone(), window, cx));
-        let view = View::page(listing.tree);
+        let view = match side {
+            true => View {
+                tree: kept.tree,
+                side,
+                width: super::drawer::WIDTH,
+            },
+            false => View::page(kept.tree),
+        };
         let list = cx.new(|cx| ListState::new(columns(view), cx));
         let events = [
             cx.subscribe_in(
@@ -103,7 +123,6 @@ impl NotebookTree {
             }),
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
         ];
-        let sort = super::ui_state::sort(&listing.tab, false, cx);
         let mut page = NotebookTree {
             root: reach.root,
             folder: reach.folder,
@@ -116,9 +135,9 @@ impl NotebookTree {
             list,
             notes: Vec::new(),
             folders: Vec::new(),
-            sort: sort.unwrap_or((Key::Modified, true)),
+            sort: kept.sort,
             ready: false,
-            pick: Some(listing.selected),
+            pick: (!side).then_some(listing.selected),
             menu: None,
             error: None,
             reveal: None,
@@ -136,17 +155,8 @@ impl NotebookTree {
     }
 
     pub fn side(tab: Tab, reach: Reach, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let sort = super::ui_state::sort(&tab, true, cx).unwrap_or((Key::Title, false));
-        let mut page = Self::new(Listing::of(tab), reach, window, cx);
-        let view = View {
-            tree: true,
-            side: true,
-            width: super::drawer::WIDTH,
-        };
-        (page.view, page.sort, page.pick) = (view, sort, None);
-        page.list.update(cx, |l, cx| {
-            l.set_columns(columns(view), cx);
-        });
+        let kept = super::ui_state::tab(&tab, cx).drawer;
+        let mut page = Self::build(Listing::of(tab), reach, kept, true, window, cx);
         let within = page.list.read(cx).focus_handle();
         let blur = cx.on_focus_out(&within, window, |p, _, window, cx| {
             if window.is_window_active() {
@@ -154,7 +164,6 @@ impl NotebookTree {
             }
         });
         page._blur = Some(blur);
-        page.show(cx);
         page
     }
 
@@ -228,7 +237,6 @@ impl NotebookTree {
         Listing {
             tab: self.tab.clone(),
             filter: self.filter.read(cx).value().to_string(),
-            tree: self.tree(),
             selected: self.list.read(cx).selected(cx),
         }
     }
@@ -263,7 +271,8 @@ impl NotebookTree {
                     (k, last_first) if k == key => (key, !last_first),
                     _ => (key, key == Key::Modified),
                 };
-                super::ui_state::keep_sort(&self.tab, self.view.side, self.sort, cx);
+                let sort = self.sort;
+                super::ui_state::keep(&self.tab, self.view.side, |s| s.sort = sort, cx);
                 self.show(cx);
             }
             ListEvent::Menu { id, at } => self.show_menu(id, *at, window, cx),
@@ -292,6 +301,7 @@ impl NotebookTree {
     pub(super) fn set_tree(&mut self, tree: bool, cx: &mut Context<Self>) {
         if self.view.tree != tree {
             self.view.tree = tree;
+            super::ui_state::keep(&self.tab, self.view.side, |s| s.tree = tree, cx);
             let columns = columns(self.view);
             self.list.update(cx, |l, cx| l.set_columns(columns, cx));
             self.show(cx);
