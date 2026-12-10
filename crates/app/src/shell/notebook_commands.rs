@@ -6,7 +6,7 @@ use gpui::{
     SharedString, Styled, Subscription, Task, Window, div,
 };
 use note_page::style;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use ui_kit::Hint;
 use ui_kit::menu::{Commands, MenuEvent};
 
@@ -340,6 +340,11 @@ impl NotebookTree {
             );
         });
         cx.emit(NotebookEvent::Lock(true));
+    }
+
+    pub(super) fn naming_new_note_in(&self, dir: &Path, cx: &App) -> bool {
+        self.pending_new_note.as_deref() == Some(dir)
+            && self.list.read(cx).editing().as_deref() == Some(NEW_NOTE_ID)
     }
 
     pub(super) fn cancel_pending_new_note(&mut self, cx: &mut Context<Self>) {

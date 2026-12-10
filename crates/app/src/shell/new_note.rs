@@ -1,5 +1,4 @@
 use super::frame::{Frame, Shown};
-use super::notebook_commands::NEW_NOTE_ID;
 use super::notebook_tree::NotebookTree;
 use super::spine_tabs;
 use gpui::{App, Context, Entity, Window};
@@ -39,11 +38,9 @@ impl Frame {
         let drawer = (self.drawer_shown(window) && self.drawer.chosen == *tab)
             .then(|| self.drawer.tree())
             .flatten();
-        self.page_tree(tab, cx).or(drawer).is_some_and(|tree| {
-            let tree = tree.read(cx);
-            tree.pending_new_note.as_deref() == Some(dir)
-                && tree.list.read(cx).editing().as_deref() == Some(NEW_NOTE_ID)
-        })
+        self.page_tree(tab, cx)
+            .or(drawer)
+            .is_some_and(|tree| tree.read(cx).naming_new_note_in(dir, cx))
     }
 
     fn page_tree(&self, tab: &Key, cx: &gpui::App) -> Option<Entity<NotebookTree>> {
