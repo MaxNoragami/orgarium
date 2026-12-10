@@ -82,3 +82,73 @@ fn a_copy_s_relative_links_still_reach_what_they_reached() {
         "a link out of the copy reaches the same note; one inside reaches the copy's"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_a_copied_folder_is_copied_as_written_and_never_gone_into() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("a/deep")).unwrap();
+    fs::create_dir(d.join("b")).unwrap();
+    std::os::unix::fs::symlink("../..", d.join("a/deep/up")).unwrap();
+    let made = copy_free(&d.join("a"), &d.join("b"), None).unwrap();
+    let link = d.join("b/a/deep/up");
+    assert!(!made.files.contains(&link), "a link is no note to read");
+    assert_eq!(fs::read_link(&link).unwrap(), std::path::Path::new("../.."));
+    assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    let copied: Vec<_> = walk(&d.join("b/a"));
+    assert_eq!(
+        copied,
+        ["deep", "deep/up"],
+        "the copy holds what the source holds"
+    );
+}
+
+#[cfg(unix)]
+fn walk(root: &std::path::Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut todo = vec![root.to_path_buf()];
+    while let Some(dir) = todo.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            let rel = entry
+                .path()
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            if entry.file_type().unwrap().is_dir() {
+                todo.push(entry.path());
+            }
+            out.push(rel);
+        }
+    }
+    out.sort();
+    out
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_copy_that_fails_midway_removes_only_what_it_made() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir_all(d.join("a/y")).unwrap();
+    fs::create_dir_all(d.join("a/z")).unwrap();
+    fs::create_dir(d.join("b")).unwrap();
+    fs::write(d.join("a/y/n.org"), "").unwrap();
+    let locked = d.join("a/z/locked.org");
+    fs::write(&locked, "").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&locked).is_ok() {
+        eprintln!("skipped: an unreadable file reads here, as it does for root");
+        return;
+    }
+    fs::write(d.join("b/keep.org"), "").unwrap();
+    assert!(copy_free(&d.join("a"), &d.join("b"), None).is_err());
+    assert_eq!(
+        walk(&d.join("b")),
+        ["keep.org"],
+        "only what the copy made is gone"
+    );
+}
