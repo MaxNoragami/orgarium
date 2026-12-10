@@ -35,7 +35,7 @@ impl Frame {
     }
 
     fn naming_in(&self, tab: &Key, dir: &Path, window: &Window, cx: &App) -> bool {
-        let drawer = (self.drawer_shown(window) && self.drawer.chosen == *tab)
+        let drawer = (self.drawer_shown(window) && self.drawer.shows() == tab)
             .then(|| self.drawer.tree())
             .flatten();
         self.page_tree(tab, cx)

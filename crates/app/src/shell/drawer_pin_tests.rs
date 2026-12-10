@@ -1,6 +1,7 @@
 use super::drawer_drag::Zone;
+use super::drawer_preview_tests::rest_on_tab;
 use super::drawer_tests::{
-    away, click, drawer, key, on_spine, page_of, plan, rest, rest_on_tab, root_of, showing, tab,
+    away, click, drawer, key, on_spine, page_of, plan, rest, root_of, showing, tab,
 };
 use super::frame::{Frame, Shown};
 use super::history::Step;
@@ -12,13 +13,13 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use ui_kit::Controls;
 
-fn drag_to(cx: &mut VisualTestContext, x: f32) {
+pub(super) fn drag_to(cx: &mut VisualTestContext, x: f32) {
     let frame = frame(cx);
     cx.update(|window, cx| frame.update(cx, |f, cx| f.drag_edge(px(x), window, cx)));
     cx.run_until_parked();
 }
 
-fn let_go(cx: &mut VisualTestContext) {
+pub(super) fn let_go(cx: &mut VisualTestContext) {
     let frame = frame(cx);
     cx.update(|window, cx| frame.update(cx, |f, cx| f.let_edge(window, cx)));
     cx.executor()
@@ -30,6 +31,10 @@ fn note(cx: &mut VisualTestContext) -> Option<PathBuf> {
     frame(cx).read_with(cx, |f: &Frame, cx| {
         Some(f.shell()?.read(cx).path.as_path().to_path_buf())
     })
+}
+
+fn pinned(cx: &mut VisualTestContext) -> bool {
+    frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned)
 }
 
 fn zone(cx: &mut VisualTestContext) -> Option<super::drawer_drag::Zone> {
@@ -104,8 +109,6 @@ fn a_page_keeps_the_drawer_as_pinned_as_it_was_and_contracts_to_its_notebook_s_l
     let mut app = app();
     let (shell, work, cx) = plan(&mut app, &real(&dir));
     let personal = root_of(&work).join("personal");
-    let pinned =
-        |cx: &mut VisualTestContext| frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned);
     click(cx, &tab(&work));
     click(cx, &tab(&work));
     assert_eq!(
@@ -160,6 +163,14 @@ fn a_page_keeps_the_drawer_as_pinned_as_it_was_and_contracts_to_its_notebook_s_l
         (false, false),
         "with the drawer unpinned, as it was"
     );
+}
+
+#[test]
+fn a_pinned_drawer_docks_again_beside_the_note_its_page_contracts_to_or_its_tab_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let plan = under(&work, "meetings/plan.org");
     cx.simulate_keystrokes(key());
     assert_eq!(drawer(cx), (true, true), "pinned beside the note");
     click(cx, "drawer-notebook");
@@ -247,8 +258,6 @@ fn unpinned_tabs_open_the_notes_they_were_left_on_too_and_float_the_drawer_on_th
         under(&work, "meetings/plan.org"),
         under(&personal, "ideas.org"),
     );
-    let pinned =
-        |cx: &mut VisualTestContext| frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned);
     click(cx, &tab(&personal));
     click(cx, &tab(&personal));
     assert_eq!(page_of(cx).as_deref(), Some("personal"));

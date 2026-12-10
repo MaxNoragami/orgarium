@@ -17,6 +17,8 @@ mod drawer_hover;
 #[cfg(test)]
 mod drawer_pin_tests;
 #[cfg(test)]
+mod drawer_preview_tests;
+#[cfg(test)]
 mod drawer_tests;
 mod drawer_view;
 mod files;

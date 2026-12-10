@@ -50,7 +50,7 @@ impl Frame {
             .icon(Icon::Maximize)
             .label("Open as a page")
             .on_click(cx.listener(|f, _, w, cx| {
-                let book = f.drawer.chosen.clone();
+                let book = f.drawer.shows().clone();
                 f.show_page(book, w, cx)
             }));
         let (pad, height) = match floating {
