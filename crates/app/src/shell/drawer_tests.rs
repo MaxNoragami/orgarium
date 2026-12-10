@@ -236,9 +236,13 @@ fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_
     assert!(home, "its tab again: its page, the dashboard");
     assert_eq!(drawer(cx), (false, false));
     click(cx, &tab(&work));
-    let from_home = "unpinned, from Home's page a tab shows its own page";
-    assert_eq!(page_of(cx).as_deref(), Some("work"), "{from_home}");
-    assert_eq!(drawer(cx), (false, false));
+    let from_home = "from Home's page, a tab shows the note its notebook was left on";
+    assert_eq!(page_of(cx), None, "{from_home}");
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "unpinned, with no drawer beside it"
+    );
 }
 
 #[test]

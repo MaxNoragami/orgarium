@@ -303,7 +303,7 @@ impl Frame {
 
     pub(super) fn toggle_tab(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         let lit = self.lit(cx) == *tab;
-        let left_on = (self.drawer.pinned && !lit).then(|| self.drawer.left_on_note.get(tab));
+        let left_on = (!lit).then(|| self.drawer.left_on_note.get(tab));
         if let Some(note) = left_on.flatten().cloned() {
             return self.open_here_from(note, tab.clone(), window, cx);
         }
