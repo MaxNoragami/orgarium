@@ -98,6 +98,10 @@ impl Drawer {
         self.trees.get(self.shows()).cloned()
     }
 
+    fn chosen_tree(&self) -> Option<Entity<NotebookTree>> {
+        self.trees.get(&self.chosen).cloned()
+    }
+
     pub(super) fn home(&self) -> Option<Entity<Dashboard>> {
         (*self.shows() == Key::Home)
             .then(|| self.home.clone())
@@ -405,8 +409,8 @@ impl Frame {
         ui_state::update(|s| s.pinned = pinned, cx);
         self.drawer.peeking = false;
         let floats = pinned && matches!(self.shown, Shown::Note(_)) && !self.docks(window);
-        self.drawer.open = floats && self.drawer.tree().is_some();
-        if let Some(tree) = self.drawer.tree().filter(|_| self.drawer.open) {
+        self.drawer.open = floats && self.drawer.chosen_tree().is_some();
+        if let Some(tree) = self.drawer.chosen_tree().filter(|_| self.drawer.open) {
             NotebookTree::focus(&tree, window, cx);
         }
         cx.notify();

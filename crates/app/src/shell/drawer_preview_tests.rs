@@ -34,6 +34,16 @@ fn chosen(cx: &mut VisualTestContext) -> String {
     })
 }
 
+fn tree_is_chosen(cx: &mut VisualTestContext) -> bool {
+    let frame = frame(cx);
+    cx.update(|_, cx| {
+        let drawer = &frame.read(cx).drawer;
+        drawer
+            .tree()
+            .is_some_and(|t| t.read(cx).tab == drawer.chosen)
+    })
+}
+
 type Step = fn(&mut VisualTestContext, &Path);
 
 struct Case {
@@ -283,5 +293,8 @@ fn resting_on_a_tab_previews_its_notebook_in_the_floating_drawer_and_a_click_on_
         assert_eq!(shows(cx).as_deref(), c.shows, "{case}: it shows");
         assert_eq!(chosen(cx), c.chosen, "{case}: the chosen tab");
         assert_eq!(page_of(cx).as_deref(), c.page, "{case}: the page");
+        if c.drawer == DOCKED {
+            assert!(tree_is_chosen(cx), "{case}: docked, the chosen tab's tree");
+        }
     }
 }
