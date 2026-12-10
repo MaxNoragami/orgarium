@@ -176,6 +176,7 @@ fn property_every_rewritten_link_resolves_to_remapped_destination() {
                 heading: false,
                 tags: Vec::new(),
                 modified: None,
+                links: Vec::new(),
             },
             &note,
         );

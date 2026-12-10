@@ -1,4 +1,4 @@
-use notebook::{Index, LinkTarget, Place, Scope, file_tags, locate, notes_in, parse_link};
+use notebook::{Index, Link, LinkTarget, Place, Scope, file_tags, locate, notes_in, parse_link};
 use std::path::Path;
 
 #[test]
@@ -88,4 +88,74 @@ fn indexes_titles_ids_and_resolves_links() {
     ] {
         assert_eq!(index.has(&path), held, "{}", path.display());
     }
+}
+
+#[test]
+fn a_note_records_the_links_it_holds_resolved_from_where_it_is_and_none_in_code() {
+    let note = Path::new("nb").join("sub").join("n.org");
+    let file = |rel: &str| Link::File {
+        path: rel
+            .split('/')
+            .fold(Path::new("nb").to_path_buf(), |p, c| p.join(c)),
+        relative: true,
+    };
+    let id = |id: &str| Link::Id(id.into());
+    for (case, text, links) in [
+        ("relative", "[[file:../a.org][A]]\n", vec![file("a.org")]),
+        ("bare", "[[b.org]]\n", vec![file("sub/b.org")]),
+        ("plain", "see file:c.org here\n", vec![file("sub/c.org")]),
+        (
+            "to a heading",
+            "[[file:d.org::*H]]\n",
+            vec![file("sub/d.org")],
+        ),
+        (
+            "by id",
+            "[[id:abc][x]] and [[id:def::*H]]\n",
+            vec![id("abc"), id("def")],
+        ),
+        (
+            "in a table",
+            "| [[file:t.org]] |\n",
+            vec![file("sub/t.org")],
+        ),
+        ("on the web", "[[https://x.org]]\n", vec![]),
+        (
+            "in code",
+            "#+begin_src org\n[[file:e.org]]\n#+end_src\n",
+            vec![],
+        ),
+    ] {
+        let notes = notes_in(&org_syntax::parse(text), &note);
+        assert_eq!(notes[0].links, links, "{case}");
+    }
+    let home = notes_in(&org_syntax::parse("[[file:~/z.org]]\n"), &note);
+    assert!(
+        matches!(
+            home[0].links[..],
+            [Link::File {
+                relative: false,
+                ..
+            }]
+        ),
+        "from home"
+    );
+    let text = "[[file:f.org]]\n* H\n:PROPERTIES:\n:ID: h\n:END:\n[[id:g]]\n";
+    let notes = notes_in(&org_syntax::parse(text), &note);
+    assert_eq!(
+        notes[0].links,
+        [file("sub/f.org"), id("g")],
+        "the file holds them all"
+    );
+    assert!(
+        notes[1].heading && notes[1].links.is_empty(),
+        "a heading holds none of its own"
+    );
+    let moved = file("sub/f.org").moved(&note, &Path::new("nb").join("x").join("y").join("n.org"));
+    assert_eq!(
+        moved,
+        file("x/y/f.org"),
+        "a relative link reads from where the note now is"
+    );
+    assert_eq!(id("g").moved(&note, Path::new("n.org")), id("g"));
 }
