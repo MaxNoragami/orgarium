@@ -1,7 +1,9 @@
 use notebook::Index;
-use runtime::{Kind, Lands, Move, Moving, check_move};
+use runtime::{Kind, Lands, Links, Move, Moving, check_move};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+const REWRITE: Links = Links::Rewrite { home: None };
 
 enum Want {
     NoOp,
@@ -200,12 +202,12 @@ fn a_move_or_copy_lands_at_the_name_asked_or_the_first_free_one_never_over_one_t
     let rows: [(&str, Put, Result<&str, std::io::ErrorKind>); 4] = [
         (
             "a copy as a free name",
-            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/c.org"), None)?.to),
+            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/c.org"), &REWRITE)?.to),
             Ok("b/c.org"),
         ),
         (
             "a copy as a name taken",
-            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/a.org"), None)?.to),
+            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/a.org"), &REWRITE)?.to),
             Err(std::io::ErrorKind::AlreadyExists),
         ),
         (

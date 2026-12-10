@@ -205,14 +205,19 @@ impl NotebookTree {
             _ => None,
         };
         let (from, how) = (put.row.path().clone(), put.how);
+        let links = files::rewrite_links();
         let task: Task<Result<PathBuf, Failed>> = cx.spawn(async move |_, cx| {
             if let Some(replace) = replace {
                 replace.await?;
             }
             match how {
-                How::Copy => cx.update(|cx| files::copy_path(root, from, spot, cx)).await,
+                How::Copy => {
+                    cx.update(|cx| files::copy_path(root, from, spot, links, cx))
+                        .await
+                }
                 How::Drag | How::Cut => {
-                    cx.update(|cx| files::move_path(root, from, spot, cx)).await
+                    cx.update(|cx| files::move_path(root, from, spot, links, cx))
+                        .await
                 }
             }
         });

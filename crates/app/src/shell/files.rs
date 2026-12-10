@@ -6,8 +6,8 @@ use super::registry::{bin, changed, live_notebooks, live_shell_at, roots, store}
 use super::shown;
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Task, Window};
 use notebook::PathChange;
-use runtime::CanonicalPath;
 use runtime::spine::Key;
+use runtime::{CanonicalPath, Links};
 use std::path::{Path, PathBuf};
 
 pub(super) fn name_new_note(
@@ -168,9 +168,16 @@ pub(super) fn rename_file(
     };
     let spot = Spot::Exact(next);
     cx.spawn(async move |cx| {
-        let moved = move_path_async(root, path, spot, cx).await;
+        let links = rewrite_links();
+        let moved = move_path_async(root, path, spot, links, cx).await;
         moved.map_err(|e| e.to_string())
     })
+}
+
+pub(super) fn rewrite_links() -> Links {
+    Links::Rewrite {
+        home: shown::home(),
+    }
 }
 
 pub(super) enum Spot {
@@ -213,19 +220,24 @@ pub(super) fn move_path(
     root: PathBuf,
     from: PathBuf,
     spot: Spot,
+    links: Links,
     cx: &mut App,
 ) -> Task<Result<PathBuf, Failed>> {
-    cx.spawn(async move |cx| move_path_async(root, from, spot, cx).await)
+    cx.spawn(async move |cx| move_path_async(root, from, spot, links, cx).await)
 }
 
 async fn move_path_async(
     root: PathBuf,
     from: PathBuf,
     spot: Spot,
+    links: Links,
     cx: &mut AsyncApp,
 ) -> Result<PathBuf, Failed> {
     save_open_under(&from, "moving", cx).await?;
-    let before = cx.update(|cx| snapshot_for_rewrite(&root, cx));
+    let relink = match links {
+        Links::Rewrite { home } => Some((home, cx.update(|cx| snapshot_for_rewrite(&root, cx)))),
+        Links::AsWritten => None,
+    };
     let f = from.clone();
     let to = cx
         .update(|cx| {
@@ -238,8 +250,6 @@ async fn move_path_async(
             })
         })
         .await?;
-    let (open_shells, closed_pairs) = before.after(&from, &to);
-    let home = shown::home();
     cx.update(|cx| {
         store(cx).update(cx, |s, cx| _ = s.rebind_under(&from, &to, cx));
         for nb in live_notebooks(cx) {
@@ -250,11 +260,25 @@ async fn move_path_async(
             to: &to,
         };
         paths_changed(change, &root, cx);
-        rewrite_open_links(&open_shells, &from, &to, home.as_deref(), cx);
         refresh_dashboards(cx);
     });
+    if let Some((home, before)) = relink {
+        rewrite_after_move(before, &from, &to, home, cx).await;
+    }
+    Ok(to)
+}
+
+async fn rewrite_after_move(
+    before: super::move_links::RewriteSnapshot,
+    from: &Path,
+    to: &Path,
+    home: Option<PathBuf>,
+    cx: &mut AsyncApp,
+) {
+    let (open_shells, closed_pairs) = before.after(from, to);
+    cx.update(|cx| rewrite_open_links(&open_shells, from, to, home.as_deref(), cx));
     if !closed_pairs.is_empty() {
-        let (f, t, h) = (from.clone(), to.clone(), home);
+        let (f, t, h) = (from.to_path_buf(), to.to_path_buf(), home);
         let rewritten = cx
             .update(|cx| {
                 runtime::spawn_io(cx, move || {
@@ -267,7 +291,6 @@ async fn move_path_async(
             refresh_indexed(None, paths, cx).await;
         }
     }
-    Ok(to)
 }
 
 async fn save_open_under(path: &Path, doing: &str, cx: &mut AsyncApp) -> Result<(), String> {
@@ -286,17 +309,17 @@ pub(super) fn copy_path(
     root: PathBuf,
     from: PathBuf,
     spot: Spot,
+    links: Links,
     cx: &mut App,
 ) -> Task<Result<PathBuf, Failed>> {
     cx.spawn(async move |cx| {
         save_open_under(&from, "copying", cx).await?;
-        let home = shown::home();
         let copied = cx
             .update(|cx| {
                 runtime::spawn_io(cx, move || {
                     let copied = match spot {
-                        Spot::Exact(to) => runtime::copy_as(&from, &to, home.as_deref()),
-                        Spot::Free(dir) => runtime::copy_free(&from, &dir, home.as_deref()),
+                        Spot::Exact(to) => runtime::copy_as(&from, &to, &links),
+                        Spot::Free(dir) => runtime::copy_free(&from, &dir, &links),
                     };
                     copied.map_err(|e| Failed::of(e, &from))
                 })

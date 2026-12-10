@@ -24,11 +24,30 @@ impl Copied {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Links {
+    Rewrite { home: Option<PathBuf> },
+    AsWritten,
+}
+
 #[derive(Clone, Copy)]
-struct Links<'a> {
+struct Relink<'a> {
     from: &'a Path,
     to: &'a Path,
     home: Option<&'a Path>,
+}
+
+impl Links {
+    fn relink<'a>(&'a self, from: &'a Path, to: &'a Path) -> Option<Relink<'a>> {
+        match self {
+            Links::Rewrite { home } => Some(Relink {
+                from,
+                to,
+                home: home.as_deref(),
+            }),
+            Links::AsWritten => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -55,58 +74,42 @@ pub(crate) fn stem_and_ext(from: &Path) -> (String, String) {
     }
 }
 
-pub fn copy_free(from: &Path, dir: &Path, home: Option<&Path>) -> io::Result<Copied> {
+pub fn copy_free(from: &Path, dir: &Path, links: &Links) -> io::Result<Copied> {
     let (stem, ext) = stem_and_ext(from);
-    copy_to(from, home, |make| {
+    copy_to(from, links, |make| {
         first_free(dir, &stem, &ext, |path, _| make(path))
     })
 }
 
-pub fn copy_as(from: &Path, to: &Path, home: Option<&Path>) -> io::Result<Copied> {
-    copy_to(from, home, |make| Ok((to.to_path_buf(), make(to)?)))
+pub fn copy_as(from: &Path, to: &Path, links: &Links) -> io::Result<Copied> {
+    copy_to(from, links, |make| Ok((to.to_path_buf(), make(to)?)))
 }
 
 type Make<'a> = &'a mut dyn FnMut(&Path) -> io::Result<Made>;
 
 fn copy_to(
     from: &Path,
-    home: Option<&Path>,
+    links: &Links,
     place: impl FnOnce(Make) -> io::Result<(PathBuf, Made)>,
 ) -> io::Result<Copied> {
     let kind = from.symlink_metadata()?.file_type();
-    let (to, top) = place(&mut |path| match copy_entry(
-        from,
-        path,
-        kind,
-        Links {
-            from,
-            to: path,
-            home,
+    let (to, top) = place(
+        &mut |path| match copy_entry(from, path, kind, links.relink(from, path))? {
+            #[cfg(not(unix))]
+            Made::Skipped => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Links are not copied",
+            )),
+            made => Ok(made),
         },
-    )? {
-        #[cfg(not(unix))]
-        Made::Skipped => Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Links are not copied",
-        )),
-        made => Ok(made),
-    })?;
+    )?;
     let mut made = Copied {
         to: to.clone(),
         ..Copied::default()
     };
     made.record(top, to.clone());
     if top == Made::Folder
-        && let Err(e) = copy_inside(
-            from,
-            &to,
-            Links {
-                from,
-                to: &to,
-                home,
-            },
-            &mut made,
-        )
+        && let Err(e) = copy_inside(from, &to, links.relink(from, &to), &mut made)
     {
         unmake(&made);
         return Err(e);
@@ -123,20 +126,25 @@ fn unmake(made: &Copied) {
     }
 }
 
-fn copy_inside(dir: &Path, into: &Path, links: Links, made: &mut Copied) -> io::Result<()> {
+fn copy_inside(
+    dir: &Path,
+    into: &Path,
+    relink: Option<Relink>,
+    made: &mut Copied,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let (src, dst) = (entry.path(), into.join(entry.file_name()));
-        let kind = copy_entry(&src, &dst, entry.file_type()?, links)?;
+        let kind = copy_entry(&src, &dst, entry.file_type()?, relink)?;
         made.record(kind, dst.clone());
         if kind == Made::Folder {
-            copy_inside(&src, &dst, links, made)?;
+            copy_inside(&src, &dst, relink, made)?;
         }
     }
     Ok(())
 }
 
-fn copy_entry(src: &Path, dst: &Path, kind: FileType, links: Links) -> io::Result<Made> {
+fn copy_entry(src: &Path, dst: &Path, kind: FileType, relink: Option<Relink>) -> io::Result<Made> {
     if kind.is_dir() {
         fs::create_dir(dst)?;
         return Ok(Made::Folder);
@@ -144,7 +152,7 @@ fn copy_entry(src: &Path, dst: &Path, kind: FileType, links: Links) -> io::Resul
     if kind.is_symlink() {
         return copy_link(src, dst);
     }
-    write_new(dst, &copied_bytes(src, links)?)?;
+    write_new(dst, &copied_bytes(src, relink)?)?;
     Ok(Made::File)
 }
 
@@ -159,7 +167,7 @@ fn copy_link(_: &Path, _: &Path) -> io::Result<Made> {
     Ok(Made::Skipped)
 }
 
-fn copied_bytes(src: &Path, links: Links) -> io::Result<Vec<u8>> {
+fn copied_bytes(src: &Path, relink: Option<Relink>) -> io::Result<Vec<u8>> {
     let bytes = fs::read(src)?;
     if src.extension().is_none_or(|e| e != "org") {
         return Ok(bytes);
@@ -168,7 +176,10 @@ fn copied_bytes(src: &Path, links: Links) -> io::Result<Vec<u8>> {
         Ok(text) => new_ids(&text),
         Err(e) => return Ok(e.into_bytes()),
     };
-    let edits = notebook::rewrite_links_edits(&text, src, links.from, links.to, links.home);
+    let edits = match relink {
+        Some(r) => notebook::rewrite_links_edits(&text, src, r.from, r.to, r.home),
+        None => Vec::new(),
+    };
     Ok(notebook::apply_edits(&text, &edits).into_bytes())
 }
 

@@ -1,5 +1,7 @@
-use runtime::{copy_free, new_ids};
+use runtime::{Links, copy_free, new_ids};
 use std::fs;
+
+const REWRITE: Links = Links::Rewrite { home: None };
 
 #[test]
 fn a_taken_name_gets_the_first_free_number_before_a_file_s_extension() {
@@ -15,7 +17,7 @@ fn a_taken_name_gets_the_first_free_number_before_a_file_s_extension() {
         ("v1.2", "v1.2 2"),
         ("src/new.org", "new.org"),
     ] {
-        let made = copy_free(&d.join(from), d, None).unwrap();
+        let made = copy_free(&d.join(from), d, &REWRITE).unwrap();
         assert_eq!(made.to, d.join(free), "{from}");
     }
 }
@@ -48,7 +50,7 @@ fn a_folder_copies_with_all_it_holds_under_a_free_name() {
     fs::write(d.join("a/deep/n.org"), ":PROPERTIES:\n:ID: x\n:END:\n").unwrap();
     fs::write(d.join("a/pic.png"), [0xff, 0x00]).unwrap();
     fs::create_dir(d.join("b")).unwrap();
-    let mut made = copy_free(&d.join("a"), &d.join("b"), None).unwrap();
+    let mut made = copy_free(&d.join("a"), &d.join("b"), &REWRITE).unwrap();
     made.files.sort();
     assert_eq!(made.to, d.join("b/a"));
     assert_eq!(made.folders.len(), 2, "{made:?}");
@@ -59,7 +61,7 @@ fn a_folder_copies_with_all_it_holds_under_a_free_name() {
     assert_eq!(fs::read(d.join("b/a/pic.png")).unwrap(), [0xff, 0x00]);
     let note = fs::read_to_string(d.join("b/a/deep/n.org")).unwrap();
     assert!(note.starts_with(":PROPERTIES:\n:ID: ") && !note.contains(":ID: x"));
-    let again = copy_free(&d.join("a"), &d.join("b"), None).unwrap();
+    let again = copy_free(&d.join("a"), &d.join("b"), &REWRITE).unwrap();
     assert_eq!(again.to, d.join("b/a 2"), "never over a name taken");
 }
 
@@ -72,11 +74,17 @@ fn a_copy_s_relative_links_still_reach_what_they_reached() {
     let links = "[[file:../out.org][Out]] and [[file:sib.org][Sib]]\n";
     fs::write(d.join("src/a/n.org"), links).unwrap();
     fs::write(d.join("src/a/sib.org"), "").unwrap();
-    copy_free(&d.join("src/a"), &d.join("dst"), None).unwrap();
+    copy_free(&d.join("src/a"), &d.join("dst"), &REWRITE).unwrap();
     let copy = fs::read_to_string(d.join("dst/a/n.org")).unwrap();
     assert_eq!(
         copy, "[[file:../../src/out.org][Out]] and [[file:sib.org][Sib]]\n",
         "a link out of the copy reaches the same note; one inside reaches the copy's"
+    );
+    copy_free(&d.join("src/a"), &d.join("dst"), &Links::AsWritten).unwrap();
+    let left = fs::read_to_string(d.join("dst/a 2/n.org")).unwrap();
+    assert_eq!(
+        left, links,
+        "a copy asked to leave its links leaves them as written"
     );
 }
 
@@ -88,7 +96,7 @@ fn a_link_in_a_copied_folder_is_copied_as_written_and_never_gone_into() {
     fs::create_dir_all(d.join("a/deep")).unwrap();
     fs::create_dir(d.join("b")).unwrap();
     std::os::unix::fs::symlink("../..", d.join("a/deep/up")).unwrap();
-    let made = copy_free(&d.join("a"), &d.join("b"), None).unwrap();
+    let made = copy_free(&d.join("a"), &d.join("b"), &REWRITE).unwrap();
     let link = d.join("b/a/deep/up");
     assert!(!made.files.contains(&link), "a link is no note to read");
     assert_eq!(fs::read_link(&link).unwrap(), std::path::Path::new("../.."));
@@ -142,7 +150,7 @@ fn a_folder_copy_that_fails_midway_removes_only_what_it_made() {
         return;
     }
     fs::write(d.join("b/keep.org"), "").unwrap();
-    assert!(copy_free(&d.join("a"), &d.join("b"), None).is_err());
+    assert!(copy_free(&d.join("a"), &d.join("b"), &REWRITE).is_err());
     assert_eq!(
         walk(&d.join("b")),
         ["keep.org"],
