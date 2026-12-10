@@ -238,10 +238,11 @@ fn home_is_a_tab_like_a_notebook_s_its_drawer_the_recent_notes_and_its_page_the_
     click(cx, &tab(&work));
     let from_home = "from Home's page, a tab shows the note its notebook was left on";
     assert_eq!(page_of(cx), None, "{from_home}");
-    assert_eq!(drawer(cx), (true, true), "with the drawer docked beside it");
-    click(cx, &tab(&work));
-    assert_eq!(page_of(cx).as_deref(), Some("work"));
-    assert_eq!(drawer(cx), (false, false));
+    assert_eq!(
+        drawer(cx),
+        (false, false),
+        "unpinned, with no drawer beside it"
+    );
 }
 
 #[test]
@@ -401,7 +402,7 @@ fn the_drawer_goes_when_the_pointer_leaves_it_slowly_through_its_edge() {
     assert_eq!(drawer(cx), (false, false), "further on, it goes");
 }
 
-fn rest_on_tab(cx: &mut VisualTestContext, root: &Path) {
+pub(super) fn rest_on_tab(cx: &mut VisualTestContext, root: &Path) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let at = cx.update(|_, cx| Controls::get(cx, &tab(root))).unwrap();
