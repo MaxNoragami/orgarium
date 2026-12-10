@@ -398,7 +398,7 @@ fn the_drawer_goes_when_the_pointer_leaves_it_slowly_through_its_edge() {
     assert_eq!(drawer(cx), (false, false), "further on, it goes");
 }
 
-fn rest_on_tab(cx: &mut VisualTestContext, root: &Path) {
+pub(super) fn rest_on_tab(cx: &mut VisualTestContext, root: &Path) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let at = cx.update(|_, cx| Controls::get(cx, &tab(root))).unwrap();

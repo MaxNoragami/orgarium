@@ -1,5 +1,7 @@
 use super::drawer_drag::Zone;
-use super::drawer_tests::{away, click, drawer, key, on_spine, page_of, plan, rest, root_of, tab};
+use super::drawer_tests::{
+    away, click, drawer, key, on_spine, page_of, plan, rest, rest_on_tab, root_of, showing, tab,
+};
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_page_tests::drawn;
@@ -233,6 +235,63 @@ fn pinned_tabs_open_the_notes_they_were_left_on_and_the_lit_tab_opens_its_page()
             "click {n} on {id}"
         );
     }
+}
+
+#[test]
+fn unpinned_tabs_open_the_notes_they_were_left_on_too_and_float_the_drawer_on_the_rest() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let personal = root_of(&work).join("personal");
+    let (plan, ideas) = (
+        under(&work, "meetings/plan.org"),
+        under(&personal, "ideas.org"),
+    );
+    let pinned =
+        |cx: &mut VisualTestContext| frame(cx).read_with(cx, |f: &Frame, _| f.drawer.pinned);
+    click(cx, &tab(&personal));
+    click(cx, &tab(&personal));
+    assert_eq!(page_of(cx).as_deref(), Some("personal"));
+    click(cx, &tab(&work));
+    assert_eq!(note(cx).as_ref(), Some(&plan), "from a page, work's note");
+    click(cx, &tab(&personal));
+    let left_on_page = "personal was left on its page, not a note: the drawer floats on it";
+    assert_eq!(drawer(cx), (true, false), "{left_on_page}");
+    assert_eq!(showing(cx).as_deref(), Some("personal"), "{left_on_page}");
+    click(cx, &format!("drawer-row-{}", runtime::encode_path(&ideas)));
+    assert_eq!(
+        note(cx).as_ref(),
+        Some(&ideas),
+        "opened from the floating drawer"
+    );
+    let cases = [
+        (tab(&work), &plan),
+        (tab(&personal), &ideas),
+        (tab(&work), &plan),
+    ];
+    for (n, (id, want)) in cases.into_iter().enumerate() {
+        click(cx, &id);
+        assert_eq!(note(cx).as_ref(), Some(want), "click {n} on {id}: its note");
+        assert_eq!(page_of(cx), None, "click {n} on {id}: not its page");
+        assert!(!drawer(cx).1, "click {n} on {id}: nothing docks");
+        assert!(!pinned(cx), "click {n} on {id}: still unpinned");
+    }
+    rest_on_tab(cx, &personal);
+    assert_eq!(showing(cx).as_deref(), Some("personal"), "resting on it");
+    click(cx, &tab(&personal));
+    assert_eq!(
+        note(cx).as_ref(),
+        Some(&ideas),
+        "a click after the rest, its note"
+    );
+    assert_eq!(page_of(cx), None, "a click after the rest, not its page");
+    click(cx, "tab-home");
+    click(cx, "tab-home");
+    assert_eq!(page_of(cx), None);
+    assert_eq!(note(cx), None, "Home's page");
+    click(cx, &tab(&personal));
+    assert_eq!(note(cx).as_ref(), Some(&ideas), "from Home's page too");
+    assert_eq!(drawer(cx), (false, false), "beside it, no drawer");
 }
 
 fn rise(cx: &mut VisualTestContext) -> Ordering {
