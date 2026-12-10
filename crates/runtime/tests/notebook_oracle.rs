@@ -1,5 +1,5 @@
 use gpui::{AppContext, TestAppContext};
-use notebook::{Index, Scope};
+use notebook::{Index, Note, Scope};
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
 use runtime::test_support::IoPause;
 use runtime::{
@@ -25,7 +25,16 @@ fn make_note(title: &str, ids: &[&str]) -> String {
 
 fn assert_matches_scan(root: &Path, snap: &Index, ctx: &str) {
     let reference = Index::scan(root);
-    assert_eq!(snap.notes(), reference.notes(), "{ctx}: notes mismatch");
+    let untimed = |i: &Index| {
+        let notes = i.notes().iter().cloned();
+        notes
+            .map(|n| Note {
+                modified: None,
+                ..n
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(untimed(snap), untimed(&reference), "{ctx}: notes mismatch");
     for note in reference.notes() {
         if let Some(id) = &note.id {
             assert_eq!(

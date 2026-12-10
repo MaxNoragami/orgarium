@@ -34,7 +34,10 @@ impl LiveIndex {
         self.gen_seq
     }
 
-    pub fn upsert(&mut self, path: PathBuf, entries: Vec<Note>) -> bool {
+    pub fn upsert(&mut self, path: PathBuf, mut entries: Vec<Note>) -> bool {
+        let read = self.files.get(&path).and_then(|(_, v)| v.as_ref()?.first());
+        let modified = read.and_then(|n| n.modified);
+        entries.iter_mut().for_each(|n| n.modified = modified);
         let g = self.next_gen();
         self.apply_changes(g, vec![(path, entries)], Vec::new())
     }
