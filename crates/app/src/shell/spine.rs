@@ -55,9 +55,9 @@ impl Frame {
                     name,
                     tint,
                     cx.listener(move |f, _, window, cx| f.toggle_tab(&click, window, cx)),
-                    move |over, _, cx| {
+                    move |over, window, cx| {
                         let tab = hover.clone();
-                        _ = weak.update(cx, |f, cx| f.hover_tab(tab, over, cx));
+                        _ = weak.update(cx, |f, cx| f.hover_tab(tab, over, window, cx));
                     },
                 );
                 drawn.icon = icon;

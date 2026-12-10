@@ -201,8 +201,8 @@ A page is the drawer at full width with no note beside it. So no drawer ever ope
 
 Beside a note, unpinned, the drawer floats, a card over the page: flush with the spine, where its tab runs into it, and on its other sides inset from the window's edges, rounded, outlined, and shadowed. It comes and goes at once, never half there, and its view slides in.
 
-- The pointer resting on the spine or on the sidebar button for 150 ms opens it on the lit tab. The note keeps the keys.
-- A click on a tab opens the drawer on that tab, or moves it there, its view coming in from below or above as the tab is below or above; back on the tab it showed, as when a page contracts, it only fades in. A click on the tab the drawer shows opens its page. The pointer on a tab lights the tab.
+- The pointer resting on the spine or on the sidebar button for 150 ms opens it: on the tab under the pointer when it rests on a tab, else, between tabs or on the sidebar button, on the lit tab. The note keeps the keys.
+- A click on a tab opens the drawer on that tab, or moves it there, its view coming in from below or above as the tab is below or above; back on the tab it showed, as when a page contracts, it only fades in. A click on the tab the drawer shows opens its page. The pointer on a tab lights the tab, and resting on it for 150 ms moves the open drawer there, so a tab can be looked into without a click; a click after the rest opens its page. When the pointer goes, the drawer goes back to the lit tab. A docked drawer and a page do not follow the pointer.
 - It stays while the pointer is on the spine, the sidebar button, or it, notes opened from it and all, and goes once the pointer has been more than 8 px away from them for 200 ms, back to the lit tab. A row's menu, a tab's menu, a name typed in place, or a drag of its edge keeps it until they are done. Escape closes it too. Ctrl+B is bold in a note.
 - A note opened from it opens in the window, as a link does, so Back returns. A note gone from its folder since the drawer read it opens nothing: the drawer says it was moved or deleted, and reads the folder again.
 

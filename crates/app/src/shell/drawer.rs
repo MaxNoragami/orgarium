@@ -380,15 +380,6 @@ impl Frame {
         cx.notify();
     }
 
-    pub(super) fn hover_tab(&mut self, tab: Key, over: bool, cx: &mut Context<Self>) {
-        match over {
-            true => self.drawer.hovered = Some(tab),
-            false if self.drawer.hovered.as_ref() == Some(&tab) => self.drawer.hovered = None,
-            false => return,
-        }
-        cx.notify();
-    }
-
     pub(super) fn show_page(&mut self, tab: Key, window: &mut Window, cx: &mut Context<Self>) {
         (self.drawer.open, self.drawer.peeking) = (false, false);
         if !self.drawer.pinned {
