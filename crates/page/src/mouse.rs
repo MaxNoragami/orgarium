@@ -1,10 +1,10 @@
-use super::auto_scroll::{AutoScroll, AutoScrolls};
 use super::blink::Blink;
 use super::rows::Spot;
 use super::view::TextPage;
 use gpui::{Context, Pixels, Point};
 use org_text::{Granularity, Reveal, Selection, spanning};
 use std::ops::Range;
+use ui_kit::{AutoScroll, AutoScrolls};
 
 pub(crate) struct MouseSelection {
     pub reveal: Reveal,

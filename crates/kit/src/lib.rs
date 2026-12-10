@@ -1,3 +1,4 @@
+pub mod auto_scroll;
 pub mod binder;
 pub mod button;
 pub mod calendar;
@@ -20,6 +21,7 @@ pub mod sideways;
 pub mod split;
 pub mod tooltip;
 
+pub use auto_scroll::{AutoScroll, AutoScrolls};
 pub use binder::{Binder, Card, Place, Sheet, Tab, binder, sheet};
 pub use button::Button;
 pub use dropdown::{Dropdown, Item};

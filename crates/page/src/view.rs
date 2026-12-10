@@ -1,4 +1,3 @@
-use super::auto_scroll::AutoScroll;
 use super::blink::{Blink, Blinks};
 use super::context::ContextMenu;
 use super::layout::TextLayout;
@@ -13,6 +12,7 @@ use gpui::{
 };
 use org_text::{Dir, Granularity, Selection, TextEditor, Unit};
 use std::time::{Duration, Instant};
+use ui_kit::AutoScroll;
 
 const TYPING_PAUSE: Duration = Duration::from_millis(1000);
 

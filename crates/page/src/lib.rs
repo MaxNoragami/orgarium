@@ -1,4 +1,3 @@
-mod auto_scroll;
 mod blink;
 mod block;
 mod breaker;
