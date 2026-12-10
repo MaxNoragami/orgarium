@@ -1,5 +1,5 @@
 use crate::{normalize, relative};
-use org_model::{AtomKind, BlockKind, MarkKind};
+use org_model::{AtomKind, BlockKind, Document, MarkKind};
 use org_syntax::spans::{Span, SpanKind, cell_spans, spans};
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
@@ -60,12 +60,11 @@ pub fn rewrite_links_edits(
     };
     let doc = org_syntax::parse(src);
     let mut edits = Vec::new();
-    let mut pos = doc.leading.len();
-    for block in &doc.blocks {
-        let start = pos;
-        pos += block.source.len() + block.trailing.len();
-        collect_block(&block.kind, start, &block.source, src, &ctx, &mut edits);
-    }
+    walk_links(&doc, &mut |found| {
+        if let Some(rep) = rewrite_target(&found.target, &ctx) {
+            edits.push((found.range, found.form.write(&rep, src)));
+        }
+    });
     edits
 }
 
@@ -77,14 +76,51 @@ struct Ctx<'a> {
     home: Option<&'a Path>,
 }
 
-fn collect_block(
-    kind: &BlockKind,
-    start: usize,
-    source: &str,
-    full: &str,
-    ctx: &Ctx,
-    out: &mut Vec<(Range<usize>, String)>,
-) {
+pub(crate) struct Found {
+    range: Range<usize>,
+    pub(crate) target: String,
+    form: Form,
+}
+
+enum Form {
+    Bare,
+    Labeled(Range<usize>),
+    Url,
+}
+
+impl Form {
+    fn write(&self, target: &str, src: &str) -> String {
+        let escaped = || org_syntax::escape_link(target);
+        match self {
+            Form::Bare => format!("[[{}]]", escaped()),
+            Form::Labeled(label) => format!("[[{}][{}]]", escaped(), &src[label.clone()]),
+            Form::Url => {
+                let plain = matches!(
+                    spans(target).as_slice(),
+                    [Span { range: r, kind: SpanKind::Mark { kind: MarkKind::Url, .. } }]
+                        if *r == (0..target.len())
+                );
+                match plain {
+                    true => target.to_owned(),
+                    false => format!("[[{}]]", escaped()),
+                }
+            }
+        }
+    }
+}
+
+type Each<'a> = &'a mut dyn FnMut(Found);
+
+pub(crate) fn walk_links(doc: &Document, each: Each) {
+    let mut pos = doc.leading.len();
+    for block in &doc.blocks {
+        let start = pos;
+        pos += block.source.len() + block.trailing.len();
+        walk_block(&block.kind, start, &block.source, each);
+    }
+}
+
+fn walk_block(kind: &BlockKind, start: usize, source: &str, each: Each) {
     let slice_from = match kind {
         BlockKind::Paragraph(_) | BlockKind::Footnote(_) => Some(0),
         BlockKind::ListItem(item) => Some(item.indent.len() + item.marker.len()),
@@ -93,12 +129,11 @@ fn collect_block(
         BlockKind::Heading(_) => {
             let line = source.split('\n').next().unwrap_or("");
             let skip = line.bytes().take_while(|&b| b == b'*').count();
-            let text = &line[skip..];
-            scan_region(start + skip, text, full, false, ctx, out);
+            walk_region(start + skip, &line[skip..], false, each);
             return;
         }
         BlockKind::Table(_) => {
-            scan_table(start, source, full, ctx, out);
+            walk_table(start, source, each);
             return;
         }
         _ => None,
@@ -106,17 +141,11 @@ fn collect_block(
     if let Some(skip) = slice_from
         && skip < source.len()
     {
-        scan_region(start + skip, &source[skip..], full, false, ctx, out);
+        walk_region(start + skip, &source[skip..], false, each);
     }
 }
 
-fn scan_table(
-    start: usize,
-    source: &str,
-    full: &str,
-    ctx: &Ctx,
-    out: &mut Vec<(Range<usize>, String)>,
-) {
+fn walk_table(start: usize, source: &str, each: Each) {
     let mut line_at = start;
     for line in source.split_inclusive('\n') {
         let body = line.trim_end_matches(['\r', '\n']);
@@ -124,7 +153,7 @@ fn scan_table(
         if trimmed.starts_with('|') && !trimmed.starts_with("|-") {
             let mut offset = body.len() - trimmed.len() + 1;
             for cell in trimmed[1..].split('|') {
-                scan_region(line_at + offset, cell, full, true, ctx, out);
+                walk_region(line_at + offset, cell, true, each);
                 offset += cell.len() + 1;
             }
         }
@@ -132,14 +161,7 @@ fn scan_table(
     }
 }
 
-fn scan_region(
-    base: usize,
-    text: &str,
-    full: &str,
-    in_cell: bool,
-    ctx: &Ctx,
-    out: &mut Vec<(Range<usize>, String)>,
-) {
+fn walk_region(base: usize, text: &str, in_cell: bool, each: Each) {
     if !text.contains(':') && !text.contains("[[") && !text.contains(".org") {
         return;
     }
@@ -148,60 +170,37 @@ fn scan_region(
     } else {
         spans(text)
     };
-    visit_spans(&found, base, text, full, ctx, out);
+    walk_spans(&found, base, text, each);
 }
 
-fn visit_spans(
-    list: &[Span],
-    base: usize,
-    text: &str,
-    full: &str,
-    ctx: &Ctx,
-    out: &mut Vec<(Range<usize>, String)>,
-) {
+fn walk_spans(list: &[Span], base: usize, text: &str, each: Each) {
     for sp in list {
         let range = base + sp.range.start..base + sp.range.end;
-        match &sp.kind {
-            SpanKind::Atom(AtomKind::Link(target)) => {
-                if let Some(rep) = rewrite_target(target, ctx) {
-                    out.push((range, format!("[[{}]]", org_syntax::escape_link(&rep))));
-                }
-            }
+        let (target, form) = match &sp.kind {
+            SpanKind::Atom(AtomKind::Link(target)) => (target.to_string(), Form::Bare),
             SpanKind::Mark {
                 kind: MarkKind::Link(target),
                 inner,
                 ..
             } => {
-                if let Some(rep) = rewrite_target(target, ctx) {
-                    let label = &full[base + inner.start..base + inner.end];
-                    out.push((
-                        range,
-                        format!("[[{}][{label}]]", org_syntax::escape_link(&rep)),
-                    ));
-                }
+                let label = base + inner.start..base + inner.end;
+                (target.to_string(), Form::Labeled(label))
             }
             SpanKind::Mark {
                 kind: MarkKind::Url,
                 ..
-            } => {
-                let raw = &text[sp.range.clone()];
-                if let Some(rep) = rewrite_target(raw, ctx) {
-                    let plain = matches!(
-                        spans(&rep).as_slice(),
-                        [Span { range: r, kind: SpanKind::Mark { kind: MarkKind::Url, .. } }]
-                            if *r == (0..rep.len())
-                    );
-                    let formatted = if plain {
-                        rep
-                    } else {
-                        format!("[[{}]]", org_syntax::escape_link(&rep))
-                    };
-                    out.push((range, formatted));
-                }
+            } => (text[sp.range.clone()].to_owned(), Form::Url),
+            SpanKind::Mark { children, .. } => {
+                walk_spans(children, base, text, each);
+                continue;
             }
-            SpanKind::Mark { children, .. } => visit_spans(children, base, text, full, ctx, out),
-            SpanKind::Atom(_) | SpanKind::Opaque(_) => {}
-        }
+            SpanKind::Atom(_) | SpanKind::Opaque(_) => continue,
+        };
+        each(Found {
+            range,
+            target,
+            form,
+        });
     }
 }
 

@@ -21,6 +21,43 @@ pub struct Note {
     pub heading: bool,
     pub tags: Vec<String>,
     pub modified: Option<SystemTime>,
+    pub links: Vec<Link>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Link {
+    Id(String),
+    File { path: PathBuf, relative: bool },
+}
+
+impl Link {
+    pub fn moved(&self, old_note: &Path, new_note: &Path) -> Link {
+        let dir = |note: &Path| note.parent().unwrap_or(Path::new(".")).to_path_buf();
+        match self {
+            Link::File {
+                path,
+                relative: true,
+            } => Link::File {
+                path: normalize(&dir(new_note).join(relative(path, &dir(old_note)))),
+                relative: true,
+            },
+            link => link.clone(),
+        }
+    }
+}
+
+fn links_of(doc: &Document, from: &Path) -> Vec<Link> {
+    let mut out = Vec::new();
+    rewrite::walk_links(doc, &mut |found| out.extend(link_to(&found.target, from)));
+    out
+}
+
+fn link_to(target: &str, from: &Path) -> Option<Link> {
+    match parse_link(target, from)? {
+        LinkTarget::Id(id) => Some(Link::Id(id)),
+        LinkTarget::File { path, relative } => Some(Link::File { path, relative }),
+        LinkTarget::External(_) => None,
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -35,7 +72,7 @@ pub struct Index {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkTarget {
     Id(String),
-    File(PathBuf),
+    File { path: PathBuf, relative: bool },
     External(String),
 }
 
@@ -58,7 +95,9 @@ pub fn parse_link(target: &str, from: &Path) -> Option<LinkTarget> {
     if let Some(file) = file {
         let file = file.split("::").next().unwrap_or(file);
         let base = from.parent().unwrap_or(Path::new("."));
-        return Some(LinkTarget::File(normalize(&base.join(expand(file)))));
+        let relative = !(file.starts_with('~') || Path::new(file).is_absolute());
+        let path = normalize(&base.join(expand(file)));
+        return Some(LinkTarget::File { path, relative });
     }
     target
         .contains(':')
@@ -137,6 +176,7 @@ pub fn notes_read(doc: &Document, path: &Path, modified: Option<SystemTime>) -> 
         heading: false,
         tags: file_tags(doc),
         modified,
+        links: links_of(doc, path),
     }];
     for (place, id) in ids(doc) {
         match place {
@@ -149,6 +189,7 @@ pub fn notes_read(doc: &Document, path: &Path, modified: Option<SystemTime>) -> 
                 heading: true,
                 tags: Vec::new(),
                 modified,
+                links: Vec::new(),
             }),
         }
     }
@@ -247,7 +288,7 @@ impl Index {
                 let &i = self.by_id.get(&id.to_ascii_lowercase())?;
                 Some(self.notes[i].title.clone())
             }
-            LinkTarget::File(path) => {
+            LinkTarget::File { path, .. } => {
                 let start = self
                     .notes
                     .partition_point(|n| n.path.as_path() < path.as_path());

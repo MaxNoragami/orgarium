@@ -104,6 +104,7 @@ impl LiveIndex {
                 let next = notebook::remap_path(p, from, to)?;
                 let mut notes = v.clone()?;
                 for n in &mut notes {
+                    n.links = n.links.iter().map(|l| l.moved(p, &next)).collect();
                     n.path = next.clone();
                     if !n.heading && !n.titled {
                         n.title = notebook::stem(&next);
