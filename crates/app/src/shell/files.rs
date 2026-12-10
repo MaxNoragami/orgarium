@@ -190,15 +190,7 @@ async fn move_path_async(
     to: PathBuf,
     cx: &mut AsyncApp,
 ) -> Result<(), String> {
-    let open_under = cx.update(|cx| store(cx).read(cx).open_paths_under(&from));
-    if !open_under.is_empty() {
-        let flush = cx.update(|cx| {
-            store(cx).update(cx, |s, cx| s.flush(open_under.clone(), false, true, cx))
-        });
-        flush
-            .await
-            .map_err(|(_, e)| format!("Could not save open note before moving: {e}"))?;
-    }
+    save_open_under(&from, "moving", cx).await?;
     let RewriteSnapshot {
         open_shells,
         closed_pairs,
@@ -236,6 +228,48 @@ async fn move_path_async(
         }
     }
     Ok(())
+}
+
+async fn save_open_under(path: &Path, doing: &str, cx: &mut AsyncApp) -> Result<(), String> {
+    let open_under = cx.update(|cx| store(cx).read(cx).open_paths_under(path));
+    if open_under.is_empty() {
+        return Ok(());
+    }
+    let flush = cx.update(|cx| store(cx).update(cx, |s, cx| s.flush(open_under, false, true, cx)));
+    flush
+        .await
+        .map(|_| ())
+        .map_err(|(_, e)| format!("Could not save open note before {doing}: {e}"))
+}
+
+pub(super) fn copy_path(
+    root: PathBuf,
+    from: PathBuf,
+    dir: PathBuf,
+    cx: &mut App,
+) -> Task<Result<PathBuf, String>> {
+    cx.spawn(async move |cx| {
+        save_open_under(&from, "copying", cx).await?;
+        let home = shown::home();
+        let copied = cx
+            .update(|cx| {
+                runtime::spawn_io(cx, move || runtime::copy_free(&from, &dir, home.as_deref()))
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        cx.update(|cx| {
+            for nb in live_notebooks(cx) {
+                for dir in &copied.folders {
+                    if dir.starts_with(nb.read(cx).root()) {
+                        nb.update(cx, |n, cx| _ = n.record_folder(dir.clone(), cx));
+                    }
+                }
+            }
+        });
+        refresh_indexed(Some(&root), copied.files, cx).await;
+        cx.update(refresh_dashboards);
+        Ok(copied.to)
+    })
 }
 
 async fn refresh_indexed(root: Option<&Path>, paths: Vec<PathBuf>, cx: &mut AsyncApp) {
@@ -347,6 +381,7 @@ pub(super) fn trash_path(root: PathBuf, path: PathBuf, cx: &mut App) -> Task<Res
 
 fn paths_changed(change: PathChange, root: &Path, cx: &mut App) {
     changed(change, cx);
+    super::paste::follow(change, cx);
     for w in cx.windows() {
         if let Some(frame) = w.downcast::<Frame>() {
             let _ = frame.update(cx, |f, window, cx| {

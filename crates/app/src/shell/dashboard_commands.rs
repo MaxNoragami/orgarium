@@ -50,6 +50,9 @@ impl Dashboard {
                 }
             }
             ListEvent::Rename(_)
+            | ListEvent::Cut(_)
+            | ListEvent::Copy(_)
+            | ListEvent::Paste(_)
             | ListEvent::Renamed { .. }
             | ListEvent::EditCancelled
             | ListEvent::Moved { .. } => {}

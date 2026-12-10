@@ -1,5 +1,6 @@
 use super::files;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
+use super::paste::holds;
 use super::spine_tabs;
 use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
@@ -18,13 +19,13 @@ pub(super) struct Open {
 }
 
 #[derive(Clone, Debug)]
-enum Row {
+pub(super) enum Row {
     Note(PathBuf),
     Folder(PathBuf),
 }
 
 impl Row {
-    fn path(&self) -> &PathBuf {
+    pub(super) fn path(&self) -> &PathBuf {
         match self {
             Row::Note(p) | Row::Folder(p) => p,
         }
@@ -38,7 +39,7 @@ impl Row {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
     Open,
     OpenNewWindow,
@@ -50,13 +51,16 @@ enum Action {
     Trash,
     Reveal,
     CopyLink,
+    Cut,
+    Copy,
+    Paste,
 }
 
 pub(super) const FOLDER_ID: &str = "folder:";
 pub(super) const NEW_NOTE_ID: &str = "new-note:";
 
 impl NotebookTree {
-    fn row(&self, id: &str) -> Option<Row> {
+    pub(super) fn row(&self, id: &str) -> Option<Row> {
         match id.strip_prefix(FOLDER_ID) {
             Some(rel) => Some(Row::Folder(
                 rel.split('/')
@@ -83,6 +87,9 @@ impl NotebookTree {
                 ("Open in new window", Action::OpenNewWindow),
                 ("Rename title", Action::RenameTitle),
                 ("Rename file", Action::RenameFile),
+                ("Cut", Action::Cut),
+                ("Copy", Action::Copy),
+                ("Paste", Action::Paste),
                 ("Move to trash", Action::Trash),
                 ("Show in file manager", Action::Reveal),
                 ("Copy link", Action::CopyLink),
@@ -91,13 +98,16 @@ impl NotebookTree {
                 ("New note here", Action::NewNoteHere),
                 ("New folder here", Action::NewFolderHere),
                 ("Rename", Action::RenameFolder),
+                ("Cut", Action::Cut),
+                ("Copy", Action::Copy),
+                ("Paste", Action::Paste),
                 ("Move to trash", Action::Trash),
                 ("Show in file manager", Action::Reveal),
             ],
         };
         let items = entries
             .iter()
-            .map(|(l, _)| (SharedString::from(*l), true))
+            .map(|(l, a)| (SharedString::from(*l), *a != Action::Paste || holds(cx)))
             .collect();
         let actions = entries.into_iter().map(|(_, a)| a).collect();
         let menu = cx.new(|cx| Commands::new("Commands", items, at, style::palette(), window, cx));
@@ -149,11 +159,14 @@ impl NotebookTree {
             (_, Action::Trash) => self.trash(&id, cx),
             (Row::Note(p) | Row::Folder(p), Action::Reveal) => cx.reveal_path(&p),
             (Row::Note(p), Action::CopyLink) => self.copy_link(&p, cx),
+            (_, Action::Cut) => self.hold(&id, true, cx),
+            (_, Action::Copy) => self.hold(&id, false, cx),
+            (_, Action::Paste) => self.paste(Some(&id), window, cx),
             _ => {}
         }
     }
 
-    fn id(&self, row: &Row) -> SharedString {
+    pub(super) fn id(&self, row: &Row) -> SharedString {
         match row {
             Row::Note(p) => runtime::encode_path(p).into(),
             Row::Folder(p) => {
@@ -444,7 +457,7 @@ impl NotebookTree {
         }));
     }
 
-    fn after_path(
+    pub(super) fn after_path(
         &mut self,
         task: Task<Result<PathBuf, String>>,
         then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
@@ -462,7 +475,7 @@ impl NotebookTree {
         }));
     }
 
-    fn fail(&mut self, why: String, cx: &mut Context<Self>) {
+    pub(super) fn fail(&mut self, why: String, cx: &mut Context<Self>) {
         self.error = Some(why);
         cx.notify();
     }

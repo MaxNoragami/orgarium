@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 pub use view::{List, list};
 
-actions!(kit_list, [Open, Rename, Remove, Menu]);
+actions!(kit_list, [Open, Rename, Remove, Menu, Cut, Copy, Paste]);
 
 pub(crate) const BUTTON: f32 = 24.;
 
@@ -102,6 +102,9 @@ pub enum ListEvent {
     },
     Remove(SharedString),
     Rename(SharedString),
+    Cut(SharedString),
+    Copy(SharedString),
+    Paste(Option<SharedString>),
     Renamed {
         id: SharedString,
         to: String,
@@ -330,6 +333,12 @@ impl ListState {
             self.focus(window, cx);
             cx.emit(ListEvent::EditCancelled);
             cx.notify();
+        }
+    }
+
+    pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
+        if self.editing.borrow().is_none() {
+            cx.emit(ListEvent::Paste(self.selected(cx)));
         }
     }
 

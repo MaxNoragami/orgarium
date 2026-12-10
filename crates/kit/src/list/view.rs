@@ -1,7 +1,7 @@
 use super::row::row;
 use super::{
-    ARROW, BUTTON, Column, Editing, GAP, ListEvent, ListState, Menu, Open, ROW, Remove, Rename,
-    TITLE_PAD, drag,
+    ARROW, BUTTON, Column, Copy, Cut, Editing, GAP, ListEvent, ListState, Menu, Open, Paste, ROW,
+    Remove, Rename, TITLE_PAD, drag,
 };
 use crate::{Button, Icon, Palette, Probed};
 use gpui::{
@@ -205,6 +205,15 @@ impl RenderOnce for List {
                     s.ask(|id, _| removable.then_some(ListEvent::Remove(id)), cx)
                 }),
             )
+            .when(removable, |d| {
+                d.on_action(window.listener_for(&self.state, |s, _: &Cut, _, cx| {
+                    s.ask(|id, _| Some(ListEvent::Cut(id)), cx)
+                }))
+                .on_action(window.listener_for(&self.state, |s, _: &Copy, _, cx| {
+                    s.ask(|id, _| Some(ListEvent::Copy(id)), cx)
+                }))
+                .on_action(window.listener_for(&self.state, |s, _: &Paste, _, cx| s.paste(cx)))
+            })
             .on_action(window.listener_for(&self.state, move |s, _: &Menu, _, cx| {
                 s.ask(|id, at| menu.then_some(ListEvent::Menu { id, at: at? }), cx)
             }))
