@@ -197,7 +197,7 @@ fn a_right_click_selects_a_row_and_asks_for_its_menu_there(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn a_row_s_buttons_and_keys_ask_for_its_menu_to_remove_it_and_to_rename_it(
+fn a_row_s_buttons_and_keys_ask_for_its_menu_to_remove_rename_cut_copy_and_paste_it(
     cx: &mut TestAppContext,
 ) {
     let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
@@ -222,6 +222,15 @@ fn a_row_s_buttons_and_keys_ask_for_its_menu_to_remove_it_and_to_rename_it(
     assert!(
         matches!(&got[2..], [ListEvent::Menu { id, .. }] if id == "a"),
         "{got:?}"
+    );
+    cx.simulate_keystrokes("secondary-x secondary-c secondary-v");
+    assert_eq!(
+        events(&h, cx),
+        [
+            ListEvent::Cut("a".into()),
+            ListEvent::Copy("a".into()),
+            ListEvent::Paste(Some("a".into()))
+        ]
     );
 }
 

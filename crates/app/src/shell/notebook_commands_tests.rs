@@ -50,6 +50,15 @@ pub(super) fn with_page<R>(
     tree.update(cx, f)
 }
 
+pub(super) fn with_page_in<R>(
+    frame: &Entity<Frame>,
+    cx: &mut VisualTestContext,
+    f: impl FnOnce(&mut NotebookTree, &mut gpui::Window, &mut gpui::Context<NotebookTree>) -> R,
+) -> R {
+    let tree = with_page(frame, cx, |_, cx| cx.entity());
+    cx.update(|window, cx| tree.update(cx, |t, cx| f(t, window, cx)))
+}
+
 pub(super) fn rescan(frame: &Entity<Frame>, cx: &mut VisualTestContext) {
     with_page(frame, cx, |p, cx| {
         p.notebook().clone().update(cx, |nb, cx| {
