@@ -1,6 +1,6 @@
 use super::files;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
-use super::paste::{Hold, holds};
+use super::paste::Hold;
 use super::spine_tabs;
 use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
@@ -111,9 +111,10 @@ impl NotebookTree {
                 ("Show in file manager", Action::Reveal),
             ],
         };
+        let pastes = self.can_paste(Some(id), cx);
         let items = entries
             .iter()
-            .map(|(l, a)| (SharedString::from(*l), *a != Action::Paste || holds(cx)))
+            .map(|(l, a)| (SharedString::from(*l), *a != Action::Paste || pastes))
             .collect();
         let actions = entries.into_iter().map(|(_, a)| a).collect();
         let menu = cx.new(|cx| Commands::new("Commands", items, at, style::palette(), window, cx));

@@ -217,6 +217,7 @@ fn a_paste_does_nothing_where_it_is_or_inside_itself_and_asks_where_a_name_is_ta
     let trashed = fs::read_dir(real(&dir).join("bin")).unwrap().count();
     assert_eq!(trashed, 1, "Replace trashed the one there");
     asks_without_replace_over_its_folder(&frame, &work, cx);
+    paste_is_off_on_what_is_held_and_inside_it(&frame, &work, cx);
     later_steps(&frame, &work, cx);
 }
 
@@ -240,6 +241,36 @@ fn asks_without_replace_over_its_folder(frame: &Frame, work: &Path, cx: &mut Vis
         replace,
         "a name taken offers Replace"
     );
+}
+
+fn paste_is_off_on_what_is_held_and_inside_it(
+    frame: &Frame,
+    work: &Path,
+    cx: &mut VisualTestContext,
+) {
+    keys_on(frame, Some("folder:hiring"), "secondary-x", cx);
+    let backend = row_id(work, "hiring/2025/backend.org");
+    for (row, offered) in [
+        ("folder:hiring", false),
+        ("folder:hiring/2025", false),
+        (backend.as_str(), false),
+        ("folder:meetings", true),
+    ] {
+        keys_on(frame, Some(row), "shift-f10", cx);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let paste = cx.update(|_, cx| {
+            cx.global::<ui_kit::Controls>()
+                .buttons
+                .get("menu-Paste")
+                .cloned()
+        });
+        let paste = paste.unwrap_or_else(|| panic!("the menu on {row} shows Paste"));
+        assert_eq!(!paste.disabled, offered, "Paste on {row}");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+    keys_on(frame, Some("folder:hiring"), "escape", cx);
 }
 
 fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {

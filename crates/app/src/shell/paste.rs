@@ -22,10 +22,6 @@ fn held(cx: &App) -> Option<Clip> {
     cx.try_global::<Held>().and_then(|h| h.0.clone())
 }
 
-pub(super) fn holds(cx: &App) -> bool {
-    held(cx).is_some()
-}
-
 pub(super) fn let_go(cx: &mut App) {
     cx.set_global(Held(None));
 }
@@ -92,6 +88,13 @@ impl NotebookTree {
             Some(Row::Note(note)) => note.parent().map_or(self.inbox.clone(), Path::to_path_buf),
             None => self.inbox.clone(),
         }
+    }
+
+    pub(super) fn can_paste(&self, into: Option<&str>, cx: &App) -> bool {
+        held(cx).is_some_and(|clip| {
+            let dir = self.paste_dir(into);
+            runtime::check_move(clip.row.path(), &dir, &self.here(cx)) != Move::Impossible
+        })
     }
 
     pub(super) fn paste(
