@@ -68,8 +68,8 @@ pub struct NotebookTree {
     pub(super) pending_new_folder: Option<PathBuf>,
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
-    _notebook: Entity<Notebook>,
-    _events: [Subscription; 3],
+    notebook: Entity<Notebook>,
+    _events: [Subscription; 4],
 }
 
 impl EventEmitter<NotebookEvent> for NotebookTree {}
@@ -122,6 +122,7 @@ impl NotebookTree {
                 p.on_list(e, w, cx)
             }),
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
+            cx.observe_global::<super::paste::Held>(|p, cx| p.mark_cut(cx)),
         ];
         let mut page = NotebookTree {
             root: reach.root,
@@ -147,9 +148,11 @@ impl NotebookTree {
             pending_new_folder: None,
             window: window.window_handle(),
             _work: None,
-            _notebook: notebook.clone(),
+            notebook: notebook.clone(),
             _events: events,
         };
+        page.set_view(view, cx);
+        page.mark_cut(cx);
         page.load(&notebook.read(cx).snapshot(), cx);
         page
     }
@@ -180,9 +183,7 @@ impl NotebookTree {
     pub(super) fn fit(&mut self, width: f32, cx: &mut Context<Self>) {
         let wider = View { width, ..self.view };
         if self.view.side && wider.keys() != self.view.keys() {
-            self.view = wider;
-            let columns = columns(wider);
-            self.list.update(cx, |l, cx| l.set_columns(columns, cx));
+            self.set_view(wider, cx);
             self.show(cx);
         }
         self.view.width = width;
@@ -219,15 +220,14 @@ impl NotebookTree {
         self.show(cx);
     }
 
-    #[cfg(test)]
     pub(super) fn notebook(&self) -> &Entity<Notebook> {
-        &self._notebook
+        &self.notebook
     }
 
     pub(super) fn gone(&mut self, path: &Path, cx: &mut Context<Self>) {
         let e = std::io::Error::from(std::io::ErrorKind::NotFound);
         self.error = Some(super::shown::open_error(path, &e));
-        self._notebook.update(cx, |nb, cx| {
+        self.notebook.update(cx, |nb, cx| {
             nb.dispatch_watch_event(&runtime::WatchEvent::Rescan, cx)
         });
         cx.notify();
@@ -291,21 +291,29 @@ impl NotebookTree {
                     cx.emit(NotebookEvent::Unnamed);
                 }
             }
-            ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), cx),
-            ListEvent::Cut(id) => self.hold(id, true, cx),
-            ListEvent::Copy(id) => self.hold(id, false, cx),
+            ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), window, cx),
+            ListEvent::Cut(id) => self.hold(id, super::paste::Hold::Cut, cx),
+            ListEvent::Copy(id) => self.hold(id, super::paste::Hold::Copy, cx),
             ListEvent::Paste(into) => self.paste(into.as_deref(), window, cx),
+            ListEvent::Uncut => super::paste::let_go(cx),
         }
     }
 
     pub(super) fn set_tree(&mut self, tree: bool, cx: &mut Context<Self>) {
         if self.view.tree != tree {
-            self.view.tree = tree;
             super::ui_state::keep(&self.tab, self.view.side, |s| s.tree = tree, cx);
-            let columns = columns(self.view);
-            self.list.update(cx, |l, cx| l.set_columns(columns, cx));
+            self.set_view(View { tree, ..self.view }, cx);
             self.show(cx);
         }
+    }
+
+    fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
+        self.view = view;
+        let moves = self.moves(cx);
+        self.list.update(cx, |l, cx| {
+            l.set_columns(columns(view), cx);
+            l.set_moves(moves, cx);
+        });
     }
 
     fn load(&mut self, index: &Index, cx: &mut Context<Self>) {
@@ -433,11 +441,6 @@ impl Render for NotebookTree {
             .with_menu()
             .removable_by_key()
             .empty(self.empty(cx));
-        let notes = if self.view.tree {
-            notes.movable()
-        } else {
-            notes
-        };
         let notes = match self.view.side {
             true if self.view.keys().len() == 1 => notes.named("drawer").headless().open_on_click(),
             true => notes.named("drawer").open_on_click(),

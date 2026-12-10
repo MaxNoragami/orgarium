@@ -1,58 +1,101 @@
-use super::files;
+use super::files::{self, Failed, Spot};
 use super::notebook_commands::Row;
 use super::notebook_tree::NotebookTree;
 use gpui::{App, AsyncWindowContext, Context, Global, PromptLevel, Task, WeakEntity, Window};
 use notebook::PathChange;
+use runtime::Move;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
 struct Clip {
-    path: PathBuf,
+    row: Row,
     root: PathBuf,
-    cut: bool,
+    hold: Hold,
 }
 
 #[derive(Default)]
-struct Held(Option<Clip>);
+pub(super) struct Held(Option<Clip>);
 
 impl Global for Held {}
 
-pub(super) fn holds(cx: &App) -> bool {
-    cx.try_global::<Held>().is_some_and(|h| h.0.is_some())
+fn held(cx: &App) -> Option<Clip> {
+    cx.try_global::<Held>().and_then(|h| h.0.clone())
+}
+
+pub(super) fn let_go(cx: &mut App) {
+    cx.set_global(Held(None));
 }
 
 pub(super) fn follow(change: PathChange, cx: &mut App) {
-    let Some(mut clip) = cx.try_global::<Held>().and_then(|h| h.0.clone()) else {
+    let Some(mut clip) = held(cx) else {
         return;
     };
-    let kept = change.follow(&mut clip.path) && change.follow(&mut clip.root);
+    let kept = change.follow(clip.row.path_mut()) && change.follow(&mut clip.root);
     cx.set_global(Held(kept.then_some(clip)));
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Hold {
+    Cut,
+    Copy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum How {
+    Drag,
+    Cut,
+    Copy,
+}
+
+impl From<Hold> for How {
+    fn from(hold: Hold) -> How {
+        match hold {
+            Hold::Cut => How::Cut,
+            Hold::Copy => How::Copy,
+        }
+    }
+}
+
+pub(super) struct Put {
+    pub row: Row,
+    pub dir: PathBuf,
+    pub how: How,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Choice {
-    Free,
     KeepBoth,
     Replace,
     Rename,
 }
 
-const ANSWERS: [&str; 4] = ["Keep both", "Replace", "Rename", "Cancel"];
-
-struct Seen {
-    there: bool,
-    taken: bool,
-    folder: bool,
-    free: Option<PathBuf>,
-}
-
 impl NotebookTree {
-    pub(super) fn hold(&mut self, id: &str, cut: bool, cx: &mut Context<Self>) {
+    pub(super) fn hold(&mut self, id: &str, hold: Hold, cx: &mut Context<Self>) {
         if let Some(row) = self.row(id) {
-            let path = row.path().clone();
             let root = self.root.clone();
-            cx.set_global(Held(Some(Clip { path, root, cut })));
+            cx.set_global(Held(Some(Clip { row, root, hold })));
         }
+    }
+
+    pub(super) fn mark_cut(&mut self, cx: &mut Context<Self>) {
+        let cut = held(cx).filter(|c| c.hold == Hold::Cut && c.root == self.root);
+        let cut = cut.map(|c| self.id(&c.row));
+        self.list.update(cx, |l, cx| l.set_cut(cut, cx));
+    }
+
+    fn paste_dir(&self, into: Option<&str>) -> PathBuf {
+        match into.and_then(|id| self.row(id)) {
+            Some(Row::Folder(dir)) => dir,
+            Some(Row::Note(note)) => note.parent().map_or(self.inbox.clone(), Path::to_path_buf),
+            None => self.inbox.clone(),
+        }
+    }
+
+    pub(super) fn can_paste(&self, into: Option<&str>, cx: &App) -> bool {
+        held(cx).is_some_and(|clip| {
+            let dir = self.paste_dir(into);
+            runtime::check_move(clip.row.path(), &dir, &self.here(cx)) != Move::Impossible
+        })
     }
 
     pub(super) fn paste(
@@ -61,128 +104,165 @@ impl NotebookTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(clip) = cx.try_global::<Held>().and_then(|h| h.0.clone()) else {
+        let Some(clip) = held(cx) else {
             return;
         };
         if clip.root != self.root {
             return self.fail("Paste it in the notebook it came from.".into(), cx);
         }
-        let dir = match into.and_then(|id| self.row(id)) {
-            Some(Row::Folder(dir)) => dir,
-            Some(Row::Note(note)) => note.parent().map_or(self.inbox.clone(), Path::to_path_buf),
-            None => self.inbox.clone(),
+        let dir = self.paste_dir(into);
+        let put = Put {
+            row: clip.row,
+            dir,
+            how: clip.hold.into(),
         };
-        let Some(name) = clip
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-        else {
-            return;
-        };
-        let (from, to, cut) = (clip.path, dir.join(&name), clip.cut);
-        let beside = to == from && !cut;
-        if dir.starts_with(&from) || (from.starts_with(&to) && !beside) {
-            return;
+        self.put(put, window, cx);
+    }
+
+    pub(super) fn put(&mut self, put: Put, window: &mut Window, cx: &mut Context<Self>) {
+        match runtime::check_move(put.row.path(), &put.dir, &self.here(cx)) {
+            Move::Ok(target) => self.place(put, Spot::Exact(target), None, window, cx),
+            Move::Clash {
+                target,
+                can_replace,
+            } => self.clash(put, target, can_replace, window, cx),
+            Move::NoOp if put.how == How::Cut => let_go(cx),
+            Move::NoOp | Move::Impossible => {}
         }
-        let (f, t) = (from.clone(), to.clone());
-        let seen = runtime::spawn_io(cx, move || Seen {
-            there: f.exists(),
-            taken: t.exists(),
-            folder: f.is_dir(),
-            free: runtime::free_name(&dir, &f).ok(),
-        });
+    }
+
+    fn clash(
+        &mut self,
+        put: Put,
+        target: PathBuf,
+        can_replace: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
-            let seen = seen.await;
-            if !seen.there {
-                _ = this.update(cx, |p, cx| {
-                    cx.set_global(Held(None));
-                    p.fail(format!("{name} is no longer there to paste."), cx)
-                });
+            let Some(choice) = ask(&name(put.row.path()), can_replace, &this, cx).await else {
                 return;
-            }
-            let choice = match (seen.taken, beside) {
-                (false, _) => Choice::Free,
-                (true, true) => Choice::KeepBoth,
-                (true, false) => match ask(&name, &this, cx).await {
-                    Some(choice) => choice,
-                    None => return,
-                },
             };
-            _ = this.update(cx, |p, cx| p.place(from, to, cut, seen, choice, cx));
+            let spot = match choice {
+                Choice::Replace => Spot::Exact(target),
+                Choice::KeepBoth | Choice::Rename => Spot::Free(put.dir.clone()),
+            };
+            _ = this.update_in(cx, |p, window, cx| {
+                p.place(put, spot, Some(choice), window, cx)
+            });
         })
         .detach();
     }
 
     fn place(
         &mut self,
-        from: PathBuf,
-        to: PathBuf,
-        cut: bool,
-        seen: Seen,
-        choice: Choice,
+        put: Put,
+        spot: Spot,
+        choice: Option<Choice>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let moved_to = match (cut, choice) {
-            (false, _) => None,
-            (true, Choice::KeepBoth | Choice::Rename) => match seen.free {
-                Some(free) => Some(free),
-                None => return self.fail("Found no free name to paste it under.".into(), cx),
-            },
-            (true, Choice::Free | Choice::Replace) => Some(to.clone()),
-        };
         let root = self.root.clone();
-        let replace =
-            (choice == Choice::Replace).then(|| files::trash_path(root.clone(), to.clone(), cx));
-        let dir = to.parent().map(Path::to_path_buf).unwrap_or_default();
-        let task: Task<Result<PathBuf, String>> = cx.spawn(async move |_, cx| {
+        let tried = match &spot {
+            Spot::Exact(to) => Some(to.clone()),
+            Spot::Free(_) => None,
+        };
+        let replace = match (&spot, choice) {
+            (Spot::Exact(to), Some(Choice::Replace)) => {
+                Some(files::trash_path(root.clone(), to.clone(), cx))
+            }
+            _ => None,
+        };
+        let (from, how) = (put.row.path().clone(), put.how);
+        let task: Task<Result<PathBuf, Failed>> = cx.spawn(async move |_, cx| {
             if let Some(replace) = replace {
                 replace.await?;
             }
-            match moved_to {
-                Some(to) => {
-                    let (f, t) = (from, to.clone());
-                    cx.update(|cx| files::move_path(root, f, t, cx)).await?;
-                    Ok(to)
+            match how {
+                How::Copy => cx.update(|cx| files::copy_path(root, from, spot, cx)).await,
+                How::Drag | How::Cut => {
+                    cx.update(|cx| files::move_path(root, from, spot, cx)).await
                 }
-                None => cx.update(|cx| files::copy_path(root, from, dir, cx)).await,
             }
         });
-        self.after_path(
-            task,
-            move |p, to, cx| {
-                if cut {
-                    cx.set_global(Held(None));
+        cx.spawn_in(window, async move |this, cx| {
+            let done = task.await;
+            _ = this.update_in(cx, |p, window, cx| {
+                p.placed(put, done, tried, choice, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn placed(
+        &mut self,
+        put: Put,
+        done: Result<PathBuf, Failed>,
+        tried: Option<PathBuf>,
+        choice: Option<Choice>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match (done, tried) {
+            (Ok(to), _) => {
+                if put.how == How::Cut {
+                    let_go(cx);
                 }
-                let row = if seen.folder {
-                    Row::Folder(to)
-                } else {
-                    Row::Note(to)
-                };
-                p.reveal = Some(p.id(&row));
-                p.edit_revealed = choice == Choice::Rename;
-                p.show(cx);
-            },
-            cx,
-        );
+                self.reveal = Some(self.id(&put.row.at(to)));
+                self.edit_revealed = choice == Some(Choice::Rename);
+                self.show(cx);
+            }
+            (Err(Failed::Taken(_)), Some(target)) => self.clash(put, target, true, window, cx),
+            (Err(Failed::Gone(_)), _) => {
+                if put.how == How::Cut {
+                    let_go(cx);
+                }
+                self.fail(
+                    format!("{} is no longer there to paste.", name(put.row.path())),
+                    cx,
+                );
+            }
+            (Err(why), _) => self.fail(why.to_string(), cx),
+        }
+    }
+}
+
+fn name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn clash_answers(can_replace: bool) -> (&'static [(&'static str, Choice)], Option<&'static str>) {
+    match can_replace {
+        true => (
+            &[
+                ("Keep both", Choice::KeepBoth),
+                ("Replace", Choice::Replace),
+                ("Rename", Choice::Rename),
+            ],
+            Some("Replace puts the one there in the trash."),
+        ),
+        false => (
+            &[("Keep both", Choice::KeepBoth), ("Rename", Choice::Rename)],
+            None,
+        ),
     }
 }
 
 async fn ask(
     name: &str,
+    can_replace: bool,
     this: &WeakEntity<NotebookTree>,
     cx: &mut AsyncWindowContext,
 ) -> Option<Choice> {
+    let (answers, detail) = clash_answers(can_replace);
+    let labels: Vec<&str> = answers.iter().map(|(l, _)| *l).chain(["Cancel"]).collect();
     let answer = this
         .update_in(cx, |_, window, cx| {
             let asked = format!("{name} is there already");
-            let detail = "Replace puts the one there in the trash.";
-            window.prompt(PromptLevel::Warning, &asked, Some(detail), &ANSWERS, cx)
+            window.prompt(PromptLevel::Warning, &asked, detail, &labels, cx)
         })
         .ok()?;
-    match answer.await {
-        Ok(0) => Some(Choice::KeepBoth),
-        Ok(1) => Some(Choice::Replace),
-        Ok(2) => Some(Choice::Rename),
-        _ => None,
-    }
+    answers.get(answer.await.ok()?).map(|(_, c)| *c)
 }

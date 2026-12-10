@@ -1,6 +1,6 @@
 use super::files;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
-use super::paste::holds;
+use super::paste::Hold;
 use super::spine_tabs;
 use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
@@ -31,7 +31,13 @@ impl Row {
         }
     }
 
-    fn at(&self, path: PathBuf) -> Row {
+    pub(super) fn path_mut(&mut self) -> &mut PathBuf {
+        match self {
+            Row::Note(p) | Row::Folder(p) => p,
+        }
+    }
+
+    pub(super) fn at(&self, path: PathBuf) -> Row {
         match self {
             Row::Note(_) => Row::Note(path),
             Row::Folder(_) => Row::Folder(path),
@@ -105,9 +111,10 @@ impl NotebookTree {
                 ("Show in file manager", Action::Reveal),
             ],
         };
+        let pastes = self.can_paste(Some(id), cx);
         let items = entries
             .iter()
-            .map(|(l, a)| (SharedString::from(*l), *a != Action::Paste || holds(cx)))
+            .map(|(l, a)| (SharedString::from(*l), *a != Action::Paste || pastes))
             .collect();
         let actions = entries.into_iter().map(|(_, a)| a).collect();
         let menu = cx.new(|cx| Commands::new("Commands", items, at, style::palette(), window, cx));
@@ -159,8 +166,8 @@ impl NotebookTree {
             (_, Action::Trash) => self.trash(&id, cx),
             (Row::Note(p) | Row::Folder(p), Action::Reveal) => cx.reveal_path(&p),
             (Row::Note(p), Action::CopyLink) => self.copy_link(&p, cx),
-            (_, Action::Cut) => self.hold(&id, true, cx),
-            (_, Action::Copy) => self.hold(&id, false, cx),
+            (_, Action::Cut) => self.hold(&id, Hold::Cut, cx),
+            (_, Action::Copy) => self.hold(&id, Hold::Copy, cx),
             (_, Action::Paste) => self.paste(Some(&id), window, cx),
             _ => {}
         }
@@ -265,35 +272,6 @@ impl NotebookTree {
             task,
             move |p, new_path, cx| {
                 p.reveal = Some(p.id(&row.at(new_path)));
-                p.show(cx);
-            },
-            cx,
-        );
-    }
-
-    pub(super) fn move_row(&mut self, id: &str, into: Option<&str>, cx: &mut Context<Self>) {
-        let (Some(row), dir) = (self.row(id), into.map(|i| self.row(i))) else {
-            return;
-        };
-        let dir = match dir {
-            None => self.folder.clone(),
-            Some(Some(Row::Folder(dir))) => dir,
-            Some(_) => return,
-        };
-        let from = row.path().clone();
-        let Some(name) = from.file_name() else {
-            return;
-        };
-        let to = dir.join(name);
-        if dir.starts_with(&from) || to == from {
-            return;
-        }
-        let task = files::move_path(self.root.clone(), from, to.clone(), cx);
-        let new = self.id(&row.at(to));
-        self.after(
-            task,
-            move |p, cx| {
-                p.reveal = Some(new);
                 p.show(cx);
             },
             cx,
@@ -457,9 +435,9 @@ impl NotebookTree {
         }));
     }
 
-    pub(super) fn after_path(
+    pub(super) fn after_path<E: std::fmt::Display + 'static>(
         &mut self,
-        task: Task<Result<PathBuf, String>>,
+        task: Task<Result<PathBuf, E>>,
         then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -470,7 +448,7 @@ impl NotebookTree {
                     then(p, path, cx);
                     cx.notify();
                 }
-                Err(e) => p.fail(e, cx),
+                Err(e) => p.fail(e.to_string(), cx),
             });
         }));
     }

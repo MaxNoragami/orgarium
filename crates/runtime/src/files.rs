@@ -9,6 +9,12 @@ pub fn rename_no_overwrite(from: &Path, to: &Path) -> io::Result<()> {
     rename_with_retry(from, to)
 }
 
+pub fn move_free(from: &Path, dir: &Path) -> io::Result<PathBuf> {
+    let (stem, ext) = crate::copy::stem_and_ext(from);
+    let (to, ()) = first_free(dir, &stem, &ext, |path, _| rename_no_overwrite(from, path))?;
+    Ok(to)
+}
+
 pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
     let same = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
     if to.exists() && !same {

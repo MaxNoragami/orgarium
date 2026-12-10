@@ -235,6 +235,50 @@ fn a_row_s_buttons_and_keys_ask_for_its_menu_to_remove_rename_cut_copy_and_paste
 }
 
 #[gpui::test]
+fn a_cut_row_is_greyed_a_cut_folder_closes_and_escape_asks_to_let_it_go(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![folder("f", vec![leaf("c")]), leaf("a")]);
+    cx.update(|_, cx| cx.bind_keys([gpui::KeyBinding::new("escape", Outer, Some("Outer"))]));
+    let list = h.read_with(cx, |h, _| h.list.clone());
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let c = cx.update(|_, cx| cx.global::<Controls>().shown.clone());
+        c.iter()
+            .filter(|n| n.starts_with("cut-"))
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+    };
+    for (id, closes) in [("f", true), ("a", false)] {
+        cx.update(|_, cx| list.update(cx, |l, cx| l.select(&"f".into(), cx)));
+        cx.simulate_keystrokes("right");
+        assert!(drawn(cx, "row-c"));
+        cx.update(|_, cx| list.update(cx, |l, cx| l.select(&"c".into(), cx)));
+        cx.update(|_, cx| list.update(cx, |l, cx| l.set_cut(Some(id.into()), cx)));
+        assert_eq!(shown(cx), [format!("cut-{id}")], "{id} is greyed");
+        assert_eq!(drawn(cx, "row-c"), !closes, "{id}");
+        let picked = if closes { "f" } else { "c" };
+        assert_eq!(selected(&h, cx).as_deref(), Some(picked), "{id}");
+        events(&h, cx);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(events(&h, cx), [ListEvent::Uncut], "{id}");
+        assert_eq!(
+            shown(cx),
+            [format!("cut-{id}")],
+            "the owner lets it go, not the list"
+        );
+        cx.update(|_, cx| list.update(cx, |l, cx| l.set_cut(None, cx)));
+        assert_eq!(shown(cx), Vec::<String>::new());
+        cx.simulate_keystrokes("escape");
+        assert_eq!(events(&h, cx), [], "nothing cut: {id}");
+    }
+    assert_eq!(
+        h.read_with(cx, |h, _| h.outer),
+        2,
+        "Escape goes on when nothing is cut"
+    );
+}
+
+#[gpui::test]
 fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAppContext) {
     let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
     let edit = |h: &Entity<Harness>, cx: &mut VisualTestContext| {

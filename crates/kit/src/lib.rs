@@ -27,7 +27,7 @@ pub use button::Button;
 pub use dropdown::{Dropdown, Item};
 pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
-pub use list::{Cell, Column, ListEvent, ListState, Row, list};
+pub use list::{Cell, Column, ListEvent, ListState, Moves, Row, list};
 pub use modal::{Modal, modal};
 pub use motion::{Grip, HoverZone, grip, hover_zone, slide_in};
 pub use prompt_field::{Hint, PromptEvent, PromptField, prompt_field};
@@ -175,6 +175,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-x", list::Cut, Some(list::LIST)),
         KeyBinding::new("secondary-c", list::Copy, Some(list::LIST)),
         KeyBinding::new("secondary-v", list::Paste, Some(list::LIST)),
+        KeyBinding::new("escape", list::Uncut, Some(list::LIST)),
         KeyBinding::new("enter", prompt::Confirm, Some(prompt::PROMPT)),
         KeyBinding::new("escape", prompt::Dismiss, Some(prompt::PROMPT)),
         KeyBinding::new("tab", prompt::Next, Some(prompt::PROMPT)),

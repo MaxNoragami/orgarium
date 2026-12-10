@@ -66,4 +66,14 @@ fn indexes_titles_ids_and_resolves_links() {
     ] {
         assert_eq!(index.title_of(target, from).as_deref(), title, "{target}");
     }
+    for (path, held) in [
+        (a.clone(), true),
+        (b.clone(), true),
+        (sub.clone(), true),
+        (dir.join("c.org"), false),
+        (sub.join("a"), false),
+        (dir.join(".git"), false),
+    ] {
+        assert_eq!(index.has(&path), held, "{}", path.display());
+    }
 }

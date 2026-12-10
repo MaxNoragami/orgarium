@@ -1,4 +1,4 @@
-use runtime::{copy_free, free_name, new_ids};
+use runtime::{copy_free, new_ids};
 use std::fs;
 
 #[test]
@@ -7,20 +7,17 @@ fn a_taken_name_gets_the_first_free_number_before_a_file_s_extension() {
     let d = dir.path();
     fs::write(d.join("plan.org"), "").unwrap();
     fs::write(d.join("plan 2.org"), "").unwrap();
-    fs::create_dir(d.join("v1.2")).unwrap();
+    fs::create_dir_all(d.join("v1.2")).unwrap();
+    fs::create_dir_all(d.join("src")).unwrap();
+    fs::write(d.join("src/new.org"), "").unwrap();
     for (from, free) in [
         ("plan.org", "plan 3.org"),
         ("v1.2", "v1.2 2"),
-        ("new.org", "new.org"),
+        ("src/new.org", "new.org"),
     ] {
-        assert_eq!(free_name(d, &d.join(from)).unwrap(), d.join(free), "{from}");
+        let made = copy_free(&d.join(from), d, None).unwrap();
+        assert_eq!(made.to, d.join(free), "{from}");
     }
-    let made = copy_free(&d.join("plan.org"), d, None).unwrap();
-    assert_eq!(
-        made.to,
-        d.join("plan 3.org"),
-        "a copy takes it as it makes it"
-    );
 }
 
 #[test]

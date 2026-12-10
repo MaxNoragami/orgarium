@@ -34,6 +34,26 @@ fn moved(id: &str, into: Option<&str>) -> ListEvent {
     }
 }
 
+type Pair = (&'static str, Option<&'static str>);
+
+fn refuse(h: &Entity<Harness>, cx: &mut VisualTestContext, refused: &'static [Pair]) {
+    let list = cx.update(|_, cx| h.read(cx).list.clone());
+    cx.update(|_, cx| {
+        list.update(cx, |l, cx| {
+            let moves: Moves = Box::new(|id, into, _| !refused.contains(&(id, into)));
+            l.set_moves(Some(moves), cx)
+        })
+    });
+}
+
+const WHERE_IT_IS: &[Pair] = &[
+    ("c", Some("f")),
+    ("f", Some("f")),
+    ("f", None),
+    ("a", None),
+    ("a", Some("e")),
+];
+
 #[gpui::test]
 fn a_row_dragged_onto_a_folder_moves_into_it_and_onto_a_row_into_that_row_s_folder(
     cx: &mut TestAppContext,
@@ -71,22 +91,38 @@ fn a_row_dragged_onto_a_folder_moves_into_it_and_onto_a_row_into_that_row_s_fold
 }
 
 #[gpui::test]
-fn a_row_dropped_where_it_is_or_a_folder_dropped_inside_itself_does_not_move(
-    cx: &mut TestAppContext,
-) {
-    let (h, cx) = open(cx, vec![folder("f", vec![leaf("c"), leaf("d")]), leaf("a")]);
+fn a_drop_the_owner_refuses_does_not_move_and_one_it_allows_does(cx: &mut TestAppContext) {
+    let empty = Row {
+        folder: true,
+        ..leaf("e")
+    };
+    let rows = vec![folder("f", vec![leaf("c"), leaf("d")]), leaf("a"), empty];
+    let (h, cx) = open(cx, rows);
     cx.simulate_keystrokes("down right");
     events(&h, cx);
-    for (from, to) in [
-        ("row-c", "row-d"),
-        ("row-f", "row-c"),
-        ("row-f", "row-f"),
-        ("row-a", "row-a"),
+    refuse(&h, cx, WHERE_IT_IS);
+    for (from, to, moves) in [
+        ("row-c", "row-d", None),
+        ("row-f", "row-c", None),
+        ("row-f", "row-f", None),
+        ("row-a", "row-a", None),
+        ("row-a", "row-e", None),
+        ("row-a", "row-f", Some(moved("a", Some("f")))),
     ] {
         let at = center(cx, to);
         drag(cx, from, at);
-        assert_eq!(events(&h, cx), [], "{from} onto {to}");
+        assert_eq!(events(&h, cx), Vec::from_iter(moves), "{from} onto {to}");
     }
+    let list = cx.update(|_, cx| h.read(cx).list.clone());
+    cx.update(|_, cx| list.update(cx, |l, cx| l.set_moves(None, cx)));
+    let f = center(cx, "row-f");
+    hold(cx, "row-a", f);
+    assert!(
+        !drawn(cx, "drop-f"),
+        "a list with no rule for moves does not drag"
+    );
+    release(cx, f);
+    assert_eq!(events(&h, cx), [], "and moves nothing");
 }
 
 #[gpui::test]
@@ -135,6 +171,7 @@ fn a_drag_lights_the_folder_it_would_land_in_and_nothing_where_it_would_not_move
     let (h, cx) = open(cx, vec![folder("f", vec![leaf("c"), leaf("d")]), leaf("a")]);
     cx.simulate_keystrokes("down right");
     events(&h, cx);
+    refuse(&h, cx, WHERE_IT_IS);
     for (from, to, shown) in [
         ("row-a", "row-f", ["drop-f"].as_slice()),
         ("row-a", "row-c", &["drop-f"]),

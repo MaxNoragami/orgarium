@@ -39,12 +39,14 @@ mod inbox_tests;
 mod labels_tests;
 #[cfg(test)]
 mod leave_tests;
+mod move_links;
 #[cfg(test)]
 mod nav_tests;
 mod new_note;
 mod notebook_commands;
 #[cfg(test)]
 mod notebook_commands_tests;
+mod notebook_moves;
 mod notebook_page;
 #[cfg(test)]
 mod notebook_page_tests;
@@ -54,6 +56,8 @@ mod notebook_tree;
 mod notebook_tree_tests;
 mod notebooks;
 mod paste;
+#[cfg(test)]
+mod paste_tests;
 mod quit;
 mod recent_notes;
 #[cfg(test)]

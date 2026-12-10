@@ -1,7 +1,7 @@
 use super::row::row;
 use super::{
     ARROW, BUTTON, Column, Copy, Cut, Editing, GAP, ListEvent, ListState, Menu, Open, Paste, ROW,
-    Remove, Rename, TITLE_PAD, drag,
+    Remove, Rename, TITLE_PAD, Uncut, drag,
 };
 use crate::{Button, Icon, Palette, Probed};
 use gpui::{
@@ -22,7 +22,6 @@ pub struct List {
     menu: bool,
     removable: bool,
     by_key: bool,
-    movable: bool,
     headless: bool,
     open_on_click: bool,
 }
@@ -36,7 +35,6 @@ pub fn list(state: &Entity<ListState>, p: Palette) -> List {
         menu: false,
         removable: false,
         by_key: false,
-        movable: false,
         headless: false,
         open_on_click: false,
     }
@@ -60,11 +58,6 @@ impl List {
 
     pub fn removable_by_key(mut self) -> Self {
         self.by_key = true;
-        self
-    }
-
-    pub fn movable(mut self) -> Self {
-        self.movable = true;
         self
     }
 
@@ -98,6 +91,7 @@ pub(super) struct Look {
     pub(super) expanded: Rc<RefCell<HashSet<SharedString>>>,
     pub(super) anchor: Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
     pub(super) landing: Option<Option<SharedString>>,
+    pub(super) cut: Option<SharedString>,
 }
 
 impl Look {
@@ -118,15 +112,16 @@ impl RenderOnce for List {
             name: self.name.clone(),
             menu: self.menu,
             removable: self.removable,
-            movable: self.movable,
+            movable: s.movable(),
             open_on_click: self.open_on_click,
             icons,
             editing: s.editing.clone(),
             expanded: s.expanded.clone(),
             anchor: s.anchor.clone(),
             landing: s.landing(cx),
+            cut: s.cut.clone(),
         };
-        let to_top = look.landing == Some(None);
+        let (to_top, movable) = (look.landing == Some(None), look.movable);
         let has_rows = tree.read(cx).entry(0).is_some();
         let scroll = tree.read(cx).scroll_handle().clone();
         let header = header(&self.state, &look, sort);
@@ -170,7 +165,7 @@ impl RenderOnce for List {
             .children(has_rows.then(|| Scrollbar::vertical(&scroll)))
             .children(empty)
             .when(to_top, |d| drag::lit(d, "top", &p))
-            .when(self.movable, |d| drag::top(d, &self.state));
+            .when(movable, |d| drag::top(d, &self.state));
         let (menu, removable) = (self.menu, self.removable || self.by_key);
         let (down, up, right, left) = (
             self.state.clone(),
@@ -218,6 +213,7 @@ impl RenderOnce for List {
                 }))
                 .on_action(window.listener_for(&self.state, |s, _: &Paste, _, cx| s.paste(cx)))
             })
+            .on_action(window.listener_for(&self.state, |s, _: &Uncut, _, cx| s.uncut(cx)))
             .on_action(window.listener_for(&self.state, move |s, _: &Menu, _, cx| {
                 s.ask(|id, at| menu.then_some(ListEvent::Menu { id, at: at? }), cx)
             }))

@@ -9,6 +9,8 @@ use std::time::Duration;
 
 const OPEN_AFTER: Duration = Duration::from_millis(600);
 
+pub type Moves = Box<dyn Fn(&str, Option<&str>, &App) -> bool>;
+
 #[derive(Clone)]
 pub(crate) struct Dragged {
     list: EntityId,
@@ -93,34 +95,38 @@ pub(crate) struct Dropping {
 }
 
 impl ListState {
+    pub fn set_moves(&mut self, moves: Option<Moves>, cx: &mut Context<Self>) {
+        self.moves = moves;
+        cx.notify();
+    }
+
+    pub(crate) fn movable(&self) -> bool {
+        self.moves.is_some()
+    }
+
     fn drop_target(
         &self,
         id: &SharedString,
         onto: Option<&SharedString>,
+        cx: &App,
     ) -> Option<Option<SharedString>> {
         let into = match onto {
             Some(row) if self.folders().contains(row) => Some(row.clone()),
             Some(row) => self.parents().get(row).cloned(),
             None => None,
         };
-        let mut up = into.clone();
-        while let Some(folder) = up {
-            if &folder == id {
-                return None;
-            }
-            up = self.parents().get(&folder).cloned();
-        }
-        (self.parents().get(id) != into.as_ref()).then_some(into)
+        let moves = self.moves.as_ref()?;
+        moves(id, into.as_deref(), cx).then_some(into)
     }
 
-    fn can_drop_onto(&self, id: &SharedString, onto: Option<&SharedString>) -> bool {
-        self.drop_target(id, onto).is_some()
+    fn can_drop_onto(&self, id: &SharedString, onto: Option<&SharedString>, cx: &App) -> bool {
+        self.drop_target(id, onto, cx).is_some()
     }
 
     pub(crate) fn landing(&self, cx: &App) -> Option<Option<SharedString>> {
         let d = &self.dropping;
         let at = d.at.filter(|_| cx.has_active_drag())?;
-        self.drop_target(d.dragged.as_ref()?, self.row_at(at, cx).as_ref())
+        self.drop_target(d.dragged.as_ref()?, self.row_at(at, cx).as_ref(), cx)
     }
 
     fn scroller(&self, cx: &App) -> ScrollHandle {
@@ -170,7 +176,7 @@ impl ListState {
         };
         let full = self.parents.values().any(|p| *p == folder);
         let shut = full && !self.expanded.borrow().contains(&folder);
-        let fits = self.can_drop_onto(self.dropping.dragged.as_ref()?, Some(&folder));
+        let fits = self.can_drop_onto(self.dropping.dragged.as_ref()?, Some(&folder), cx);
         (shut && fits && !self.dropping.scroll.is_active()).then(|| {
             cx.spawn(async move |s, cx| {
                 cx.background_executor().timer(OPEN_AFTER).await;
@@ -216,7 +222,7 @@ impl ListState {
     fn drop_at(&mut self, id: &SharedString, at: Point<Pixels>, cx: &mut Context<Self>) {
         let onto = self.row_at(at, cx);
         self.dropping = Dropping::default();
-        if let Some(into) = self.drop_target(id, onto.as_ref()) {
+        if let Some(into) = self.drop_target(id, onto.as_ref(), cx) {
             cx.emit(ListEvent::Moved {
                 id: id.clone(),
                 into,
