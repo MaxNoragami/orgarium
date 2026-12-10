@@ -4,6 +4,7 @@ mod files;
 mod instance;
 mod io;
 mod live_index;
+mod moves;
 mod note_state;
 mod notebook;
 mod path;
@@ -31,6 +32,7 @@ pub use io::{
     ContentHash, atomic_write, compare_and_write, hash_bytes, read_existing, read_note, spawn_io,
     unblock,
 };
+pub use moves::{Move, check_move};
 pub use note_state::{
     DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
 };
