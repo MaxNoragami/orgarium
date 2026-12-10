@@ -1,5 +1,5 @@
 use crate::io::unblock;
-pub use crate::live_index::LiveIndex;
+pub use crate::live_index::{Arrivals, LiveIndex};
 use crate::path::CanonicalPath;
 use crate::store::{DocumentStore, StoreEvent};
 use crate::watch::{WatchEvent, WatchSource, debounce_loop, start_os_watcher};
@@ -156,13 +156,24 @@ impl Notebook {
         changed
     }
 
-    pub fn record_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) -> bool {
+    pub fn record_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) -> Arrivals {
         self.pending_refresh.retain(|p| !p.starts_with(from));
-        let changed = self.index.moved(from, to);
+        let (changed, arrivals) = self.index.moved(from, to);
         if changed {
             self.publish(cx);
         }
-        changed
+        arrivals
+    }
+
+    pub fn record_arrived(&mut self, arrivals: &Arrivals, cx: &mut Context<Self>) {
+        let mut changed = false;
+        for dir in &arrivals.folders {
+            changed |= self.index.add_folder(dir.clone());
+        }
+        if changed {
+            self.publish(cx);
+        }
+        self.refresh_paths(arrivals.files.iter().cloned(), cx);
     }
 
     pub fn record_removed(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {

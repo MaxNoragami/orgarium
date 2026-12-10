@@ -252,8 +252,18 @@ async fn move_path_async(
         .await?;
     cx.update(|cx| {
         store(cx).update(cx, |s, cx| _ = s.rebind_under(&from, &to, cx));
-        for nb in live_notebooks(cx) {
-            nb.update(cx, |n, cx| _ = n.record_moved(&from, &to, cx));
+        let notebooks = live_notebooks(cx);
+        let mut arrivals = runtime::Arrivals::default();
+        for nb in &notebooks {
+            let departed = nb.update(cx, |n, cx| n.record_moved(&from, &to, cx));
+            arrivals.files.extend(departed.files);
+            arrivals.folders.extend(departed.folders);
+        }
+        let lands_in = notebooks
+            .iter()
+            .filter(|nb| to.starts_with(nb.read(cx).root()));
+        for nb in lands_in.collect::<Vec<_>>() {
+            nb.update(cx, |n, cx| n.record_arrived(&arrivals, cx));
         }
         let change = PathChange::Moved {
             from: &from,

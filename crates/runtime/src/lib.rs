@@ -36,7 +36,7 @@ pub use moves::{Kind, Lands, Move, Moving, check_move};
 pub use note_state::{
     DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
 };
-pub use notebook::{LiveIndex, Notebook};
+pub use notebook::{Arrivals, LiveIndex, Notebook};
 pub use path::{CanonicalPath, canonicalize, decode_path, encode_path};
 pub use recent::{RECENT_LIMIT, RecentNote, RecentNotes, RecentWriter, load_recent, save_recent};
 pub use signals::{QuitSignal, QuitSignals};
