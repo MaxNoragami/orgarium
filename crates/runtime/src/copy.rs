@@ -45,14 +45,25 @@ pub fn copy_free(from: &Path, dir: &Path, home: Option<&Path>) -> io::Result<Cop
         to: to.clone(),
         ..Copied::default()
     };
-    match folder {
-        true => {
-            made.folders.push(to.clone());
-            copy_inside(from, &to, (from, &to), home, &mut made)?;
-        }
-        false => made.files.push(to),
+    if !folder {
+        made.files.push(to);
+        return Ok(made);
+    }
+    made.folders.push(to.clone());
+    if let Err(e) = copy_inside(from, &to, (from, &to), home, &mut made) {
+        unmake(&made);
+        return Err(e);
     }
     Ok(made)
+}
+
+fn unmake(made: &Copied) {
+    for file in &made.files {
+        _ = fs::remove_file(file);
+    }
+    for folder in made.folders.iter().rev() {
+        _ = fs::remove_dir(folder);
+    }
 }
 
 fn copy_inside(
@@ -96,8 +107,12 @@ fn copied_bytes(
 
 fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    if written.is_err() {
+        drop(file);
+        _ = fs::remove_file(path);
+    }
+    written
 }
 
 pub fn new_ids(text: &str) -> String {
