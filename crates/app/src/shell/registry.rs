@@ -137,6 +137,7 @@ pub fn set_config(config: runtime::Config, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
         n.settings = Arc::new(config);
     }
+    super::paste::keep_if_tracked(&roots(cx), cx);
 }
 
 pub(super) fn config(cx: &App) -> Arc<runtime::Config> {

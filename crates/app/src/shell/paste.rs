@@ -1,16 +1,24 @@
 use super::files::{self, Failed, Spot};
 use super::notebook_commands::Row;
 use super::notebook_tree::NotebookTree;
-use gpui::{App, AsyncWindowContext, Context, Global, PromptLevel, Task, WeakEntity, Window};
+use gpui::{
+    App, AsyncWindowContext, Context, Entity, Global, PromptLevel, Task, WeakEntity, Window,
+};
 use notebook::PathChange;
-use runtime::Move;
+use runtime::{Move, Notebook};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
 struct Clip {
     row: Row,
-    root: PathBuf,
+    notebook: Entity<Notebook>,
     hold: Hold,
+}
+
+impl Clip {
+    fn came_from(&self, tree: &NotebookTree, cx: &App) -> bool {
+        self.notebook.read(cx).root() == tree.root
+    }
 }
 
 #[derive(Default)]
@@ -26,11 +34,18 @@ pub(super) fn let_go(cx: &mut App) {
     cx.set_global(Held(None));
 }
 
+pub(super) fn keep_if_tracked(roots: &[PathBuf], cx: &mut App) {
+    let gone = held(cx).is_some_and(|c| !roots.iter().any(|r| r == c.notebook.read(cx).root()));
+    if gone {
+        let_go(cx);
+    }
+}
+
 pub(super) fn follow(change: PathChange, cx: &mut App) {
     let Some(mut clip) = held(cx) else {
         return;
     };
-    let kept = change.follow(clip.row.path_mut()) && change.follow(&mut clip.root);
+    let kept = change.follow(clip.row.path_mut());
     cx.set_global(Held(kept.then_some(clip)));
 }
 
@@ -72,13 +87,17 @@ enum Choice {
 impl NotebookTree {
     pub(super) fn hold(&mut self, id: &str, hold: Hold, cx: &mut Context<Self>) {
         if let Some(row) = self.row(id) {
-            let root = self.root.clone();
-            cx.set_global(Held(Some(Clip { row, root, hold })));
+            let notebook = self.notebook().clone();
+            cx.set_global(Held(Some(Clip {
+                row,
+                notebook,
+                hold,
+            })));
         }
     }
 
     pub(super) fn mark_cut(&mut self, cx: &mut Context<Self>) {
-        let cut = held(cx).filter(|c| c.hold == Hold::Cut && c.root == self.root);
+        let cut = held(cx).filter(|c| c.hold == Hold::Cut && c.came_from(self, cx));
         let cut = cut.map(|c| self.id(&c.row));
         self.list.update(cx, |l, cx| l.set_cut(cut, cx));
     }
@@ -107,7 +126,7 @@ impl NotebookTree {
         let Some(clip) = held(cx) else {
             return;
         };
-        if clip.root != self.root {
+        if !clip.came_from(self, cx) {
             return self.fail("Paste it in the notebook it came from.".into(), cx);
         }
         let dir = self.paste_dir(into);

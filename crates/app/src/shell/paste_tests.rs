@@ -54,7 +54,11 @@ fn row_id(work: &Path, rel: &str) -> String {
 
 fn held(frame: &Frame, cx: &mut VisualTestContext) -> bool {
     let work = with_page(frame, cx, |p, _| p.root.clone());
-    keys_on(frame, Some(&row_id(&work, "release.org")), "shift-f10", cx);
+    held_on(frame, &row_id(&work, "release.org"), cx)
+}
+
+fn held_on(frame: &Frame, row: &str, cx: &mut VisualTestContext) -> bool {
+    keys_on(frame, Some(row), "shift-f10", cx);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let buttons = cx.update(|_, cx| cx.global::<ui_kit::Controls>().buttons.clone());
@@ -376,6 +380,7 @@ fn a_paste_on_another_notebook_s_page_says_so_and_makes_nothing() {
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     let personal = real(&dir).join("personal");
     fs::create_dir_all(&personal).unwrap();
+    fs::write(personal.join("p.org"), "").unwrap();
     keys_on(
         &frame,
         Some(&row_id(&work, "release.org")),
@@ -404,7 +409,21 @@ fn a_paste_on_another_notebook_s_page_says_so_and_makes_nothing() {
     assert!(refused.contains("notebook"), "{refused}");
     assert_eq!(
         fs::read_dir(&personal).unwrap().count(),
-        0,
+        1,
         "and makes nothing there"
+    );
+    let mine = row_id(&personal, "p.org");
+    assert!(held_on(&frame, &mine, cx), "the copy is still held");
+    cx.update(|_, cx| {
+        let tabs = vec![super::tests::folder(personal.clone())];
+        let config = runtime::Config {
+            tabs,
+            ..Default::default()
+        };
+        super::registry::set_config(config, cx);
+    });
+    assert!(
+        !held_on(&frame, &mine, cx),
+        "until its notebook's tab is removed"
     );
 }
