@@ -48,23 +48,34 @@ impl Frame {
         if over && self.pinned_view(window) {
             return;
         }
-        let wait = if over { REST } else { GRACE };
+        self.settle_after(if over { REST } else { GRACE }, window, cx);
+    }
+
+    fn settle_after(&mut self, wait: Duration, window: &mut Window, cx: &mut Context<Self>) {
         self.drawer.hover = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let _ = this.update_in(cx, |f, window, cx| f.hover_settled(window, cx));
         }));
     }
 
-    fn pointer_on(area: &Area, window: &Window) -> bool {
+    fn pointer_on(area: &Area, margin: f32, window: &Window) -> bool {
         let at = window.mouse_position();
         area.get()
-            .is_some_and(|b| b.dilate(px(MARGIN)).contains(&at))
+            .is_some_and(|b| b.dilate(px(margin)).contains(&at))
+    }
+
+    fn pointer_near(&self, margin: f32, window: &Window) -> (bool, bool) {
+        let on_opener = Self::pointer_on(&self.drawer.spine, margin, window)
+            || Self::pointer_on(&self.drawer.button, margin, window);
+        let shown = self.drawer_shown(window);
+        (
+            on_opener,
+            shown && Self::pointer_on(&self.drawer.area, margin, window),
+        )
     }
 
     fn pointer_on_drawer(&self, window: &Window) -> bool {
-        let on_opener = Self::pointer_on(&self.drawer.spine, window)
-            || Self::pointer_on(&self.drawer.button, window);
-        let on_drawer = self.drawer_shown(window) && Self::pointer_on(&self.drawer.area, window);
+        let (on_opener, on_drawer) = self.pointer_near(MARGIN, window);
         on_opener || on_drawer
     }
 
@@ -72,16 +83,18 @@ impl Frame {
         if self.drawer_busy(cx) {
             return;
         }
-        let on_opener = Self::pointer_on(&self.drawer.spine, window)
-            || Self::pointer_on(&self.drawer.button, window);
+        let (on_opener, on_drawer) = self.pointer_near(MARGIN, window);
         let shown = self.drawer_shown(window);
-        let on_drawer = shown && Self::pointer_on(&self.drawer.area, window);
         if on_opener && !shown && !self.pinned_view(window) {
             let tab = self.lit(cx);
             self.choose(&tab, window, cx);
             (self.drawer.open, self.drawer.peeking) = (true, true);
         } else if on_opener || on_drawer {
             self.drawer.stay = false;
+            let (opener, drawer) = self.pointer_near(0., window);
+            if !opener && !drawer {
+                self.settle_after(GRACE, window, cx);
+            }
         } else if !self.drawer.stay {
             if self.drawer.peeking {
                 (self.drawer.open, self.drawer.peeking) = (false, false);

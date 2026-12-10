@@ -383,3 +383,20 @@ fn a_row_s_menu_or_its_rename_locks_the_drawer_without_polling_until_it_closes()
     cx.run_until_parked();
     assert_eq!(drawer(cx), (false, false), "escape unlocks and closes it");
 }
+
+#[test]
+fn the_drawer_goes_when_the_pointer_leaves_it_slowly_through_its_edge() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, _, cx) = plan(&mut app, &real(&dir));
+    on_spine(cx);
+    rest(cx, 150., 600.);
+    assert_eq!(drawer(cx), (true, false));
+    let frame = frame(cx);
+    let edge = cx.update(|_, cx| frame.read(cx).drawer.area.get()).unwrap();
+    let right = f32::from(edge.right());
+    rest(cx, right + 4., 600.);
+    assert_eq!(drawer(cx), (true, false), "just past its edge, it stays");
+    rest(cx, right + 40., 600.);
+    assert_eq!(drawer(cx), (false, false), "further on, it goes");
+}
