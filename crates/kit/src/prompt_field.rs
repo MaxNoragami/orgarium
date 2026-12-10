@@ -1,8 +1,9 @@
 use crate::field::apply_style;
 use crate::{Icon, InputEvent, InputState, Palette, Probed};
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, Styled, Subscription, Window, div, prelude::FluentBuilder, px,
+    AnyElement, App, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, SharedString, Styled, Subscription, Window, div,
+    prelude::FluentBuilder, px,
 };
 use gpui_base::input::{Escape, Input};
 
@@ -150,14 +151,15 @@ impl RenderOnce for PromptView {
 }
 
 fn keys(hint: &Hint, words: bool, p: &Palette) -> impl IntoElement {
-    let key = |icon: Icon, what: &SharedString| {
+    let key = |mark: AnyElement, what: &SharedString| {
         div()
             .flex()
             .items_center()
             .gap(px(3.))
-            .child(icon.draw(11., p.muted))
+            .child(mark)
             .when(words, |d| d.child(what.clone()))
     };
+    let enter = Icon::CornerDownLeft.draw(11., p.muted).into_any_element();
     div()
         .flex_none()
         .flex()
@@ -166,9 +168,21 @@ fn keys(hint: &Hint, words: bool, p: &Palette) -> impl IntoElement {
         .text_size(px(11.))
         .text_color(p.muted)
         .whitespace_nowrap()
-        .child(key(Icon::CornerDownLeft, &hint.commit))
-        .child(key(Icon::CircleArrowOutUpLeft, &hint.cancel))
+        .child(key(enter, &hint.commit))
+        .child(key(keycap("Esc", p).into_any_element(), &hint.cancel))
         .texted("prompt-field-keys", hint.keys())
+}
+
+fn keycap(key: &'static str, p: &Palette) -> impl IntoElement {
+    div()
+        .flex_none()
+        .px(px(3.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(p.muted.opacity(0.6))
+        .text_size(px(9.))
+        .line_height(px(12.))
+        .child(key)
 }
 
 fn error_line(error: SharedString, p: &Palette) -> impl IntoElement {
