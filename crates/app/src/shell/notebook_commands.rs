@@ -1,6 +1,6 @@
 use super::files;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
-use super::paste::holds;
+use super::paste::{Hold, holds};
 use super::spine_tabs;
 use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
@@ -37,7 +37,7 @@ impl Row {
         }
     }
 
-    fn at(&self, path: PathBuf) -> Row {
+    pub(super) fn at(&self, path: PathBuf) -> Row {
         match self {
             Row::Note(_) => Row::Note(path),
             Row::Folder(_) => Row::Folder(path),
@@ -165,8 +165,8 @@ impl NotebookTree {
             (_, Action::Trash) => self.trash(&id, cx),
             (Row::Note(p) | Row::Folder(p), Action::Reveal) => cx.reveal_path(&p),
             (Row::Note(p), Action::CopyLink) => self.copy_link(&p, cx),
-            (_, Action::Cut) => self.hold(&id, true, cx),
-            (_, Action::Copy) => self.hold(&id, false, cx),
+            (_, Action::Cut) => self.hold(&id, Hold::Cut, cx),
+            (_, Action::Copy) => self.hold(&id, Hold::Copy, cx),
             (_, Action::Paste) => self.paste(Some(&id), window, cx),
             _ => {}
         }

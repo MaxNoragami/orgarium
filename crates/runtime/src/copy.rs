@@ -55,16 +55,6 @@ pub(crate) fn stem_and_ext(from: &Path) -> (String, String) {
     }
 }
 
-pub fn free_name(dir: &Path, from: &Path) -> io::Result<PathBuf> {
-    let (stem, ext) = stem_and_ext(from);
-    first_free(dir, &stem, &ext, |path, _| match path.symlink_metadata() {
-        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    })
-    .map(|(path, ())| path)
-}
-
 pub fn copy_free(from: &Path, dir: &Path, home: Option<&Path>) -> io::Result<Copied> {
     let (stem, ext) = stem_and_ext(from);
     copy_to(from, home, |make| {

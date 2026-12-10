@@ -1,8 +1,10 @@
 use super::notebook_commands::Row;
 use super::notebook_tree::NotebookTree;
 use gpui::{App, Context};
+use notebook::Index;
 use runtime::Move;
 use std::path::PathBuf;
+use std::sync::Arc;
 use ui_kit::Moves;
 
 impl NotebookTree {
@@ -20,11 +22,14 @@ impl NotebookTree {
         let Some((from, dir)) = self.drop_into(id, into) else {
             return false;
         };
-        let here = self.notebook().read(cx).snapshot();
         matches!(
-            runtime::check_move(&from, &dir, &here),
+            runtime::check_move(&from, &dir, &self.here(cx)),
             Move::Ok(_) | Move::Clash { .. }
         )
+    }
+
+    pub(super) fn here(&self, cx: &App) -> Arc<Index> {
+        self.notebook().read(cx).snapshot()
     }
 
     pub(super) fn moves(&self, cx: &mut Context<Self>) -> Option<Moves> {

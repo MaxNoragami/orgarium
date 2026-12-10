@@ -292,8 +292,8 @@ impl NotebookTree {
                 }
             }
             ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), cx),
-            ListEvent::Cut(id) => self.hold(id, true, cx),
-            ListEvent::Copy(id) => self.hold(id, false, cx),
+            ListEvent::Cut(id) => self.hold(id, super::paste::Hold::Cut, cx),
+            ListEvent::Copy(id) => self.hold(id, super::paste::Hold::Copy, cx),
             ListEvent::Paste(into) => self.paste(into.as_deref(), window, cx),
             ListEvent::Uncut => super::paste::let_go(cx),
         }
