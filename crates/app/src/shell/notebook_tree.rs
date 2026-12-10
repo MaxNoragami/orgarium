@@ -1,7 +1,7 @@
 use super::history::Listing;
 pub(super) use super::notebook_rows::matches;
 use super::notebook_rows::{
-    View, columns, compare, folders, inside, modified, note_row, relative, row_shown,
+    View, columns, compare, folders, inside, note_row, relative, row_shown,
 };
 use super::registry::acquire_notebook;
 use gpui::{
@@ -12,13 +12,10 @@ use note_page::style;
 use notebook::{Index, Scope};
 use runtime::Notebook;
 use runtime::spine::{Key as Tab, Reach};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 use ui_kit::{InputEvent, InputState, ListEvent, ListState, list};
-
-const SETTLE: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotebookEvent {
@@ -43,6 +40,7 @@ pub struct Note {
     pub folder: String,
     pub tags: Vec<String>,
     pub id: Option<String>,
+    pub modified: Option<SystemTime>,
 }
 
 pub struct NotebookTree {
@@ -57,10 +55,8 @@ pub struct NotebookTree {
     pub(super) list: Entity<ListState>,
     pub(super) notes: Vec<Note>,
     folders: Vec<String>,
-    modified: HashMap<PathBuf, SystemTime>,
     sort: (Key, bool),
     ready: bool,
-    reading: bool,
     pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
     pub(super) error: Option<String>,
@@ -73,7 +69,6 @@ pub struct NotebookTree {
     pub(super) _work: Option<Task<()>>,
     _notebook: Entity<Notebook>,
     _events: [Subscription; 3],
-    _read: Option<Task<()>>,
 }
 
 impl EventEmitter<NotebookEvent> for NotebookTree {}
@@ -120,10 +115,8 @@ impl NotebookTree {
             list,
             notes: Vec::new(),
             folders: Vec::new(),
-            modified: HashMap::new(),
             sort: (Key::Modified, true),
             ready: false,
-            reading: false,
             pick: Some(listing.selected),
             menu: None,
             error: None,
@@ -136,7 +129,6 @@ impl NotebookTree {
             _work: None,
             _notebook: notebook.clone(),
             _events: events,
-            _read: None,
         };
         page.load(&notebook.read(cx).snapshot(), cx);
         page
@@ -309,6 +301,7 @@ impl NotebookTree {
             folder: inside(&folder, &n.path),
             tags: n.tags.clone(),
             id: n.id.clone(),
+            modified: n.modified,
         };
         self.notes = index
             .notes()
@@ -325,24 +318,6 @@ impl NotebookTree {
         {
             self.select(pick, cx);
         }
-        if !self.reading {
-            self.reading = true;
-            self._read = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SETTLE).await;
-                let Ok(paths) = this.read_with(cx, |p, _| {
-                    p.notes.iter().map(|n| n.path.clone()).collect::<Vec<_>>()
-                }) else {
-                    return;
-                };
-                let read = cx
-                    .update(|cx| runtime::spawn_io(cx, move || modified(&paths)))
-                    .await;
-                let _ = this.update(cx, |p, cx| {
-                    (p.modified, p.reading) = (read, false);
-                    p.show(cx);
-                });
-            }));
-        }
     }
 
     pub(super) fn show(&mut self, cx: &mut Context<Self>) {
@@ -351,12 +326,12 @@ impl NotebookTree {
         let (key, last_first) = self.sort;
         let is_tree = self.tree();
         kept.sort_by(|a, b| {
-            let order = compare(key, is_tree, a, b, &self.modified);
+            let order = compare(key, is_tree, a, b);
             if last_first { order.reverse() } else { order }
         });
         let now = chrono::Local::now();
         let view = self.view;
-        let row = |n: &Note| note_row(n, view, self.modified.get(&n.path), now);
+        let row = |n: &Note| note_row(n, view, now);
         let dirs = match filter.trim().is_empty() {
             true => &self.folders[..],
             false => &[],

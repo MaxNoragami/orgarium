@@ -2,9 +2,8 @@ use super::notebook_commands::FOLDER_ID;
 use super::notebook_tree::{Key, Note};
 use super::shown;
 use gpui::SharedString;
-use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::collections::BTreeMap;
+use std::path::Path;
 use ui_kit::{Cell, Column, Icon, Row};
 
 const MODIFIED_FROM: f32 = 380.;
@@ -53,14 +52,10 @@ pub(super) fn columns(view: View) -> Vec<Column> {
     view.keys().iter().map(column).collect()
 }
 
-pub(super) fn note_row(
-    n: &Note,
-    view: View,
-    modified: Option<&SystemTime>,
-    now: chrono::DateTime<chrono::Local>,
-) -> Row {
-    let when = modified
-        .map(|t| shown::modified(*t, now))
+pub(super) fn note_row(n: &Note, view: View, now: chrono::DateTime<chrono::Local>) -> Row {
+    let when = n
+        .modified
+        .map(|t| shown::modified(t, now))
         .unwrap_or_default();
     let label = if view.tree {
         n.file_name()
@@ -152,20 +147,14 @@ pub(super) fn matches(note: &Note, filter: &str) -> bool {
     })
 }
 
-pub(super) fn compare(
-    key: Key,
-    tree: bool,
-    a: &Note,
-    b: &Note,
-    modified: &HashMap<PathBuf, SystemTime>,
-) -> std::cmp::Ordering {
+pub(super) fn compare(key: Key, tree: bool, a: &Note, b: &Note) -> std::cmp::Ordering {
     let text = |s: &str| s.to_lowercase();
     match key {
         Key::Title if tree => text(&a.file_name()).cmp(&text(&b.file_name())),
         Key::Title => text(&a.title).cmp(&text(&b.title)),
         Key::Folder => text(&a.folder).cmp(&text(&b.folder)),
         Key::Tags => a.tags.cmp(&b.tags),
-        Key::Modified => modified.get(&a.path).cmp(&modified.get(&b.path)),
+        Key::Modified => a.modified.cmp(&b.modified),
     }
 }
 
@@ -180,11 +169,6 @@ pub(super) fn relative(root: &Path, path: &Path) -> String {
         .flat_map(|d| d.iter())
         .map(|n| n.to_string_lossy());
     names.collect::<Vec<_>>().join("/")
-}
-
-pub(super) fn modified(paths: &[PathBuf]) -> HashMap<PathBuf, SystemTime> {
-    let changed = |p: &PathBuf| Some((p.clone(), std::fs::metadata(p).ok()?.modified().ok()?));
-    paths.iter().filter_map(changed).collect()
 }
 
 pub(super) fn row_shown(tree: bool, id: &str, kept: &[&Note], dirs: &[String]) -> bool {

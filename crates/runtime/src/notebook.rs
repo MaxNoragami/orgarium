@@ -4,7 +4,7 @@ use crate::path::CanonicalPath;
 use crate::store::{DocumentStore, StoreEvent};
 use crate::watch::{WatchEvent, WatchSource, debounce_loop, start_os_watcher};
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Subscription, Task};
-use notebook::{Filter, Index, Note, Scope, notes_in};
+use notebook::{Filter, Index, Note, Scope, notes_in, notes_read};
 use notify::RecommendedWatcher;
 use org_model::Document;
 use std::collections::{BTreeSet, HashSet};
@@ -335,11 +335,8 @@ async fn read_and_parse(
             if rc.load(Ordering::Acquire) {
                 break;
             }
-            match std::fs::read(&path) {
-                Ok(bytes) => match String::from_utf8(bytes) {
-                    Ok(src) => raw.push((path, src)),
-                    Err(_) => removed.push(path),
-                },
+            match notebook::read_text(&path) {
+                Ok((src, modified)) => raw.push((path, src, modified)),
                 Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
                 Err(_) => removed.push(path),
             }
@@ -355,7 +352,7 @@ async fn read_and_parse(
         .spawn_with_priority(Priority::Low, async move {
             raw.into_iter()
                 .take_while(|_| !pc.load(Ordering::Acquire))
-                .map(|(p, src)| (p.clone(), notes_in(&org_syntax::parse(&src), &p)))
+                .map(|(p, src, at)| (p.clone(), notes_read(&org_syntax::parse(&src), &p, at)))
                 .collect()
         })
         .await;

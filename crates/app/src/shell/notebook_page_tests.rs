@@ -127,6 +127,35 @@ fn a_listed_notebook_s_page_shows_each_note_s_folder_inside_it_and_its_tags() {
 }
 
 #[test]
+fn a_page_s_first_frame_lists_the_last_modified_note_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = notebook(&real(&dir));
+    fs::write(work.join("draft.org"), "#+title: Draft\n").unwrap();
+    let at = |rel: &str, secs: u64| {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        let file = fs::File::options()
+            .write(true)
+            .open(work.join(rel))
+            .unwrap();
+        file.set_modified(time).unwrap();
+    };
+    at("draft.org", 1_000_000);
+    at("release.org", 2_000_000);
+    let mut app = app();
+    let (_, cx) = dashboard(&mut app, &work);
+    open_first_notebook(cx);
+    let y = |cx: &mut VisualTestContext, rel: &str| {
+        let row = format!("row-{}", runtime::encode_path(&under(&work, rel)));
+        assert!(drawn(cx, &row), "{rel} is drawn");
+        cx.update(|_, cx| Controls::get(cx, &row)).unwrap().origin.y
+    };
+    assert!(
+        y(cx, "release.org") < y(cx, "draft.org"),
+        "the newer note is above before any later pass"
+    );
+}
+
+#[test]
 fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
     let note = |title: &str, tags: &[&str]| Note {
         path: PathBuf::from(format!("/n/{title}.org")),
@@ -135,6 +164,7 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
         folder: String::new(),
         tags: tags.iter().map(|t| t.to_string()).collect(),
         id: None,
+        modified: None,
     };
     let plan = note("Quarterly planning", &["planning", "q1"]);
     assert!(matches(&plan, ""));

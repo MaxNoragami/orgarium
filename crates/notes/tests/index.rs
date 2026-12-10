@@ -37,6 +37,9 @@ fn indexes_titles_ids_and_resolves_links() {
         titles,
         [("b", None), ("Alpha", Some("AAA")), ("Part", Some("PPP"))]
     );
+    let on_disk = |p: &Path| std::fs::metadata(p).unwrap().modified().ok();
+    let times: Vec<_> = index.notes().iter().map(|n| n.modified).collect();
+    assert_eq!(times, [on_disk(&b), on_disk(&a), on_disk(&a)]);
     assert_eq!(parse_link("id:PPP", &b), Some(LinkTarget::Id("PPP".into())));
     assert_eq!(index.lookup_id("PPP"), Some(a.as_path()));
     let doc = org_syntax::parse(&std::fs::read_to_string(&a).unwrap());
