@@ -68,6 +68,7 @@ pub struct NotebookTree {
     pub(super) edit_revealed: bool,
     pub(super) rename_file_only: bool,
     pub(super) pending_new_note: Option<PathBuf>,
+    pub(super) pending_new_folder: Option<PathBuf>,
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
     _notebook: Entity<Notebook>,
@@ -130,6 +131,7 @@ impl NotebookTree {
             edit_revealed: false,
             rename_file_only: false,
             pending_new_note: None,
+            pending_new_folder: None,
             window: window.window_handle(),
             _work: None,
             _notebook: notebook.clone(),
@@ -274,6 +276,7 @@ impl NotebookTree {
             ListEvent::EditCancelled => {
                 let naming = self.pending_new_note.is_some();
                 self.cancel_pending_new_note(cx);
+                self.discard_pending_new_folder(cx);
                 cx.emit(NotebookEvent::Lock(false));
                 if naming {
                     cx.emit(NotebookEvent::Unnamed);

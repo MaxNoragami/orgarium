@@ -62,6 +62,27 @@ pub(super) fn create_folder(
     })
 }
 
+pub(super) fn discard_new_folder(
+    root: PathBuf,
+    path: PathBuf,
+    cx: &mut App,
+) -> Task<Result<(), String>> {
+    let p = path.clone();
+    let removed = runtime::spawn_io(cx, move || {
+        std::fs::remove_dir(&p).map_err(|e| e.to_string())
+    });
+    cx.spawn(async move |cx| {
+        removed.await?;
+        cx.update(|cx| {
+            for nb in live_notebooks(cx) {
+                nb.update(cx, |n, cx| _ = n.record_removed(&path, cx));
+            }
+            paths_changed(PathChange::Removed(&path), &root, cx);
+        });
+        Ok(())
+    })
+}
+
 pub(super) fn rename_title(
     root: PathBuf,
     path: PathBuf,

@@ -59,6 +59,16 @@ pub(super) fn rescan(frame: &Entity<Frame>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+pub(super) fn blur(cx: &mut VisualTestContext) {
+    cx.update(|window, _| {
+        window.activate_window();
+        window.refresh();
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.blur(cx));
+    cx.run_until_parked();
+}
+
 pub(super) fn error(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<String> {
     with_page(frame, cx, |p, _| p.error.clone())
 }
@@ -234,7 +244,7 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
 }
 
 #[test]
-fn new_note_names_in_place_cancels_on_escape_and_creates_with_title_on_enter() {
+fn new_note_names_in_place_cancels_on_escape_or_blur_and_creates_with_title_on_enter() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
@@ -251,6 +261,20 @@ fn new_note_names_in_place_cancels_on_escape_and_creates_with_title_on_enter() {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(!work.join("Untitled.org").exists());
+    assert_eq!(
+        with_page(&frame, cx, |p, _| p.pending_new_note.clone()),
+        None
+    );
+
+    cx.update(|window, cx| tree.update(cx, |p, cx| p.new_note(work.clone(), window, cx)));
+    cx.run_until_parked();
+    cx.simulate_input("Stray");
+    blur(cx);
+    assert!(!work.join("Stray.org").exists(), "a blur cancels");
+    assert_eq!(
+        with_page(&frame, cx, |p, cx| p.list.read(cx).editing()),
+        None
+    );
     assert_eq!(
         with_page(&frame, cx, |p, _| p.pending_new_note.clone()),
         None

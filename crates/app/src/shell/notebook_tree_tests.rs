@@ -1,4 +1,4 @@
-use super::notebook_commands_tests::{error, page_on_plan, rescan, selected, with_page};
+use super::notebook_commands_tests::{blur, error, page_on_plan, rescan, selected, with_page};
 use super::registry::recent;
 use super::tests::{app, real, under};
 use gpui::VisualTestContext;
@@ -12,7 +12,7 @@ fn tree(frame: &gpui::Entity<super::frame::Frame>, cx: &mut VisualTestContext) {
 }
 
 #[test]
-fn new_folder_goes_in_the_selected_folder_and_types_its_name_in_place() {
+fn new_folder_goes_in_the_selected_folder_types_its_name_in_place_and_goes_on_blur() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
@@ -42,6 +42,24 @@ fn new_folder_goes_in_the_selected_folder_and_types_its_name_in_place() {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert!(meetings.join("Q2").is_dir() && !meetings.join("Untitled folder").exists());
+
+    for leave in ["escape", "blur", "enter"] {
+        with_page(&frame, cx, |p, cx| p.new_folder(meetings.clone(), cx));
+        cx.run_until_parked();
+        rescan(&frame, cx);
+        match leave {
+            "blur" => blur(cx),
+            "enter" => cx.simulate_keystrokes("backspace enter"),
+            key => cx.simulate_keystrokes(key),
+        }
+        cx.run_until_parked();
+        assert!(
+            !meetings.join("Untitled folder").exists(),
+            "{leave} leaves no folder"
+        );
+        let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
+        assert_eq!(editing, None, "{leave}");
+    }
 }
 
 #[test]
