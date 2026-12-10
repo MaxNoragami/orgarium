@@ -42,6 +42,7 @@ pub(super) enum Hold {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum How {
+    Drag,
     Cut,
     Copy,
 }
@@ -179,7 +180,9 @@ impl NotebookTree {
             }
             match how {
                 How::Copy => cx.update(|cx| files::copy_path(root, from, spot, cx)).await,
-                How::Cut => cx.update(|cx| files::move_path(root, from, spot, cx)).await,
+                How::Drag | How::Cut => {
+                    cx.update(|cx| files::move_path(root, from, spot, cx)).await
+                }
             }
         });
         cx.spawn_in(window, async move |this, cx| {

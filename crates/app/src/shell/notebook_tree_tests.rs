@@ -1,10 +1,11 @@
-use super::notebook_commands_tests::{blur, error, page_on_plan, rescan, selected, with_page};
+use super::notebook_commands_tests::{blur, page_on_plan, rescan, selected, with_page};
 use super::registry::recent;
 use super::tests::{app, real, under};
 use gpui::VisualTestContext;
+use gpui::{Modifiers, MouseButton, point, px};
 use runtime::CanonicalPath;
 use std::fs;
-use ui_kit::ListEvent;
+use ui_kit::Controls;
 
 pub(super) fn tree(frame: &gpui::Entity<super::frame::Frame>, cx: &mut VisualTestContext) {
     with_page(frame, cx, |p, cx| p.set_tree(true, cx));
@@ -62,6 +63,46 @@ fn new_folder_goes_in_the_selected_folder_types_its_name_in_place_and_goes_on_bl
     }
 }
 
+pub(super) fn drag(
+    frame: &gpui::Entity<super::frame::Frame>,
+    id: &str,
+    onto: Option<&str>,
+    cx: &mut VisualTestContext,
+) -> Vec<String> {
+    for row in [Some(id), onto].into_iter().flatten() {
+        let row: gpui::SharedString = row.to_owned().into();
+        with_page(frame, cx, |p, cx| {
+            p.list.update(cx, |l, cx| l.select(&row, cx))
+        });
+    }
+    let at = |cx: &mut VisualTestContext, name: &str| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let bounds = cx.update(|_, cx| Controls::get(cx, name));
+        bounds.unwrap_or_else(|| panic!("{name} is not drawn"))
+    };
+    let from = at(cx, &format!("row-{id}")).center();
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    cx.simulate_mouse_move(from + point(px(0.), px(6.)), MouseButton::Left, none);
+    let to = match onto {
+        Some(onto) => at(cx, &format!("row-{onto}")).center(),
+        None => {
+            let body = at(cx, "body");
+            point(body.center().x, body.bottom() - px(4.))
+        }
+    };
+    cx.simulate_mouse_move(to, MouseButton::Left, none);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let shown = cx.update(|_, cx| cx.global::<Controls>().shown.clone());
+    let lit = shown.iter().filter(|n| n.starts_with("drop-"));
+    let lit = lit.map(|n| n.to_string()).collect();
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+    lit
+}
+
 #[test]
 fn notes_and_folders_move_with_the_recent_notes_and_open_notes_but_not_over_another() {
     let dir = tempfile::tempdir().unwrap();
@@ -69,51 +110,82 @@ fn notes_and_folders_move_with_the_recent_notes_and_open_notes_but_not_over_anot
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     tree(&frame, cx);
     let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
-    with_page(&frame, cx, |p, cx| {
-        p.list.update(cx, |_, cx| {
-            cx.emit(ListEvent::Moved {
-                id: plan.clone().into(),
-                into: Some("folder:hiring/2025".into()),
-            })
-        })
-    });
-    cx.run_until_parked();
+    let lit = drag(&frame, &plan, Some("folder:hiring/2025"), cx);
+    assert_eq!(lit, ["drop-folder:hiring/2025"]);
     let moved = under(&work, "hiring/2025/plan.org");
     assert!(moved.exists() && !under(&work, "meetings/plan.org").exists());
     assert_eq!(cx.update(|_, cx| recent(cx).caret_of(&moved)), Some(7));
     rescan(&frame, cx);
     assert_eq!(selected(&frame, cx), Some(runtime::encode_path(&moved)));
-    let id = runtime::encode_path(&moved);
-    with_page(&frame, cx, |p, cx| p.move_row(&id, None, cx));
-    cx.run_until_parked();
+    assert_eq!(
+        drag(&frame, &runtime::encode_path(&moved), None, cx),
+        ["drop-top"]
+    );
     assert!(work.join("plan.org").exists(), "and to the top");
 
-    with_page(&frame, cx, |p, cx| {
-        p.move_row("folder:hiring", Some("folder:meetings"), cx)
-    });
-    cx.run_until_parked();
+    let lit = drag(&frame, "folder:hiring", Some("folder:meetings"), cx);
+    assert_eq!(lit, ["drop-folder:meetings"]);
     assert!(under(&work, "meetings/hiring/2025/backend.org").exists());
     fs::write(under(&work, "meetings/hiring/standup.org"), "").unwrap();
     let standup = runtime::encode_path(&under(&work, "meetings/standup.org"));
-    with_page(&frame, cx, |p, cx| {
-        p.move_row(&standup, Some("folder:meetings/hiring"), cx)
-    });
+    drag(&frame, &standup, Some("folder:meetings/hiring"), cx);
+    let asked = cx.pending_prompt().map(|(message, _)| message);
+    assert_eq!(
+        asked.as_deref(),
+        Some("standup.org is there already"),
+        "a name only the disk knew"
+    );
+    cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
-    assert!(error(&frame, cx).is_some_and(|e| e.contains("there already")));
     assert!(under(&work, "meetings/standup.org").exists());
 
     let open = CanonicalPath::resolve(&under(&work, "meetings/standup.org")).unwrap();
     cx.update(|_, cx| crate::open_or_focus(open, cx));
     cx.run_until_parked();
     fs::create_dir(work.join("archive")).unwrap();
-    with_page(&frame, cx, |p, cx| {
-        p.move_row("folder:meetings", Some("folder:archive"), cx)
-    });
-    cx.run_until_parked();
+    rescan(&frame, cx);
+    drag(&frame, "folder:meetings", Some("folder:archive"), cx);
     let moved_open = under(&work, "archive/meetings/standup.org");
     assert!(moved_open.exists() && !work.join("meetings").exists());
     assert!(
         cx.update(|_, cx| super::registry::live_shell_at(&moved_open, cx).is_some()),
         "open note inside moved folder stays open at its new path"
     );
+    drags_light_only_where_they_would_move(&frame, &work, cx);
+}
+
+fn drags_light_only_where_they_would_move(
+    frame: &gpui::Entity<super::frame::Frame>,
+    work: &std::path::Path,
+    cx: &mut VisualTestContext,
+) {
+    fs::create_dir(under(work, "archive/meetings/archive")).unwrap();
+    rescan(frame, cx);
+    let plan = runtime::encode_path(&work.join("plan.org"));
+    let release = runtime::encode_path(&work.join("release.org"));
+    for (case, id, onto) in [
+        ("into itself", "folder:archive", "folder:archive"),
+        ("where it is", plan.as_str(), release.as_str()),
+    ] {
+        assert_eq!(
+            drag(frame, id, Some(onto), cx),
+            Vec::<String>::new(),
+            "{case}"
+        );
+        assert!(!cx.has_pending_prompt(), "{case}");
+    }
+    assert!(under(work, "archive/meetings").is_dir() && work.join("plan.org").exists());
+    let inner = "folder:archive/meetings/archive";
+    assert_eq!(
+        drag(frame, inner, None, cx),
+        ["drop-top"],
+        "over the folder that holds it"
+    );
+    assert_eq!(
+        cx.pending_prompt(),
+        Some(("archive is there already".into(), String::new()))
+    );
+    cx.simulate_prompt_answer("Keep both");
+    cx.run_until_parked();
+    assert!(work.join("archive 2").is_dir() && !under(work, "archive/meetings/archive").exists());
 }

@@ -223,8 +223,8 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     );
 
     let daily_id = runtime::encode_path(&daily);
-    with_page(&frame, cx, |p, cx| {
-        p.move_row(&daily_id, Some("folder:hiring/2025"), cx)
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.move_row(&daily_id, Some("folder:hiring/2025"), w, cx)
     });
     cx.run_until_parked();
     let moved = under(&work, "hiring/2025/Daily sync.org");

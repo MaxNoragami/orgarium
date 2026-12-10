@@ -1,5 +1,5 @@
 use super::notebook_commands_tests::{error, page_on_plan, rescan, with_page, with_page_in};
-use super::notebook_tree_tests::tree;
+use super::notebook_tree_tests::{drag, tree};
 use super::tests::{app, real};
 use gpui::VisualTestContext;
 use std::fs;
@@ -290,10 +290,7 @@ fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
 
     let plan = id("hiring/plan.org");
     keys_on(frame, Some(&plan), "secondary-x", cx);
-    with_page(frame, cx, |p, cx| {
-        p.move_row(&plan, Some("folder:meetings"), cx)
-    });
-    cx.run_until_parked();
+    drag(frame, &plan, Some("folder:meetings"), cx);
     put(frame, None, Some("folder:hiring/2025"), None, cx);
     assert!(
         work.join("hiring/2025/plan.org").exists(),

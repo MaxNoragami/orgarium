@@ -278,34 +278,6 @@ impl NotebookTree {
         );
     }
 
-    pub(super) fn move_row(&mut self, id: &str, into: Option<&str>, cx: &mut Context<Self>) {
-        let (Some(row), dir) = (self.row(id), into.map(|i| self.row(i))) else {
-            return;
-        };
-        let dir = match dir {
-            None => self.folder.clone(),
-            Some(Some(Row::Folder(dir))) => dir,
-            Some(_) => return,
-        };
-        let from = row.path().clone();
-        let Some(name) = from.file_name() else {
-            return;
-        };
-        let to = dir.join(name);
-        if !self.offered(id, into, cx) {
-            return;
-        }
-        let task = files::move_path(self.root.clone(), from, files::Spot::Exact(to), cx);
-        self.after_path(
-            task,
-            move |p, to, cx| {
-                p.reveal = Some(p.id(&row.at(to)));
-                p.show(cx);
-            },
-            cx,
-        );
-    }
-
     pub(super) fn trash(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(row) = self.row(id) else {
             return;
