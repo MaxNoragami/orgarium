@@ -118,6 +118,7 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
     cx.run_until_parked();
     assert!(pause.try_take_started(), "batch 1 paused");
     assert!(!nb.read_with(cx, |n, _| n.snapshot().is_ready()));
+    let ready = nb.update(cx, |n, cx| n.when_ready(cx));
 
     for expected in [2, 4, 5] {
         pause.release();
@@ -139,6 +140,14 @@ async fn background_scan_publishes_batches_and_matches_full_scan(cx: &mut TestAp
         Some("Note 2")
     );
     assert!(updates.lock().unwrap().len() >= 3);
+    assert!(
+        ready.await,
+        "a wait from mid-read ends once the read is full"
+    );
+    assert!(
+        nb.update(cx, |n, cx| n.when_ready(cx)).await,
+        "and once read, at once"
+    );
 }
 
 #[gpui::test]

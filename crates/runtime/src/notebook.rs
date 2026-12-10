@@ -35,6 +35,7 @@ pub struct Notebook {
     pending_refresh: BTreeSet<PathBuf>,
     refresh_task: Option<Task<()>>,
     refresh_waiters: Vec<async_channel::Sender<()>>,
+    ready_waiters: Vec<async_channel::Sender<()>>,
 }
 
 impl EventEmitter<Arc<Index>> for Notebook {}
@@ -97,6 +98,7 @@ impl Notebook {
                 pending_refresh: BTreeSet::new(),
                 refresh_task: None,
                 refresh_waiters: Vec::new(),
+                ready_waiters: Vec::new(),
             }
         })
     }
@@ -316,9 +318,23 @@ impl Notebook {
         }));
     }
 
+    pub fn when_ready(&mut self, cx: &mut Context<Self>) -> Task<bool> {
+        if self.snapshot.is_ready() {
+            return Task::ready(true);
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        self.ready_waiters.push(tx);
+        cx.spawn(async move |_, _| rx.recv().await.is_ok())
+    }
+
     fn publish(&mut self, cx: &mut Context<Self>) {
         let snap = self.index.snapshot();
         self.snapshot = Arc::clone(&snap);
+        if snap.is_ready() {
+            for tx in self.ready_waiters.drain(..) {
+                _ = tx.try_send(());
+            }
+        }
         cx.emit(snap);
     }
 }
