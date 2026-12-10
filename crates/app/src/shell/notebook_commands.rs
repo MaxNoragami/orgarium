@@ -294,12 +294,11 @@ impl NotebookTree {
         if !self.offered(id, into, cx) {
             return;
         }
-        let task = files::move_path(self.root.clone(), from, to.clone(), cx);
-        let new = self.id(&row.at(to));
-        self.after(
+        let task = files::move_path(self.root.clone(), from, files::Spot::Exact(to), cx);
+        self.after_path(
             task,
-            move |p, cx| {
-                p.reveal = Some(new);
+            move |p, to, cx| {
+                p.reveal = Some(p.id(&row.at(to)));
                 p.show(cx);
             },
             cx,
@@ -463,9 +462,9 @@ impl NotebookTree {
         }));
     }
 
-    pub(super) fn after_path(
+    pub(super) fn after_path<E: std::fmt::Display + 'static>(
         &mut self,
-        task: Task<Result<PathBuf, String>>,
+        task: Task<Result<PathBuf, E>>,
         then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -476,7 +475,7 @@ impl NotebookTree {
                     then(p, path, cx);
                     cx.notify();
                 }
-                Err(e) => p.fail(e, cx),
+                Err(e) => p.fail(e.to_string(), cx),
             });
         }));
     }

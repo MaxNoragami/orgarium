@@ -155,10 +155,15 @@ impl NotebookTree {
             match moved_to {
                 Some(to) => {
                     let (f, t) = (from, to.clone());
-                    cx.update(|cx| files::move_path(root, f, t, cx)).await?;
-                    Ok(to)
+                    let spot = files::Spot::Exact(t);
+                    let moved = cx.update(|cx| files::move_path(root, f, spot, cx)).await;
+                    moved.map_err(|e| e.to_string())
                 }
-                None => cx.update(|cx| files::copy_path(root, from, dir, cx)).await,
+                None => {
+                    let spot = files::Spot::Free(dir);
+                    let copied = cx.update(|cx| files::copy_path(root, from, spot, cx)).await;
+                    copied.map_err(|e| e.to_string())
+                }
             }
         });
         self.after_path(

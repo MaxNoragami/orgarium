@@ -3,18 +3,28 @@ use gpui::{App, Entity};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+pub(super) type OpenShells = Vec<(PathBuf, Entity<super::Shell>)>;
+
 pub(super) struct RewriteSnapshot {
-    pub open_shells: Vec<(PathBuf, Entity<super::Shell>)>,
-    pub closed_pairs: Vec<(PathBuf, PathBuf)>,
+    open_shells: OpenShells,
+    closed: Vec<PathBuf>,
 }
 
-pub(super) fn snapshot_for_rewrite(
-    root: &Path,
-    from: &Path,
-    to: &Path,
-    cx: &App,
-) -> RewriteSnapshot {
-    let open_shells: Vec<(PathBuf, Entity<super::Shell>)> = all_live_shells(cx)
+impl RewriteSnapshot {
+    pub(super) fn after(self, from: &Path, to: &Path) -> (OpenShells, Vec<(PathBuf, PathBuf)>) {
+        let pair = |p: PathBuf| {
+            let next = notebook::remap_path(&p, from, to).unwrap_or_else(|| p.clone());
+            (p, next)
+        };
+        (
+            self.open_shells,
+            self.closed.into_iter().map(pair).collect(),
+        )
+    }
+}
+
+pub(super) fn snapshot_for_rewrite(root: &Path, cx: &App) -> RewriteSnapshot {
+    let open_shells: OpenShells = all_live_shells(cx)
         .into_iter()
         .filter_map(|(_, s)| {
             let p = s.read(cx).path.as_path().to_path_buf();
@@ -22,23 +32,22 @@ pub(super) fn snapshot_for_rewrite(
         })
         .collect();
     let open_set: HashSet<PathBuf> = open_shells.iter().map(|(p, _)| p.clone()).collect();
-    let mut closed_pairs = Vec::new();
+    let mut closed = Vec::new();
     for nb in live_notebooks(cx) {
         if nb.read(cx).root() == root {
             let snap = nb.read(cx).snapshot();
-            for n in snap.notes().iter().filter(|n| !n.heading) {
-                if !open_set.contains(&n.path) {
-                    let new_path =
-                        notebook::remap_path(&n.path, from, to).unwrap_or_else(|| n.path.clone());
-                    closed_pairs.push((n.path.clone(), new_path));
-                }
-            }
+            let notes = snap.notes().iter().filter(|n| !n.heading);
+            closed.extend(
+                notes
+                    .filter(|n| !open_set.contains(&n.path))
+                    .map(|n| n.path.clone()),
+            );
             break;
         }
     }
     RewriteSnapshot {
         open_shells,
-        closed_pairs,
+        closed,
     }
 }
 
