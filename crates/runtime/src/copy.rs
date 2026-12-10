@@ -31,12 +31,13 @@ pub fn free_name(dir: &Path, from: &Path) -> io::Result<PathBuf> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     })
+    .map(|(path, ())| path)
 }
 
 pub fn copy_free(from: &Path, dir: &Path, home: Option<&Path>) -> io::Result<Copied> {
     let (stem, ext) = stem_and_ext(from);
     let folder = from.is_dir();
-    let to = first_free(dir, &stem, &ext, |path, _| match folder {
+    let (to, ()) = first_free(dir, &stem, &ext, |path, _| match folder {
         true => fs::create_dir(path),
         false => write_new(path, &copied_bytes(from, (from, path), home)?),
     })?;

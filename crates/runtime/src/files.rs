@@ -40,28 +40,26 @@ pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), Str
 }
 
 pub fn create_untitled_note(dir: &Path) -> io::Result<(PathBuf, String)> {
-    let mut created_content = String::new();
-    let path = first_free(dir, "Untitled", ".org", |path, stem| {
+    first_free(dir, "Untitled", ".org", |path, stem| {
         let content = notebook::new_note_content(stem);
         let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
         file.write_all(content.as_bytes())?;
         file.sync_all()?;
-        created_content = content;
-        Ok(())
-    })?;
-    Ok((path, created_content))
+        Ok(content)
+    })
 }
 
 pub fn create_folder(dir: &Path) -> io::Result<PathBuf> {
-    first_free(dir, "Untitled folder", "", |path, _| fs::create_dir(path))
+    let (path, ()) = first_free(dir, "Untitled folder", "", |path, _| fs::create_dir(path))?;
+    Ok(path)
 }
 
-pub(crate) fn first_free(
+pub(crate) fn first_free<T>(
     dir: &Path,
     stem: &str,
     ext: &str,
-    mut create: impl FnMut(&Path, &str) -> io::Result<()>,
-) -> io::Result<PathBuf> {
+    mut create: impl FnMut(&Path, &str) -> io::Result<T>,
+) -> io::Result<(PathBuf, T)> {
     for n in 1.. {
         let label = match n {
             1 => stem.to_owned(),
@@ -69,7 +67,7 @@ pub(crate) fn first_free(
         };
         let path = dir.join(format!("{label}{ext}"));
         match create(&path, &label) {
-            Ok(()) => return Ok(path),
+            Ok(made) => return Ok((path, made)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
