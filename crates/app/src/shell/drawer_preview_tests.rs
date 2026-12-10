@@ -8,7 +8,7 @@ use runtime::spine::Key;
 use std::path::Path;
 use ui_kit::Controls;
 
-fn rest_on_tab(cx: &mut VisualTestContext, root: &Path) {
+pub(super) fn rest_on_tab(cx: &mut VisualTestContext, root: &Path) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let at = cx.update(|_, cx| Controls::get(cx, &tab(root))).unwrap();

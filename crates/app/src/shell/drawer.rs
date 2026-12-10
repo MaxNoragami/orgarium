@@ -153,10 +153,6 @@ impl Frame {
         if !self.drawer.peeking || self.on_page() {
             (self.drawer.open, self.drawer.peeking) = (false, false);
         }
-        if self.on_page() && !self.drawer.pinned {
-            self.drawer.pinned = true;
-            ui_state::update(|s| s.pinned = true, cx);
-        }
         let tab = self.lit(cx);
         match &self.shown {
             Shown::Note(shell) if tab != Key::Home => {
@@ -342,7 +338,7 @@ impl Frame {
 
     pub(super) fn toggle_tab(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         let lit = self.lit(cx) == *tab;
-        let left_on = (self.drawer.pinned && !lit).then(|| self.drawer.left_on_note.get(tab));
+        let left_on = (!lit).then(|| self.drawer.left_on_note.get(tab));
         if let Some(note) = left_on.flatten().cloned() {
             return self.open_here_from(note, tab.clone(), window, cx);
         }
@@ -418,10 +414,6 @@ impl Frame {
 
     pub(super) fn show_page(&mut self, tab: Key, window: &mut Window, cx: &mut Context<Self>) {
         (self.drawer.open, self.drawer.peeking, self.drawer.preview) = (false, false, None);
-        if !self.drawer.pinned {
-            self.drawer.pinned = true;
-            ui_state::update(|s| s.pinned = true, cx);
-        }
         if self.on_page() && self.lit(cx) == tab {
             self.focus_page(window, cx);
             return cx.notify();
