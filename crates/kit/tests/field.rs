@@ -1,4 +1,5 @@
 mod support;
+use gpui::Focusable;
 use gpui::{
     AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     Render, Styled, TestAppContext, VisualTestContext, Window, div, px, size,
@@ -172,9 +173,18 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
         let hint = Hint::new("Name", "rename", "keep");
         let hint = if cancels { hint.cancel_on_blur() } else { hint };
         let (h, cx) = ask(cx, start, hint);
+        let keys = |h: &Entity<Asking>, cx: &mut VisualTestContext| {
+            h.update_in(cx, |h, window, cx| {
+                h.field.focus_handle(cx).is_focused(window)
+            })
+        };
+        assert!(keys(&h, cx), "{what}: a new prompt has the keys");
         act(&h, cx);
         cx.run_until_parked();
         assert_eq!(h.read_with(cx, |h, _| h.events.clone()), want, "{what}");
+        if what.starts_with("blur") {
+            assert!(!keys(&h, cx), "{what}: a blurred prompt has not");
+        }
     }
 }
 

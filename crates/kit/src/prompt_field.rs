@@ -1,9 +1,9 @@
 use crate::field::apply_style;
 use crate::{Icon, InputEvent, InputState, Palette, Probed};
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, Styled, Subscription, Window, div,
-    prelude::FluentBuilder, px,
+    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Subscription,
+    Window, div, prelude::FluentBuilder, px,
 };
 use gpui_base::input::{Escape, Input};
 
@@ -56,6 +56,12 @@ pub struct PromptField {
 }
 
 impl EventEmitter<PromptEvent> for PromptField {}
+
+impl Focusable for PromptField {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.read(cx).focus_handle(cx)
+    }
+}
 
 impl PromptField {
     pub fn new(text: &str, hint: Hint, window: &mut Window, cx: &mut Context<Self>) -> Self {
