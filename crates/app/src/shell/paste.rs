@@ -5,7 +5,7 @@ use gpui::{
     App, AsyncWindowContext, Context, Entity, Global, PromptLevel, Task, WeakEntity, Window,
 };
 use notebook::PathChange;
-use runtime::{Move, Notebook};
+use runtime::{Kind, Move, Notebook};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
@@ -71,8 +71,18 @@ impl From<Hold> for How {
     }
 }
 
+impl How {
+    pub(super) fn kind(self) -> Kind {
+        match self {
+            How::Drag | How::Cut => Kind::Move,
+            How::Copy => Kind::Copy,
+        }
+    }
+}
+
 pub(super) struct Put {
     pub row: Row,
+    pub notebook: Entity<Notebook>,
     pub dir: PathBuf,
     pub how: How,
 }
@@ -113,7 +123,8 @@ impl NotebookTree {
     pub(super) fn can_paste(&self, into: Option<&str>, cx: &App) -> bool {
         held(cx).is_some_and(|clip| {
             let dir = self.paste_dir(into);
-            runtime::check_move(clip.row.path(), &dir, &self.here(cx)) != Move::Impossible
+            let answer = self.answer(clip.row.path(), &dir, clip.hold.into(), &clip.notebook, cx);
+            answer != Move::Impossible
         })
     }
 
@@ -126,12 +137,10 @@ impl NotebookTree {
         let Some(clip) = held(cx) else {
             return;
         };
-        if !clip.came_from(self, cx) {
-            return self.fail("Paste it in the notebook it came from.".into(), cx);
-        }
         let dir = self.paste_dir(into);
         let put = Put {
             row: clip.row,
+            notebook: clip.notebook,
             dir,
             how: clip.hold.into(),
         };
@@ -139,7 +148,10 @@ impl NotebookTree {
     }
 
     pub(super) fn put(&mut self, put: Put, window: &mut Window, cx: &mut Context<Self>) {
-        match runtime::check_move(put.row.path(), &put.dir, &self.here(cx)) {
+        match self.answer(put.row.path(), &put.dir, put.how, &put.notebook, cx) {
+            Move::CrossNotebook { .. } => {
+                self.fail("Paste it in the notebook it came from.".into(), cx)
+            }
             Move::Ok(target) => self.place(put, Spot::Exact(target), None, window, cx),
             Move::Clash {
                 target,

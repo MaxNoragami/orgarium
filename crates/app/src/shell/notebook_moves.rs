@@ -1,10 +1,10 @@
 use super::notebook_commands::Row;
 use super::notebook_tree::NotebookTree;
 use super::paste::{How, Put};
-use gpui::{App, Context, Window};
+use gpui::{App, Context, Entity, Window};
 use notebook::Index;
-use runtime::Move;
-use std::path::PathBuf;
+use runtime::{Move, Moving, Notebook};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui_kit::Moves;
 
@@ -24,7 +24,7 @@ impl NotebookTree {
             return false;
         };
         matches!(
-            runtime::check_move(row.path(), &dir, &self.here(cx)),
+            self.answer(row.path(), &dir, How::Drag, self.notebook(), cx),
             Move::Ok(_) | Move::Clash { .. }
         )
     }
@@ -38,8 +38,33 @@ impl NotebookTree {
     ) {
         if let Some((row, dir)) = self.drop_into(id, into) {
             let how = How::Drag;
-            self.put(Put { row, dir, how }, window, cx);
+            let notebook = self.notebook().clone();
+            let put = Put {
+                row,
+                notebook,
+                dir,
+                how,
+            };
+            self.put(put, window, cx);
         }
+    }
+
+    pub(super) fn answer(
+        &self,
+        from: &Path,
+        dir: &Path,
+        how: How,
+        notebook: &Entity<Notebook>,
+        cx: &App,
+    ) -> Move {
+        let (from_index, to_index) = (notebook.read(cx).snapshot(), self.here(cx));
+        runtime::check_move(Moving {
+            from,
+            dir,
+            kind: how.kind(),
+            from_index: &from_index,
+            to_index: &to_index,
+        })
     }
 
     pub(super) fn here(&self, cx: &App) -> Arc<Index> {

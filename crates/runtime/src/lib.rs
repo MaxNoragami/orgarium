@@ -32,7 +32,7 @@ pub use io::{
     ContentHash, atomic_write, compare_and_write, hash_bytes, read_existing, read_note, spawn_io,
     unblock,
 };
-pub use moves::{Move, check_move};
+pub use moves::{Kind, Lands, Move, Moving, check_move};
 pub use note_state::{
     DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
 };
