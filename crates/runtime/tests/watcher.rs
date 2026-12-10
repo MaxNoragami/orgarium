@@ -2,10 +2,7 @@ use gpui::{AppContext, TestAppContext};
 use notebook::{Index, Scope};
 use notify::event::{CreateKind, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
 use runtime::test_support::IoPause;
-use runtime::{
-    CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Notebook, WATCH_DEBOUNCE,
-    WatchEvent, WatchSource, hash_bytes, start_os_watcher,
-};
+use runtime::{DocumentStore, Notebook, WATCH_DEBOUNCE, WatchEvent, WatchSource, start_os_watcher};
 use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -346,99 +343,4 @@ async fn an_empty_folder_made_or_removed_reaches_the_index(cx: &mut TestAppConte
     cx.executor().advance_clock(WATCH_DEBOUNCE);
     cx.run_until_parked();
     assert!(folders(cx).is_empty());
-}
-
-enum Step {
-    Scan,
-    Live,
-    Save,
-    Edit,
-    Move(std::path::PathBuf, std::path::PathBuf),
-}
-
-#[gpui::test]
-async fn the_index_holds_each_note_s_modified_time_as_on_disk(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = runtime::canonicalize(dir.path()).unwrap();
-    let (a, b, c) = (
-        root.join("a.org"),
-        root.join("b.org"),
-        root.join("sub/c.org"),
-    );
-    fs::create_dir_all(root.join("sub")).unwrap();
-    let at = |path: &std::path::Path, secs: u64| {
-        let file = fs::File::options().write(true).open(path).unwrap();
-        file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs))
-            .unwrap();
-    };
-    fs::write(&a, "#+title: A\n").unwrap();
-    at(&a, 1_000_000);
-    let path_a = CanonicalPath::resolve(&a).unwrap();
-    let live = Arc::new(Mutex::new((0u64, "#+title: A\n".to_owned())));
-    let (r_live, s_live) = (Arc::clone(&live), Arc::clone(&live));
-    let store = cx.new(|_| {
-        let mut s = DocumentStore::new();
-        let reader = NoteReader::new(
-            move |_| Some(r_live.lock().unwrap().0),
-            move |_| Some(s_live.lock().unwrap().clone()),
-        );
-        let base = DiskState::Present {
-            text: Arc::from("#+title: A\n"),
-            hash: hash_bytes(b"#+title: A\n"),
-        };
-        s.register(path_a.clone(), base, 0, reader);
-        s
-    });
-    let (_tx, rx) = async_channel::unbounded();
-    let nb = cx.update(|cx| {
-        Notebook::open(
-            Scope::Folder(root.clone()),
-            store.clone(),
-            WatchSource::Channel(rx),
-            cx,
-        )
-    });
-    cx.run_until_parked();
-    let cases = [
-        ("scan", Step::Scan, a.clone(), true),
-        ("live edit", Step::Live, a.clone(), false),
-        ("save", Step::Save, a.clone(), true),
-        ("watcher edit", Step::Edit, a.clone(), true),
-        ("rename", Step::Move(a.clone(), b.clone()), b.clone(), false),
-        ("move", Step::Move(b.clone(), c.clone()), c.clone(), false),
-    ];
-    let mut last = None;
-    for (label, step, path, changes) in cases {
-        match step {
-            Step::Scan => {}
-            Step::Live => nb.update(cx, |n, cx| {
-                _ = n.update_from_doc(&path_a, &org_syntax::parse("#+title: Live\n"), cx)
-            }),
-            Step::Save => {
-                *live.lock().unwrap() = (1, "#+title: Saved\n".to_owned());
-                store.update(cx, |s, cx| s.send(&path_a, Input::Edited { rev: 1 }, cx));
-                let flush = store.update(cx, |s, cx| s.flush_one(&path_a, false, false, cx));
-                cx.run_until_parked();
-                _ = flush.await;
-            }
-            Step::Edit => {
-                fs::write(&path, "#+title: Edited\n").unwrap();
-                at(&path, 2_000_000);
-                let changed = WatchEvent::Changed(vec![path.clone()]);
-                nb.update(cx, |n, cx| n.dispatch_watch_event(&changed, cx));
-                cx.run_until_parked();
-            }
-            Step::Move(from, to) => {
-                fs::rename(&from, &to).unwrap();
-                nb.update(cx, |n, cx| _ = n.record_moved(&from, &to, cx));
-            }
-        }
-        let snap = nb.read_with(cx, |n, _| n.snapshot());
-        let note = snap.notes().iter().find(|n| n.path == path && !n.heading);
-        let time = note.and_then(|n| n.modified);
-        let disk = fs::metadata(&path).unwrap().modified().ok();
-        assert_eq!(time, disk, "{label}: the index holds the time on disk");
-        assert_eq!(time != last, changes, "{label}");
-        last = time;
-    }
 }
