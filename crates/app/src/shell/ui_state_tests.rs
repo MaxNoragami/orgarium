@@ -1,3 +1,4 @@
+use super::notebook_tree::Key;
 use super::ui_state::{UiState, get, load_for_test, parse, render, update};
 
 #[test]
@@ -6,8 +7,18 @@ fn a_change_is_written_to_the_file_read_at_the_next_launch_and_odd_lines_are_ski
         pinned: true,
         width: 312.,
         float_width: 420.,
+        ..UiState::default()
     };
     assert_eq!(parse(&render(&state)), state);
+    let mut sorted = state.clone();
+    let tab = |path: &str| (format!("notebook {path}"), false);
+    sorted
+        .sorts
+        .insert(tab("/home/a b/Notes"), (Key::Title, false));
+    sorted
+        .sorts
+        .insert(("inbox".into(), true), (Key::Modified, true));
+    assert_eq!(parse(&render(&sorted)), sorted, "a path with spaces too");
     let odd = parse("drawer = sideways\ndrawer-width = wide\ncolour = red\n");
     assert_eq!(odd, UiState::default());
 
@@ -30,7 +41,8 @@ fn a_change_is_written_to_the_file_read_at_the_next_launch_and_odd_lines_are_ski
         UiState {
             pinned: true,
             width: 300.,
-            float_width: 450.
+            float_width: 450.,
+            ..UiState::default()
         }
     );
 }

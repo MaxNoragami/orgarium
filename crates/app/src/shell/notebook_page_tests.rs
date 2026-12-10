@@ -1,8 +1,10 @@
+use super::drawer_tests::click;
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_tree::{Note, matches};
 use super::tests::{app, frame, real, step_key, under};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+use runtime::spine::Key;
 use std::fs;
 use std::path::{Path, PathBuf};
 use ui_kit::Controls;
@@ -282,4 +284,96 @@ fn a_folder_added_from_the_spine_is_listed_in_the_config_and_its_page_shows() {
         drawn(cx, &tab),
         "and Back, on the dashboard, the spine has its tab"
     );
+}
+
+fn in_order(cx: &mut VisualTestContext, prefix: &str, names: &[&str]) -> Vec<String> {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let mut rows: Vec<_> = (cx.global::<Controls>().drawn.iter())
+            .filter_map(|(id, at)| {
+                let id = id.strip_prefix(prefix).filter(|id| id.ends_with(".org"))?;
+                let path = runtime::decode_path(id)?;
+                let name = path.file_stem()?.to_string_lossy().into_owned();
+                names
+                    .contains(&name.as_str())
+                    .then_some((at.origin.y, name))
+            })
+            .collect();
+        rows.sort_by(|a, b| f32::from(a.0).total_cmp(&f32::from(b.0)));
+        rows.into_iter().map(|(_, name)| name).collect()
+    })
+}
+
+#[test]
+fn a_tab_keeps_the_order_picked_for_its_page_and_its_drawer_into_the_next_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = notebook(&root);
+    let names = ["alpha", "mid", "zulu"];
+    for (name, secs) in [
+        ("alpha", 1_000_000),
+        ("mid", 3_000_000),
+        ("zulu", 2_000_000),
+    ] {
+        let path = work.join(format!("{name}.org"));
+        fs::write(&path, format!("#+title: {name}\n")).unwrap();
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+            .unwrap();
+    }
+    let ui = root.join("ui");
+    fs::write(&ui, "drawer = pinned\ndrawer-width = 400\n").unwrap();
+    let (newest_first, by_name, last_name_first) = (
+        ["mid", "zulu", "alpha"],
+        ["alpha", "mid", "zulu"],
+        ["zulu", "mid", "alpha"],
+    );
+    for launch in ["first launch", "next launch"] {
+        let mut app = app();
+        app.update(|cx| super::ui_state::load_for_test(ui.clone(), cx));
+        let (frame, cx) = dashboard(&mut app, &work);
+        open_first_notebook(cx);
+        if launch == "first launch" {
+            assert_eq!(
+                in_order(cx, "row-", &names),
+                newest_first,
+                "a page starts newest first"
+            );
+            click(cx, "column-0");
+        }
+        assert_eq!(
+            in_order(cx, "row-", &names),
+            by_name,
+            "{launch}: the page by name"
+        );
+        cx.update(|window, cx| frame.update(cx, |f, cx| f.show_page(Key::Home, window, cx)));
+        cx.run_until_parked();
+        open_first_notebook(cx);
+        assert_eq!(
+            in_order(cx, "row-", &names),
+            by_name,
+            "{launch}: back on it, still"
+        );
+        click(
+            cx,
+            &format!("row-{}", runtime::encode_path(&work.join("alpha.org"))),
+        );
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let drawer = "drawer-row-";
+        if launch == "first launch" {
+            assert_eq!(
+                in_order(cx, drawer, &names),
+                by_name,
+                "a drawer starts by name"
+            );
+            click(cx, "drawer-column-0");
+        }
+        assert_eq!(
+            in_order(cx, drawer, &names),
+            last_name_first,
+            "{launch}: the drawer"
+        );
+    }
 }

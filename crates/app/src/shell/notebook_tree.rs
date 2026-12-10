@@ -103,6 +103,7 @@ impl NotebookTree {
             }),
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
         ];
+        let sort = super::ui_state::sort(&listing.tab, false, cx);
         let mut page = NotebookTree {
             root: reach.root,
             folder: reach.folder,
@@ -115,7 +116,7 @@ impl NotebookTree {
             list,
             notes: Vec::new(),
             folders: Vec::new(),
-            sort: (Key::Modified, true),
+            sort: sort.unwrap_or((Key::Modified, true)),
             ready: false,
             pick: Some(listing.selected),
             menu: None,
@@ -135,13 +136,14 @@ impl NotebookTree {
     }
 
     pub fn side(tab: Tab, reach: Reach, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let sort = super::ui_state::sort(&tab, true, cx).unwrap_or((Key::Title, false));
         let mut page = Self::new(Listing::of(tab), reach, window, cx);
         let view = View {
             tree: true,
             side: true,
             width: super::drawer::WIDTH,
         };
-        (page.view, page.sort, page.pick) = (view, (Key::Title, false), None);
+        (page.view, page.sort, page.pick) = (view, sort, None);
         page.list.update(cx, |l, cx| {
             l.set_columns(columns(view), cx);
         });
@@ -261,6 +263,7 @@ impl NotebookTree {
                     (k, last_first) if k == key => (key, !last_first),
                     _ => (key, key == Key::Modified),
                 };
+                super::ui_state::keep_sort(&self.tab, self.view.side, self.sort, cx);
                 self.show(cx);
             }
             ListEvent::Menu { id, at } => self.show_menu(id, *at, window, cx),
