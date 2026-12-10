@@ -231,6 +231,11 @@ impl Index {
         self.ready
     }
 
+    pub fn has(&self, path: &Path) -> bool {
+        let at = self.notes.partition_point(|n| n.path.as_path() < path);
+        self.notes.get(at).is_some_and(|n| n.path == path) || self.folders.iter().any(|d| d == path)
+    }
+
     pub fn lookup_id(&self, id: &str) -> Option<&Path> {
         let &i = self.by_id.get(&id.to_ascii_lowercase())?;
         Some(self.notes[i].path.as_path())
