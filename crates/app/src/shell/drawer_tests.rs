@@ -278,6 +278,15 @@ fn the_sidebar_button_pins_the_drawer_beside_the_note_until_it_is_pressed_again(
     cx.simulate_click(below, Modifiers::none());
     cx.run_until_parked();
     assert_eq!(selected(cx), None, "a click on no row selects none");
+    cx.deactivate_window();
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    assert_eq!(
+        selected(cx),
+        None,
+        "nor once the window is let go and back, as a drag of it does"
+    );
+    assert!(drawer_has_keys(cx));
 }
 
 #[test]
