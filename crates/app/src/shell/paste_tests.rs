@@ -5,9 +5,9 @@ use gpui::VisualTestContext;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-type Frame = gpui::Entity<super::frame::Frame>;
+pub(super) type Frame = gpui::Entity<super::frame::Frame>;
 
-fn keys_on(frame: &Frame, row: Option<&str>, keys: &str, cx: &mut VisualTestContext) {
+pub(super) fn keys_on(frame: &Frame, row: Option<&str>, keys: &str, cx: &mut VisualTestContext) {
     let row = row.map(|r| gpui::SharedString::from(r.to_owned()));
     with_page_in(frame, cx, |p, w, cx| {
         p.list.update(cx, |l, cx| {
@@ -22,7 +22,7 @@ fn keys_on(frame: &Frame, row: Option<&str>, keys: &str, cx: &mut VisualTestCont
     cx.run_until_parked();
 }
 
-fn put(
+pub(super) fn put(
     frame: &Frame,
     hold: Option<(&str, &str)>,
     into: Option<&str>,
@@ -45,7 +45,7 @@ fn at(work: &Path, rel: &str) -> PathBuf {
     rel.split('/').fold(work.to_path_buf(), |p, c| p.join(c))
 }
 
-fn row_id(work: &Path, rel: &str) -> String {
+pub(super) fn row_id(work: &Path, rel: &str) -> String {
     match rel.starts_with("folder:") {
         true => rel.to_owned(),
         false => runtime::encode_path(&at(work, rel)),
@@ -57,7 +57,7 @@ fn held(frame: &Frame, cx: &mut VisualTestContext) -> bool {
     held_on(frame, &row_id(&work, "release.org"), cx)
 }
 
-fn held_on(frame: &Frame, row: &str, cx: &mut VisualTestContext) -> bool {
+pub(super) fn held_on(frame: &Frame, row: &str, cx: &mut VisualTestContext) -> bool {
     keys_on(frame, Some(row), "shift-f10", cx);
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -79,8 +79,8 @@ struct Case {
     held: bool,
 }
 
-const CUT: &str = "secondary-x";
-const COPY: &str = "secondary-c";
+pub(super) const CUT: &str = "secondary-x";
+pub(super) const COPY: &str = "secondary-c";
 const RELEASE: (&str, &str) = ("release.org", COPY);
 const THERE: Option<&str> = Some("release.org is there already");
 
@@ -371,59 +371,4 @@ fn a_cut_row_is_greyed_a_cut_folder_closes_and_escape_or_a_paste_where_it_is_let
     assert_eq!(put(&frame, None, Some("folder:meetings"), None, cx), None);
     assert!(!held(&frame, cx), "a paste where it is lets go");
     assert_eq!(cut_shown(cx), Vec::<String>::new());
-}
-
-#[test]
-fn a_paste_on_another_notebook_s_page_says_so_and_makes_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    let personal = real(&dir).join("personal");
-    fs::create_dir_all(&personal).unwrap();
-    fs::write(personal.join("p.org"), "").unwrap();
-    keys_on(
-        &frame,
-        Some(&row_id(&work, "release.org")),
-        "secondary-c",
-        cx,
-    );
-    cx.update(|_, cx| {
-        let tabs = vec![
-            super::tests::folder(work.clone()),
-            super::tests::folder(personal.clone()),
-        ];
-        let config = runtime::Config {
-            tabs,
-            ..Default::default()
-        };
-        super::registry::set_config(config, cx);
-    });
-    cx.update(|window, cx| {
-        frame.update(cx, |f, cx| {
-            f.show_notebook_page(personal.clone(), window, cx)
-        })
-    });
-    cx.run_until_parked();
-    assert_eq!(put(&frame, None, None, None, cx), None);
-    let refused = error(&frame, cx).unwrap_or_default();
-    assert!(refused.contains("notebook"), "{refused}");
-    assert_eq!(
-        fs::read_dir(&personal).unwrap().count(),
-        1,
-        "and makes nothing there"
-    );
-    let mine = row_id(&personal, "p.org");
-    assert!(held_on(&frame, &mine, cx), "the copy is still held");
-    cx.update(|_, cx| {
-        let tabs = vec![super::tests::folder(personal.clone())];
-        let config = runtime::Config {
-            tabs,
-            ..Default::default()
-        };
-        super::registry::set_config(config, cx);
-    });
-    assert!(
-        !held_on(&frame, &mine, cx),
-        "until its notebook's tab is removed"
-    );
 }

@@ -4,6 +4,8 @@ mod alias_tests;
 mod chrome;
 #[cfg(test)]
 mod corpus_tests;
+#[cfg(test)]
+mod cross_tests;
 mod dashboard;
 mod dashboard_commands;
 #[cfg(test)]

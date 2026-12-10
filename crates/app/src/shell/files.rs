@@ -1,7 +1,7 @@
 use super::dashboard::Dashboard;
 use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
-use super::move_links::{rewrite_open_links, snapshot_for_rewrite};
+use super::move_links::snapshot_for_rewrite;
 use super::registry::{bin, changed, live_notebooks, live_shell_at, roots, store};
 use super::shown;
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Task, Window};
@@ -187,16 +187,19 @@ pub(super) enum Spot {
 
 #[derive(Debug)]
 pub(super) enum Failed {
-    Taken(String),
+    Taken { at: PathBuf, why: String },
     Gone(String),
     Other(String),
 }
 
 impl Failed {
-    fn of(e: std::io::Error, from: &Path) -> Failed {
-        match e.kind() {
-            std::io::ErrorKind::AlreadyExists => Failed::Taken(e.to_string()),
-            std::io::ErrorKind::NotFound if !from.exists() => Failed::Gone(e.to_string()),
+    fn of(e: std::io::Error, from: &Path, at: Option<&Path>) -> Failed {
+        match (e.kind(), at) {
+            (std::io::ErrorKind::AlreadyExists, Some(at)) => Failed::Taken {
+                at: at.to_path_buf(),
+                why: e.to_string(),
+            },
+            (std::io::ErrorKind::NotFound, _) if !from.exists() => Failed::Gone(e.to_string()),
             _ => Failed::Other(e.to_string()),
         }
     }
@@ -211,7 +214,7 @@ impl From<String> for Failed {
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Failed::Taken(why) | Failed::Gone(why) | Failed::Other(why) => f.write_str(why),
+            Failed::Taken { why, .. } | Failed::Gone(why) | Failed::Other(why) => f.write_str(why),
         }
     }
 }
@@ -241,12 +244,13 @@ async fn move_path_async(
     let f = from.clone();
     let to = cx
         .update(|cx| {
-            runtime::spawn_io(cx, move || {
-                let moved = match spot {
-                    Spot::Exact(to) => runtime::rename_no_overwrite(&f, &to).map(|()| to),
-                    Spot::Free(dir) => runtime::move_free(&f, &dir),
-                };
-                moved.map_err(|e| Failed::of(e, &f))
+            runtime::spawn_io(cx, move || match spot {
+                Spot::Exact(to) => runtime::rename_no_overwrite(&f, &to)
+                    .map_err(|e| Failed::of(e, &f, Some(&to)))
+                    .map(|()| to),
+                Spot::Free(dir) => {
+                    runtime::move_free(&f, &dir).map_err(|e| Failed::of(e, &f, None))
+                }
             })
         })
         .await?;
@@ -273,34 +277,9 @@ async fn move_path_async(
         refresh_dashboards(cx);
     });
     if let Some((home, before)) = relink {
-        rewrite_after_move(before, &from, &to, home, cx).await;
+        super::move_links::rewrite_after_move(before, &from, &to, home, cx).await;
     }
     Ok(to)
-}
-
-async fn rewrite_after_move(
-    before: super::move_links::RewriteSnapshot,
-    from: &Path,
-    to: &Path,
-    home: Option<PathBuf>,
-    cx: &mut AsyncApp,
-) {
-    let (open_shells, closed_pairs) = before.after(from, to);
-    cx.update(|cx| rewrite_open_links(&open_shells, from, to, home.as_deref(), cx));
-    if !closed_pairs.is_empty() {
-        let (f, t, h) = (from.to_path_buf(), to.to_path_buf(), home);
-        let rewritten = cx
-            .update(|cx| {
-                runtime::spawn_io(cx, move || {
-                    runtime::rewrite_closed_links(closed_pairs, &f, &t, h.as_deref())
-                })
-            })
-            .await;
-        if !rewritten.is_empty() {
-            let paths = rewritten.into_iter().map(|(p, _)| p).collect();
-            refresh_indexed(None, paths, cx).await;
-        }
-    }
 }
 
 async fn save_open_under(path: &Path, doing: &str, cx: &mut AsyncApp) -> Result<(), String> {
@@ -326,12 +305,11 @@ pub(super) fn copy_path(
         save_open_under(&from, "copying", cx).await?;
         let copied = cx
             .update(|cx| {
-                runtime::spawn_io(cx, move || {
-                    let copied = match spot {
-                        Spot::Exact(to) => runtime::copy_as(&from, &to, &links),
-                        Spot::Free(dir) => runtime::copy_free(&from, &dir, &links),
-                    };
-                    copied.map_err(|e| Failed::of(e, &from))
+                runtime::spawn_io(cx, move || match spot {
+                    Spot::Exact(to) => runtime::copy_as(&from, &to, &links)
+                        .map_err(|e| Failed::of(e, &from, Some(&to))),
+                    Spot::Free(dir) => runtime::copy_free(&from, &dir, &links)
+                        .map_err(|e| Failed::of(e, &from, None)),
                 })
             })
             .await?;
@@ -350,7 +328,7 @@ pub(super) fn copy_path(
     })
 }
 
-async fn refresh_indexed(root: Option<&Path>, paths: Vec<PathBuf>, cx: &mut AsyncApp) {
+pub(super) async fn refresh_indexed(root: Option<&Path>, paths: Vec<PathBuf>, cx: &mut AsyncApp) {
     let waiters: Vec<_> = cx.update(|cx| {
         live_notebooks(cx)
             .into_iter()
