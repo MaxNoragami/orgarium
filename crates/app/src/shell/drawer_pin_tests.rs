@@ -10,13 +10,13 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use ui_kit::Controls;
 
-fn drag_to(cx: &mut VisualTestContext, x: f32) {
+pub(super) fn drag_to(cx: &mut VisualTestContext, x: f32) {
     let frame = frame(cx);
     cx.update(|window, cx| frame.update(cx, |f, cx| f.drag_edge(px(x), window, cx)));
     cx.run_until_parked();
 }
 
-fn let_go(cx: &mut VisualTestContext) {
+pub(super) fn let_go(cx: &mut VisualTestContext) {
     let frame = frame(cx);
     cx.update(|window, cx| frame.update(cx, |f, cx| f.let_edge(window, cx)));
     cx.executor()
